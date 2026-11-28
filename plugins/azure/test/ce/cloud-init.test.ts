@@ -18,4 +18,25 @@ describe('cloud-init safety', () => {
     expect(analysis.stages).toEqual(['init-local', 'init-network', 'config', 'final']);
     expect(analyzeCloudInit('#cloud-config\nfoo: bad\u0000value').valid).toBe(false);
   });
+  it.each([
+    '#cloud-config\nwrite_files: [\n',
+    '#cloud-config\n[1, 2]\n',
+    '#cloud-config\nfalse\n',
+    '#cloud-config\nnull\n',
+    '#cloud-config\nplain scalar\n',
+  ])('rejects malformed or non-mapping cloud-config', (source) => {
+    expect(analyzeCloudInit(source).valid).toBe(false);
+  });
+
+  it('keeps parser errors free of sensitive input', () => {
+    const secret = 'EXAMPLE_CLOUD_INIT_SECRET_SENTINEL';
+    const result = analyzeCloudInit(`#cloud-config\npassword: ${secret}\nwrite_files: [\n`);
+    expect(result.valid).toBe(false);
+    expect(JSON.stringify(result)).not.toContain(secret);
+  });
+
+  it('accepts a valid general Linux mapping and an explicit empty mapping', () => {
+    expect(analyzeCloudInit('#cloud-config\npackages:\n  - jq\n').valid).toBe(true);
+    expect(analyzeCloudInit('#cloud-config\n{}\n').valid).toBe(true);
+  });
 });

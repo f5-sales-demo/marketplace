@@ -24,12 +24,21 @@ export function analyzeAwsCloudInit(body: string, sensitiveValues: string[] = []
     (value, secret) => (secret ? value.replaceAll(secret, '[redacted]') : value),
     body,
   );
-  const controls = Array.from(redacted).some((character) => {
+  const controls = Array.from(body).some((character) => {
     const code = character.charCodeAt(0);
     return (code < 32 && code !== 9 && code !== 10 && code !== 13) || code === 127;
   });
+  let mapping = false;
+  if (body.startsWith('#cloud-config') && !controls) {
+    try {
+      const configuration = Bun.YAML.parse(body);
+      mapping = configuration !== null && typeof configuration === 'object' && !Array.isArray(configuration);
+    } catch {
+      // Parser messages can contain bootstrap values; diagnostics expose no raw input.
+    }
+  }
   return {
-    valid: redacted.startsWith('#cloud-config') && !controls,
+    valid: mapping,
     stages: ['init-local', 'init-network', 'config', 'final'],
     hasWriteFiles: /^write_files:/m.test(redacted),
     hasRunCmd: /^runcmd:/m.test(redacted),

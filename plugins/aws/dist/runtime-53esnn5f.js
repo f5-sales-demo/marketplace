@@ -4,7 +4,6 @@
 // src/ce/native-creation-reader.ts
 import { lstat, readdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { verifyAwsTerraformUpgrade } from './runtime-2gh552xh.js';
 import { canonicalSha256, safeHexEqual, sha256Hex } from './runtime-79vdgr0j.js';
 import {
   awsCeRevalidationDiagnostic,
@@ -22,7 +21,7 @@ import {
   VerifiedUpgradeContract,
   withAwsNativeOperation,
   withAwsTerraformLifecycle,
-} from './runtime-ae6t997v.js';
+} from './runtime-a7vdxb3a.js';
 import { awsPlatformService, observeAwsResources, validateInitialRegistrationRetirement } from './runtime-cq8trsms.js';
 import {
   acquireProcessLock,
@@ -32,6 +31,7 @@ import {
   verifyAwsCePlan,
 } from './runtime-m8gwpsj6.js';
 import { scopedAwsApi } from './runtime-pjx5322e.js';
+import { verifyAwsTerraformUpgrade } from './runtime-qf8ze3jx.js';
 import { AwsNotFoundError, detectAwsError, execAwsJson, makeExecApi } from './runtime-tcqfeg0q.js';
 import { AWS_CE_PROVIDER_LOCK_SHA256, siteBindings, siteForNode, siteTopology } from './runtime-v24kbpd8.js';
 import {

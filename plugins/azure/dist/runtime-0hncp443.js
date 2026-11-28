@@ -14,6 +14,15 @@ function analyzeCloudInit(source, secrets = []) {
   if (hasForbiddenControl) findings.push({ severity: 'error', message: 'Input contains forbidden control characters' });
   const format = source.startsWith('#cloud-config') ? 'cloud-config' : source.startsWith('#!') ? 'shell' : 'unknown';
   if (format === 'unknown') findings.push({ severity: 'error', message: 'Missing #cloud-config or script header' });
+  if (format === 'cloud-config' && !hasForbiddenControl) {
+    try {
+      const configuration = Bun.YAML.parse(source);
+      if (configuration === null || typeof configuration !== 'object' || Array.isArray(configuration))
+        findings.push({ severity: 'error', message: 'Cloud-config must contain a YAML mapping' });
+    } catch {
+      findings.push({ severity: 'error', message: 'Cloud-config YAML is malformed' });
+    }
+  }
   if (source.includes('runcmd:'))
     findings.push({ severity: 'info', message: 'Commands run during the final cloud-init stage' });
   if (source.includes('write_files:'))

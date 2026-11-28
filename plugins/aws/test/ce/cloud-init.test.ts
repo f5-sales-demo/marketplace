@@ -15,4 +15,25 @@ describe('AWS CE cloud-init safety', () => {
     expect(result.valid).toBe(true);
     expect(JSON.stringify(result)).not.toContain(token);
   });
+  it.each([
+    '#cloud-config\nwrite_files: [\n',
+    '#cloud-config\n[1, 2]\n',
+    '#cloud-config\nfalse\n',
+    '#cloud-config\nnull\n',
+    '#cloud-config\nplain scalar\n',
+  ])('rejects malformed or non-mapping cloud-config', (source) => {
+    expect(analyzeAwsCloudInit(source).valid).toBe(false);
+  });
+
+  it('keeps parser errors free of sensitive input', () => {
+    const secret = 'EXAMPLE_CLOUD_INIT_SECRET_SENTINEL';
+    const result = analyzeAwsCloudInit(`#cloud-config\npassword: ${secret}\nwrite_files: [\n`);
+    expect(result.valid).toBe(false);
+    expect(JSON.stringify(result)).not.toContain(secret);
+  });
+
+  it('accepts a valid general Linux mapping and an explicit empty mapping', () => {
+    expect(analyzeAwsCloudInit('#cloud-config\npackages:\n  - jq\n').valid).toBe(true);
+    expect(analyzeAwsCloudInit('#cloud-config\n{}\n').valid).toBe(true);
+  });
 });

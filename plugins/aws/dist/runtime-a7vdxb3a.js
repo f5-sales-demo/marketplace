@@ -16,7 +16,7 @@ import {
   resourceConfiguration,
   safeHexEqual,
 } from './runtime-79vdgr0j.js';
-import { renderAwsCeCloudInit } from './runtime-bpdqezf8.js';
+import { renderAwsCeCloudInit } from './runtime-bknv90jx.js';
 import {
   CE_API_RELEASE,
   CeApiError,

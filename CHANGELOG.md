@@ -1,5 +1,10 @@
 # Changelog
 
+## CE suite UAT315
+
+- Parse cloud-config YAML in AWS and Azure diagnostics and reject malformed or non-mapping documents. Keep parser errors and sensitive bootstrap input out of public results (#1954, #1326).
+- Preserve the failed installed cohort314 diagnosis receipts; qualify the changed four-plugin candidate through exact archives and installed public commands before acceptance. Full live UAT and normal publication remain pending.
+
 ## CE suite UAT314
 
 - Align all four CE plugins and the qualification ledger with xcsh 25.2.3 and project-local Bun 1.4.5; preserve previous cohorts and failed live criteria (#1954, #1326).

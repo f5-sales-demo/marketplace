@@ -4,7 +4,7 @@
 // ../terraform/src/ce-upgrade.ts
 import { createHash, timingSafeEqual } from 'node:crypto';
 import { canonicalSha256 } from './runtime-79vdgr0j.js';
-import { assessCeUpgradeTransition } from './runtime-ae6t997v.js';
+import { assessCeUpgradeTransition } from './runtime-a7vdxb3a.js';
 import { acquireProcessLock, initialSoftwareSettings, verifyAwsCePlan } from './runtime-m8gwpsj6.js';
 import {
   AWS_CE_TERRAFORM_VERSION,
