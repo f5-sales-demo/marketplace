@@ -2,9 +2,9 @@
 set -euo pipefail
 
 source_root=$(cd "$(dirname "$0")/.." && pwd)
-expected_bun_version="1.4.4"
+expected_bun_version="1.4.5"
 expected_lockfile_version="2"
-expected_bun_types_range="^1.4.4"
+retained_bun_types_version="1.4.4"
 
 pass() {
   printf 'PASS: %s\n' "$1"
@@ -36,7 +36,12 @@ for manifest in "$source_root"/plugins/*/package.json; do
   if ! declared=$(jq -er '.devDependencies["bun-types"] // empty' "$manifest"); then
     continue
   fi
-  types_version="$expected_bun_version"
+  plugin_name=${manifest%/package.json}
+  plugin_name=${plugin_name##*/}
+  case "$plugin_name" in
+  aws | azure | platform | terraform) types_version="$expected_bun_version" ;;
+  *) types_version="$retained_bun_types_version" ;;
+  esac
   expected_bun_types_range="^$types_version"
   [ "$declared" = "$expected_bun_types_range" ] ||
     fail "${manifest#"$source_root"/} must declare bun-types $expected_bun_types_range, got $declared"

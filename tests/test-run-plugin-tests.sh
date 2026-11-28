@@ -17,10 +17,10 @@ fail() {
   exit 1
 }
 
-if grep -Fq 'bun_version=1.4.4' "$INSTALLER"; then
-  pass "plugin CI uses current Bun 1.4.4"
+if grep -Fq 'bun_version=1.4.5' "$INSTALLER"; then
+  pass "plugin CI uses current Bun 1.4.5"
 else
-  fail "plugin CI must use current Bun 1.4.4"
+  fail "plugin CI must use current Bun 1.4.5"
 fi
 
 uses_owned_bun_installer() {
@@ -60,9 +60,9 @@ pass "composite setup rejects shared installations and missing installer binding
 
 if [ -x "$INSTALLER" ] &&
   grep -Fq 'RUNNER_TEMP' "$INSTALLER" &&
-  grep -Fq 'bf8ccbfb2b0b80159e0f9a6d15c55317add8077534dbc6130a3edb52fccb395c' \
+  grep -Fq '94559b3b528995a49452f9f2404cec74f2efd7d06e0a000a8cd214b02c3666eb' \
     "$INSTALLER" &&
-  grep -Fq 'baa6bb36f51d6e58561e02bbea825038a9df454f673d6d776e8bbf86f8c7850e' \
+  grep -Fq '18656a3bf0ea5641f5796ae4213b75255579a70a0fded2f337933785568cdf84' \
     "$INSTALLER"; then
   pass "Bun installer binds the verified artifact to runner temp"
 else
@@ -125,11 +125,18 @@ if [ "${1:-}" = install ]; then
     anthropic_version=0.124.0
     acp_version=1.4.0
     google_genai_version=2.21.0
-    if [ "$sdk" = "23.10.19" ]; then
+    case "$sdk" in
+    25.2.0 | 25.2.3)
+      anthropic_version=1.14.0
+      acp_version=2.6.0
+      google_genai_version=3.3.0
+      ;;
+    23.10.19)
       anthropic_version=1.8.0
       acp_version=2.6.0
       google_genai_version=3.3.0
-    fi
+      ;;
+    esac
     for package in @f5-sales-demo/xcsh @f5-sales-demo/pi-ai @f5-sales-demo/pi-utils @anthropic-ai/sdk @agentclientprotocol/sdk @google/genai @sinclair/typebox bun-types; do
       case "$package" in
       @f5-sales-demo/xcsh | @f5-sales-demo/pi-ai | @f5-sales-demo/pi-utils) version="$sdk" ;;
@@ -146,6 +153,13 @@ if [ "${1:-}" = install ]; then
   exit 0
 fi
 if [ "${1:-}" = test ] && [[ "$PWD" = */plugins/demo ]]; then touch "$TEST_STATE/test-ran"; fi
+EOF
+  cat >"$root/scripts/run-plugin-minimum-runtime.sh" <<'EOF'
+#!/usr/bin/env bash
+set -euo pipefail
+[ "$#" -eq 1 ] && [ "$1" = salesforce ]
+printf '%s\n' "$1" >>"$TEST_STATE/minimum-calls"
+exit "${MINIMUM_EXIT:-0}"
 EOF
   printf '#!/bin/sh\nexit 0\n' >"$root/bin/python3"
   chmod +x "$root/bin/python3"
@@ -201,6 +215,17 @@ if grep -Fq 'test . --parallel=1|' "$PARALLEL_AZURE/state/calls" &&
 else
   fail "Azure must retain all tests, file isolation, and serial tests within each file"
 fi
+
+grep -Fxq salesforce "$PARALLEL_AZURE/state/minimum-calls" ||
+  fail "the complete runner must invoke the Salesforce minimum-runtime lane"
+if PATH="$PARALLEL_AZURE/bin:$PARALLEL_AZURE/tools" TEST_STATE="$PARALLEL_AZURE/state" MINIMUM_EXIT=7 \
+  bash "$PARALLEL_AZURE/scripts/run-plugin-tests.sh" >"$PARALLEL_AZURE/state/minimum-failure" 2>&1; then
+  fail "a child minimum-runtime failure must fail the complete runner"
+fi
+if grep -Fq 'All plugin suites passed.' "$PARALLEL_AZURE/state/minimum-failure"; then
+  fail "a child minimum-runtime failure must not print success"
+fi
+pass "the complete runner invokes its minimum-runtime child and propagates its failure"
 
 # Exercise the runner's actual final lane without repeating unrelated plugin suites.
 # A failing minimum-runtime check must not fall through to the success message.

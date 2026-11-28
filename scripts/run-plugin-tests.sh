@@ -144,7 +144,7 @@ for suite in plugins/*/scripts/tests/run-tests.sh; do
       exit 1
     fi
     if [ "$plugin" = azure ]; then
-      # Bun 1.4.4 isolates each file in its own worker. Keep tests within a file serial.
+      # Bun 1.4.5 isolates each file in its own worker. Keep tests within a file serial.
       # One worker avoids competing expensive lifecycle fixtures without changing test deadlines.
       (cd "plugins/$plugin" && bun test . --parallel=1) || ok=1
     else
