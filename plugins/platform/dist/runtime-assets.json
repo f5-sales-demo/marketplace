@@ -1,0 +1,42 @@
+{
+  "schemaVersion": 2,
+  "plugin": "platform",
+  "assets": [],
+  "bundles": [
+    {
+      "runtimePath": "runtime-07b842bm.js",
+      "kind": "chunk",
+      "sha256": "0fef57b60878be320ad6ee09115aa58f7e23fc66868367bb137fb4cc89081e54"
+    },
+    {
+      "runtimePath": "runtime-87zrcdjr.js",
+      "kind": "chunk",
+      "sha256": "e56c55ff4895fd5e9beb47a1bf4f74415c5cfd776597220b486f62b3b18a3aad"
+    },
+    {
+      "runtimePath": "runtime-9btwtvwn.js",
+      "kind": "chunk",
+      "sha256": "4d63dc02b04a9fc4d57ef8791f59b393927f6e578b8cceb10160986b0a82c9fc"
+    },
+    {
+      "runtimePath": "runtime-djrgqxvh.js",
+      "kind": "chunk",
+      "sha256": "69865f0b99f15d3fda50fab83eda5a342c0ea0d6daff3fb95dbfa4e3af97df7d"
+    },
+    {
+      "runtimePath": "runtime-e48ycvwy.js",
+      "kind": "chunk",
+      "sha256": "ed940cfbd7ede09cf33f8324eaf2fe6217dc1f52303c463a8f58398b27b8b5cf"
+    },
+    {
+      "runtimePath": "runtime-gs2sz6km.js",
+      "kind": "chunk",
+      "sha256": "71e0f15136d5fd1f96078003399e3851c17b1f187c4d8de464a43e69c09eb120"
+    },
+    {
+      "runtimePath": "runtime.js",
+      "kind": "entry-point",
+      "sha256": "f9c5441d9db902779f5dd8938ad96371e48bb817a09981a3051b597459f699b0"
+    }
+  ]
+}

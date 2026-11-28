@@ -1,0 +1,193 @@
+{
+  "schemaVersion": 2,
+  "plugin": "azure",
+  "assets": [
+    {
+      "sourcePath": "plugins/azure/terraform/azapi-provider-lock.hcl",
+      "runtimePath": "assets/plugins/azure/terraform/azapi-provider-lock.hcl",
+      "sha256": "a790dc5ef41a452a2669ca89229f8d2ede8a378eb3b4eb02414c7d468d59c305"
+    },
+    {
+      "sourcePath": "plugins/azure/terraform/provider-lock.hcl",
+      "runtimePath": "assets/plugins/azure/terraform/provider-lock.hcl",
+      "sha256": "901676ec098461ba0766d62124a4b011ae29e8554dda8c5be71371b1a0684b1b"
+    },
+    {
+      "sourcePath": "plugins/terraform/locks/xcsh-provider.hcl",
+      "runtimePath": "assets/plugins/terraform/locks/xcsh-provider.hcl",
+      "sha256": "6d9fd709ee430d66bfa6de99dbbbafca2801eb8471201e6c282102fb3bd1a782"
+    },
+    {
+      "sourcePath": "plugins/terraform/src/cleanup-verifier-entry.ts",
+      "runtimePath": "assets/plugins/terraform/src/cleanup-verifier-entry.ts",
+      "sha256": "fe4cf2997e64bc9125af832b5909efc1079b1ce36828baa19c85cf7234d68c95"
+    },
+    {
+      "sourcePath": "plugins/terraform/src/cleanup-verifier-worker.ts",
+      "runtimePath": "assets/plugins/terraform/src/cleanup-verifier-worker.ts",
+      "sha256": "684c9bb07272f30a68f38676b68a1fd555060b837ceba9dccbcae9ab82c135b3"
+    }
+  ],
+  "bundles": [
+    {
+      "runtimePath": "runtime-09ezkqjt.js",
+      "kind": "chunk",
+      "sha256": "b2ac5d077b4c74896071548656d3b27cd1db46f6dd0b7aa145dc1ef68865d588"
+    },
+    {
+      "runtimePath": "runtime-2egcmrge.js",
+      "kind": "chunk",
+      "sha256": "02742ae2657de867b579557f3b85abf4c1bdc11a830329104af44b21f5e068cc"
+    },
+    {
+      "runtimePath": "runtime-3fmqzwe8.js",
+      "kind": "chunk",
+      "sha256": "5bc0a5bd9524501be9e3f358a5c8799c16a1bf89a08256a27c1beb2dca11bd1c"
+    },
+    {
+      "runtimePath": "runtime-4ywdsk93.js",
+      "kind": "chunk",
+      "sha256": "3d4a15213c9ed4c3d794becce5f2aedee2992a3ef2267809fef1dfffb8dca6a3"
+    },
+    {
+      "runtimePath": "runtime-64y1abh8.js",
+      "kind": "chunk",
+      "sha256": "d1092cc89abdda4a41ad0442194f2c698337a29bf49a3c8b0b78e67d975e77d9"
+    },
+    {
+      "runtimePath": "runtime-729m8f6n.js",
+      "kind": "chunk",
+      "sha256": "443b3fd0684c3f1d70840b4df5150f24cec212dfcb5d0c62bb92ef0836168a88"
+    },
+    {
+      "runtimePath": "runtime-7jyy3bfk.js",
+      "kind": "chunk",
+      "sha256": "d649886f6de9e747d7b94ef2544db2a352a160fdebe22d07e9bf05d01dd63978"
+    },
+    {
+      "runtimePath": "runtime-7z6qqxb3.js",
+      "kind": "chunk",
+      "sha256": "72b9cf82b2b55cdb2f3e6cb77b6afb4801165e7260e71c922c370b16e5b03ad7"
+    },
+    {
+      "runtimePath": "runtime-8df450rb.js",
+      "kind": "chunk",
+      "sha256": "3f5d3c64ba934398a9bcc8010f43e725864c20fa08eaabd1e3e5453684cd9eb9"
+    },
+    {
+      "runtimePath": "runtime-b01ex6v2.js",
+      "kind": "chunk",
+      "sha256": "863f94d30eacd9e74ff54155b4aed47b1b85ff6740d6036651bfee1f61caa675"
+    },
+    {
+      "runtimePath": "runtime-b588bgz9.js",
+      "kind": "chunk",
+      "sha256": "b7289f2ba3a60b3b4f6537d424e2c158b37516dec884d54ae4ecfdc97f441a8c"
+    },
+    {
+      "runtimePath": "runtime-dy1zbbzm.js",
+      "kind": "chunk",
+      "sha256": "f5c96dd09f05f1e76420785528f68d78e18f48f952e3d2d0b575e19aedea1898"
+    },
+    {
+      "runtimePath": "runtime-e4eb6c7j.js",
+      "kind": "chunk",
+      "sha256": "c7029af4b2bafb9bd3500991af5a24c6bc304bbfc201b4818d2e52ddd975cbf6"
+    },
+    {
+      "runtimePath": "runtime-fmxjejdr.js",
+      "kind": "chunk",
+      "sha256": "e1568eb72990d148cdc8e6ddde0f9afa8f4b0a88fc9337d7b17b5623124019de"
+    },
+    {
+      "runtimePath": "runtime-fsaz3je1.js",
+      "kind": "chunk",
+      "sha256": "e3ad5f729f41aed4035086d956c8930f5e033ed29caf9e8f8bc863b014243778"
+    },
+    {
+      "runtimePath": "runtime-g36pgb4f.js",
+      "kind": "chunk",
+      "sha256": "1490a1f6311f5c51269a1292bb49f9f1ddb1f07920a13e06508f3fff63241a8b"
+    },
+    {
+      "runtimePath": "runtime-gsvyapxm.js",
+      "kind": "chunk",
+      "sha256": "0a07bd0151732d7496f87992bed4ab35f1ad3dad76c54925565d2bdf65559c93"
+    },
+    {
+      "runtimePath": "runtime-jx7ey7as.js",
+      "kind": "chunk",
+      "sha256": "f12c56a428ed529b2621cce95e47f033a019496f639724504284a819eac3b522"
+    },
+    {
+      "runtimePath": "runtime-k09ts59h.js",
+      "kind": "chunk",
+      "sha256": "672b3dff879bbaa11fe6b2c9a21d0a281dc7e14906561fa7c8fd69280025ff3f"
+    },
+    {
+      "runtimePath": "runtime-kvmp05tw.js",
+      "kind": "chunk",
+      "sha256": "a277c73955023d26f72e48cc5164d9317c4a55a95dd5f0b6f8bb750144ff29b7"
+    },
+    {
+      "runtimePath": "runtime-m15e46wx.js",
+      "kind": "chunk",
+      "sha256": "79cbecc91cdae9ae83b8810609ac1ad882da4c2f4f37277703690ef835bd36d6"
+    },
+    {
+      "runtimePath": "runtime-mthhmb1c.js",
+      "kind": "chunk",
+      "sha256": "5917a1e8297b84afd3ab74e28e8e96342fd57b4f4f5ffe9176e516769e82738c"
+    },
+    {
+      "runtimePath": "runtime-mz4hjmge.js",
+      "kind": "chunk",
+      "sha256": "ae0ee61410182006976af8ad23724744c5be775b2dd1edb0dff854212f43d400"
+    },
+    {
+      "runtimePath": "runtime-petjhfkf.js",
+      "kind": "chunk",
+      "sha256": "1eeb251378a3ce4cc02b9c2dac9bbc2fa3642cee4c18676431b76e3b95bf50b3"
+    },
+    {
+      "runtimePath": "runtime-t6467jyh.js",
+      "kind": "chunk",
+      "sha256": "55d1406f54c7585dd590b4983b724dd3a1978856cf0b163783223c513000e578"
+    },
+    {
+      "runtimePath": "runtime-tzj3y5a4.js",
+      "kind": "chunk",
+      "sha256": "c7d42ba18d41bc29fe9afd3820e38fb7c3add0a621322788f445373426ffdd95"
+    },
+    {
+      "runtimePath": "runtime-v4rczcvd.js",
+      "kind": "chunk",
+      "sha256": "eb9bbb9994414b812f164b17838f916005835ed7a077f53104ec8c6a29b8986c"
+    },
+    {
+      "runtimePath": "runtime-whcxgwf3.js",
+      "kind": "chunk",
+      "sha256": "09aaf438a1c4d1a9ff9d80cb60d4c734b7050337463323d8b7780ea06d5be305"
+    },
+    {
+      "runtimePath": "runtime-xz7wwefh.js",
+      "kind": "chunk",
+      "sha256": "c718d21f8bd446f433ceb69fd312c5d2c7ac3b1ef311d4e6d7e02f048b341ade"
+    },
+    {
+      "runtimePath": "runtime-y3zt2xh7.js",
+      "kind": "chunk",
+      "sha256": "f4a3f07d984948f0010246d8ed31bd9072303787ab79d13a9b7d46ee6903c013"
+    },
+    {
+      "runtimePath": "runtime-y6sk7t7n.js",
+      "kind": "chunk",
+      "sha256": "3d3e18297a9d956ed64cb3801de0f5977d3faac083fe8b2af4d07094044e434a"
+    },
+    {
+      "runtimePath": "runtime.js",
+      "kind": "entry-point",
+      "sha256": "ac7750ba30acec5897b61051e9f1360cbfc82e360f9317963325a734d8673004"
+    }
+  ]
+}
