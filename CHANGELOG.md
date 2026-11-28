@@ -24,8 +24,10 @@ and this project adheres to
 - **`gcloud`** v1.7.103 selects the latest qualified stable Terraform 1.17.2,
   Google 8.12.0 and XC 15.17.12 tuple without a seven-day release-age hold.
   Versioned Site access and observer mappings retain original cleanup identities.
-- **`terraform`** v2.4.203 adds current XC 15.17.12 bootstrap, preapply and
-  original-reader profiles. Historical executable and evidence profiles remain
+- **`terraform`** v2.4.204 adds current XC 15.17.12 bootstrap, preapply and
+  original-reader profiles. Successful observer probes and executable publications
+  release their scratch after verification; failed or interrupted inputs carry
+  explicit owner, purpose and release conditions. Historical executable and evidence profiles remain
   exact; live qualification stays required (#1559).
   The installed runtime admits the ordinary managed home state route while
   retaining canonical directory ownership, original alias identities and

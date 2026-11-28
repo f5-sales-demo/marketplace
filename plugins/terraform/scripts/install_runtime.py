@@ -6,6 +6,7 @@ import io
 import json
 import os
 import platform
+import shutil
 import stat
 import sys
 import tempfile
@@ -14,6 +15,7 @@ import urllib.error
 import urllib.request
 import uuid
 import zipfile
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any, NoReturn
 
@@ -226,8 +228,14 @@ def runtime_files(root: Path) -> dict[str, Any]:
     }
 
 
-def run_python(program: Path, arguments: list[str], root: Path) -> bytes:
-    """Execute exact arguments through a verified interpreter and retain private captures."""
+def run_python(
+    program: Path,
+    arguments: list[str],
+    root: Path,
+    *,
+    validate: Callable[[bytes], None] | None = None,
+) -> bytes:
+    """Execute verified arguments, releasing successful captures after validation."""
     if (
         not program.is_absolute()
         or program.resolve() != program
@@ -274,12 +282,31 @@ def run_python(program: Path, arguments: list[str], root: Path) -> bytes:
         stream.flush()
         os.fsync(stream.fileno())
     (capture / "result.private.json").chmod(0o400)
-    if result["exitCode"] != 0:
-        _fail(
-            "Qualified observer interpreter or SDK probe failed; private capture retained"
-        )
-    if result["stdoutTruncated"] or result["stderrTruncated"]:
-        _fail("Bounded original observer probe output required")
+    try:
+        if result["exitCode"] != 0:
+            _fail(
+                "Qualified observer interpreter or SDK probe failed; private capture retained"
+            )
+        if result["stdoutTruncated"] or result["stderrTruncated"]:
+            _fail("Bounded original observer probe output required")
+        if validate is not None:
+            validate(raw)
+    except BaseException:
+        retention = {
+            "owner": f"Terraform observer runtime setup / UID {os.getuid()}",
+            "purpose": "Original failed or incomplete interpreter/SDK probe output",
+            "releaseCondition": (
+                "After this failure is diagnosed and the related installation gate passes, "
+                "retain only minimum required original failure evidence and release this capture"
+            ),
+        }
+        with (capture / "retention.private.json").open("x") as stream:
+            json.dump(retention, stream, sort_keys=True)
+            stream.flush()
+            os.fsync(stream.fileno())
+        (capture / "retention.private.json").chmod(0o400)
+        raise
+    shutil.rmtree(capture)
     return raw
 
 
@@ -290,17 +317,20 @@ def probe_runtime(binding: dict[str, Any]) -> None:
     root = Path(binding["pythonPath"]).parents[2]
     if runtime_files(root) != binding:
         _fail("Original runtime binding changed before SDK probe")
-    raw = run_python(Path(binding["pythonPath"]), ["-c", PROBE], root)
-    value = json.loads(raw)
-    expected = {
-        "python": binding["pythonPath"],
-        "pythonVersion": [3, 15],
-        "sdkVersion": "7.2.2",
-        "sdkFile": str(Path(binding["sdkRoot"]) / "psutil/__init__.py"),
-        "uid": os.getuid(),
-    }
-    if value != expected:
-        _fail("Original observer interpreter, SDK or ownership differs")
+
+    def validate(raw: bytes) -> None:
+        value = json.loads(raw)
+        expected = {
+            "python": binding["pythonPath"],
+            "pythonVersion": [3, 15],
+            "sdkVersion": "7.2.2",
+            "sdkFile": str(Path(binding["sdkRoot"]) / "psutil/__init__.py"),
+            "uid": os.getuid(),
+        }
+        if value != expected:
+            _fail("Original observer interpreter, SDK or ownership differs")
+
+    run_python(Path(binding["pythonPath"]), ["-c", PROBE], root, validate=validate)
 
 
 def inspect_runtime(root: Path) -> dict[str, Any]:

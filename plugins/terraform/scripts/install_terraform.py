@@ -6,12 +6,15 @@ import io
 import json
 import os
 import platform
+import shutil
 import stat
 import sys
 import tempfile
 import time
 import urllib.request
 import zipfile
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 from typing import NoReturn
 
@@ -57,6 +60,34 @@ def download() -> bytes:
                 _fail("Vendor archive exceeds original download limit")
             chunks.append(chunk)
     return b"".join(chunks)
+
+
+@contextmanager
+def publication_scratch(
+    parent: Path, prefix: str, binary_digest: str
+) -> Iterator[Path]:
+    """Release completed publication scratch and attribute interrupted inputs."""
+    stage = Path(tempfile.mkdtemp(prefix=prefix, dir=parent))
+    try:
+        yield stage
+    except BaseException:
+        retention = {
+            "owner": f"Terraform user installation / UID {os.getuid()}",
+            "purpose": "Original interrupted executable publication evidence",
+            "sourceBinarySha256": binary_digest,
+            "releaseCondition": (
+                "After this failure is independently assessed and installed bytes are verified, "
+                "retain the minimum original failure receipt and release this scratch"
+            ),
+        }
+        with (stage / "retention.private.json").open("x") as stream:
+            json.dump(retention, stream, sort_keys=True)
+            stream.flush()
+            os.fsync(stream.fileno())
+        (stage / "retention.private.json").chmod(0o400)
+        raise
+    else:
+        shutil.rmtree(stage)
 
 
 def _install_exact(raw: bytes, directory: Path) -> dict[str, str | bool]:
@@ -108,37 +139,38 @@ def _install_exact(raw: bytes, directory: Path) -> dict[str, str | bool]:
         binary = archive.read("terraform")
         if sha(binary) != BINARY_SHA256:
             _fail("Pinned vendor executable checksum differs")
-    stage = Path(tempfile.mkdtemp(prefix=".terraform-install-", dir=directory))
-    (stage / "archive.zip").write_bytes(raw)
-    (stage / "archive.zip").chmod(0o400)
-    temporary = stage / "terraform"
-    temporary.write_bytes(binary)
-    temporary.chmod(0o755)
-    receipt: dict[str, str | bool] = {
-        "version": VERSION,
-        "scope": "user",
-        "status": "installed",
-        "archiveSha256": ARCHIVE_SHA256,
-        "binarySha256": BINARY_SHA256,
-        "privilegedOperations": False,
-    }
-    with (stage / "review.json").open("x") as stream:
-        json.dump(receipt, stream, sort_keys=True)
-        stream.flush()
-        os.fsync(stream.fileno())
-    # Exclusive publication cannot replace a concurrent or unrelated installation.
-    try:
-        os.link(temporary, target, follow_symlinks=False)
-    except FileExistsError:
-        # Keep the concurrent winner and its identity; admit only exact bytes.
-        temporary.unlink()
-        if sha(read_owned_binary(target)) != BINARY_SHA256:
-            _fail("Concurrent cached Terraform publication differs")
-        receipt["status"] = "already-installed"
-    else:
-        temporary.unlink()
-        if sha(read_owned_binary(target)) != BINARY_SHA256:
-            _fail("Published user executable identity differs")
+    with publication_scratch(directory, ".terraform-install-", BINARY_SHA256) as stage:
+        (stage / "archive.zip").write_bytes(raw)
+        (stage / "archive.zip").chmod(0o400)
+        temporary = stage / "terraform"
+        temporary.write_bytes(binary)
+        temporary.chmod(0o755)
+        receipt: dict[str, str | bool] = {
+            "version": VERSION,
+            "scope": "user",
+            "status": "installed",
+            "archiveSha256": ARCHIVE_SHA256,
+            "binarySha256": BINARY_SHA256,
+            "privilegedOperations": False,
+        }
+        with (stage / "review.json").open("x") as stream:
+            json.dump(receipt, stream, sort_keys=True)
+            stream.flush()
+            os.fsync(stream.fileno())
+        # Exclusive publication cannot replace a concurrent or unrelated installation.
+        try:
+            os.link(temporary, target, follow_symlinks=False)
+        except FileExistsError:
+            # Keep the concurrent winner and its identity; admit only exact bytes.
+            temporary.unlink()
+            if sha(read_owned_binary(target)) != BINARY_SHA256:
+                _fail("Concurrent cached Terraform publication differs")
+            receipt["status"] = "already-installed"
+        else:
+            temporary.unlink()
+            if sha(read_owned_binary(target)) != BINARY_SHA256:
+                _fail("Published user executable identity differs")
+
     return receipt
 
 
@@ -226,22 +258,21 @@ def publish_copy(raw: bytes, target: Path) -> None:
         if sha(read_owned_binary(target)) != sha(raw):
             _fail("Existing cached Terraform differs; preserve original bytes")
         return
-    stage = Path(tempfile.mkdtemp(prefix=".terraform-copy-", dir=target.parent))
-    temporary = stage / "terraform"
-    with temporary.open("xb") as stream:
-        stream.write(raw)
-        stream.flush()
-        os.fsync(stream.fileno())
-    temporary.chmod(0o755)
-    try:
-        os.link(temporary, target, follow_symlinks=False)
-    except FileExistsError:
-        if sha(read_owned_binary(target)) != sha(raw):
-            _fail("Concurrent Terraform publication differs")
-    finally:
+    with publication_scratch(target.parent, ".terraform-copy-", sha(raw)) as stage:
+        temporary = stage / "terraform"
+        with temporary.open("xb") as stream:
+            stream.write(raw)
+            stream.flush()
+            os.fsync(stream.fileno())
+        temporary.chmod(0o755)
+        try:
+            os.link(temporary, target, follow_symlinks=False)
+        except FileExistsError:
+            if sha(read_owned_binary(target)) != sha(raw):
+                _fail("Concurrent Terraform publication differs")
         temporary.unlink()
-    if sha(read_owned_binary(target)) != sha(raw):
-        _fail("Published Terraform copy differs")
+        if sha(read_owned_binary(target)) != sha(raw):
+            _fail("Published Terraform copy differs")
 
 
 def retain_executable(source: Path, cache: Path) -> str:

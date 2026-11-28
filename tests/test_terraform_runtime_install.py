@@ -3,6 +3,9 @@
 import hashlib
 import importlib.util
 import io
+import json
+import os
+import venv
 import zipfile
 from pathlib import Path
 from unittest.mock import patch
@@ -107,6 +110,112 @@ def test_hardlinked_archive_is_not_owned_runtime_evidence(tmp_path: Path) -> Non
         RUNTIME_INSTALL.inspect_runtime(target)
     assert original.read_bytes() == b"preserved foreign bytes"
     assert original.stat().st_nlink == 2
+
+
+@pytest.fixture
+def owned_probe(tmp_path: Path):
+    """Execute an owned real child; SDK identity is synthetic unit-test data."""
+    root = tmp_path / "runtime"
+    root.mkdir(mode=0o700)
+    environment = root / "environment"
+    venv.EnvBuilder(with_pip=False, symlinks=False).create(environment)
+    program = (environment / "bin/python3").resolve()
+    binding = {"pythonPath": str(program), "sdkRoot": str(environment / "sdk")}
+    expected = {
+        "python": str(program),
+        "pythonVersion": [3, 15],
+        "sdkVersion": "7.2.2",
+        "sdkFile": str(environment / "sdk/psutil/__init__.py"),
+        "uid": os.getuid(),
+    }
+    with (
+        patch.object(
+            RUNTIME_INSTALL,
+            "PYTHON_SHA256",
+            hashlib.sha256(program.read_bytes()).hexdigest(),
+        ),
+        patch.object(RUNTIME_INSTALL, "runtime_files", return_value=binding),
+    ):
+        yield root, binding, expected, json
+
+
+def test_successful_probe_does_not_accumulate_captures(owned_probe) -> None:
+    """Repeated validated probes release their task-owned output directories."""
+    root, binding, expected, json = owned_probe
+    with patch.object(
+        RUNTIME_INSTALL, "PROBE", "print(" + repr(json.dumps(expected)) + ")"
+    ):
+        RUNTIME_INSTALL.probe_runtime(binding)
+        RUNTIME_INSTALL.probe_runtime(binding)
+    assert not list((root / "checks").glob("*"))
+
+
+def test_semantically_failed_probe_retains_original_output_and_release_condition(
+    owned_probe,
+) -> None:
+    """Exit zero cannot discard evidence of a wrong observed SDK identity."""
+    root, binding, expected, json = owned_probe
+    expected["sdkVersion"] = "wrong-sdk-fixture"
+    with (
+        patch.object(
+            RUNTIME_INSTALL, "PROBE", "print(" + repr(json.dumps(expected)) + ")"
+        ),
+        pytest.raises(
+            ValueError, match="observer interpreter, SDK or ownership differs"
+        ),
+    ):
+        RUNTIME_INSTALL.probe_runtime(binding)
+    captures = list((root / "checks").iterdir())
+    assert len(captures) == 1
+    assert b"wrong-sdk-fixture" in (captures[0] / "stdout.private").read_bytes()
+    assert (
+        json.loads((captures[0] / "result.private.json").read_text())["exitCode"] == 0
+    )
+    retention = json.loads((captures[0] / "retention.private.json").read_text())
+    assert retention["owner"]
+    assert retention["purpose"]
+    assert retention["releaseCondition"]
+
+
+def test_process_failed_probe_retains_original_capture(owned_probe) -> None:
+    """A child failure remains attributable while successful probes are released."""
+    root, binding, _, json = owned_probe
+    with (
+        patch.object(
+            RUNTIME_INSTALL,
+            "PROBE",
+            "print('owned failure fixture');raise SystemExit(3)",
+        ),
+        pytest.raises(ValueError, match="probe failed; private capture retained"),
+    ):
+        RUNTIME_INSTALL.probe_runtime(binding)
+    capture = next((root / "checks").iterdir())
+    assert (capture / "stdout.private").read_bytes() == b"owned failure fixture\n"
+    assert json.loads((capture / "result.private.json").read_text())["exitCode"] == 3
+    assert json.loads((capture / "retention.private.json").read_text())[
+        "releaseCondition"
+    ]
+
+
+def test_truncated_probe_retains_incomplete_evidence(owned_probe) -> None:
+    """Bounded partial output is retained as incomplete instead of accepted."""
+    root, binding, _, json = owned_probe
+    with (
+        patch.object(RUNTIME_INSTALL, "PROBE", "print('x'*70000)"),
+        pytest.raises(
+            ValueError, match="Bounded original observer probe output required"
+        ),
+    ):
+        RUNTIME_INSTALL.probe_runtime(binding)
+    capture = next((root / "checks").iterdir())
+    assert (
+        len((capture / "stdout.private").read_bytes())
+        == RUNTIME_INSTALL.PROBE_MAXIMUM + 1
+    )
+    assert json.loads((capture / "result.private.json").read_text())["stdoutTruncated"]
+    assert json.loads((capture / "retention.private.json").read_text())[
+        "releaseCondition"
+    ]
 
 
 if __name__ == "__main__":

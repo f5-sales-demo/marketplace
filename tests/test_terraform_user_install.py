@@ -3,6 +3,7 @@
 import hashlib
 import importlib.util
 import io
+import json
 import os
 import tempfile
 import unittest
@@ -350,6 +351,63 @@ class UserInstallTests(unittest.TestCase):
             assert {
                 path.name: path.read_bytes() for path in partial[0].iterdir()
             } == evidence
+
+
+def test_successful_copy_releases_publication_scratch(tmp_path: Path) -> None:
+    """A verified published executable is the canonical retained copy."""
+    target = tmp_path / "terraform"
+    sentinel = tmp_path / "unrelated"
+    sentinel.write_bytes(b"preserve")
+    installer.publish_copy(b"owned fixture binary", target)
+    assert target.read_bytes() == b"owned fixture binary"
+    assert sentinel.read_bytes() == b"preserve"
+    assert not list(tmp_path.glob(".terraform-copy-*"))
+
+
+def test_successful_install_releases_archive_and_publication_scratch(
+    tmp_path: Path,
+) -> None:
+    """Installation does not retain another full vendor archive after verification."""
+    raw = fixture()
+    with (
+        patch.object(installer, "ARCHIVE_SHA256", hashlib.sha256(raw).hexdigest()),
+        patch.object(
+            installer,
+            "BINARY_SHA256",
+            hashlib.sha256(b"fixture-only-executable").hexdigest(),
+        ),
+    ):
+        installer.install(raw, tmp_path / "bin")
+    assert not [
+        path
+        for path in tmp_path.rglob("*")
+        if path.name.startswith((".terraform-install-", ".terraform-copy-"))
+    ]
+
+
+def test_interrupted_copy_retains_input_and_explicit_release_condition(
+    tmp_path: Path,
+) -> None:
+    """An incomplete copy keeps attributable bytes without replacing a target."""
+    target = tmp_path / "terraform"
+    raw = b"original interrupted fixture"
+    with (
+        patch.object(installer.os, "link", side_effect=OSError("interrupted copy")),
+        pytest.raises(OSError, match="interrupted copy"),
+    ):
+        installer.publish_copy(raw, target)
+    partial = list(tmp_path.glob(".terraform-copy-*"))
+    assert len(partial) == 1
+    assert (partial[0] / "terraform").read_bytes() == raw
+    metadata = json.loads((partial[0] / "retention.private.json").read_text())
+    assert metadata["sourceBinarySha256"] == hashlib.sha256(raw).hexdigest()
+    assert metadata["owner"]
+    assert metadata["purpose"]
+    assert metadata["releaseCondition"]
+    assert not target.exists()
+    installer.publish_copy(raw, target)
+    assert target.read_bytes() == raw
+    assert list(tmp_path.glob(".terraform-copy-*")) == partial
 
 
 if __name__ == "__main__":
