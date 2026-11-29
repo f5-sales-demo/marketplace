@@ -3,7 +3,7 @@ import { CeRuntime, type SiteBinding } from '../../src/ce/runtime';
 import type { VerifiedUpgradeContract } from '../../src/ce/upgrade-contract';
 import { VerifiedCeContract } from '../../src/ce/verified-contract';
 import routingSchema from '../fixtures/aws-routing-schema.json';
-import contract from '../fixtures/smsv2-contract-v7.json';
+import contract from '../fixtures/smsv2-contract.json';
 import schema from '../fixtures/smsv2-create-schema.json';
 
 type ContractFixtureConstructor = new (

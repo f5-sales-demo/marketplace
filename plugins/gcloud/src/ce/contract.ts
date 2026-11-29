@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { SMSV2_RELEASE } from '../../../platform/src/ce/release-publication';
 import { fingerprint } from './discovery';
 import type { OperationalProfile, OperationalReleaseQualification } from './operational-health';
 import { GCP_OPERATIONAL_RELEASE_PIN, resolveGcpOperationalRelease } from './operational-release';
@@ -14,9 +15,9 @@ export interface GcpOperationalContract {
 }
 
 export const GCP_CE_API_RELEASE = {
-  repository: 'f5-sales-demo/api-specs-enriched',
-  tag: 'v12.1.3',
-  contractDigest: 'sha256:ae71bf8f1d69bb248f21a664bfec974c322188b6e17755c245d20d24e1e0e6bc',
+  repository: SMSV2_RELEASE.repository,
+  tag: SMSV2_RELEASE.tag,
+  contractDigest: SMSV2_RELEASE.assets['smsv2-contract.json'],
 } as const;
 export interface GcpCeContractBoundary {
   release: typeof GCP_CE_API_RELEASE;
@@ -44,7 +45,7 @@ export function qualifiedGcpHaObservationMappings(assets: unknown): GcpCeContrac
   const matches = assets.filter((asset) => asset && asset.name === 'openapi.json');
   if (
     matches.length !== 1 ||
-    matches[0].digest !== 'sha256:3738c3267be63ec2c82716bdf197f7633b8845692ea7fe72e5a11bf2b8d10b77' ||
+    matches[0].digest !== SMSV2_RELEASE.assets['openapi.json'] ||
     matches[0].browser_download_url !==
       `https://github.com/${GCP_CE_API_RELEASE.repository}/releases/download/${GCP_CE_API_RELEASE.tag}/openapi.json`
   )

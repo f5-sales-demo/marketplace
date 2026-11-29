@@ -59,7 +59,7 @@ for (const kind of ['captured', 'applied'] as const) {
       );
       const changedRelease = {
         ...structuredClone(boundary),
-        release: { ...boundary.release, tag: 'v0.0.0' as 'v12.1.3' },
+        release: { ...boundary.release, tag: 'v0.0.0' as 'v12.5.4' },
       };
       await expect(resolveGcpTerraformTeardownLifecycle(runtime, f.i, changedRelease)).rejects.toThrow(
         'teardown contract',

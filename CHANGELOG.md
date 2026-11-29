@@ -21,23 +21,18 @@ and this project adheres to
 - **`salesforce`** v3.0.0 discovers reviewed private org configuration, reuses valid authentication, pins verified user/org scope and reports generic owner-or-team pipeline with separate currencies and product values. Requires xcsh 25.1.0 (#1941).
   Breaking change: embedded organization aliases, custom-field/product assumptions and inferred renewal/quota rules are removed; optional business mappings require confirmation.
 
-- **`gcloud`** v1.7.106 reports required CE intent fields and preserves the selected
-  engine before opening a provider adapter. It selects the latest qualified stable Terraform 1.17.2,
-  Google 8.12.0 and XC 15.17.12 tuple without a seven-day release-age hold.
-  Versioned Site access and observer mappings retain original cleanup identities.
-- **`terraform`** v2.4.205 adds current XC 15.17.12 bootstrap, preapply and
-  original-reader profiles. Successful observer probes and executable publications
-  release their scratch after verification; failed or interrupted inputs carry
-  explicit owner, purpose and release conditions. The normal Terraform suite runs
-  the direct-entrypoint fixture/cache cleanup regression. Historical executable and evidence profiles remain
-  exact; live qualification stays required (#1559).
-  The installed runtime admits the ordinary managed home state route while
-  retaining canonical directory ownership, original alias identities and
-  permanent refusal after replacement. GCloud and Platform include the
-  regenerated shared runtime. Live and published installation gates remain open.
-- **`platform`** v6.3.45, GCloud and Terraform require SDK 25.2.3 and use current
-  direct dependencies. The validation runtime uses SDK 25.1.1 and QMD 2.9.0;
-  a coherent Google authentication graph resolves the SDK/GenAI type conflict.
+- **`gcloud`** v1.7.107 binds the current immutable CE API v12.5.4 contract
+  and exact read-only GCP health and service mappings. Native and explicit
+  Terraform intent diagnostics preserve the selected engine; unqualified
+  lifecycle operations remain unavailable (#1559).
+- **`terraform`** v2.4.208 ships the rebuilt shared current API consumer and
+  uses Terraform 1.17.2, Google 8.12.0 and XC 15.17.12. Generic reviewed plans
+  remain hash-only; installed GCP execution requires the exact provider lock,
+  original identities and cleanup evidence. Live qualification remains open (#1559).
+- **`platform`** v6.3.47 shares one immutable API v12.5.4 / contract 7.4.0
+  publication identity across CE consumers. Current metadata GETs use scoped
+  credentials; asset downloads remain anonymous. Superseded releases receive
+  no automatic credentials, and the current GCP operational hold remains (#1559).
 
 - **`terraform`** v2.4.199 registers installed GCP capture through the shared
   runner and ships complete runtime chunks within the existing artifact limit.

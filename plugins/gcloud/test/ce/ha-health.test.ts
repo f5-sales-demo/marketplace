@@ -142,10 +142,15 @@ it('rejects a response whose receipt no longer matches the collected body', () =
 it('scoped HA mappings require the exact immutable schema asset identity', () => {
   const asset = {
     name: 'openapi.json',
-    digest: 'sha256:3738c3267be63ec2c82716bdf197f7633b8845692ea7fe72e5a11bf2b8d10b77',
+    digest: 'sha256:658c9001c1aa350c3aee11cc759b7048e554b1965e36fe399f02c9da419bd897',
     browser_download_url: `https://github.com/${GCP_CE_API_RELEASE.repository}/releases/download/${GCP_CE_API_RELEASE.tag}/openapi.json`,
   };
   expect(qualifiedGcpHaObservationMappings([asset])?.serviceInventory).toContain('/list-service');
+  expect(
+    qualifiedGcpHaObservationMappings([
+      { ...asset, digest: 'sha256:3738c3267be63ec2c82716bdf197f7633b8845692ea7fe72e5a11bf2b8d10b77' },
+    ]),
+  ).toBeUndefined();
   for (const assets of [
     null,
     [],

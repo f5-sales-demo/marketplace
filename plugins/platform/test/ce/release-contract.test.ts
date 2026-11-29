@@ -2,13 +2,16 @@ import { describe, expect, it } from 'bun:test';
 import { createHash } from 'node:crypto';
 import { resolveSmsv2ReleaseContract } from '../../src/ce/release-contract';
 
-const releaseUrl = 'https://api.github.com/repos/f5-sales-demo/api-specs-enriched/releases/tags/v7.0.9';
-const tagUrl = 'https://api.github.com/repos/f5-sales-demo/api-specs-enriched/commits/v7.0.9';
-const commit = '1c4f4eb8dd6cd9c440c241b995a6c0ef1bcd23ab';
+const releaseUrl = 'https://api.github.com/repos/f5-sales-demo/api-specs-enriched/releases/tags/v12.5.4';
+const tagUrl = 'https://api.github.com/repos/f5-sales-demo/api-specs-enriched/commits/v12.5.4';
+const commit = '02cd65f02dccbc76f5f7a65097a0d6b84478f8c3';
 const names = [
   'api-catalog.json',
   'concurrency_contracts.json',
-  'f5xc-api-specs-v7.0.9.zip',
+  'enrichment-coverage.json',
+  'f5xc-api-specs-v12.5.4.zip',
+  'gcp-operational-health-v2.json',
+  'gcp-operational-qualification-v2.json',
   'index.json',
   'minimal-export-defaults.json',
   'openapi.json',
@@ -16,10 +19,12 @@ const names = [
   'smsv2-contract.json',
   'smsv2-evidence-receipt.json',
   'smsv2_parity_manifest.json',
+  'upstream-contract-changes.json',
   'upstream-contract-removals.json',
 ] as const;
 
 type Options = {
+  oldContract?: boolean;
   draft?: boolean;
   malformed?: boolean;
   stale?: boolean;
@@ -97,7 +102,7 @@ function fixture(options: Options = {}): { fetcher: typeof fetch; openapiDigest:
   const encoder = new TextEncoder();
   const contract = {
     contract_id: 'f5xc-smsv2-api/v1',
-    version: '7.0.0',
+    version: options.oldContract ? '7.0.0' : '7.4.0',
     api: {
       namespace: 'system',
       operations: ['create', 'read', 'replace', 'delete'],
@@ -142,8 +147,8 @@ function fixture(options: Options = {}): { fetcher: typeof fetch; openapiDigest:
     JSON.stringify({
       schema_version: 1,
       contract_id: 'f5xc-smsv2-api/v1',
-      contract_version: '7.0.0',
-      release: { tag: 'v7.0.9', commit: options.wrongCommit ? '0'.repeat(40) : commit },
+      contract_version: '7.4.0',
+      release: { tag: 'v12.5.4', commit: options.wrongCommit ? '0'.repeat(40) : commit },
       assets: {
         'smsv2-contract.json': digest(contractBytes),
         'smsv2-evidence-receipt.json': digest(evidenceBytes),
@@ -164,11 +169,11 @@ function fixture(options: Options = {}): { fetcher: typeof fetch; openapiDigest:
   }));
   const publicationAssets = Object.fromEntries(metadata.map((item) => [item.name, item.digest]));
   const release = {
-    tag_name: 'v7.0.9',
+    tag_name: 'v12.5.4',
     draft: options.draft ?? false,
     prerelease: false,
     immutable: true,
-    body: `<!-- publication-receipt:${JSON.stringify({ assets: publicationAssets, commit, version: '7.0.9' })} -->`,
+    body: `<!-- publication-receipt:${JSON.stringify({ assets: publicationAssets, commit, version: '12.5.4' })} -->`,
     assets: options.malformed ? metadata.slice(1) : metadata,
   };
   const fetcher = (async (input: Parameters<typeof fetch>[0]) => {
@@ -220,7 +225,7 @@ describe('verified SMSv2 AWS release resolver', () => {
         ],
         publication: {
           repository: 'f5-sales-demo/api-specs-enriched',
-          tag: 'v7.0.9',
+          tag: 'v12.5.4',
           commit,
           asset: 'openapi.json',
           sha256: openapiDigest,
@@ -230,6 +235,7 @@ describe('verified SMSv2 AWS release resolver', () => {
   });
 
   it.each([
+    ['a superseded contract version', { oldContract: true }],
     ['a mutable draft release', { draft: true }],
     ['a malformed asset set', { malformed: true }],
     ['a checksum-tampered asset', { tamper: true }],

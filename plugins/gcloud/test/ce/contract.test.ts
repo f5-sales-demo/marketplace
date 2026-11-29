@@ -69,14 +69,14 @@ it('uses scoped authentication on both public default resolvers without a global
     await expect(resolveGcpContract()).rejects.toThrow('HTTP 401');
     expect(await resolveGcpOperationalRelease()).toBeUndefined();
     expect(calls).toHaveLength(1);
-    // This explicit historical transport fixture grants no current release admission.
+    // An explicit transport fixture grants no current operational admission.
     const pin = {
-      tag: 'v12.3.1',
+      tag: 'v12.5.4',
       sourceCommit: 'a'.repeat(40),
-      profileAssetDigest: 'sha256:' + 'b'.repeat(64),
-      contractFingerprint: 'sha256:' + 'b'.repeat(64),
-      qualificationAssetDigest: 'sha256:' + 'c'.repeat(64),
-      qualificationFingerprint: 'sha256:' + 'c'.repeat(64),
+      profileAssetDigest: `sha256:${'b'.repeat(64)}`,
+      contractFingerprint: `sha256:${'b'.repeat(64)}`,
+      qualificationAssetDigest: `sha256:${'c'.repeat(64)}`,
+      qualificationFingerprint: `sha256:${'c'.repeat(64)}`,
     };
     await expect(resolveGcpOperationalRelease(undefined, undefined, pin)).rejects.toThrow('unavailable');
     expect(calls).toHaveLength(2);

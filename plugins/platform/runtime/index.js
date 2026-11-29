@@ -469,6 +469,72 @@ var init_process_lock = __esm(() => {
   bootPattern = /^[a-f0-9-]{36}$/;
 });
 
+// plugins/platform/src/ce/release-publication.ts
+function createSmsv2ReleaseFetch(fetcher = fetch, env = process.env) {
+  return async (input, init) => {
+    const url = new URL(input instanceof Request ? input.url : String(input));
+    const base = `https://api.github.com/repos/${REPOSITORY}`;
+    const metadata =
+      [RELEASE_URL, TAG_URL, `${base}/git/ref/tags/${RELEASE_TAG}`].includes(url.href) ||
+      (url.origin === 'https://api.github.com' &&
+        !url.search &&
+        !url.hash &&
+        new RegExp(`^/repos/${REPOSITORY}/git/tags/[a-f0-9]{40}$`).test(url.pathname));
+    if (!metadata || url.username || url.password) return fetcher(input, init);
+    const method = init?.method ?? (input instanceof Request ? input.method : 'GET');
+    const headers = new Headers(init?.headers ?? (input instanceof Request ? input.headers : undefined));
+    if (
+      method !== 'GET' ||
+      init?.body != null ||
+      (input instanceof Request && input.body !== null) ||
+      headers.has('Authorization')
+    )
+      throw new Error('Exact unauthenticated metadata GET required');
+    const token = env.GH_TOKEN ?? env.GITHUB_TOKEN;
+    if (token !== undefined) {
+      if (!/^[A-Za-z0-9_]{16,8192}$/.test(token)) throw new Error('Invalid GitHub read credential');
+      headers.set('Authorization', `Bearer ${token}`);
+    }
+    const caller = init?.signal ?? (input instanceof Request ? input.signal : undefined);
+    const timeout = AbortSignal.timeout(60000);
+    const signal = caller ? AbortSignal.any([caller, timeout]) : timeout;
+    signal.throwIfAborted();
+    return fetcher(input, { ...init, headers, redirect: 'error', signal });
+  };
+}
+var SMSV2_RELEASE, REPOSITORY, RELEASE_TAG, RELEASE_URL, TAG_URL;
+var init_release_publication = __esm(() => {
+  SMSV2_RELEASE = Object.freeze({
+    repository: 'f5-sales-demo/api-specs-enriched',
+    tag: 'v12.5.4',
+    commit: '02cd65f02dccbc76f5f7a65097a0d6b84478f8c3',
+    version: '12.5.4',
+    contractVersion: '7.4.0',
+    assets: Object.freeze({
+      'api-catalog.json': 'sha256:b814c6d52bb0944fa9fad0d27850ae003aeac05ae9df7027e89b9e19ed25adb1',
+      'concurrency_contracts.json': 'sha256:7808e868d2f18d97a9098c95021b151dbd892c98a1fff3fcc056a1b92482135e',
+      'enrichment-coverage.json': 'sha256:a01a52b5859a77b9b1e1d025ff9b3ff2598fe28cde2e9d0e54ae947beef24cb3',
+      'f5xc-api-specs-v12.5.4.zip': 'sha256:df2da2a39909e46d574fa48b72a1c5002dbe1dd372a90f2621b3cf4373fe60ef',
+      'gcp-operational-health-v2.json': 'sha256:3fe0708d3a602a2b8fc5c73aaa636e6843fd3ab755e500c44b80f2fd9d414f0e',
+      'gcp-operational-qualification-v2.json':
+        'sha256:a908e8644fbc246382518f5632089cf44acffc1cbc147d0feb0c845345897b8b',
+      'index.json': 'sha256:2d50d430161953f227b6af5a61565a41bd85740ec63c27b95ef5f52d66e588a5',
+      'minimal-export-defaults.json': 'sha256:bb793158a827e0b60900e0e89031660015f3ab5729583c2b01968a85215a2404',
+      'openapi.json': 'sha256:658c9001c1aa350c3aee11cc759b7048e554b1965e36fe399f02c9da419bd897',
+      'smsv2-contract-manifest.json': 'sha256:5bac6e0f6ec93d5c3524542d4955375677e7101cd168b37785210a0e17e37bfc',
+      'smsv2-contract.json': 'sha256:26b482365c5eb039dbece5caffc5c9fb941c55f46f7289cd670624bf2e4e4d26',
+      'smsv2-evidence-receipt.json': 'sha256:a19494cc47c42c539f9c7f329744a8a7676b9ab5864b69ced9975e1d16c456a6',
+      'smsv2_parity_manifest.json': 'sha256:e2a7c02bd85061b469e7f3f168d9411cdd4588079f883360a4bff70396c4e9ee',
+      'upstream-contract-changes.json': 'sha256:44f5ea708969bca3c65a96d13f6f9262abe7f055ab0b42dd24f3363007887149',
+      'upstream-contract-removals.json': 'sha256:26e8fc3db8267e9cacc6476a1091ec5d2626d83f9d5922bcea7805ab6f9bccae',
+    }),
+  });
+  REPOSITORY = SMSV2_RELEASE.repository;
+  RELEASE_TAG = SMSV2_RELEASE.tag;
+  RELEASE_URL = `https://api.github.com/repos/${REPOSITORY}/releases/tags/${RELEASE_TAG}`;
+  TAG_URL = `https://api.github.com/repos/${REPOSITORY}/commits/${RELEASE_TAG}`;
+});
+
 // plugins/platform/src/ce/release-contract.ts
 import { createHash as createHash8 } from 'node:crypto';
 
@@ -621,16 +687,19 @@ function parseKvmImageResolution(openapi) {
     ],
   };
 }
-async function resolveSmsv2ReleaseContract(fetcher = fetch, expectedOpenapiDigest = OPENAPI_SHA256) {
-  const release = await json(fetcher, RELEASE_URL);
+async function resolveSmsv2ReleaseContract(
+  fetcher = createSmsv2ReleaseFetch(),
+  expectedOpenapiDigest = OPENAPI_SHA256,
+) {
+  const release = await json(fetcher, RELEASE_URL2);
   if (
-    release.tag_name !== RELEASE_TAG ||
+    release.tag_name !== RELEASE_TAG2 ||
     release.draft !== false ||
     release.prerelease !== false ||
     release.immutable !== true
   )
     fail('release is not final and immutable');
-  const tag = await json(fetcher, TAG_URL);
+  const tag = await json(fetcher, TAG_URL2);
   if (tag.sha !== RELEASE_COMMIT) fail('release tag does not resolve to the pinned commit');
   const published = receipt(release.body);
   const publishedAssets = object13(published.assets, 'publication receipt assets');
@@ -664,8 +733,8 @@ async function resolveSmsv2ReleaseContract(fetcher = fetch, expectedOpenapiDiges
   if (
     manifest.schema_version !== 1 ||
     manifest.contract_id !== 'f5xc-smsv2-api/v1' ||
-    manifest.contract_version !== '7.0.0' ||
-    manifestRelease.tag !== RELEASE_TAG ||
+    manifest.contract_version !== SMSV2_RELEASE.contractVersion ||
+    manifestRelease.tag !== RELEASE_TAG2 ||
     manifestRelease.commit !== tag.sha
   )
     fail('manifest identity is not bound to the release tag and commit');
@@ -706,7 +775,7 @@ async function resolveSmsv2ReleaseContract(fetcher = fetch, expectedOpenapiDiges
     fail('evidence provenance is unsupported');
   if (
     contract.contract_id !== 'f5xc-smsv2-api/v1' ||
-    contract.version !== '7.0.0' ||
+    contract.version !== SMSV2_RELEASE.contractVersion ||
     aws.availability !== 'evidence_backed' ||
     bootstrap.mode !== 'site_bound_jwt_cloud_init' ||
     bootstrap.headless_checkout !== 'available' ||
@@ -738,8 +807,8 @@ async function resolveSmsv2ReleaseContract(fetcher = fetch, expectedOpenapiDiges
     kvmImageResolution: {
       ...resolution,
       publication: {
-        repository: REPOSITORY,
-        tag: RELEASE_TAG,
+        repository: REPOSITORY2,
+        tag: RELEASE_TAG2,
         commit: RELEASE_COMMIT,
         asset: 'openapi.json',
         sha256: publishedAssets['openapi.json'],
@@ -747,31 +816,25 @@ async function resolveSmsv2ReleaseContract(fetcher = fetch, expectedOpenapiDiges
     },
   };
 }
-var RELEASE_TAG = 'v7.0.9',
-  RELEASE_COMMIT = '1c4f4eb8dd6cd9c440c241b995a6c0ef1bcd23ab',
-  RELEASE_VERSION = '7.0.9',
-  OPENAPI_SHA256 = 'sha256:31a1b5ede0a12dae48b2e93373565bd0717ac56cafff5800c595475c7030b327',
-  REPOSITORY = 'f5-sales-demo/api-specs-enriched',
-  RELEASE_URL,
-  TAG_URL,
+var RELEASE_TAG2,
+  RELEASE_COMMIT,
+  RELEASE_VERSION,
+  OPENAPI_SHA256,
+  REPOSITORY2,
+  RELEASE_URL2,
+  TAG_URL2,
   REQUIRED_ASSETS,
   ReleaseContractFailure;
 var init_release_contract = __esm(() => {
-  RELEASE_URL = `https://api.github.com/repos/f5-sales-demo/api-specs-enriched/releases/tags/${RELEASE_TAG}`;
-  TAG_URL = `https://api.github.com/repos/f5-sales-demo/api-specs-enriched/commits/${RELEASE_TAG}`;
-  REQUIRED_ASSETS = new Set([
-    'api-catalog.json',
-    'concurrency_contracts.json',
-    'f5xc-api-specs-v7.0.9.zip',
-    'index.json',
-    'minimal-export-defaults.json',
-    'openapi.json',
-    'smsv2-contract-manifest.json',
-    'smsv2-contract.json',
-    'smsv2-evidence-receipt.json',
-    'smsv2_parity_manifest.json',
-    'upstream-contract-removals.json',
-  ]);
+  init_release_publication();
+  RELEASE_TAG2 = SMSV2_RELEASE.tag;
+  RELEASE_COMMIT = SMSV2_RELEASE.commit;
+  RELEASE_VERSION = SMSV2_RELEASE.version;
+  OPENAPI_SHA256 = SMSV2_RELEASE.assets['openapi.json'];
+  REPOSITORY2 = SMSV2_RELEASE.repository;
+  RELEASE_URL2 = `https://api.github.com/repos/${REPOSITORY2}/releases/tags/${RELEASE_TAG2}`;
+  TAG_URL2 = `https://api.github.com/repos/${REPOSITORY2}/commits/${RELEASE_TAG2}`;
+  REQUIRED_ASSETS = new Set(Object.keys(SMSV2_RELEASE.assets));
   ReleaseContractFailure = class ReleaseContractFailure extends Error {
     category;
     constructor(message) {
@@ -1509,43 +1572,10 @@ var init_operational_source_hashes = __esm(() => {
 });
 
 // plugins/gcloud/src/ce/release-fetch.ts
-function createGcpReleaseFetch(fetcher = fetch, env = process.env) {
-  return async (input, init) => {
-    const url = new URL(input instanceof Request ? input.url : String(input));
-    const metadata =
-      url.protocol === 'https:' &&
-      url.hostname === 'api.github.com' &&
-      !url.port &&
-      !url.username &&
-      !url.password &&
-      !url.search &&
-      !url.hash &&
-      /^\/repos\/f5-sales-demo\/api-specs-enriched\/(?:releases\/tags\/v12\.(?:1\.3|3\.1)|git\/ref\/tags\/v12\.3\.1|git\/tags\/[a-f0-9]{40})$/.test(
-        url.pathname,
-      );
-    if (!metadata) return fetcher(input, init);
-    const method = init?.method ?? (input instanceof Request ? input.method : 'GET');
-    const headers = new Headers(init?.headers ?? (input instanceof Request ? input.headers : undefined));
-    if (
-      method !== 'GET' ||
-      init?.body != null ||
-      (input instanceof Request && input.body !== null) ||
-      headers.has('Authorization')
-    )
-      throw new Error('Exact unauthenticated metadata GET required');
-    const token = env.GH_TOKEN ?? env.GITHUB_TOKEN;
-    if (token !== undefined) {
-      if (!/^[A-Za-z0-9_]{16,8192}$/.test(token)) throw new Error('Invalid GitHub read credential');
-      headers.set('Authorization', `Bearer ${token}`);
-    }
-    const caller = init?.signal ?? (input instanceof Request ? input.signal : undefined);
-    const timeout = AbortSignal.timeout(60000);
-    const signal = caller ? AbortSignal.any([caller, timeout]) : timeout;
-    signal.throwIfAborted();
-    return fetcher(input, { ...init, headers, redirect: 'error', signal });
-  };
-}
-var fetchGcpRelease = async (input, init) => createGcpReleaseFetch()(input, init);
+var fetchGcpRelease = async (input, init) => createSmsv2ReleaseFetch()(input, init);
+var init_release_fetch = __esm(() => {
+  init_release_publication();
+});
 
 // plugins/platform/src/ce/deployment-store.ts
 import { createHash as createHash10, randomUUID as randomUUID3 } from 'node:crypto';
@@ -3581,6 +3611,7 @@ var init_operational_release = __esm(() => {
   init_discovery();
   init_operational_health();
   init_operational_source_hashes();
+  init_release_fetch();
   init_terraform_ha_profile();
 });
 
@@ -3592,7 +3623,7 @@ function qualifiedGcpHaObservationMappings(assets) {
   const matches = assets.filter((asset) => asset && asset.name === 'openapi.json');
   if (
     matches.length !== 1 ||
-    matches[0].digest !== 'sha256:3738c3267be63ec2c82716bdf197f7633b8845692ea7fe72e5a11bf2b8d10b77' ||
+    matches[0].digest !== SMSV2_RELEASE.assets['openapi.json'] ||
     matches[0].browser_download_url !==
       `https://github.com/${GCP_CE_API_RELEASE.repository}/releases/download/${GCP_CE_API_RELEASE.tag}/openapi.json`
   )
@@ -3726,13 +3757,15 @@ async function resolveGcpContract(fetcher = fetchGcpRelease, signal) {
 }
 var GCP_CE_API_RELEASE;
 var init_contract = __esm(() => {
+  init_release_publication();
   init_discovery();
   init_operational_release();
+  init_release_fetch();
   init_terraform_ha_profile();
   GCP_CE_API_RELEASE = {
-    repository: 'f5-sales-demo/api-specs-enriched',
-    tag: 'v12.1.3',
-    contractDigest: 'sha256:ae71bf8f1d69bb248f21a664bfec974c322188b6e17755c245d20d24e1e0e6bc',
+    repository: SMSV2_RELEASE.repository,
+    tag: SMSV2_RELEASE.tag,
+    contractDigest: SMSV2_RELEASE.assets['smsv2-contract.json'],
   };
 });
 
@@ -10224,13 +10257,19 @@ async function createGcpPlatformObservations(
 init_process_lock();
 
 // plugins/platform/src/ce/verified-contract.ts
-// plugins/platform/src/ce/verified-api-release.ts
-import { createHash as createHash17, createHash as createHash18 } from 'node:crypto';
+init_release_publication();
 
-var repository2 = 'f5-sales-demo/api-specs-enriched';
-var tag = 'v7.0.1';
-var commit = '2513fe498149c98fb737ff2ab207704b8a86fec6';
-var digest3 = 'sha256:48863c0a2e6c6a6fde050f4f8f5a6966b02872851fa1acb7830f26ef2e143cd9';
+import { createHash as createHash18 } from 'node:crypto';
+
+// plugins/platform/src/ce/verified-api-release.ts
+init_release_publication();
+
+import { createHash as createHash17 } from 'node:crypto';
+
+var repository2 = SMSV2_RELEASE.repository;
+var tag = SMSV2_RELEASE.tag;
+var commit = SMSV2_RELEASE.commit;
+var digest3 = SMSV2_RELEASE.assets['openapi.json'];
 var assetUrl = `https://github.com/${repository2}/releases/download/${tag}/openapi.json`;
 function object21(value) {
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('Malformed CE API contract');
@@ -10244,7 +10283,7 @@ function parse(bytes) {
   }
 }
 var _CE_API_RELEASE = Object.freeze({ tag, commit, fingerprint: digest3 });
-async function loadPublishedCeApi(fetcher = fetch, signal) {
+async function loadPublishedCeApi(fetcher = createSmsv2ReleaseFetch(), signal) {
   const deadline = AbortSignal.timeout(60000);
   const combined = signal ? AbortSignal.any([signal, deadline]) : deadline;
   const read = async (url, maximum = 1048576) => {
@@ -10276,7 +10315,11 @@ async function loadPublishedCeApi(fetcher = fetch, signal) {
     typeof release.body === 'string' ? [...release.body.matchAll(/^<!-- publication-receipt:(.+) -->$/gm)] : [];
   if (matches.length !== 1) throw new Error('CE API publication receipt is missing or ambiguous');
   const receipt = parse(Buffer.from(matches[0][1]));
-  if (receipt.commit !== commit || receipt.version !== '7.0.1' || object21(receipt.assets)['openapi.json'] !== digest3)
+  if (
+    receipt.commit !== commit ||
+    receipt.version !== SMSV2_RELEASE.version ||
+    object21(receipt.assets)['openapi.json'] !== digest3
+  )
     throw new Error('CE API publication receipt differs from the pinned contract');
   const assets = Array.isArray(release.assets)
     ? release.assets.map(object21).filter((asset) => asset.name === 'openapi.json')
@@ -10961,11 +11004,11 @@ function parse2(bytes) {
   }
 }
 var publishedAssets = Object.freeze({
-  'smsv2-contract.json': 'sha256:3602ecd09b744449f1bf036c42e10e8be7133f6073e5d1553edb49e46cd2429c',
-  'smsv2-contract-manifest.json': 'sha256:75899912ef4c0d243caca5b466d2e8a467d541e7721c8abefd19c890d88d9a07',
-  'smsv2-evidence-receipt.json': 'sha256:4e90ee602aa6b00c78f7034691b36ef3d439d5f6ee12bf321c29dca6b0d53a8c',
+  'smsv2-contract.json': SMSV2_RELEASE.assets['smsv2-contract.json'],
+  'smsv2-contract-manifest.json': SMSV2_RELEASE.assets['smsv2-contract-manifest.json'],
+  'smsv2-evidence-receipt.json': SMSV2_RELEASE.assets['smsv2-evidence-receipt.json'],
 });
-var publishedBase = 'https://github.com/f5-sales-demo/api-specs-enriched/releases/download/v7.0.1';
+var publishedBase = `https://github.com/${SMSV2_RELEASE.repository}/releases/download/${SMSV2_RELEASE.tag}`;
 
 class VerifiedCeContract {
   commit;
@@ -10988,7 +11031,7 @@ class VerifiedCeContract {
       this.#routingSchemas = networking;
     }
   }
-  static async published(fetcher = fetch, signal) {
+  static async published(fetcher = createSmsv2ReleaseFetch(), signal) {
     const api = await loadPublishedCeApi(fetcher, signal);
     const read = async (name) => {
       const response = await fetcher(`${publishedBase}/${name}`, { signal });
@@ -11006,9 +11049,11 @@ class VerifiedCeContract {
     const bindings = object25(manifest.assets);
     if (
       manifest.schema_version !== 1 ||
-      release.commit !== '2513fe498149c98fb737ff2ab207704b8a86fec6' ||
+      release.commit !== SMSV2_RELEASE.commit ||
+      release.tag !== SMSV2_RELEASE.tag ||
+      manifest.contract_version !== SMSV2_RELEASE.contractVersion ||
       contract.contract_id !== 'f5xc-smsv2-api/v1' ||
-      contract.version !== '7.0.0' ||
+      contract.version !== SMSV2_RELEASE.contractVersion ||
       evidence.contract_id !== contract.contract_id ||
       bindings['smsv2-contract.json'] !== publishedAssets['smsv2-contract.json'] ||
       bindings['smsv2-evidence-receipt.json'] !== publishedAssets['smsv2-evidence-receipt.json']
@@ -11016,7 +11061,7 @@ class VerifiedCeContract {
       throw new Error('Published SMSv2 contract binding is invalid');
     const schemas = object25(object25(api.components).schemas);
     return new VerifiedCeContract(
-      '2513fe498149c98fb737ff2ab207704b8a86fec6',
+      SMSV2_RELEASE.commit,
       publishedAssets['smsv2-contract-manifest.json'],
       contract,
       schemas,

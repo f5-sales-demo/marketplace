@@ -1,11 +1,12 @@
 import { createHash } from 'node:crypto';
+import { createSmsv2ReleaseFetch, SMSV2_RELEASE } from './release-publication';
 
 type Json = Record<string, unknown>;
 export type PublishedApiFetcher = (url: string, init?: RequestInit) => Promise<Response>;
-const repository = 'f5-sales-demo/api-specs-enriched';
-const tag = 'v7.0.1';
-const commit = '2513fe498149c98fb737ff2ab207704b8a86fec6';
-const digest = 'sha256:48863c0a2e6c6a6fde050f4f8f5a6966b02872851fa1acb7830f26ef2e143cd9';
+const repository = SMSV2_RELEASE.repository;
+const tag = SMSV2_RELEASE.tag;
+const commit = SMSV2_RELEASE.commit;
+const digest = SMSV2_RELEASE.assets['openapi.json'];
 const assetUrl = `https://github.com/${repository}/releases/download/${tag}/openapi.json`;
 function object(value: unknown): Json {
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('Malformed CE API contract');
@@ -22,7 +23,10 @@ function parse(bytes: Uint8Array): Json {
 export const CE_API_RELEASE = Object.freeze({ tag, commit, fingerprint: digest });
 
 /** Verify publication identity and bytes independently of each operation's capability contract. */
-export async function loadPublishedCeApi(fetcher: PublishedApiFetcher = fetch, signal?: AbortSignal): Promise<Json> {
+export async function loadPublishedCeApi(
+  fetcher: PublishedApiFetcher = createSmsv2ReleaseFetch(),
+  signal?: AbortSignal,
+): Promise<Json> {
   const deadline = AbortSignal.timeout(60_000);
   const combined = signal ? AbortSignal.any([signal, deadline]) : deadline;
   const read = async (url: string, maximum = 1_048_576): Promise<Uint8Array> => {
@@ -54,7 +58,11 @@ export async function loadPublishedCeApi(fetcher: PublishedApiFetcher = fetch, s
     typeof release.body === 'string' ? [...release.body.matchAll(/^<!-- publication-receipt:(.+) -->$/gm)] : [];
   if (matches.length !== 1) throw new Error('CE API publication receipt is missing or ambiguous');
   const receipt = parse(Buffer.from(matches[0][1]));
-  if (receipt.commit !== commit || receipt.version !== '7.0.1' || object(receipt.assets)['openapi.json'] !== digest)
+  if (
+    receipt.commit !== commit ||
+    receipt.version !== SMSV2_RELEASE.version ||
+    object(receipt.assets)['openapi.json'] !== digest
+  )
     throw new Error('CE API publication receipt differs from the pinned contract');
   const assets = Array.isArray(release.assets)
     ? release.assets.map(object).filter((asset) => asset.name === 'openapi.json')

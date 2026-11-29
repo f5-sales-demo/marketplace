@@ -1,0 +1,11 @@
+{
+  "upstreamRelease": "v12.5.4",
+  "upstreamCommit": "02cd65f02dccbc76f5f7a65097a0d6b84478f8c3",
+  "fullSchemaSha256": "658c9001c1aa350c3aee11cc759b7048e554b1965e36fe399f02c9da419bd897",
+  "compactSha256": "e5c8bebff5ce80f74069c7ce2d01c1fda26d91fd2938a85867bfc21b11c47bfb",
+  "bytes": 138106,
+  "schemas": 25,
+  "paths": 4,
+  "strictKvmProjectionPassed": true,
+  "compactSourceSha256": "8848a10b86317fb6344e1074e23e22698b266df0b94c4aa5697beab78c7b5157"
+}

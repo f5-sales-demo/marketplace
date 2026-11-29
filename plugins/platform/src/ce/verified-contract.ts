@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { createSmsv2ReleaseFetch, SMSV2_RELEASE } from './release-publication';
 import { loadPublishedCeApi, type PublishedApiFetcher } from './verified-api-release';
 import { projectReplaceSnapshot } from './wire-replace';
 import {
@@ -39,11 +40,11 @@ function parse(bytes: Uint8Array): Json {
   }
 }
 const publishedAssets = Object.freeze({
-  'smsv2-contract.json': 'sha256:3602ecd09b744449f1bf036c42e10e8be7133f6073e5d1553edb49e46cd2429c',
-  'smsv2-contract-manifest.json': 'sha256:75899912ef4c0d243caca5b466d2e8a467d541e7721c8abefd19c890d88d9a07',
-  'smsv2-evidence-receipt.json': 'sha256:4e90ee602aa6b00c78f7034691b36ef3d439d5f6ee12bf321c29dca6b0d53a8c',
+  'smsv2-contract.json': SMSV2_RELEASE.assets['smsv2-contract.json'],
+  'smsv2-contract-manifest.json': SMSV2_RELEASE.assets['smsv2-contract-manifest.json'],
+  'smsv2-evidence-receipt.json': SMSV2_RELEASE.assets['smsv2-evidence-receipt.json'],
 });
-const publishedBase = 'https://github.com/f5-sales-demo/api-specs-enriched/releases/download/v7.0.1';
+const publishedBase = `https://github.com/${SMSV2_RELEASE.repository}/releases/download/${SMSV2_RELEASE.tag}`;
 
 export class VerifiedCeContract {
   readonly publication: 'published-release';
@@ -69,7 +70,10 @@ export class VerifiedCeContract {
       this.#routingSchemas = networking;
     }
   }
-  static async published(fetcher: PublishedApiFetcher = fetch, signal?: AbortSignal): Promise<VerifiedCeContract> {
+  static async published(
+    fetcher: PublishedApiFetcher = createSmsv2ReleaseFetch(),
+    signal?: AbortSignal,
+  ): Promise<VerifiedCeContract> {
     const api = await loadPublishedCeApi(fetcher, signal);
     const read = async (name: keyof typeof publishedAssets): Promise<Json> => {
       const response = await fetcher(`${publishedBase}/${name}`, { signal });
@@ -87,9 +91,11 @@ export class VerifiedCeContract {
     const bindings = object(manifest.assets);
     if (
       manifest.schema_version !== 1 ||
-      release.commit !== '2513fe498149c98fb737ff2ab207704b8a86fec6' ||
+      release.commit !== SMSV2_RELEASE.commit ||
+      release.tag !== SMSV2_RELEASE.tag ||
+      manifest.contract_version !== SMSV2_RELEASE.contractVersion ||
       contract.contract_id !== 'f5xc-smsv2-api/v1' ||
-      contract.version !== '7.0.0' ||
+      contract.version !== SMSV2_RELEASE.contractVersion ||
       evidence.contract_id !== contract.contract_id ||
       bindings['smsv2-contract.json'] !== publishedAssets['smsv2-contract.json'] ||
       bindings['smsv2-evidence-receipt.json'] !== publishedAssets['smsv2-evidence-receipt.json']
@@ -97,7 +103,7 @@ export class VerifiedCeContract {
       throw new Error('Published SMSv2 contract binding is invalid');
     const schemas = object(object(api.components).schemas);
     return new VerifiedCeContract(
-      '2513fe498149c98fb737ff2ab207704b8a86fec6',
+      SMSV2_RELEASE.commit,
       publishedAssets['smsv2-contract-manifest.json'],
       contract,
       schemas,
