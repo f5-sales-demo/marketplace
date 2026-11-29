@@ -8,8 +8,8 @@ function fixture() {
     executionId: 'refresh-fixture',
     configurationSha256: hash(1),
     savedPlanSha256: hash(2),
-    terraformSha256: hash(3),
-    providerSha256: hash(4),
+    terraformSha256: 'dbfef0be43ba2117481be510d3b83a2d8cdfa6ae7ec69c5aeb04b3947956ff7e',
+    providerSha256: '97cc25d78bb8fc4c4cccc0672af0cc776b1175e0f0a5cd6a67ba55f0380189f0',
     adcSha256: hash(5),
     accountSha256: hash(6),
     audienceSha256: hash(7),
@@ -35,7 +35,7 @@ function fixture() {
     schemaVersion: 1,
     kind: 'google-adc-refresh',
     engine: 'terraform',
-    providerVersion: '8.7.0',
+    providerVersion: '8.12.0',
     ...bindings,
     tokens: [before, after],
     samples: [9999990, 10000110, 13601990, 13602110].map((at) => ({
@@ -120,4 +120,15 @@ describe('original Google provider refresh evidence', () => {
       expect(() => verifyGoogleRefreshEvidence({ ...evidence, ...patch }, bindings)).toThrow();
     }
   });
+});
+
+test('refresh rejects superseded versions and self-consistent foreign executables', () => {
+  const f = fixture();
+  f.evidence.providerVersion = '8.7.0';
+  expect(() => verifyGoogleRefreshEvidence(f.evidence, f.bindings)).toThrow();
+  for (const key of ['terraformSha256', 'providerSha256'] as const) {
+    const f = fixture();
+    f.evidence[key] = f.bindings[key] = hash(99);
+    expect(() => verifyGoogleRefreshEvidence(f.evidence, f.bindings)).toThrow();
+  }
 });

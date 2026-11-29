@@ -16,7 +16,7 @@ import { signalFreeTerraformExecutor } from '../src/signal-free-executor';
 import { fixture, hash, parent, roots, sdk } from './installed-provider-reader-fixture';
 
 test('provider closure witnesses refuse synthetic group flags without original native execution records', async () => {
-  const run = await fixture('812');
+  const run = await fixture();
   const reader = await openInstalledProviderReader(run.context, run.admission, { executorFactory: run.factory });
   await reader.read();
   expect(typeof reader.readerClosureWitnesses).toBe('function');
@@ -26,7 +26,7 @@ test('provider closure witnesses refuse synthetic group flags without original n
 });
 
 test('an original provider reader with no admitted children records an empty closure set and retires sampling', async () => {
-  const run = await fixture('812');
+  const run = await fixture();
   const reader = await openInstalledProviderReader(run.context, run.admission, { executorFactory: run.factory });
   expect(await reader.readerClosureWitnesses()).toEqual([]);
   await expect(reader.read()).rejects.toThrow('retired');
@@ -135,14 +135,14 @@ test('installed FIFO window becomes ready before the original sampling command c
   });
   const ready = await running.ready;
   expect(ready.kind).toBe('original-provider-stderr-ready');
-  expect(ready.schemaVersion).toBe(3);
+  expect(ready.schemaVersion).toBe(4);
   expect(ready.executor).toEqual(parent);
   expect(ready.reader).toEqual(sdk);
   expect(ready.windowDeadlineMs - ready.windowStartedMs).toBe(45000);
   expect(completed).toBe(false);
   run.releaseWindow();
   const result = await running.complete;
-  expect(result.kind).toBe('original-provider-stderr-coherent-window');
+  expect(result.kind).toBe('original-provider-stderr-verified-window');
   expect(result.observations.map((value) => value.candidate.pid)).toEqual([3456, 4567]);
   expect(result.samplingWindowComplete).toBe(true);
   expect(result.applyPhaseQualified).toBe(false);
@@ -235,7 +235,7 @@ test('subsequent windows keep the original operation budget after its initial st
   await first.complete;
   const second = reader.startStderrWindow();
   const ready = await second.ready;
-  expect(ready.schemaVersion).toBe(3);
+  expect(ready.schemaVersion).toBe(4);
   expect(ready.executor).toEqual(parent);
   expect(ready.reader.pid).not.toBe(sdk.pid);
   expect(ready.windowStartedMs).toBe(run.admission.originalStartMs + 45000);
@@ -265,8 +265,8 @@ test('issued provider window retains its exact result file and rejects copied or
   await expect(readOriginalInstalledProviderWindow(window)).rejects.toThrow('changed');
 });
 
-test('latest provider uses version4 completed-observation windows while legacy remains version3', async () => {
-  const run = await fixture(true);
+test('current provider uses only completed-observation windows', async () => {
+  const run = await fixture();
   const reader = await openInstalledProviderReader(run.context, run.admission, {
     executorFactory: run.factory,
     clock: run.clock,
@@ -296,7 +296,7 @@ test('version4 rejects wrong policy, unqualified boundary times and empty observ
       (r.observations as Array<Record<string, unknown>>)[0].lastObservedMs = r.windowDeadlineMs;
     },
   ]) {
-    const run = await fixture(true);
+    const run = await fixture();
     run.mutate(change);
     const reader = await openInstalledProviderReader(run.context, run.admission, {
       executorFactory: run.factory,
@@ -309,8 +309,8 @@ test('version4 rejects wrong policy, unqualified boundary times and empty observ
   }
 });
 
-test('Google8.11 reader selects its original provider hash and fixed version4 window', async () => {
-  const run = await fixture('811');
+test('current reader selects its original provider hash and fixed version4 window', async () => {
+  const run = await fixture();
   const reader = await openInstalledProviderReader(run.context, run.admission, {
     executorFactory: run.factory,
     clock: run.clock,
@@ -322,12 +322,12 @@ test('Google8.11 reader selects its original provider hash and fixed version4 wi
   expect(ready.schemaVersion).toBe(4);
   expect(result.schemaVersion).toBe(4);
   expect(result.observations[0].candidate.executable_sha256).toBe(
-    'f6c7080ca82f5ecc2f279f9b6edf152ec366890f76ab0a97a1667bdf17331ef5',
+    '97cc25d78bb8fc4c4cccc0672af0cc776b1175e0f0a5cd6a67ba55f0380189f0',
   );
 });
 
 test('paired original window clocks require exact reader issuance and stable bounded offset', async () => {
-  const run = await fixture('811');
+  const run = await fixture();
   const baseMono = run.clock();
   const baseEpoch = Date.now();
   const reader = await openInstalledProviderReader(run.context, run.admission, {
@@ -353,7 +353,7 @@ test('paired original window clocks require exact reader issuance and stable bou
 });
 
 test('window clock jumps permanently refuse correspondence and fixture epoch clocks cannot enter real execution', async () => {
-  const run = await fixture('811');
+  const run = await fixture();
   await expect(openInstalledProviderReader(run.context, run.admission, { epochClock: () => 1 })).rejects.toThrow(
     'fixture',
   );
@@ -387,9 +387,9 @@ test('descriptor RPC times must fit independently issued original provider windo
     const executable = { path: python, sha256: hash(await readFile(python)) };
     const binding = {
       terraformVersion: '1.17.2',
-      providerLockSha256: '05b1685de902eec100da53ec973895b04f5faa5b81b3f5257de09caeace531bc',
+      providerLockSha256: '18b715851e8ea176e7b0f11c270f2f0cd2c835a30d497e7676add5156eccfccc',
     };
-    const providerPath = '/example/terraform-provider-google_v8.11.0_x5';
+    const providerPath = '/example/terraform-provider-google_v8.12.0_x5';
     const parser = new GoogleProviderLifecycleParser({ providerPath, planSha256: 'a'.repeat(64) }, binding);
     let admission: ExecutionCaptureAdmission | undefined;
     let fixtureFailure: unknown;
@@ -405,7 +405,7 @@ test('descriptor RPC times must fit independently issued original provider windo
       beforeRelease: async (original) => {
         try {
           admission = original;
-          const run = await fixture('811', original.identity);
+          const run = await fixture(original.identity);
           const baseMono = run.clock(),
             baseEpoch = Date.now();
           run.mutate((result) => {
@@ -479,7 +479,7 @@ test('descriptor RPC times must fit independently issued original provider windo
 });
 
 test('provider reader close is idempotent and retires idle access without starting a child', async () => {
-  const run = await fixture('1172');
+  const run = await fixture();
   const reader = await openInstalledProviderReader(run.context, run.admission, {
     executorFactory: run.factory,
     clock: run.clock,
@@ -495,7 +495,7 @@ test('provider reader close is idempotent and retires idle access without starti
 });
 
 test('provider closure waits for the same reader naturally and never adopts the apply parent closure', async () => {
-  const run = await fixture('1172');
+  const run = await fixture();
   const reader = await openInstalledProviderReader(run.context, run.admission, {
     executorFactory: run.factory,
     clock: run.clock,
@@ -525,7 +525,7 @@ test('provider closure waits for the same reader naturally and never adopts the 
 });
 
 test('completed provider evidence retires on close while its original child receipt remains unchanged', async () => {
-  const run = await fixture('1172');
+  const run = await fixture();
   const baseMono = run.clock(),
     baseEpoch = Date.now();
   const reader = await openInstalledProviderReader(run.context, run.admission, {
@@ -553,7 +553,7 @@ test('completed provider evidence retires on close while its original child rece
 });
 
 test('failed provider capture can close its independently closed child without erasing its failed result', async () => {
-  const run = await fixture('1172');
+  const run = await fixture();
   run.mutate((value) => {
     value.samplingWindowComplete = false;
   });
@@ -577,7 +577,7 @@ test('failed provider capture can close its independently closed child without e
 
 for (const changed of ['group', 'exit', 'identity', 'signals'])
   test(`provider closure refuses ${changed} child evidence and retains the original failed capture`, async () => {
-    const run = await fixture('1172');
+    const run = await fixture();
     run.mutateCapture((capture) => {
       if (changed === 'group') capture.originalGroupClosed = false;
       if (changed === 'exit') capture.actualExitCode = null;
@@ -603,7 +603,7 @@ for (const changed of ['group', 'exit', 'identity', 'signals'])
   });
 
 test('provider closure refuses a substituted receipt even when its bytes match', async () => {
-  const run = await fixture('1172');
+  const run = await fixture();
   const reader = await openInstalledProviderReader(run.context, run.admission, {
     executorFactory: run.factory,
     clock: run.clock,
@@ -622,7 +622,7 @@ test('provider closure refuses a substituted receipt even when its bytes match',
 });
 
 test('a terminal reader with no final capture cannot claim independent child closure', async () => {
-  const run = await fixture('1172');
+  const run = await fixture();
   const reader = await openInstalledProviderReader(run.context, run.admission, {
     executorFactory: (policy) => run.factory({ ...policy, finalCapture: async () => {} }),
     clock: run.clock,
@@ -638,7 +638,7 @@ test('a terminal reader with no final capture cannot claim independent child clo
 });
 
 test('current Google8.12 preserves the original stderr window schema and closure', async () => {
-  const run = await fixture('812');
+  const run = await fixture();
   const baseMono = run.clock();
   const baseEpoch = Date.now();
   const reader = await openInstalledProviderReader(run.context, run.admission, {

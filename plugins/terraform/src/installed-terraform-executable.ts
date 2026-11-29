@@ -35,10 +35,13 @@ async function privateOwnedDirectory(path: string) {
 }
 /** The installed resolver supplies its compiled profile; tool arguments cannot select a different binary digest. */
 export async function resolveInstalledTerraformExecutable(
-  profile: Pick<InstalledGcpVersionProfile, 'terraformVersion' | 'terraformSha256'>,
+  profile: {
+    readonly terraformVersion: InstalledGcpVersionProfile['terraformVersion'];
+    readonly terraformSha256: string;
+  },
   environment: Record<string, string | undefined> = process.env,
 ) {
-  if (!/^\d+\.\d+\.\d+$/.test(profile.terraformVersion) || !/^[a-f0-9]{64}$/.test(profile.terraformSha256))
+  if (profile.terraformVersion !== '1.17.2' || !/^[a-f0-9]{64}$/.test(profile.terraformSha256))
     throw new Error('Original Terraform executable profile required');
   const root = installedTerraformVersionsDirectory(environment);
   if (!isAbsolute(root) || resolve(root) !== root)

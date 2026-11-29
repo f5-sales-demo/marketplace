@@ -25,10 +25,6 @@ URL = f"https://releases.hashicorp.com/terraform/{VERSION}/terraform_{VERSION}_l
 MAXIMUM = 128 * 1024 * 1024
 DOWNLOAD_TIMEOUT = 60
 ARCHIVE_ENTRIES = {"terraform", "LICENSE.txt"}
-RETAINED_BINARY_VERSIONS = {
-    "1eaecd79a92a0114d70017b5d5e274c12e5b4561d971ff0b5e24073cddd287dc": "1.17.1",
-    "00a240950f88f51a03ad90975f1647737e40ddcd5df30a703fd840aa07dccced": "1.16.6",
-}
 
 
 def _fail(message: str) -> NoReturn:
@@ -86,8 +82,7 @@ def publication_scratch(
             os.fsync(stream.fileno())
         (stage / "retention.private.json").chmod(0o400)
         raise
-    else:
-        shutil.rmtree(stage)
+    shutil.rmtree(stage)
 
 
 def _install_exact(raw: bytes, directory: Path) -> dict[str, str | bool]:
@@ -239,7 +234,7 @@ def original_default_path(path: Path) -> Path:
         _fail("Existing Terraform differs; preserve its original path")
     resolved = path.resolve(strict=True)
     raw = read_owned_binary(resolved)
-    if sha(raw) != BINARY_SHA256 and sha(raw) not in RETAINED_BINARY_VERSIONS:
+    if sha(raw) != BINARY_SHA256:
         _fail("Existing Terraform differs; preserve its original path")
     after = path.lstat()
     keys = ("st_dev", "st_ino", "st_uid", "st_nlink", "st_mtime_ns", "st_ctime_ns")
@@ -273,22 +268,6 @@ def publish_copy(raw: bytes, target: Path) -> None:
         temporary.unlink()
         if sha(read_owned_binary(target)) != sha(raw):
             _fail("Published Terraform copy differs")
-
-
-def retain_executable(source: Path, cache: Path) -> str:
-    """Retain only a known vendor executable; never overwrite its original path."""
-    if not source.is_absolute() or source.resolve() != source:
-        _fail("Canonical retained Terraform executable required")
-    raw = read_owned_binary(source)
-    digest = sha(raw)
-    version = (
-        VERSION if digest == BINARY_SHA256 else RETAINED_BINARY_VERSIONS.get(digest)
-    )
-    if version is None:
-        _fail("Existing Terraform differs; preserve it and review a version upgrade")
-    owned_directory(cache, create=True)
-    publish_copy(raw, cache / version / "terraform")
-    return version
 
 
 def inspect_installation(
@@ -334,31 +313,22 @@ def install(
     else:
         owned_directory(directory, create=True)
     cache = versions_directory(directory) if cache is None else Path(cache)
-    retained = ""
-    if original.exists() or original.is_symlink():
-        # Validate before creating a cache or touching unrelated user files.
+    original_exists = original.exists() or original.is_symlink()
+    if original_exists:
+        # Verify the current default without copying or admitting superseded binaries.
         original_source = original_default_path(original)
-        raw_original = read_owned_binary(original_source)
-        digest = sha(raw_original)
-        retained = (
-            VERSION
-            if digest == BINARY_SHA256
-            else RETAINED_BINARY_VERSIONS.get(digest, "")
-        )
-        if not retained:
+        if sha(read_owned_binary(original_source)) != BINARY_SHA256:
             _fail(
-                "Existing Terraform differs; preserve it and review a version upgrade"
+                "Existing Terraform differs; preserve it and review the current installation"
             )
-        retain_executable(original_source, cache)
     owned_directory(cache, create=True)
     result = _install_exact(raw, cache / VERSION)
-    if not retained:
+    if not original_exists:
         publish_copy(read_owned_binary(cache / VERSION / "terraform"), original)
     return {
         **result,
         "executable": str(cache / VERSION / "terraform"),
-        "retainedDefaultVersion": retained,
-        "defaultChanged": not bool(retained),
+        "defaultChanged": not original_exists,
     }
 
 
@@ -369,7 +339,6 @@ def main() -> None:
     parser.add_argument("--bin-dir", type=Path, default=Path.home() / ".local/bin")
     parser.add_argument("--archive", type=Path)
     parser.add_argument("--versions-dir", type=Path)
-    parser.add_argument("--retain-executable", type=Path)
     parser.add_argument("--check", action="store_true")
     args = parser.parse_args()
     if platform.system() != "Linux" or platform.machine() not in ["x86_64", "amd64"]:
@@ -378,8 +347,6 @@ def main() -> None:
         result = inspect_installation(args.bin_dir, args.versions_dir)
     else:
         cache = args.versions_dir or versions_directory(args.bin_dir)
-        if args.retain_executable:
-            retain_executable(args.retain_executable, cache)
         raw = args.archive.read_bytes() if args.archive else download()
         result = install(raw, args.bin_dir, cache)
     sys.stdout.write(json.dumps(result, sort_keys=True) + "\n")

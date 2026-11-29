@@ -22,7 +22,7 @@ import {
   openInstalledGuestWorker2,
   openInstalledVmCapture2,
   scheduleInstalledBeforeGuestRound2,
-} from './chunk-9tb0h3y7.js';
+} from './chunk-6xseg1cz.js';
 import {
   acknowledgeOriginalApplyGroupClosure2,
   assertInstalledRuntime2,
@@ -145,7 +145,7 @@ import {
   TerraformApplyHookParser2,
   TerraformRunner,
   withFinalCheck,
-} from './chunk-03mq2h4r.js';
+} from './chunk-yh1rhe6j.js';
 
 var hash = (value) => createHash('sha256').update(value).digest('hex');
 var sha256 = /^[a-f0-9]{64}$/;
@@ -183,21 +183,9 @@ function creation(state, api, expectedName) {
   return uid;
 }
 async function collectOriginalGcpTerraformBootstrap(input) {
-  const evidence = await collectBootstrap(input, '15.15.7');
-  if (evidence.schemaVersion !== 1) throw new Error('Legacy bootstrap evidence schema required');
-  return evidence;
+  return collectBootstrap(input);
 }
-async function collectOriginalGcpTerraformBootstrapV2(input) {
-  const evidence = await collectBootstrap(input, '15.17.3');
-  if (evidence.schemaVersion !== 2) throw new Error('Version 2 bootstrap evidence schema required');
-  return evidence;
-}
-async function collectOriginalGcpTerraformBootstrapV3(input) {
-  const evidence = await collectBootstrap(input, '15.17.6');
-  if (evidence.schemaVersion !== 3) throw new Error('Version 3 bootstrap evidence schema required');
-  return evidence;
-}
-async function collectBootstrap(input, providerVersion) {
+async function collectBootstrap(input) {
   input = { ...input, environment: { ...input.environment } };
   const platform = Object.freeze({ ...input.platform });
   if (
@@ -226,11 +214,7 @@ async function collectBootstrap(input, providerVersion) {
     terraformVersion: input.terraformVersion,
     providerLockSha256: receipt.providerLockSha256,
   });
-  if (
-    profile.googleVersion !==
-      (['15.17.6', '15.17.8', '15.17.9', '15.17.12'].includes(providerVersion) ? '8.12.0' : '8.11.0') ||
-    profile.xcshVersion !== providerVersion
-  )
+  if (profile.googleVersion !== '8.12.0' || profile.xcshVersion !== '15.17.12')
     throw new Error('Original qualified Terraform bootstrap provider mapping required');
   await platform.assertBody(input.site);
   await platform.assertBody(input.token);
@@ -301,18 +285,11 @@ async function collectBootstrap(input, providerVersion) {
     gcpWireCorroborated: true,
     bootstrapOwnershipQualified: false,
   };
-  const value =
-    providerVersion === '15.17.12'
-      ? Object.freeze({ ...common, schemaVersion: 6, xcshProviderVersion: '15.17.12' })
-      : providerVersion === '15.17.9'
-        ? Object.freeze({ ...common, schemaVersion: 5, xcshProviderVersion: '15.17.9' })
-        : providerVersion === '15.15.7'
-          ? Object.freeze({ ...common, schemaVersion: 1, xcshProviderVersion: '15.15.7' })
-          : providerVersion === '15.17.8'
-            ? Object.freeze({ ...common, schemaVersion: 4, xcshProviderVersion: '15.17.8' })
-            : providerVersion === '15.17.6'
-              ? Object.freeze({ ...common, schemaVersion: 3, xcshProviderVersion: '15.17.6' })
-              : Object.freeze({ ...common, schemaVersion: 2, xcshProviderVersion: '15.17.3' });
+  const value = Object.freeze({
+    ...common,
+    schemaVersion: 6,
+    xcshProviderVersion: '15.17.12',
+  });
   issued.set(value, { bootstrap, platform });
   return value;
 }
@@ -877,8 +854,6 @@ export {
   collectOriginalGcpObserverVmEvidence2 as collectOriginalGcpObserverVmEvidence,
   collectOriginalGcpPreapplyBootstrap2 as collectOriginalGcpPreapplyBootstrap,
   collectOriginalGcpTerraformBootstrap,
-  collectOriginalGcpTerraformBootstrapV2,
-  collectOriginalGcpTerraformBootstrapV3,
   collectOriginalPreparedBootstrapPublisherSource2 as collectOriginalPreparedBootstrapPublisherSource,
   collectOriginalReaderGroupClosure2 as collectOriginalReaderGroupClosure,
   collectOriginalSignalFreeUnspawnedExecutions2 as collectOriginalSignalFreeUnspawnedExecutions,

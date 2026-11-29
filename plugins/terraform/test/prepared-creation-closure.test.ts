@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { GCP_XCSH15178_OBSERVER_ARTIFACTS } from '../../gcloud/src/ce/terraform-public-artifacts';
+import { GCP_OBSERVER_TERRAFORM_ARTIFACTS } from '../../gcloud/src/ce/terraform-public-artifacts';
 import {
   assertPreparedCreationScope,
   assertPreparedCreationScopeClosureInputs,
@@ -21,7 +21,7 @@ test('prepared creation closure keeps original files verifiable after actual run
     () => false,
     undefined,
     undefined,
-    GCP_XCSH15178_OBSERVER_ARTIFACTS.providerLock,
+    GCP_OBSERVER_TERRAFORM_ARTIFACTS.providerLock,
     true,
     7200000,
     async () => {
@@ -85,7 +85,7 @@ test('prepared closure revokes consumption before awaiting original input verifi
     () => false,
     undefined,
     undefined,
-    GCP_XCSH15178_OBSERVER_ARTIFACTS.providerLock,
+    GCP_OBSERVER_TERRAFORM_ARTIFACTS.providerLock,
     true,
   );
 });
@@ -116,7 +116,7 @@ for (const target of ['saved-plan', 'scope-file'] as const)
       () => false,
       undefined,
       undefined,
-      GCP_XCSH15178_OBSERVER_ARTIFACTS.providerLock,
+      GCP_OBSERVER_TERRAFORM_ARTIFACTS.providerLock,
       true,
     );
     if (target === 'saved-plan') {
@@ -142,7 +142,7 @@ test('a consumed original scope remains verifiable only for closure and cannot a
     () => false,
     undefined,
     undefined,
-    GCP_XCSH15178_OBSERVER_ARTIFACTS.providerLock,
+    GCP_OBSERVER_TERRAFORM_ARTIFACTS.providerLock,
     true,
   );
 });

@@ -3,10 +3,7 @@ import { join } from 'node:path';
 import { translateGcpTerraformObserverSiteCompute } from '../../../gcloud/src/ce/observer-plan';
 import { gcpTerraformObserverIdentity } from '../../../gcloud/src/ce/observer-scope';
 import { createGcpTerraformRequestReason } from '../../../gcloud/src/ce/request-reason';
-import {
-  GCP_XCSH15176_OBSERVER_ARTIFACTS,
-  GCP_XCSH15178_OBSERVER_ARTIFACTS,
-} from '../../../gcloud/src/ce/terraform-public-artifacts';
+import { GCP_OBSERVER_TERRAFORM_ARTIFACTS } from '../../../gcloud/src/ce/terraform-public-artifacts';
 import type { GcpCeIntent } from '../../../gcloud/src/ce/types';
 import type { CeDeploymentStore } from '../../../platform/src/ce/deployment-store';
 import { openInstalledGcpCloudSerialReader } from '../../src/gcp-cloud-serial-reader';
@@ -28,7 +25,6 @@ import { operationFixture, scope, traceFixture } from './gcp-insert.fixture';
 import { withApplyInventory } from './original-apply-inventory.fixture';
 
 type Json = Record<string, unknown>;
-const legacyVersions = { terraform: '1.17.2', google: '8.11.0', xcsh: '15.17.3' };
 export interface ObserverInsertFixtureInput {
   callback: OriginalApplyCallbackContext;
   baseline: OriginalApplyGcpInventory;
@@ -68,11 +64,7 @@ export async function withObserverInsert(
     ) => Promise<{ prefix: string; tail: string; stdoutPrefix?: string; stdoutTail?: string }>;
   } = {},
 ) {
-  const versions = options.current
-    ? { terraform: '1.17.2', google: '8.12.0', xcsh: '15.17.8' }
-    : latest
-      ? { terraform: '1.17.2', google: '8.12.0', xcsh: '15.17.6' }
-      : legacyVersions;
+  const versions = GCP_OBSERVER_TERRAFORM_ARTIFACTS.versions;
   let intent: GcpCeIntent | undefined;
   let reason = '',
     request: Json | undefined,
@@ -80,11 +72,7 @@ export async function withObserverInsert(
   let parser: GoogleHttpRpcTraceParser | undefined;
   const binding = {
     terraformVersion: '1.17.2',
-    providerLockSha256: options.current
-      ? '74834870028124a9006ab8d34d49517b71b7a7e3ea5a3c1004b3899dacca3b4b'
-      : latest
-        ? 'f77a17ac8bfb5a808da63d887e8427c8663a460600174842e9b534dabf4419a5'
-        : 'ddd3bbbad292cc08b82014de3060fcf800c02fb2113311c06f50720c1075d615',
+    providerLockSha256: '18b715851e8ea176e7b0f11c270f2f0cd2c835a30d497e7676add5156eccfccc',
   };
   await withApplyInventory(
     async ({ packet, before }) => {
@@ -317,9 +305,9 @@ export async function withObserverInsert(
     },
     prepareIntent,
     options.current
-      ? GCP_XCSH15178_OBSERVER_ARTIFACTS.providerLock
+      ? GCP_OBSERVER_TERRAFORM_ARTIFACTS.providerLock
       : latest
-        ? GCP_XCSH15176_OBSERVER_ARTIFACTS.providerLock
+        ? GCP_OBSERVER_TERRAFORM_ARTIFACTS.providerLock
         : undefined,
     false,
     undefined,

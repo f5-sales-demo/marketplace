@@ -21,7 +21,7 @@ import type { GcpCeIntent } from '../../src/ce/types';
 import { validateIntent } from '../../src/ce/validation';
 import { intent } from './fixtures';
 
-const versions = { terraform: '1.17.2', google: '8.11.0', xcsh: '15.15.7' };
+const versions = { terraform: '1.17.2', google: '8.12.0', xcsh: '15.17.12' };
 function key(byte: number) {
   return `ssh-ed25519 ${Buffer.concat([Buffer.from('0000000b7373682d6564323535313900000020', 'hex'), Buffer.alloc(32, byte)]).toString('base64')}`;
 }
@@ -165,21 +165,17 @@ test('observer sessions reject legacy or unknown configuration requests before p
   expect(touched).toBe(false);
 });
 
-test('observer graph supports the exact current tuple and preserves the historical graph', () => {
+test('observer graph admits only the current tuple and accounts for all21resources', () => {
   const i = current();
-  if (!i.observer) throw new Error('Observer fixture required');
-  const originalObserver = i.observer;
-  const old = translateGcpTerraformObserverSiteCompute(i, versions, originalObserver);
-  const newest = { ...versions, xcsh: '15.16.2' };
-  const latest = translateGcpTerraformObserverSiteCompute(i, newest, originalObserver);
-  expect(latest.inventory).toEqual(old.inventory);
-  expect(latest.inventory.all).toHaveLength(21);
-  expect(latest.configuration.resource).toEqual(old.configuration.resource);
-  expect(latest.executable).toBe(false);
+  const observer = i.observer;
+  if (!observer) throw new Error('Observer fixture required');
+  const graph = translateGcpTerraformObserverSiteCompute(i, versions, observer);
+  expect(graph.inventory.all).toHaveLength(21);
+  expect(graph.executable).toBe(false);
   for (const bad of [
-    { ...newest, terraform: '1.17.1' },
-    { ...newest, google: '8.10.0' },
-    { ...newest, xcsh: '15.16.3' },
+    { ...versions, terraform: '1.17.1' },
+    { ...versions, google: '8.11.0' },
+    { ...versions, xcsh: '15.17.9' },
   ])
-    expect(() => translateGcpTerraformObserverSiteCompute(i, bad, originalObserver)).toThrow('exact observer');
+    expect(() => translateGcpTerraformObserverSiteCompute(i, bad, observer)).toThrow('exact observer');
 });

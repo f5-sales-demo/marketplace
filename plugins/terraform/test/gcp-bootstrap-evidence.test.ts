@@ -3,18 +3,13 @@ import { createHash } from 'node:crypto';
 import { mkdtemp } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { GCP_TERRAFORM1171_ARTIFACTS } from '../../gcloud/src/ce/terraform-public-artifacts';
+import { GCP_PUBLIC_TERRAFORM_ARTIFACTS } from '../../gcloud/src/ce/terraform-public-artifacts';
 import { CeDeploymentStore } from '../../platform/src/ce/deployment-store';
 import { originalGcpBootstrapSource } from '../../platform/src/ce/gcp-bootstrap-evidence';
 import { createGcpLifecycleHttpPort } from '../../platform/src/ce/gcp-http';
 import { openGcpLifecycleHttpCapture } from '../../platform/src/ce/gcp-http-capture';
-import * as current151712 from '../src/gcp-bootstrap-evidence';
 import {
   collectOriginalGcpTerraformBootstrap,
-  collectOriginalGcpTerraformBootstrapV2,
-  collectOriginalGcpTerraformBootstrapV3,
-  collectOriginalGcpTerraformBootstrapV4,
-  collectOriginalGcpTerraformBootstrapV5,
   readOriginalGcpTerraformBootstrapJwt,
 } from '../src/gcp-bootstrap-evidence';
 import type { AppliedResourceProjection, PlanReceipt } from '../src/runner';
@@ -33,7 +28,7 @@ function resource(state: AppliedResourceProjection, address: string) {
 async function fixture(
   change: (values: { site: Json; token: Json; state: AppliedResourceProjection; plan: PlanReceipt }) => void = () => {},
 ) {
-  if (!GCP_TERRAFORM1171_ARTIFACTS) throw new Error('Qualified artifact profile required');
+  if (!GCP_PUBLIC_TERRAFORM_ARTIFACTS) throw new Error('Qualified artifact profile required');
   const owner = {
     provider: 'gcp' as const,
     engine: 'terraform' as const,
@@ -79,7 +74,7 @@ async function fixture(
     engine: 'terraform',
     backendIdentity: `local:${owner.deploymentId}`,
     configurationSha256: hash('configuration'),
-    providerLockSha256: hash(GCP_TERRAFORM1171_ARTIFACTS.providerLock),
+    providerLockSha256: hash(GCP_PUBLIC_TERRAFORM_ARTIFACTS.providerLock),
     planSha256: hash('saved-plan'),
     changes: [
       { address: siteAddress, type: 'xcsh_securemesh_site_v2', actions: ['create'] },
@@ -133,7 +128,7 @@ async function fixture(
     platform: originalGcpBootstrapSource,
     binding,
     receipt: plan,
-    terraformVersion: '1.17.1',
+    terraformVersion: '1.17.2',
     environment: {},
     site: siteBody,
     token: tokenBody,
@@ -317,7 +312,7 @@ it('rechecks JWT freshness after the final original state read', async () => {
   }
 });
 
-it('missing historical Platform source methods refuse before original state reads', async () => {
+it('missing current Platform source methods refuse before original state reads', async () => {
   const run = await fixture();
   await expect(
     collectOriginalGcpTerraformBootstrap({ ...run.input, platform: {} as typeof originalGcpBootstrapSource }),
@@ -325,108 +320,11 @@ it('missing historical Platform source methods refuse before original state read
   expect(run.calls).toHaveLength(0);
 });
 
-it('preserves legacy bootstrap evidence and versions the published 15.17.3 mapping', async () => {
-  const legacy = await fixture();
-  const old = await collectOriginalGcpTerraformBootstrap(legacy.input);
-  expect(old.schemaVersion).toBe(1);
-  expect(old.xcshProviderVersion).toBe('15.15.7');
-  const latest = await fixture(({ plan }) => {
-    plan.providerLockSha256 = 'ddd3bbbad292cc08b82014de3060fcf800c02fb2113311c06f50720c1075d615';
-  });
-  latest.input.terraformVersion = '1.17.2';
-  await expect(collectOriginalGcpTerraformBootstrap(latest.input)).rejects.toThrow('mapping');
-  const current = await collectOriginalGcpTerraformBootstrapV2(latest.input);
-  expect(current.schemaVersion).toBe(2);
-  expect(current.xcshProviderVersion).toBe('15.17.3');
-  expect(current.planSha256).toBe(latest.input.receipt.planSha256);
-  expect(current.bootstrapOwnershipQualified).toBe(false);
-  expect(await readOriginalGcpTerraformBootstrapJwt(current)).toBe(latest.jwt);
-  await expect(readOriginalGcpTerraformBootstrapJwt({ ...current })).rejects.toThrow('Original');
-  expect(old.schemaVersion).toBe(1);
-  expect(old.xcshProviderVersion).toBe('15.15.7');
-});
-
-it('latest bootstrap mapping still rejects replacement identities and changed state', async () => {
-  for (const target of ['site', 'token'] as const) {
-    const run = await fixture((values) => {
-      values.plan.providerLockSha256 = 'ddd3bbbad292cc08b82014de3060fcf800c02fb2113311c06f50720c1075d615';
-      values[target].system_metadata.uid = 'replacement-creation';
-    });
-    run.input.terraformVersion = '1.17.2';
-    await expect(collectOriginalGcpTerraformBootstrapV2(run.input)).rejects.toThrow('creation');
-  }
-});
-
-it('version 2 rejects legacy profiles and changing applied state without migrating evidence', async () => {
-  const legacy = await fixture();
-  await expect(collectOriginalGcpTerraformBootstrapV2(legacy.input)).rejects.toThrow('mapping');
-  const latest = await fixture(({ plan }) => {
-    plan.providerLockSha256 = 'ddd3bbbad292cc08b82014de3060fcf800c02fb2113311c06f50720c1075d615';
-  });
-  latest.input.terraformVersion = '1.17.2';
-  let reads = 0;
-  const reader = {
-    async readAppliedResourceFields() {
-      return { ...latest.state, serial: latest.state.serial + (reads++ ? 1 : 0) };
-    },
-  };
-  await expect(collectOriginalGcpTerraformBootstrapV2({ ...latest.input, reader })).rejects.toThrow('state changed');
-});
-
-for (const profile of [
-  {
-    version: '15.17.6',
-    schemaVersion: 3,
-    lock: 'f77a17ac8bfb5a808da63d887e8427c8663a460600174842e9b534dabf4419a5',
-    collect: collectOriginalGcpTerraformBootstrapV3,
-  },
-  {
-    version: '15.17.8',
-    schemaVersion: 4,
-    lock: '74834870028124a9006ab8d34d49517b71b7a7e3ea5a3c1004b3899dacca3b4b',
-    collect: collectOriginalGcpTerraformBootstrapV4,
-  },
-] as const) {
-  it(`current XC${profile.version} bootstrap uses schema${profile.schemaVersion} without migrating historical evidence`, async () => {
-    const run = await fixture();
-    run.input.terraformVersion = '1.17.2';
-    run.input.receipt.providerLockSha256 = profile.lock;
-    const value = await profile.collect(run.input);
-    expect(value.schemaVersion).toBe(profile.schemaVersion);
-    expect(value.xcshProviderVersion).toBe(profile.version);
-    expect(value.bootstrapOwnershipQualified).toBe(false);
-    expect(await readOriginalGcpTerraformBootstrapJwt(value)).toBe(run.jwt);
-    await expect(readOriginalGcpTerraformBootstrapJwt({ ...value })).rejects.toThrow('Original');
-    await expect(collectOriginalGcpTerraformBootstrapV2(run.input)).rejects.toThrow('mapping');
-  });
-}
-
-it('latest stable15.17.9 bootstrap retains its receipt version and rejects historical collectors', async () => {
-  const collect = collectOriginalGcpTerraformBootstrapV5;
-  expect(collect).toBeDefined();
+it('current bootstrap evidence has one exact provider/schema contract and retains source-only admission', async () => {
   const run = await fixture();
-  run.input.terraformVersion = '1.17.2';
-  run.input.receipt.providerLockSha256 = '40fdb8634396951a615fe16eaeb575ce9ed0a6756bb15c4611c1c2e5fb5b8fee';
-  const value = await collect(run.input);
-  expect(value.schemaVersion).toBe(5);
-  expect(value.xcshProviderVersion).toBe('15.17.9');
-  expect(value.bootstrapOwnershipQualified).toBe(false);
-  expect(await readOriginalGcpTerraformBootstrapJwt(value)).toBe(run.jwt);
-  await expect(collectOriginalGcpTerraformBootstrapV4(run.input)).rejects.toThrow('mapping');
-  await expect(readOriginalGcpTerraformBootstrapJwt({ ...value })).rejects.toThrow('Original');
-});
-
-it('current15.17.12 issues schema6 evidence without granting bootstrap or migrating older collectors', async () => {
-  const collect = current151712.collectOriginalGcpTerraformBootstrapV6;
-  expect(collect).toBeDefined();
-  const run = await fixture();
-  run.input.terraformVersion = '1.17.2';
-  run.input.receipt.providerLockSha256 = '18b715851e8ea176e7b0f11c270f2f0cd2c835a30d497e7676add5156eccfccc';
-  const value = await collect(run.input);
+  const value = await collectOriginalGcpTerraformBootstrap(run.input);
   expect(value.schemaVersion).toBe(6);
   expect(value.xcshProviderVersion).toBe('15.17.12');
   expect(value.bootstrapOwnershipQualified).toBe(false);
-  expect(await readOriginalGcpTerraformBootstrapJwt(value)).toBe(run.jwt);
-  await expect(collectOriginalGcpTerraformBootstrapV5(run.input)).rejects.toThrow('mapping');
   await expect(readOriginalGcpTerraformBootstrapJwt({ ...value })).rejects.toThrow('Original');
 });

@@ -12,7 +12,7 @@ const scope = {
 };
 const rpcId = '11111111-2222-3333-4444-555555555555';
 const provider = 'registry.terraform.io/hashicorp/google';
-const module = 'provider.terraform-provider-google_v8.7.0_x5';
+const module = 'provider.terraform-provider-google_v8.12.0_x5';
 const row = (message: string, fields = {}) =>
   `${JSON.stringify({
     '@level': 'debug',
@@ -264,19 +264,18 @@ test('unpaired dump markers are incomplete framing, not ignorable provider diagn
   }
 });
 
-test('latest forwarded HTTP module is selected by authenticated runtime profile and refuses mixed streams', () => {
+test('current forwarded module refuses superseded streams and changed bindings', () => {
   const binding = {
-    terraformVersion: '1.17.1',
-    providerLockSha256: '2ff7b8d6b6c29f989ffbbb0ac39131b1ac33da0b6dcef9e4310204e605a5a034',
+    terraformVersion: '1.17.2',
+    providerLockSha256: '18b715851e8ea176e7b0f11c270f2f0cd2c835a30d497e7676add5156eccfccc',
   };
-  const latest = complete.replaceAll('8.7.0', '8.10.0');
   const parser = new GoogleHttpRpcTraceParser(scope, binding);
-  expect(parser.push(Buffer.from(latest))).toHaveLength(1);
+  expect(parser.push(Buffer.from(complete))).toHaveLength(1);
   expect(parser.finish().complete).toBe(true);
-  expect(() => new GoogleHttpRpcTraceParser(scope, binding).push(Buffer.from(complete))).toThrow();
-  const legacy = new GoogleHttpRpcTraceParser(scope);
-  expect(() => legacy.push(Buffer.from(latest))).toThrow();
-  expect(() => new GoogleHttpRpcTraceParser(scope, { ...binding, terraformVersion: '1.18.0' })).toThrow();
+  const foreign = complete.replaceAll('8.12.0', '8.7.0');
+  expect(() => new GoogleHttpRpcTraceParser(scope, binding).push(Buffer.from(foreign))).toThrow();
+  expect(() => new GoogleHttpRpcTraceParser(scope).push(Buffer.from(foreign))).toThrow();
+  expect(() => new GoogleHttpRpcTraceParser(scope, { ...binding, terraformVersion: '1.17.1' })).toThrow();
 });
 
 test('original HTTP bodies are single-use capabilities of the emitting parser, not copied candidates', () => {
@@ -358,16 +357,11 @@ test('same-zone HA insert traces select the original reviewed node name without 
       'GET /compute/v1/projects/example-project/zones?alt=json&prettyPrint=false',
       'POST /compute/v1/projects/example-project/zones/us-central1-a/instances?alt=json',
     );
-    return (
-      rpc('Received request', fields) +
-      req +
-      response('{"id":"123"}') +
-      rpc('Served request', fields)
-    ).replaceAll('8.7.0', '8.10.0');
+    return rpc('Received request', fields) + req + response('{"id":"123"}') + rpc('Served request', fields);
   };
   const binding = {
-    terraformVersion: '1.17.1',
-    providerLockSha256: '2ff7b8d6b6c29f989ffbbb0ac39131b1ac33da0b6dcef9e4310204e605a5a034',
+    terraformVersion: '1.17.2',
+    providerLockSha256: '18b715851e8ea176e7b0f11c270f2f0cd2c835a30d497e7676add5156eccfccc',
   };
   const parser = new GoogleHttpRpcTraceParser(input, binding);
   input.instanceName = 'example-node-a';

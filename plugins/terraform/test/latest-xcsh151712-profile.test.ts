@@ -30,14 +30,11 @@ describe('current signed XC 15.17.12 artifact profile', () => {
     expect(isOriginalCreationScopeProfile({ ...profile })).toBe(false);
     expect(() => resolveInstalledXcshCreationExecutableProfile('0'.repeat(64), xcsh)).toThrow();
   });
-  test('retains historical ownership profiles without silently replacing stored locks', () => {
-    const historical = resolveInstalledGcpVersionProfile({
-      terraformVersion: '1.17.2',
-      providerLockSha256: '40fdb8634396951a615fe16eaeb575ce9ed0a6756bb15c4611c1c2e5fb5b8fee',
-    });
-    expect(historical.xcshVersion).toBe('15.17.9');
-    expect(() =>
-      resolveInstalledGcpVersionProfile({ terraformVersion: '1.17.2', providerLockSha256: '0'.repeat(64) }),
-    ).toThrow();
+  test('rejects superseded and unknown locks', () => {
+    for (const providerLockSha256 of [
+      '40fdb8634396951a615fe16eaeb575ce9ed0a6756bb15c4611c1c2e5fb5b8fee',
+      '0'.repeat(64),
+    ])
+      expect(() => resolveInstalledGcpVersionProfile({ terraformVersion: '1.17.2', providerLockSha256 })).toThrow();
   });
 });

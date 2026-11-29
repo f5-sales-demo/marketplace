@@ -2,7 +2,11 @@ import { createHash } from 'node:crypto';
 import { basename, isAbsolute, resolve } from 'node:path';
 import { decodeEvidenceObject } from './evidence-json';
 import { isEvidenceRfc3339 } from './evidence-rfc3339';
-import { type InstalledGcpVersionBinding, resolveInstalledGcpVersionProfile } from './installed-version-profile';
+import {
+  CURRENT_INSTALLED_GCP_VERSION_PROFILE,
+  type InstalledGcpVersionBinding,
+  resolveInstalledGcpVersionProfile,
+} from './installed-version-profile';
 import {
   type OriginalExecutionOutput,
   type OriginalOutputChunk,
@@ -110,7 +114,8 @@ export class GoogleProviderLifecycleParser {
   readonly #lifetimes = new Map<number, Provider>();
   #rpcs = 0;
   constructor(input: GoogleProviderLifecycleScope, binding?: InstalledGcpVersionBinding) {
-    const googleVersion = binding ? resolveInstalledGcpVersionProfile(binding).googleVersion : '8.7.0';
+    const googleVersion = (binding ? resolveInstalledGcpVersionProfile(binding) : CURRENT_INSTALLED_GCP_VERSION_PROFILE)
+      .googleVersion;
     if (
       !isAbsolute(input.providerPath) ||
       resolve(input.providerPath) !== input.providerPath ||

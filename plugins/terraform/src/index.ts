@@ -3,9 +3,7 @@
 export { collectOriginalBootstrapPublisherSource } from './bootstrap-grant-publication';
 export {
   collectOriginalGcpTerraformBootstrap,
-  collectOriginalGcpTerraformBootstrapV2,
-  collectOriginalGcpTerraformBootstrapV3,
-  type OriginalGcpTerraformBootstrapEvidenceV3,
+  type OriginalGcpTerraformBootstrapEvidence,
   readOriginalGcpTerraformBootstrapJwt,
 } from './gcp-bootstrap-evidence';
 export { joinOriginalGcpBootstrapVm } from './gcp-bootstrap-vm-binding';

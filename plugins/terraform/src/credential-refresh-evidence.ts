@@ -1,3 +1,4 @@
+import { CURRENT_INSTALLED_GCP_VERSION_PROFILE } from './installed-version-profile';
 /** Consistency checks for independently reviewed Google ADC refresh captures. No execution grant. */
 export interface GoogleProviderIdentity {
   pid: number;
@@ -52,7 +53,9 @@ export function verifyGoogleRefreshEvidence(input: unknown, expected: GoogleRefr
     evidence.schemaVersion !== 1 ||
     evidence.kind !== 'google-adc-refresh' ||
     evidence.engine !== 'terraform' ||
-    evidence.providerVersion !== '8.7.0'
+    evidence.providerVersion !== CURRENT_INSTALLED_GCP_VERSION_PROFILE.googleVersion ||
+    expected.terraformSha256 !== CURRENT_INSTALLED_GCP_VERSION_PROFILE.terraformSha256 ||
+    expected.providerSha256 !== CURRENT_INSTALLED_GCP_VERSION_PROFILE.googleProviderSha256
   )
     throw new Error('Qualified Google Terraform refresh schema required');
   if (!expected.executionId || evidence.executionId !== expected.executionId)

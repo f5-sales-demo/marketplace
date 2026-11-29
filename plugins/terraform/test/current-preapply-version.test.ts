@@ -13,10 +13,12 @@ test('current151712 preapply has schema8 and preserves exact source profile iden
   });
   expect(() => preapply.originalPreapplyBootstrapVersion({ ...current })).toThrow();
 });
-test('historical15179 preapply retains schema7 without current-version fallback', () => {
-  const old = resolveInstalledGcpVersionProfile({
-    terraformVersion: '1.17.2',
-    providerLockSha256: '40fdb8634396951a615fe16eaeb575ce9ed0a6756bb15c4611c1c2e5fb5b8fee',
-  });
-  expect(preapply.originalPreapplyBootstrapVersion(old)).toEqual({ schemaVersion: 7, xcshProviderVersion: '15.17.9' });
+
+test('superseded preapply artifacts cannot select a receipt contract', () => {
+  expect(() =>
+    resolveInstalledGcpVersionProfile({
+      terraformVersion: '1.17.2',
+      providerLockSha256: '40fdb8634396951a615fe16eaeb575ce9ed0a6756bb15c4611c1c2e5fb5b8fee',
+    }),
+  ).toThrow();
 });

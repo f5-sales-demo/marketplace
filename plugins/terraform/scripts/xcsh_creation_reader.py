@@ -41,43 +41,17 @@ PARENT_FIELDS = {"dev", "ino", "uid", "mode"}
 PINS = {
     "bootstrap": "aac3ade3f7d90fbf63e3ea0c46120a0cfbd159e1e503dde04721979507a1548b",
     "terraform": "dbfef0be43ba2117481be510d3b83a2d8cdfa6ae7ec69c5aeb04b3947956ff7e",
-    "xcsh": "542d99d1905fe03fadce8a889390751b3ad1531f367ef678cf03d97204ef7cc1",
-}
-XCSH15173_PINS = {
-    **PINS,
-    "xcsh": "89a8011443732db8b64bb7fd44df21da15e4cf6183384e21e531d4533653edb0",
-}
-XCSH15176_PINS = {
-    **PINS,
-    "xcsh": "3c38dd6ceba946a199970effa34ce0bfcfd4348524b11ec51df3dd9124c5d65f",
-}
-
-XCSH15178_PINS = {
-    **PINS,
-    "xcsh": "a480b2e2c07fb0bd890b94563fc0357538066c8d0a38dcb2349c3cd2555c4fc1",
-}
-
-
-XCSH15179_PINS = {
-    **PINS,
-    "xcsh": "b4ac1a7018662b26143f592b4404560f86c99299b099c9289e92a3443223dfcc",
+    "xcsh": "6b824230418d6acfda3b44c7e8def6dee3cfc03f25ca3f0766b6d5cf528c661d",
 }
 
 
 def select_xcsh_pins(executables: dict[str, dict[str, str]]) -> dict[str, str]:
-    """Keep original exact pairs; unknown or mixed executable inputs refuse."""
-    for profile in (
-        PINS,
-        XCSH15173_PINS,
-        XCSH15176_PINS,
-        XCSH15178_PINS,
-        XCSH15179_PINS,
+    """Admit only the current exact executable identities."""
+    if all(
+        executables.get(role, {}).get("sha256") == digest
+        for role, digest in PINS.items()
     ):
-        if all(
-            executables.get(role, {}).get("sha256") == digest
-            for role, digest in profile.items()
-        ):
-            return profile
+        return PINS
     return reject()
 
 

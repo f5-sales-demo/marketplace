@@ -7,19 +7,14 @@ import {
 } from './observer-scope';
 import { assertGcpTerraformRequestReason, type GcpTerraformRequestReason } from './request-reason';
 import { assertGcpSiteAccessProfile } from './site-access';
-import {
-  GCP_XCSH15176_OBSERVER_ARTIFACTS,
-  GCP_XCSH15178_OBSERVER_ARTIFACTS,
-  GCP_XCSH15179_OBSERVER_ARTIFACTS,
-  GCP_XCSH151712_OBSERVER_ARTIFACTS,
-} from './terraform-public-artifacts';
+import { GCP_OBSERVER_TERRAFORM_ARTIFACTS } from './terraform-public-artifacts';
 import { validateIntent } from './validation';
 
 export { GCP_TERRAFORM_OBSERVER_IMAGE, type GcpTerraformObserverScope } from './observer-scope';
 
 import type { GcpCeIntent } from './types';
 
-/** Separate version preserves historical 18-resource plans and their stored teardown receipts. */
+/** Current observer-backed deployment graph and exact ownership inventory. */
 export function translateGcpTerraformObserverSiteCompute(
   intent: GcpCeIntent,
   versions: { google: string; xcsh: string; terraform: string },
@@ -32,15 +27,8 @@ export function translateGcpTerraformObserverSiteCompute(
   if (intent.schemaVersion === 2 && fingerprint(observer) !== fingerprint(intent.observer))
     throw new Error('Original observer scope differs from its versioned intent');
   // Configuration/schema mapping only. Public selection and live capture admission remain separate gates.
-  const tuples = [
-    ...['15.15.7', '15.16.2', '15.17.3'].map((xcsh) => ({ terraform: '1.17.2', google: '8.11.0', xcsh })),
-    GCP_XCSH15176_OBSERVER_ARTIFACTS.versions,
-    GCP_XCSH15178_OBSERVER_ARTIFACTS.versions,
-    GCP_XCSH15179_OBSERVER_ARTIFACTS.versions,
-    GCP_XCSH151712_OBSERVER_ARTIFACTS.versions,
-  ];
-  if (!tuples.some((tuple) => fingerprint(versions) === fingerprint(tuple)))
-    throw new Error('Qualified exact observer Terraform/provider tuple required');
+  if (fingerprint(versions) !== fingerprint(GCP_OBSERVER_TERRAFORM_ARTIFACTS.versions))
+    throw new Error('Current exact observer Terraform/provider tuple required');
   const ceIntent = structuredClone(intent);
   ceIntent.schemaVersion = 1;
   delete ceIntent.observer;

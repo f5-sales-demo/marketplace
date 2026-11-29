@@ -14,8 +14,6 @@ import { validateIntent } from '../../src/ce/validation';
 import type { PluginInterface } from '../../src/gcloud/types';
 import { createGcpCeTools } from '../../src/tools/gcp-ce';
 import { intent } from './fixtures';
-import currentSchema from './site-access-schema-15.15.7.json';
-import latestSchema from './site-access-schema-15.16.2.json';
 import { terraformHaProfileFixture } from './terraform-ha-profile.test';
 
 function publicKey(byte = 7) {
@@ -40,7 +38,7 @@ function fixture(key = publicKey()): GcpCeIntent {
     initialAccess: { schemaVersion: 1 as const, profile: 'site-ssh-sli' as const, publicKey: key },
   });
 }
-const versions = { terraform: '1.16.6', google: '8.7.0', xcsh: '15.13.0' };
+const versions = { terraform: '1.17.2', google: '8.12.0', xcsh: '15.17.12' };
 
 it('accepts a versioned Site key intent without changing its owning engine', () => {
   const i = fixture();
@@ -74,7 +72,7 @@ it('puts the admin public key on the Site and enables SSH only on SLI', () => {
   }
   expect(translated.executable).toBe(false);
 });
-it('preserves the historical all-services-blocked configuration when access is omitted', () => {
+it('blocks all services when no access is requested', () => {
   const i = fixture();
   delete i.initialAccess;
   const site = Object.values(
@@ -129,17 +127,17 @@ it('rejects non-ASCII bytes in the embedded SSH algorithm identifier', () => {
   bytes[4] |= 128;
   expect(() => validateIntent(fixture(`ssh-ed25519 ${bytes.toString('base64')}`))).toThrow('Site SSH');
 });
-it('preserves the legacy lifecycle fingerprint and includes opt-in access without weakening cleanup', () => {
+it('binds optional access to lifecycle identity without weakening cleanup', () => {
   const f = terraformHaProfileFixture();
-  const legacy = gcpDeploymentLifecycleFingerprint(f.i, f.boundary);
-  expect(legacy).toBe(
+  const baseline = gcpDeploymentLifecycleFingerprint(f.i, f.boundary);
+  expect(baseline).toBe(
     fingerprint({
       profile: f.profile,
       operationalQualificationFingerprint: f.boundary.operationalHealthContract?.qualificationFingerprint,
     }),
   );
   f.i.initialAccess = fixture().initialAccess;
-  expect(gcpDeploymentLifecycleFingerprint(f.i, f.boundary)).not.toBe(legacy);
+  expect(gcpDeploymentLifecycleFingerprint(f.i, f.boundary)).not.toBe(baseline);
   f.boundary.operationalHealthContract = undefined;
   expect(() => assertGcpTerraformHaProfile(f.i, f.boundary)).not.toThrow();
   expect(() => assertGcpTerraformHaProfile(f.i, f.boundary, true)).toThrow('operational release');
@@ -201,32 +199,13 @@ it('public tools report the concrete unsupported Site access mapping before exte
   expect(calls).toBe(0);
 });
 
-it('maps the published current provider Site SSH fields without changing bootstrap metadata', () => {
+it('current access fingerprint rejects superseded or malformed mappings', () => {
   const i = fixture();
-  const legacy = translateGcpPublicTerraformSiteCompute(i, versions);
-  const current = translateGcpPublicTerraformSiteCompute(i, { terraform: '1.17.1', google: '8.11.0', xcsh: '15.15.7' });
-  expect(currentSchema.provider).toBe('f5-sales-demo/xcsh');
-  expect(currentSchema.version).toBe('15.15.7');
-  expect(currentSchema.admin).toEqual({ nesting_mode: 'single', ssh_key: { type: 'string', optional: true } });
-  expect(currentSchema.services.nesting_mode).toBe('single');
-  expect(currentSchema.services.item_nesting_mode).toBe('list');
-  expect(currentSchema.services.attributes.network_type).toEqual({ type: 'string', optional: true });
-  for (const field of ['ssh', 'dns', 'web_user_interface'] as const)
-    expect(currentSchema.services.attributes[field]).toEqual({ type: ['object', {}], optional: true });
-  const originalSite = Object.values(legacy.configuration.resource.xcsh_securemesh_site_v2)[0];
-  const currentSite = Object.values(current.configuration.resource.xcsh_securemesh_site_v2)[0];
-  expect(currentSite).toEqual(originalSite);
-  expect(current.configuration.resource.google_compute_instance).toEqual(
-    legacy.configuration.resource.google_compute_instance,
-  );
-  expect(current.executable).toBe(false);
-});
-it('preserves legacy access fingerprints and binds an explicit current provider mapping separately', () => {
-  const i = fixture();
-  const old = gcpSiteAccessFingerprint(i);
-  expect(gcpSiteAccessFingerprint(i, '15.13.0')).toBe(old);
-  expect(gcpSiteAccessFingerprint(i, '15.15.7')).not.toBe(old);
-  for (const version of ['15.15.6', '15.15.8', 'latest', '15.15.7\n'])
+  expect(gcpSiteAccessFingerprint(i, '15.17.12')).toBe(gcpSiteAccessFingerprint(i));
+  const mapping = resolveGcpSiteAccessMapping('15.17.12');
+  expect(Object.isFrozen(mapping)).toBe(true);
+  expect(mapping.sourceSchemaSha256).toBe('0ec08dc6886cf059a75db7462d33286ed24963536f09a96cde7d224ca28f2c30');
+  for (const version of ['15.13.0', '15.15.7', '15.16.2', '15.17.9', 'latest', '15.17.12\n'])
     expect(() => gcpSiteAccessFingerprint(i, version)).toThrow('Site SSH');
 });
 
@@ -234,24 +213,4 @@ it('rejects line terminators after a Site SSH key instead of accepting a prefix'
   for (const suffix of ['\n', '\r', '\r\n']) {
     expect(() => validateIntent(fixture(publicKey() + suffix))).toThrow();
   }
-});
-
-it('maps the authenticated XC15.16.2 Site access schema without changing guest bootstrap', () => {
-  const i = fixture();
-  const mapping = resolveGcpSiteAccessMapping('15.16.2');
-  expect(mapping).toMatchObject({ version: latestSchema.version, sourceSchemaSha256: latestSchema.sourceSchemaSha256 });
-  expect(Object.isFrozen(mapping)).toBe(true);
-  expect(latestSchema.admin).toEqual(currentSchema.admin);
-  expect(latestSchema.services).toEqual(currentSchema.services);
-  const previous = translateGcpPublicTerraformSiteCompute(i, {
-    terraform: '1.17.2',
-    google: '8.11.0',
-    xcsh: '15.15.7',
-  });
-  const latest = translateGcpPublicTerraformSiteCompute(i, { terraform: '1.17.2', google: '8.11.0', xcsh: '15.16.2' });
-  expect(latest.configuration.resource).toEqual(previous.configuration.resource);
-  expect(latest.executable).toBe(false);
-  expect(gcpSiteAccessFingerprint(i, '15.16.2')).not.toBe(gcpSiteAccessFingerprint(i, '15.15.7'));
-  for (const version of ['15.16.1', '15.16.3', '15.16.2\n'])
-    expect(() => gcpSiteAccessFingerprint(i, version)).toThrow('Site SSH');
 });

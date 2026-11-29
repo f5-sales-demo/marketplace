@@ -130,7 +130,8 @@ it('isolated current Terraform bundle ships the current bootstrap evidence API a
   roots.push(root);
   const runtime = await copyRuntime('terraform', root);
   const module = await import(runtime);
-  expect(typeof module.collectOriginalGcpTerraformBootstrapV3).toBe('function');
+  expect(typeof module.collectOriginalGcpTerraformBootstrap).toBe('function');
+  expect(module.collectOriginalGcpTerraformBootstrapV3).toBeUndefined();
   expect(typeof module.readOriginalXcshCreationBodyProviderProfile).toBe('function');
   await expect(module.readOriginalXcshCreationBodyProviderProfile({})).rejects.toThrow('Original');
 });

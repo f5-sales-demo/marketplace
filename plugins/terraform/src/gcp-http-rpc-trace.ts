@@ -1,7 +1,11 @@
 import { createHash, type Hash } from 'node:crypto';
 import { decodeEvidenceObject } from './evidence-json';
 import { isEvidenceRfc3339 } from './evidence-rfc3339';
-import { type InstalledGcpVersionBinding, resolveInstalledGcpVersionProfile } from './installed-version-profile';
+import {
+  CURRENT_INSTALLED_GCP_VERSION_PROFILE,
+  type InstalledGcpVersionBinding,
+  resolveInstalledGcpVersionProfile,
+} from './installed-version-profile';
 import {
   type OriginalExecutionOutput,
   type OriginalExecutionPrefix,
@@ -202,7 +206,8 @@ export class GoogleHttpRpcTraceParser {
   readonly #sourceHash = createHash('sha256');
 
   constructor(scope: GoogleHttpRpcTraceScope, binding?: InstalledGcpVersionBinding) {
-    const googleVersion = binding ? resolveInstalledGcpVersionProfile(binding).googleVersion : '8.7.0';
+    const googleVersion = (binding ? resolveInstalledGcpVersionProfile(binding) : CURRENT_INSTALLED_GCP_VERSION_PROFILE)
+      .googleVersion;
     this.#googleVersion = googleVersion;
     this.#providerModule = `provider.terraform-provider-google_v${googleVersion}_x5`;
     const url = new URL(scope.url);

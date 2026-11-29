@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
 import { translateGcpTerraformObserverSiteCompute } from '../../gcloud/src/ce/observer-plan';
 import { createGcpTerraformRequestReason } from '../../gcloud/src/ce/request-reason';
-import { GCP_XCSH15178_OBSERVER_ARTIFACTS } from '../../gcloud/src/ce/terraform-public-artifacts';
+import { GCP_OBSERVER_TERRAFORM_ARTIFACTS } from '../../gcloud/src/ce/terraform-public-artifacts';
 import { openInstalledApplyTraceStage } from '../src/installed-apply-trace-stage';
 import { assertOriginalTerraformPlanProjection } from '../src/runner';
 import { fixture } from './original-gcp-inventory-fixture';
@@ -33,13 +33,13 @@ test('creation trace preflight closes after its actual owning runner plan lease 
       JSON.stringify(
         translateGcpTerraformObserverSiteCompute(
           intent,
-          GCP_XCSH15178_OBSERVER_ARTIFACTS.versions,
+          GCP_OBSERVER_TERRAFORM_ARTIFACTS.versions,
           intent.observer as NonNullable<typeof intent.observer>,
           createGcpTerraformRequestReason(intent),
         ).configuration,
       ),
     undefined,
-    GCP_XCSH15178_OBSERVER_ARTIFACTS.providerLock,
+    GCP_OBSERVER_TERRAFORM_ARTIFACTS.providerLock,
     true,
     7200000,
     async () => {
@@ -181,13 +181,13 @@ test('failed native startup retains original output closure before UI coverage r
       JSON.stringify(
         translateGcpTerraformObserverSiteCompute(
           intent,
-          GCP_XCSH15178_OBSERVER_ARTIFACTS.versions,
+          GCP_OBSERVER_TERRAFORM_ARTIFACTS.versions,
           intent.observer as NonNullable<typeof intent.observer>,
           createGcpTerraformRequestReason(intent),
         ).configuration,
       ),
     undefined,
-    GCP_XCSH15178_OBSERVER_ARTIFACTS.providerLock,
+    GCP_OBSERVER_TERRAFORM_ARTIFACTS.providerLock,
     true,
   );
 }, 60000);

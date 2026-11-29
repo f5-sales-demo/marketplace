@@ -1,7 +1,7 @@
 /** Original plan/context/output/callback issuers; simulated provider/UI bytes, no cloud apply. */
 import { expect, test } from 'bun:test';
 import { createGcpTerraformRequestReason } from '../../gcloud/src/ce/request-reason';
-import { GCP_XCSH15176_TERRAFORM_ARTIFACTS } from '../../gcloud/src/ce/terraform-public-artifacts';
+import { GCP_PUBLIC_TERRAFORM_ARTIFACTS } from '../../gcloud/src/ce/terraform-public-artifacts';
 import {
   publicTerraformCloudScope,
   publicTerraformPlatformScope,
@@ -336,7 +336,7 @@ async function campaign(
       });
     },
     undefined,
-    GCP_XCSH15176_TERRAFORM_ARTIFACTS.providerLock,
+    GCP_PUBLIC_TERRAFORM_ARTIFACTS.providerLock,
     false,
     unresolvedDelivery ? () => finalNow ?? linuxMonotonicMs() : undefined,
   );

@@ -1,7 +1,11 @@
 import { createHash } from 'node:crypto';
 import { decodeEvidenceObject } from './evidence-json';
 import { isEvidenceRfc3339 } from './evidence-rfc3339';
-import { type InstalledGcpVersionBinding, resolveInstalledGcpVersionProfile } from './installed-version-profile';
+import {
+  CURRENT_INSTALLED_GCP_VERSION_PROFILE,
+  type InstalledGcpVersionBinding,
+  resolveInstalledGcpVersionProfile,
+} from './installed-version-profile';
 import {
   type OriginalExecutionOutput,
   type OriginalOutputChunk,
@@ -164,10 +168,10 @@ export class TerraformApplyHookParser {
   #eventEpochMs = 0;
 
   constructor(plan: PlanReceipt, binding?: InstalledGcpVersionBinding, configuration?: string) {
-    const profile = binding ? resolveInstalledGcpVersionProfile(binding) : undefined;
-    if (profile && profile.providerLockSha256 !== plan.providerLockSha256)
+    const profile = binding ? resolveInstalledGcpVersionProfile(binding) : CURRENT_INSTALLED_GCP_VERSION_PROFILE;
+    if (profile.providerLockSha256 !== plan.providerLockSha256)
       throw new Error('Reviewed Terraform plan differs from authenticated provider lock');
-    this.#terraformVersion = profile?.terraformVersion ?? '1.16.6';
+    this.#terraformVersion = profile.terraformVersion;
     this.#provisioners = configuration === undefined ? undefined : reviewedProvisioners(plan, configuration);
     if (plan.schemaVersion !== 1 || plan.engine !== 'terraform' || !/^[a-f0-9]{64}$/.test(plan.planSha256))
       throw new Error('Reviewed Terraform plan binding required');

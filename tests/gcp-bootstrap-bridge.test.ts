@@ -1,19 +1,25 @@
-import { expect, it } from 'bun:test';
+import { afterEach, expect, it } from 'bun:test';
 import { createHash } from 'node:crypto';
-import { mkdtemp } from 'node:fs/promises';
+import { copyFile, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { GCP_TERRAFORM1171_ARTIFACTS } from '../plugins/gcloud/src/ce/terraform-public-artifacts';
+import { GCP_PUBLIC_TERRAFORM_ARTIFACTS } from '../plugins/gcloud/src/ce/terraform-public-artifacts';
 import { CeDeploymentStore } from '../plugins/platform/src/ce/deployment-store';
 import type { CePlatformService } from '../plugins/platform/src/ce/service';
+import captureSources from '../plugins/terraform/src/gcp-capture-source-pins.json';
 
+const roots: string[] = [];
+afterEach(async () => {
+  for (const root of roots.splice(0)) await rm(root, { recursive: true });
+});
 const hash = (value: string) => createHash('sha256').update(value).digest('hex');
 
 async function fixture() {
-  if (!GCP_TERRAFORM1171_ARTIFACTS) throw new Error('Qualified artifacts required');
+  if (!GCP_PUBLIC_TERRAFORM_ARTIFACTS) throw new Error('Qualified artifacts required');
   const platform = await import(join(import.meta.dir, '../plugins/platform/runtime/index.js'));
   const terraform = await import(join(import.meta.dir, '../plugins/terraform/runtime/index.js'));
   const root = await mkdtemp(join(tmpdir(), 'compiled-bootstrap-bridge-'));
+  roots.push(root);
   const owner = {
     provider: 'gcp' as const,
     engine: 'terraform' as const,
@@ -66,7 +72,7 @@ async function fixture() {
     engine: 'terraform',
     backendIdentity: `local:${owner.deploymentId}`,
     configurationSha256: hash('configuration'),
-    providerLockSha256: hash(GCP_TERRAFORM1171_ARTIFACTS.providerLock),
+    providerLockSha256: hash(GCP_PUBLIC_TERRAFORM_ARTIFACTS.providerLock),
     planSha256: hash('saved-plan'),
     changes: [],
     noChanges: false,
@@ -102,7 +108,7 @@ async function fixture() {
   const input = {
     binding,
     receipt,
-    terraformVersion: '1.17.1',
+    terraformVersion: '1.17.2',
     environment: {},
     site: siteBody,
     token: tokenBody,
@@ -178,24 +184,34 @@ it('actual registered Platform service provides the issuing module verifier with
   expect(source?.readJwt).toBe(run.platform.readOriginalGcpBootstrapJwt);
 });
 
-it('compiled version 2 keeps Platform body authority in its issuer and preserves the legacy API', async () => {
+it('compiled current API retains producer authority and refuses predecessor contracts', async () => {
   const run = await fixture();
-  const input = {
-    ...run.input,
-    terraformVersion: '1.17.2',
-    receipt: {
-      ...run.input.receipt,
-      providerLockSha256: 'ddd3bbbad292cc08b82014de3060fcf800c02fb2113311c06f50720c1075d615',
-    },
-  };
-  await expect(run.terraform.collectOriginalGcpTerraformBootstrap(input)).rejects.toThrow('mapping');
-  const value = await run.terraform.collectOriginalGcpTerraformBootstrapV2(input);
-  expect(value.schemaVersion).toBe(2);
-  expect(value.xcshProviderVersion).toBe('15.17.3');
+  const value = await run.terraform.collectOriginalGcpTerraformBootstrap(run.input);
+  expect(value.schemaVersion).toBe(6);
+  expect(value.xcshProviderVersion).toBe('15.17.12');
   expect(value.bootstrapOwnershipQualified).toBe(false);
-  expect(await run.terraform.readOriginalGcpTerraformBootstrapJwt(value)).toBe(run.jwt);
+  expect(run.terraform.collectOriginalGcpTerraformBootstrapV2).toBeUndefined();
+  expect(run.terraform.collectOriginalGcpTerraformBootstrapV3).toBeUndefined();
   await expect(
-    run.terraform.collectOriginalGcpTerraformBootstrapV2({ ...input, site: { ...input.site } }),
+    run.terraform.collectOriginalGcpTerraformBootstrap({
+      ...run.input,
+      terraformVersion: '1.17.1',
+    }),
+  ).rejects.toThrow();
+  await expect(
+    run.terraform.collectOriginalGcpTerraformBootstrap({
+      ...run.input,
+      receipt: {
+        ...run.input.receipt,
+        providerLockSha256: 'ddd3bbbad292cc08b82014de3060fcf800c02fb2113311c06f50720c1075d615',
+      },
+    }),
+  ).rejects.toThrow();
+  await expect(
+    run.terraform.collectOriginalGcpTerraformBootstrap({
+      ...run.input,
+      site: { ...run.input.site },
+    }),
   ).rejects.toThrow('Original');
   await expect(run.terraform.readOriginalGcpTerraformBootstrapJwt({ ...value })).rejects.toThrow('Original');
 });
@@ -406,9 +422,32 @@ it('compiled initial inventory refuses serialized scope before authentication or
 });
 
 it('compiled provider reader closes its original child while retaining evidence and retiring body authority', async () => {
-  const { fixture } = await import('../plugins/terraform/test/installed-provider-reader-fixture');
-  const run = await fixture('1172');
-  const runtime = await import(join(import.meta.dir, '../plugins/terraform/runtime/index.js'));
+  // Context issuance and consumption must share one compiled module identity.
+  // This offline harness leaves production exports unchanged.
+  const root = await mkdtemp(join(tmpdir(), 'compiled-provider-issuer-'));
+  roots.push(root);
+  const entry = join(root, 'index.ts');
+  await writeFile(
+    entry,
+    [
+      'export * from ' + JSON.stringify(join(import.meta.dir, '../plugins/terraform/src/index.ts')) + ';',
+      'export { fixture } from ' +
+        JSON.stringify(join(import.meta.dir, '../plugins/terraform/test/installed-provider-reader-fixture.ts')) +
+        ';',
+    ].join('\n'),
+  );
+  await mkdir(join(root, 'scripts'), { mode: 0o700 });
+  for (const name of Object.keys(captureSources.files))
+    await copyFile(join(import.meta.dir, '../plugins/terraform/scripts', name), join(root, 'scripts', name));
+  const compiled = await Bun.build({
+    entrypoints: [entry],
+    outdir: join(root, 'runtime'),
+    target: 'bun',
+    external: ['bun:test', '@f5-sales-demo/xcsh', '@f5-sales-demo/xcsh/*'],
+  });
+  expect(compiled.success).toBe(true);
+  const runtime = await import(join(root, 'runtime/index.js'));
+  const run = await runtime.fixture();
   const reader = await runtime.openInstalledProviderReader(run.context, run.admission, {
     executorFactory: run.factory,
     clock: run.clock,
@@ -436,7 +475,7 @@ it('compiled apply hook parser refuses source authority for plain UI bytes', asy
   expect(typeof runtime.readOriginalTerraformApplyHookSource).toBe('function');
   const binding = {
     terraformVersion: '1.17.2',
-    providerLockSha256: 'ddd3bbbad292cc08b82014de3060fcf800c02fb2113311c06f50720c1075d615',
+    providerLockSha256: '18b715851e8ea176e7b0f11c270f2f0cd2c835a30d497e7676add5156eccfccc',
   };
   const parser = new runtime.TerraformApplyHookParser(
     {

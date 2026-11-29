@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test';
 import { GoogleProviderLifecycleParser } from '../src/google-provider-lifecycle';
 
 const scope = {
-  providerPath: '/private/example-provider/terraform-provider-google_v8.7.0_x5',
+  providerPath: '/private/example-provider/terraform-provider-google_v8.12.0_x5',
   planSha256: 'a'.repeat(64),
 };
 const row = (message: string, fields = {}) =>
@@ -146,20 +146,26 @@ test('conflicting lifecycle identity fields cannot substitute the reviewed provi
     expect(() => new GoogleProviderLifecycleParser(scope).push(Buffer.from(invalid))).toThrow();
 });
 
-test('latest lifecycle profile requires the authenticated coupled lock and exact provider basename', () => {
+test('current lifecycle binds exact provider path and rejects superseded or mixed tuples', () => {
   const binding = {
-    terraformVersion: '1.17.1',
-    providerLockSha256: '2ff7b8d6b6c29f989ffbbb0ac39131b1ac33da0b6dcef9e4310204e605a5a034',
+    terraformVersion: '1.17.2',
+    providerLockSha256: '18b715851e8ea176e7b0f11c270f2f0cd2c835a30d497e7676add5156eccfccc',
   };
-  const latestScope = { ...scope, providerPath: scope.providerPath.replace('8.7.0', '8.10.0') };
-  const parser = new GoogleProviderLifecycleParser(latestScope, binding);
-  expect(parser.push(Buffer.from(complete.replaceAll('8.7.0', '8.10.0')))).toHaveLength(1);
+  const parser = new GoogleProviderLifecycleParser(scope, binding);
+  expect(parser.push(Buffer.from(complete))).toHaveLength(1);
   expect(parser.finish().complete).toBe(true);
-  expect(() => new GoogleProviderLifecycleParser(latestScope)).toThrow();
-  expect(() => new GoogleProviderLifecycleParser(scope, binding)).toThrow();
   expect(
-    () => new GoogleProviderLifecycleParser(latestScope, { ...binding, providerLockSha256: 'a'.repeat(64) }),
+    () =>
+      new GoogleProviderLifecycleParser(
+        {
+          ...scope,
+          providerPath: scope.providerPath.replace('8.12.0', '8.7.0'),
+        },
+        binding,
+      ),
   ).toThrow();
+  expect(() => new GoogleProviderLifecycleParser(scope, { ...binding, terraformVersion: '1.17.1' })).toThrow();
+  expect(() => new GoogleProviderLifecycleParser(scope, { ...binding, providerLockSha256: 'a'.repeat(64) })).toThrow();
 });
 
 test('invalid calendar dates cannot become original lifecycle timestamp evidence', () => {

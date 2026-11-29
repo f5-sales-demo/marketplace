@@ -11,7 +11,7 @@ test('current signed15.17.12 schema maps exact SLI admin access without claiming
   expect(mapping.sshNetwork).toBe('VIRTUAL_NETWORK_SITE_LOCAL_INSIDE');
 });
 
-test('historical Site SSH mappings remain explicit and unqualified new versions refuse', () => {
-  expect(access.resolveGcpSiteAccessMapping('15.17.9').version).toBe('15.17.9');
+test('superseded and unqualified Site mappings refuse', () => {
+  expect(() => access.resolveGcpSiteAccessMapping('15.17.9')).toThrow();
   expect(() => access.resolveGcpSiteAccessMapping('15.17.13')).toThrow();
 });

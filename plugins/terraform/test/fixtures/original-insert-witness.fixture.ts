@@ -4,11 +4,7 @@ import { createHash } from 'node:crypto';
 import { mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import {
-  GCP_XCSH15173_TERRAFORM_ARTIFACTS as GCP_PUBLIC_TERRAFORM_ARTIFACTS,
-  GCP_XCSH15176_TERRAFORM_ARTIFACTS,
-  GCP_XCSH15178_TERRAFORM_ARTIFACTS,
-} from '../../../gcloud/src/ce/terraform-public-artifacts';
+import { GCP_PUBLIC_TERRAFORM_ARTIFACTS } from '../../../gcloud/src/ce/terraform-public-artifacts';
 import { GoogleHttpRpcTraceParser, type OriginalGoogleHttpResponseObservation } from '../../src/gcp-http-rpc-trace';
 import { inspectOriginalGcpInsertBodies } from '../../src/gcp-insert-evidence';
 import { GoogleProviderLifecycleParser } from '../../src/google-provider-lifecycle';
@@ -28,7 +24,7 @@ import { operationFixture, requestFixture, scope, sourceJoinFixture, traceFixtur
 
 export const currentBinding = {
   terraformVersion: '1.17.2',
-  providerLockSha256: 'ddd3bbbad292cc08b82014de3060fcf800c02fb2113311c06f50720c1075d615',
+  providerLockSha256: '18b715851e8ea176e7b0f11c270f2f0cd2c835a30d497e7676add5156eccfccc',
 };
 const roots: string[] = [];
 afterEach(async () => {
@@ -53,21 +49,12 @@ export type WitnessInput = {
 export async function withInsertWitnesses(
   check: (value: WitnessInput, output: OriginalExecutionOutput, admission: ExecutionCaptureAdmission) => Promise<void>,
   timestampMode = 'normal',
-  googleVersion: '8.11.0' | '8.12.0' = '8.11.0',
+  googleVersion: '8.12.0' = '8.12.0',
   windowMode: 'single' | 'overlap' | 'gap' | 'one-ms-gap' | 'changed-fifo' = 'single',
 ) {
   const root = await mkdtemp(join(tmpdir(), 'original-insert-witness-'));
   roots.push(root);
-  const versionBinding =
-    googleVersion === '8.12.0'
-      ? {
-          terraformVersion: '1.17.2',
-          providerLockSha256:
-            windowMode === 'single'
-              ? 'f77a17ac8bfb5a808da63d887e8427c8663a460600174842e9b534dabf4419a5'
-              : '74834870028124a9006ab8d34d49517b71b7a7e3ea5a3c1004b3899dacca3b4b',
-        }
-      : currentBinding;
+  const versionBinding = currentBinding;
   const original = sourceJoinFixture(versionBinding, googleVersion);
   const configuration = original.configuration;
   if (!GCP_PUBLIC_TERRAFORM_ARTIFACTS) throw new Error('Current authenticated profile required');
@@ -78,12 +65,7 @@ export async function withInsertWitnesses(
     scope: { cloud: 'gcp', account: 'example-project', region: 'us-central1' },
     terraformVersion: '1.17.2',
     configuration,
-    providerLock: (googleVersion === '8.12.0'
-      ? windowMode === 'single'
-        ? GCP_XCSH15176_TERRAFORM_ARTIFACTS
-        : GCP_XCSH15178_TERRAFORM_ARTIFACTS
-      : GCP_PUBLIC_TERRAFORM_ARTIFACTS
-    ).providerLock,
+    providerLock: GCP_PUBLIC_TERRAFORM_ARTIFACTS.providerLock,
     backendIdentity: 'local:example-deployment',
   };
   let witnessParent: ExecutionCaptureAdmission | undefined;
@@ -152,7 +134,7 @@ export async function withInsertWitnesses(
             ? [0]
             : [0, windowMode === 'gap' ? 45000 : windowMode === 'one-ms-gap' ? 44900 : 30000]
           ).entries()) {
-            const run = await windowFixture(googleVersion === '8.12.0' ? '812' : '1172', admission.identity);
+            const run = await windowFixture(admission.identity);
             const baseMono = run.clock();
             run.mutate((value) => {
               const observation = (value.observations as Array<Record<string, unknown>>)[0];

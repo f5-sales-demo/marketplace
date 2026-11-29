@@ -8,7 +8,7 @@ import { fingerprint } from '../../src/ce/discovery';
 import { assertGcpTerraformRequestReason, createGcpTerraformRequestReason } from '../../src/ce/request-reason';
 import { intent } from './fixtures';
 
-const versions = { google: '8.7.0', xcsh: '15.13.0', terraform: '1.16.6' };
+const versions = { google: '8.12.0', xcsh: '15.17.12', terraform: '1.17.2' };
 const scoped = () => {
   const i = intent();
   i.engine = 'terraform';
@@ -44,7 +44,7 @@ test('all supported Terraform translators emit the exact reviewed nonempty provi
     ]);
 });
 
-test('omitted reason preserves historical provider configuration and adds no implicit attribution', () => {
+test('pure planning without an issued reason adds no implicit attribution', () => {
   const i = scoped();
   for (const translated of [
     translateGcpTerraformCompute(i, versions.google),
@@ -80,12 +80,13 @@ test('changed scope, reason schema, unknown fields, malformed IDs and unsupporte
   expect(() => createGcpTerraformRequestReason(native)).toThrow();
 });
 
-test('Google8.11 request-reason emits the exact schema-qualified original header and leaves older mappings unchanged', () => {
+test('current request reason emits the exact header and rejects superseded mappings', () => {
   const i = scoped(),
     reason = createGcpTerraformRequestReason(i);
-  expect(translateGcpTerraformCompute(i, '8.11.0', reason).configuration.provider.google).toEqual([
+  expect(translateGcpTerraformCompute(i, '8.12.0', reason).configuration.provider.google).toEqual([
     { project: i.project, region: i.region, request_reason: reason.reason },
   ]);
-  for (const version of ['8.7.0', '8.10.0']) assertGcpTerraformRequestReason(reason, i, version);
+  for (const version of ['8.7.0', '8.10.0', '8.11.0'])
+    expect(() => assertGcpTerraformRequestReason(reason, i, version)).toThrow();
   expect(() => assertGcpTerraformRequestReason(reason, i, '8.12.1')).toThrow();
 });

@@ -47,7 +47,7 @@ for (const mode of ['missing-plan', 'wrong-engine', 'wrong-directory', 'changed-
     expect(typeof service.open).toBe('function');
     const factory = capture;
     if (!factory) throw new Error('Installed extension omitted the complete capture controller');
-    const run = await fixture('812');
+    const run = await fixture();
     const initial = createInstalledCaptureContext({
       ...run.context,
       executionDirectory: join(run.context.executionDirectory, run.context.owner.deploymentId),

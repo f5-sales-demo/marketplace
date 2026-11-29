@@ -2,9 +2,8 @@ import { expect, test } from 'bun:test';
 import { translateGcpTerraformObserverSiteCompute } from '../../src/ce/observer-plan';
 import { assertGcpTerraformRequestReason, createGcpTerraformRequestReason } from '../../src/ce/request-reason';
 import {
+  GCP_OBSERVER_TERRAFORM_ARTIFACTS,
   GCP_PUBLIC_TERRAFORM_ARTIFACTS,
-  GCP_XCSH15176_OBSERVER_ARTIFACTS,
-  GCP_XCSH15178_OBSERVER_ARTIFACTS,
 } from '../../src/ce/terraform-public-artifacts';
 import { intent } from './fixtures';
 
@@ -42,7 +41,7 @@ test('current Google provider retains the exact original request correlation map
   expect(() => assertGcpTerraformRequestReason(reason, value, '8.12.1')).toThrow();
 });
 
-for (const artifact of [GCP_XCSH15176_OBSERVER_ARTIFACTS, GCP_XCSH15178_OBSERVER_ARTIFACTS]) {
+for (const artifact of [GCP_OBSERVER_TERRAFORM_ARTIFACTS]) {
   test(`current ${artifact.versions.xcsh} tuple renders the full nonexecutable observer graph without changing public selection`, () => {
     const value = originalIntent();
     const before = JSON.stringify(value);
@@ -75,7 +74,7 @@ for (const artifact of [GCP_XCSH15176_OBSERVER_ARTIFACTS, GCP_XCSH15178_OBSERVER
       ],
     });
     expect(JSON.stringify(value)).toBe(before);
-    expect(GCP_PUBLIC_TERRAFORM_ARTIFACTS?.versions).not.toEqual(artifact.versions);
+    expect(GCP_PUBLIC_TERRAFORM_ARTIFACTS.versions).toEqual(artifact.versions);
     for (const changed of [
       { ...artifact.versions, xcsh: '15.17.3' },
       { ...artifact.versions, google: '8.12.1' },
@@ -83,26 +82,3 @@ for (const artifact of [GCP_XCSH15176_OBSERVER_ARTIFACTS, GCP_XCSH15178_OBSERVER
       expect(() => translateGcpTerraformObserverSiteCompute(value, changed, observer, reason)).toThrow();
   });
 }
-
-test('latest stable15.17.9 observer mapping preserves exact21-resource scope and unavailable execution', () => {
-  const value = originalIntent(),
-    observer = value.observer;
-  if (!observer) throw new Error('Original observer fixture required');
-  const versions = { terraform: '1.17.2', google: '8.12.0', xcsh: '15.17.9' };
-  const plan = translateGcpTerraformObserverSiteCompute(
-    value,
-    versions,
-    observer,
-    createGcpTerraformRequestReason(value),
-  );
-  expect(plan.inventory.ce).toHaveLength(18);
-  expect(plan.inventory.observer).toHaveLength(3);
-  expect(new Set(plan.inventory.all).size).toBe(21);
-  expect(plan.executable).toBe(false);
-  expect(Object.hasOwn(plan.configuration.resource.google_compute_instance.ce_test_observer, 'service_account')).toBe(
-    false,
-  );
-  expect(JSON.stringify(plan.configuration.resource.google_compute_disk.ce_test_observer.lifecycle)).toContain(
-    '4996011480491275419',
-  );
-});

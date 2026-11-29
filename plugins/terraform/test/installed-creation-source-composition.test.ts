@@ -1,10 +1,6 @@
 /** Native gated output and owning plan/context; explicit symbolic provider labels only. */
 import { expect, test } from 'bun:test';
-import {
-  GCP_XCSH15176_TERRAFORM_ARTIFACTS,
-  GCP_XCSH15178_TERRAFORM_ARTIFACTS,
-  GCP_XCSH15179_TERRAFORM_ARTIFACTS,
-} from '../../gcloud/src/ce/terraform-public-artifacts';
+import { GCP_PUBLIC_TERRAFORM_ARTIFACTS } from '../../gcloud/src/ce/terraform-public-artifacts';
 import type { GcpCeIntent } from '../../gcloud/src/ce/types';
 import { readOriginalGcpPreapplyBootstrapJwt } from '../src/gcp-preapply-bootstrap';
 import {
@@ -39,18 +35,14 @@ test('original inventory and bootstrap creation scope share one actual context a
     undefined,
     undefined,
     undefined,
-    GCP_XCSH15176_TERRAFORM_ARTIFACTS.providerLock,
+    GCP_PUBLIC_TERRAFORM_ARTIFACTS.providerLock,
     true,
     undefined,
     true,
   );
 }, 60000);
 
-for (const profile of [
-  { artifact: GCP_XCSH15176_TERRAFORM_ARTIFACTS, version: '15.17.6', schemaVersion: 5 },
-  { artifact: GCP_XCSH15178_TERRAFORM_ARTIFACTS, version: '15.17.8', schemaVersion: 6 },
-  { artifact: GCP_XCSH15179_TERRAFORM_ARTIFACTS, version: '15.17.9', schemaVersion: 7 },
-] as const) {
+for (const profile of [{ artifact: GCP_PUBLIC_TERRAFORM_ARTIFACTS, version: '15.17.12', schemaVersion: 8 }] as const) {
   test(`original ${profile.version} bootstrap and SDK receipts compose with the native inventory actor`, async () => {
     await withApplyInventory(
       async ({ before, store }) => {

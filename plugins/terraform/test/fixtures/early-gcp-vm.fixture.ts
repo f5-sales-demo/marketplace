@@ -1,5 +1,5 @@
 /** Original plan, callback, descriptor and cloud-reader issuers; HTTP/serial replies are offline fixtures. */
-import { GCP_XCSH15176_TERRAFORM_ARTIFACTS } from '../../../gcloud/src/ce/terraform-public-artifacts';
+import { GCP_PUBLIC_TERRAFORM_ARTIFACTS } from '../../../gcloud/src/ce/terraform-public-artifacts';
 import type { GcpCeIntent } from '../../../gcloud/src/ce/types';
 import type { CeDeploymentStore } from '../../../platform/src/ce/deployment-store';
 import { openInstalledGcpCloudSerialReader } from '../../src/gcp-cloud-serial-reader';
@@ -39,7 +39,7 @@ export interface EarlyVmFixtureInput {
 }
 const retainedBinding = {
   terraformVersion: '1.17.2',
-  providerLockSha256: 'ddd3bbbad292cc08b82014de3060fcf800c02fb2113311c06f50720c1075d615',
+  providerLockSha256: '18b715851e8ea176e7b0f11c270f2f0cd2c835a30d497e7676add5156eccfccc',
 };
 export async function withEarlyVmFixture(
   run: (input: EarlyVmFixtureInput) => Promise<void>,
@@ -57,7 +57,7 @@ export async function withEarlyVmFixture(
   const binding = latest
     ? {
         terraformVersion: '1.17.2',
-        providerLockSha256: 'f77a17ac8bfb5a808da63d887e8427c8663a460600174842e9b534dabf4419a5',
+        providerLockSha256: '18b715851e8ea176e7b0f11c270f2f0cd2c835a30d497e7676add5156eccfccc',
       }
     : retainedBinding;
   let state: EarlyVmFixtureState | undefined;
@@ -239,7 +239,7 @@ export async function withEarlyVmFixture(
           },
         };
         await options.prepare?.(context, store, state);
-        const lines = traceFixture(request, operation, latest ? '8.12.0' : '8.11.0')
+        const lines = traceFixture(request, operation, '8.12.0')
           .replaceAll('us-central1-a', zone)
           .trimEnd()
           .split('\n')
@@ -257,7 +257,7 @@ export async function withEarlyVmFixture(
       expectedOutcome,
       undefined,
       options.prepareIntent,
-      latest ? GCP_XCSH15176_TERRAFORM_ARTIFACTS.providerLock : undefined,
+      latest ? GCP_PUBLIC_TERRAFORM_ARTIFACTS.providerLock : undefined,
       false,
       undefined,
       options.sourceCaptureInputs ?? false,

@@ -164,7 +164,6 @@ export async function collectOriginalGcpObserverInsertIdentity(input: OriginalGc
   const profile = resolveInstalledGcpVersionProfile(input.binding);
   if (
     !isOriginalCreationScopeProfile(profile) ||
-    !['8.11.0', '8.12.0'].includes(profile.googleVersion) ||
     context.owner.provider !== 'gcp' ||
     context.owner.engine !== 'terraform'
   )

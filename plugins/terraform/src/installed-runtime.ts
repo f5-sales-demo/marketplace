@@ -29,7 +29,6 @@ import {
 import { admitInstalledRuntimeState } from './installed-runtime-state';
 import { resolveInstalledTerraformExecutable } from './installed-terraform-executable';
 import { isOriginalCreationScopeProfile, resolveInstalledGcpVersionProfile } from './installed-version-profile';
-import { createLegacyInstalledTerraformExecutor } from './legacy-installed-executor';
 import { linuxMonotonicMs } from './linux-clock';
 import {
   assertSameOriginalInput,
@@ -352,7 +351,7 @@ export function createInstalledRuntimeResolver(
     }
     const existingDeployment = await Bun.file(join(executionDirectory, 'deployment.json')).exists();
     if (!resume && existingDeployment) throw new Error('Existing deployment must resume its original runtime');
-    const legacy = resume && !mode && existingDeployment;
+    if (resume && existingDeployment && !mode) throw new Error('Current GCP runtime mode required for resume');
     const runtime = await assertInstalledRuntime(env);
     const versionProfile = resolveInstalledGcpVersionProfile({
       terraformVersion: deployment.terraformVersion,
@@ -361,16 +360,6 @@ export function createInstalledRuntimeResolver(
     const terraformBinding = await resolveInstalledTerraformExecutable(versionProfile, env);
     const terraformPath = terraformBinding.path;
     const terraformFile = { binding: terraformBinding };
-    if (legacy) {
-      return {
-        execute: createLegacyInstalledTerraformExecutor({
-          directory: executionDirectory,
-          inputs: { ...runtime.bindings, terraform: terraformBinding },
-          python: { path: runtime.python, sha256: runtime.bindings.python.sha256 },
-          executable: { path: terraformBinding.path, sha256: terraformBinding.sha256 },
-        }),
-      };
-    }
     const accountSha256 = selectedGoogleAccountSha256(env);
     const sourcePath = await resolveInstalledGoogleAdcPath(env);
     const source = await owned(sourcePath, 65536);
@@ -393,7 +382,7 @@ export function createInstalledRuntimeResolver(
     let providers: Awaited<ReturnType<typeof monitorOriginalInputs>> | undefined;
     let providerInputs: Readonly<Record<string, OriginalInputBinding>> | undefined;
     let executor: Executor | undefined;
-    const planSource = versionProfile.terraformVersion === '1.17.2' ? ('gcp-resource-plan-v1' as const) : undefined;
+    const planSource = 'gcp-resource-plan-v1' as const;
     const sourceExpectation = Object.freeze({
       directory: executionDirectory,
       engine: 'terraform' as const,

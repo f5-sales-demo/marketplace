@@ -40,12 +40,10 @@ interface OriginalGcpPreapplyBootstrapEvidenceBase {
   readonly gcpWireCorroborated: true;
   readonly bootstrapOwnershipQualified: false;
 }
-type OriginalGcpPreapplyBootstrapVersion =
-  | { readonly schemaVersion: 4; readonly xcshProviderVersion: '15.17.3' }
-  | { readonly schemaVersion: 5; readonly xcshProviderVersion: '15.17.6' }
-  | { readonly schemaVersion: 6; readonly xcshProviderVersion: '15.17.8' }
-  | { readonly schemaVersion: 7; readonly xcshProviderVersion: '15.17.9' }
-  | { readonly schemaVersion: 8; readonly xcshProviderVersion: '15.17.12' };
+type OriginalGcpPreapplyBootstrapVersion = {
+  readonly schemaVersion: 8;
+  readonly xcshProviderVersion: '15.17.12';
+};
 export type OriginalGcpPreapplyBootstrapEvidence = OriginalGcpPreapplyBootstrapEvidenceBase &
   OriginalGcpPreapplyBootstrapVersion;
 
@@ -54,28 +52,16 @@ export function originalPreapplyBootstrapVersion(
   profile: InstalledGcpVersionProfile,
 ): OriginalGcpPreapplyBootstrapVersion {
   if (!isOriginalCreationScopeProfile(profile)) throw new Error('Original qualified preapply profile required');
-  switch (profile.xcshVersion) {
-    case '15.17.12':
-      return Object.freeze({ schemaVersion: 8, xcshProviderVersion: '15.17.12' });
-    case '15.17.9':
-      return Object.freeze({ schemaVersion: 7, xcshProviderVersion: '15.17.9' });
-    case '15.17.8':
-      return Object.freeze({ schemaVersion: 6, xcshProviderVersion: '15.17.8' });
-    case '15.17.6':
-      return Object.freeze({ schemaVersion: 5, xcshProviderVersion: '15.17.6' });
-    case '15.17.3':
-      return Object.freeze({ schemaVersion: 4, xcshProviderVersion: '15.17.3' });
-    default:
-      throw new Error('Unqualified preapply provider version');
-  }
+  return Object.freeze({ schemaVersion: 8, xcshProviderVersion: '15.17.12' });
 }
+
 const issued = new WeakMap<object, () => Promise<string>>();
 const contextChecks = new WeakMap<object, (context: InstalledCaptureContext) => Promise<void>>();
 const callbackChecks = new WeakMap<object, (callback: OriginalApplyCallbackContext) => Promise<void>>();
 export interface OriginalGcpSiteAccessConfiguration {
   readonly siteName: string;
   readonly siteUid: string;
-  readonly providerVersion: '15.17.3' | '15.17.6' | '15.17.8' | '15.17.9' | '15.17.12';
+  readonly providerVersion: '15.17.12';
   readonly publicKey: string;
   readonly settingsSha256: string;
   readonly commandsAuthorized: false;

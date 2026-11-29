@@ -36,7 +36,7 @@ async function fixture() {
   };
   return { root, owner, deployment, store, platform };
 }
-test('legacy GCP resume reports missing setup without rewriting its manifest or credential mode', async () => {
+test('unversioned GCP resume is rejected without rewriting its manifest or credential mode', async () => {
   const f = await fixture();
   await mkdir(join(f.store.directory, f.owner.deploymentId), { mode: 0o700 });
   await writeFile(join(f.store.directory, f.owner.deploymentId, 'deployment.json'), JSON.stringify(f.deployment), {
@@ -51,7 +51,7 @@ test('legacy GCP resume reports missing setup without rewriting its manifest or 
       resume: true,
       platform: f.platform,
     }),
-  ).rejects.toThrow('set up the Terraform');
+  ).rejects.toThrow('Current GCP runtime mode required for resume');
   expect(await Bun.file(join(f.store.directory, f.owner.deploymentId, 'deployment.json')).text()).toBe(
     JSON.stringify(f.deployment),
   );
@@ -106,5 +106,27 @@ test('installed runtime preflight refuses an absent or aliased SDK without launc
   const f = await fixture();
   await expect(assertInstalledRuntime({ XCSH_TERRAFORM_RUNTIME_DIR: join(f.root, 'absent-runtime') })).rejects.toThrow(
     'set up the Terraform',
+  );
+});
+
+test('first release refuses an unversioned resume before setup or executor selection', async () => {
+  const f = await fixture();
+  await mkdir(join(f.store.directory, f.owner.deploymentId), { mode: 0o700 });
+  await writeFile(join(f.store.directory, f.owner.deploymentId, 'deployment.json'), JSON.stringify(f.deployment), {
+    mode: 0o600,
+  });
+  const resolve = createInstalledRuntimeResolver({ XCSH_TERRAFORM_RUNTIME_DIR: join(f.root, 'absent-runtime') });
+  await expect(
+    resolve({
+      owner: f.owner,
+      deployment: f.deployment,
+      directory: f.store.directory,
+      resume: true,
+      platform: f.platform,
+    }),
+  ).rejects.toThrow('Current GCP runtime mode required for resume');
+  expect(await Bun.file(join(f.store.directory, 'google-runtime-mode.json')).exists()).toBe(false);
+  expect(await Bun.file(join(f.store.directory, f.owner.deploymentId, 'deployment.json')).text()).toBe(
+    JSON.stringify(f.deployment),
   );
 });

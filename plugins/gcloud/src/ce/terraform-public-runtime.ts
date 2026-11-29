@@ -3,7 +3,7 @@ import type { CeTerraformService } from '../../../terraform/src/service';
 import { withTerraformSession } from '../../../terraform/src/session-lifetime';
 import type { GcloudExecApi } from '../gcloud/exec';
 import { fingerprint } from './discovery';
-import { createGcpTerraformRequestReason } from './request-reason';
+import { assertGcpTerraformRequestReason, createGcpTerraformRequestReason } from './request-reason';
 import { assertGcpSiteAccessProfile } from './site-access';
 import { publicTerraformContextHash } from './terraform-context';
 import { googleTerraformEnvironment } from './terraform-google-environment';
@@ -65,9 +65,10 @@ export async function openPublicTerraformRuntime(
   const requestReason = inputs
     ? (inputs as { inputs?: GcpTerraformInputs }).inputs?.requestReason
     : createGcpTerraformRequestReason(intent);
+  assertGcpTerraformRequestReason(requestReason, intent, artifacts.versions.google);
   const expected = {
     schemaVersion: 1,
-    inputs: { ...artifacts, intent, ...(requestReason !== undefined ? { requestReason } : {}) },
+    inputs: { ...artifacts, intent, requestReason },
   };
   if (inputs && fingerprint(inputs) !== fingerprint(expected))
     throw new Error('Public Terraform original packaged inputs differ');

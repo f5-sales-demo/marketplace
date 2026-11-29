@@ -36,51 +36,19 @@ FINAL_RESERVE_MS = 300000
 EXIT_STAT_FIELDS = 20
 PINS = {
     "bootstrap": "aac3ade3f7d90fbf63e3ea0c46120a0cfbd159e1e503dde04721979507a1548b",
-    "terraform": "00a240950f88f51a03ad90975f1647737e40ddcd5df30a703fd840aa07dccced",
-    "provider": "1c620693bca3fe61c3b8ce8d313f3c6dc35648f2246784e5d92fe3d22e0dfd9f",
-}
-
-
-LATEST_PINS = {
-    "bootstrap": "aac3ade3f7d90fbf63e3ea0c46120a0cfbd159e1e503dde04721979507a1548b",
-    "terraform": "1eaecd79a92a0114d70017b5d5e274c12e5b4561d971ff0b5e24073cddd287dc",
-    "provider": "f792c2ebae7abfc9123e9506b641fa789335b8905caa34effd899595e93e40a9",
-}
-
-
-GOOGLE811_PINS = {
-    **LATEST_PINS,
-    "provider": "f6c7080ca82f5ecc2f279f9b6edf152ec366890f76ab0a97a1667bdf17331ef5",
-}
-
-
-GOOGLE811_TERRAFORM1172_PINS = {
-    **GOOGLE811_PINS,
     "terraform": "dbfef0be43ba2117481be510d3b83a2d8cdfa6ae7ec69c5aeb04b3947956ff7e",
-}
-
-
-GOOGLE812_TERRAFORM1172_PINS = {
-    **GOOGLE811_TERRAFORM1172_PINS,
     "provider": "97cc25d78bb8fc4c4cccc0672af0cc776b1175e0f0a5cd6a67ba55f0380189f0",
 }
 
 
 def select_provider_pins(executables: dict[str, dict[str, str]]) -> dict[str, str]:
-    """Select the exact admitted pair; never migrate an original reader request."""
-    for profile in (
-        PINS,
-        LATEST_PINS,
-        GOOGLE811_PINS,
-        GOOGLE811_TERRAFORM1172_PINS,
-        GOOGLE812_TERRAFORM1172_PINS,
+    """Admit only the current exact executable identities."""
+    if all(
+        executables.get(role, {}).get("sha256") == digest
+        for role, digest in PINS.items()
     ):
-        if all(
-            executables.get(role, {}).get("sha256") == digest
-            for role, digest in profile.items()
-        ):
-            return profile
-    return reject("Original qualified provider executable profile required")
+        return PINS
+    return reject("Current qualified provider executable profile required")
 
 
 def reject(message: str) -> NoReturn:

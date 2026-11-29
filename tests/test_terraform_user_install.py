@@ -128,21 +128,16 @@ class UserInstallTests(unittest.TestCase):
             ):
                 installer.install(raw, Path(directory) / "bin")
 
-    def test_upgrade_caches_latest_and_preserves_original_default_identity(self):
+    def test_superseded_default_refuses_without_copying_or_creating_cache(self):
         raw = fixture()
         old = b"original-known-terraform"
-        latest = b"fixture-only-executable"
         with (
             tempfile.TemporaryDirectory() as directory,
             patch.object(installer, "ARCHIVE_SHA256", hashlib.sha256(raw).hexdigest()),
             patch.object(
-                installer, "BINARY_SHA256", hashlib.sha256(latest).hexdigest()
-            ),
-            patch.object(
                 installer,
-                "RETAINED_BINARY_VERSIONS",
-                {hashlib.sha256(old).hexdigest(): "1.17.1"},
-                create=True,
+                "BINARY_SHA256",
+                hashlib.sha256(b"fixture-only-executable").hexdigest(),
             ),
         ):
             target = Path(directory) / "bin"
@@ -151,32 +146,11 @@ class UserInstallTests(unittest.TestCase):
             original.write_bytes(old)
             original.chmod(0o755)
             before = original.stat()
-            result = installer.install(raw, target)
-            cache = target.parent / "share/xcsh/terraform/versions"
+            with pytest.raises(ValueError, match="Existing Terraform differs"):
+                installer.install(raw, target)
             assert original.read_bytes() == old
-            after = original.stat()
-            assert (
-                before.st_dev,
-                before.st_ino,
-                before.st_mode,
-                before.st_mtime_ns,
-                before.st_ctime_ns,
-            ) == (
-                after.st_dev,
-                after.st_ino,
-                after.st_mode,
-                after.st_mtime_ns,
-                after.st_ctime_ns,
-            )
-            assert (cache / "1.17.1/terraform").read_bytes() == old
-            assert (cache / "1.17.2/terraform").read_bytes() == latest
-            assert result["executable"] == str(cache / "1.17.2/terraform")
-            assert result["retainedDefaultVersion"] == "1.17.1"
-            assert (
-                installer.inspect_installation(target)["executable"]
-                == result["executable"]
-            )
-            assert installer.install(raw, target)["status"] == "already-installed"
+            assert original.stat() == before
+            assert not installer.versions_directory(target).exists()
 
     def test_corrupt_or_linked_cached_latest_is_refused_without_touching_default(self):
         raw = fixture()
@@ -208,27 +182,22 @@ class UserInstallTests(unittest.TestCase):
                 assert not (target / "terraform").exists()
                 assert binary.read_bytes() == b"corrupt"
 
-    def test_known_default_symlink_is_retained_without_changing_link_or_target(self):
+    def test_current_default_symlink_keeps_original_identity_and_only_current_cache(
+        self,
+    ):
         raw = fixture()
-        old = b"original-known-terraform"
+        current = b"fixture-only-executable"
         with (
             tempfile.TemporaryDirectory() as directory,
             patch.object(installer, "ARCHIVE_SHA256", hashlib.sha256(raw).hexdigest()),
             patch.object(
-                installer,
-                "BINARY_SHA256",
-                hashlib.sha256(b"fixture-only-executable").hexdigest(),
-            ),
-            patch.object(
-                installer,
-                "RETAINED_BINARY_VERSIONS",
-                {hashlib.sha256(old).hexdigest(): "1.17.1"},
+                installer, "BINARY_SHA256", hashlib.sha256(current).hexdigest()
             ),
         ):
             target = Path(directory) / "bin"
             target.mkdir(mode=0o700)
             original = Path(directory) / "original-terraform"
-            original.write_bytes(old)
+            original.write_bytes(current)
             original.chmod(0o755)
             link = target / "terraform"
             link.symlink_to(original)
@@ -237,10 +206,12 @@ class UserInstallTests(unittest.TestCase):
             result = installer.install(raw, target)
             assert link.is_symlink()
             assert link.resolve() == original
-            assert link.lstat().st_ino == before.st_ino
-            assert link.lstat().st_ctime_ns == before.st_ctime_ns
-            assert original.read_bytes() == old
-            assert result["retainedDefaultVersion"] == "1.17.1"
+            assert link.lstat() == before
+            assert original.read_bytes() == current
+            assert result["defaultChanged"] is False
+            assert {p.name for p in installer.versions_directory(target).iterdir()} == {
+                installer.VERSION
+            }
 
     def test_latest_cache_without_execute_permission_refuses_install_and_check(self):
         raw = fixture()
@@ -271,16 +242,9 @@ class UserInstallTests(unittest.TestCase):
             assert binary.stat().st_ctime_ns == before.st_ctime_ns
             assert not (target / "terraform").exists()
 
-    def test_unrecognized_retained_executable_does_not_create_cache(self):
-        with tempfile.TemporaryDirectory() as directory:
-            source = Path(directory) / "terraform"
-            source.write_bytes(b"unrecognized")
-            source.chmod(0o755)
-            cache = Path(directory) / "versions"
-            with pytest.raises(ValueError, match="Existing Terraform differs"):
-                installer.retain_executable(source, cache)
-            assert not cache.exists()
-            assert source.read_bytes() == b"unrecognized"
+    def test_first_release_exposes_no_historical_retention_interface(self):
+        assert not hasattr(installer, "RETAINED_BINARY_VERSIONS")
+        assert not hasattr(installer, "retain_executable")
 
     def test_concurrent_matching_cache_publication_preserves_original_winner(self):
         raw = fixture()

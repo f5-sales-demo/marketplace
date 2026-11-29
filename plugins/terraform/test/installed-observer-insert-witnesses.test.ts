@@ -28,7 +28,7 @@ for (const mode of ['complete', 'copied-body', 'copied-ui', 'copied-rpc', 'copie
     const providerPath = '/example/terraform-provider-google_v8.12.0_x5';
     const binding = {
       terraformVersion: '1.17.2',
-      providerLockSha256: '74834870028124a9006ab8d34d49517b71b7a7e3ea5a3c1004b3899dacca3b4b',
+      providerLockSha256: '18b715851e8ea176e7b0f11c270f2f0cd2c835a30d497e7676add5156eccfccc',
     };
     const hooks: ReturnType<TerraformApplyHookParser['pushOriginal']>[number][] = [];
     const rpcs: ReturnType<GoogleProviderLifecycleParser['pushOriginal']>[number][] = [];
@@ -39,7 +39,7 @@ for (const mode of ['complete', 'copied-body', 'copied-ui', 'copied-rpc', 'copie
         before = input;
         identity = await collectOriginalGcpObserverInsertIdentity(input);
         for (const offset of [0, 30000]) {
-          const run = await fixture('812', input.callback.execution.identity),
+          const run = await fixture(input.callback.execution.identity),
             mono = run.clock();
           run.mutate((value) => {
             const row = (value.observations as Record<string, unknown>[])[0];

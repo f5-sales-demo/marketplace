@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
 import { translateGcpTerraformObserverSiteCompute } from '../../gcloud/src/ce/observer-plan';
 import { createGcpTerraformRequestReason } from '../../gcloud/src/ce/request-reason';
-import { GCP_XCSH15178_OBSERVER_ARTIFACTS } from '../../gcloud/src/ce/terraform-public-artifacts';
+import { GCP_OBSERVER_TERRAFORM_ARTIFACTS } from '../../gcloud/src/ce/terraform-public-artifacts';
 import { fixture } from './original-gcp-inventory-fixture';
 import { retainOwnedTestCapture } from './retained-test-capture';
 
@@ -167,13 +167,13 @@ for (const [changedOutput, emptyStderr] of [
         JSON.stringify(
           translateGcpTerraformObserverSiteCompute(
             intent,
-            GCP_XCSH15178_OBSERVER_ARTIFACTS.versions,
+            GCP_OBSERVER_TERRAFORM_ARTIFACTS.versions,
             intent.observer as NonNullable<typeof intent.observer>,
             createGcpTerraformRequestReason(intent),
           ).configuration,
         ),
       undefined,
-      GCP_XCSH15178_OBSERVER_ARTIFACTS.providerLock,
+      GCP_OBSERVER_TERRAFORM_ARTIFACTS.providerLock,
       true,
     );
   }, 60000);

@@ -8,82 +8,25 @@ export interface GcpSiteAccess {
   publicKey: string;
 }
 
+/** Current qualified provider schema; guest authentication remains a live gate. */
 export const GCP_SITE_ACCESS_MAPPING = Object.freeze({
   schemaVersion: 1,
   provider: 'f5-sales-demo/xcsh',
-  version: '15.13.0',
+  version: '15.17.12',
+  sourceSchemaSha256: '0ec08dc6886cf059a75db7462d33286ed24963536f09a96cde7d224ca28f2c30',
   credentials: 'admin_user_credentials.ssh_key',
   blockedServices: 'blocked_services.blocked_service',
   sshNetwork: 'VIRTUAL_NETWORK_SITE_LOCAL_INSIDE',
   user: 'admin',
 } as const);
 
-/** Published provider schema compatibility; positive SSH and live capture remain separate gates. */
-export const GCP_CURRENT_SITE_ACCESS_MAPPING = Object.freeze({
-  ...GCP_SITE_ACCESS_MAPPING,
-  version: '15.15.7',
-  sourceSchemaSha256: 'f5f3daf876eb3489054cab23d68af266265ec7b1b6ec84d52117283ae70ed6e6',
-} as const);
-
-/** Independently captured published schema; authenticated guest access remains unqualified. */
-export const GCP_XCSH15162_SITE_ACCESS_MAPPING = Object.freeze({
-  ...GCP_SITE_ACCESS_MAPPING,
-  version: '15.16.2',
-  sourceSchemaSha256: 'b09164cac44b715bf40fb5d26afc65b02c6d181cfb516ae54cf5b3e6c647af25',
-} as const);
-
-/** Current normally installed schema; positive guest access remains a live gate. */
-export const GCP_PUBLISHED_SITE_ACCESS_MAPPING = Object.freeze({
-  ...GCP_SITE_ACCESS_MAPPING,
-  version: '15.17.3',
-  sourceSchemaSha256: 'b09164cac44b715bf40fb5d26afc65b02c6d181cfb516ae54cf5b3e6c647af25',
-} as const);
-
-/** Independently verified XC15.17.6 schema; guest access remains a live qualification gate. */
-export const GCP_XCSH15176_SITE_ACCESS_MAPPING = Object.freeze({
-  ...GCP_SITE_ACCESS_MAPPING,
-  version: '15.17.6',
-  sourceSchemaSha256: '8885cd5d40cb9edde0a822915da15e7a1ed6290d2af81c3d7f6773200d0de799',
-} as const);
-
-/** Current signed provider has identical native schema and unchanged GCP source behavior. */
-export const GCP_XCSH15178_SITE_ACCESS_MAPPING = Object.freeze({
-  ...GCP_SITE_ACCESS_MAPPING,
-  version: '15.17.8',
-  sourceSchemaSha256: '0ec08dc6886cf059a75db7462d33286ed24963536f09a96cde7d224ca28f2c30',
-} as const);
-
-/** Latest stable signed schema; guest authentication remains a separate live gate. */
-export const GCP_XCSH15179_SITE_ACCESS_MAPPING = Object.freeze({
-  ...GCP_SITE_ACCESS_MAPPING,
-  version: '15.17.9',
-  sourceSchemaSha256: '0ec08dc6886cf059a75db7462d33286ed24963536f09a96cde7d224ca28f2c30',
-} as const);
-
-/** Current signed schema/source equivalence; guest authentication remains a live gate. */
-export const GCP_XCSH151712_SITE_ACCESS_MAPPING = Object.freeze({
-  ...GCP_SITE_ACCESS_MAPPING,
-  version: '15.17.12',
-  sourceSchemaSha256: '0ec08dc6886cf059a75db7462d33286ed24963536f09a96cde7d224ca28f2c30',
-} as const);
-
 export function resolveGcpSiteAccessMapping(providerVersion: string) {
-  if (providerVersion === GCP_XCSH151712_SITE_ACCESS_MAPPING.version) return GCP_XCSH151712_SITE_ACCESS_MAPPING;
-  if (providerVersion === GCP_XCSH15179_SITE_ACCESS_MAPPING.version) return GCP_XCSH15179_SITE_ACCESS_MAPPING;
-  if (providerVersion === GCP_SITE_ACCESS_MAPPING.version) return GCP_SITE_ACCESS_MAPPING;
-  if (providerVersion === GCP_CURRENT_SITE_ACCESS_MAPPING.version) return GCP_CURRENT_SITE_ACCESS_MAPPING;
-  if (providerVersion === GCP_XCSH15162_SITE_ACCESS_MAPPING.version) return GCP_XCSH15162_SITE_ACCESS_MAPPING;
-  if (providerVersion === GCP_PUBLISHED_SITE_ACCESS_MAPPING.version) return GCP_PUBLISHED_SITE_ACCESS_MAPPING;
-  if (providerVersion === GCP_XCSH15176_SITE_ACCESS_MAPPING.version) return GCP_XCSH15176_SITE_ACCESS_MAPPING;
-  if (providerVersion === GCP_XCSH15178_SITE_ACCESS_MAPPING.version) return GCP_XCSH15178_SITE_ACCESS_MAPPING;
-  throw new GcpSiteAccessMappingUnavailable();
+  if (providerVersion !== GCP_SITE_ACCESS_MAPPING.version) throw new GcpSiteAccessMappingUnavailable();
+  return GCP_SITE_ACCESS_MAPPING;
 }
-
 export class GcpSiteAccessMappingUnavailable extends Error {
   constructor() {
-    super(
-      'Site SSH requires the two-interface external-IP Terraform HA profile and published XC 15.13.0, 15.15.7, 15.16.2, 15.17.3, 15.17.6, 15.17.8, 15.17.9 or 15.17.12 mapping',
-    );
+    super('Site SSH requires the two-interface external-IP Terraform HA profile and the current XC 15.17.12 mapping');
   }
 }
 

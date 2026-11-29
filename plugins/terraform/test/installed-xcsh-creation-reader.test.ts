@@ -91,7 +91,7 @@ async function scoped(
   includeSite = false,
   pendingTokens = 0,
   consume = false,
-  providerVersion: '15.17.3' | '15.17.6' = '15.17.3',
+  providerVersion: '15.17.12' = '15.17.12',
   nativeReader = false,
 ) {
   const root = await mkdtemp(join(tmpdir(), 'xcsh-bridge-fixture-'));
@@ -156,9 +156,7 @@ async function scoped(
         const ownedProvider = join(providerDirectory, `terraform-provider-xcsh_v${providerVersion}`);
         const provider = await fakeBinding(
           ownedProvider,
-          providerVersion === '15.17.6'
-            ? '3c38dd6ceba946a199970effa34ce0bfcfd4348524b11ec51df3dd9124c5d65f'
-            : '89a8011443732db8b64bb7fd44df21da15e4cf6183384e21e531d4533653edb0',
+          '6b824230418d6acfda3b44c7e8def6dee3cfc03f25ca3f0766b6d5cf528c661d',
         );
         const started = linuxMonotonicMs();
         const context = createInstalledCaptureContext({
@@ -498,7 +496,7 @@ test('original native xcsh failure retains physical closure independently of fai
     false,
     0,
     false,
-    '15.17.3',
+    '15.17.12',
     true,
   );
 }, 120_000);
@@ -765,7 +763,7 @@ test('a fresh authenticated body cannot replace the original creation UID', asyn
   });
 });
 
-for (const providerVersion of ['15.17.3', '15.17.6'] as const) {
+for (const providerVersion of ['15.17.12'] as const) {
   for (const finalWriteFailure of [false, true]) {
     test(`preapply bootstrap original checkout and source retirement (provider: ${providerVersion}, final write failure: ${finalWriteFailure})`, async () => {
       await scoped(
@@ -871,7 +869,7 @@ for (const providerVersion of ['15.17.3', '15.17.6'] as const) {
             await expect(module.assertOriginalGcpPreapplyBootstrapContext({ ...value }, context)).rejects.toThrow(
               'Original',
             );
-            expect(value.schemaVersion).toBe(providerVersion === '15.17.6' ? 5 : 4);
+            expect(value.schemaVersion).toBe(8);
             expect(value.xcshProviderVersion).toBe(providerVersion);
             expect(value.bootstrapOwnershipQualified).toBe(false);
             expect(JSON.stringify(value)).not.toContain(jwt);
@@ -918,9 +916,9 @@ for (const providerVersion of ['15.17.3', '15.17.6'] as const) {
             };
             const version = {
               terraformVersion: '1.17.2',
-              providerLockSha256: 'ddd3bbbad292cc08b82014de3060fcf800c02fb2113311c06f50720c1075d615',
+              providerLockSha256: '18b715851e8ea176e7b0f11c270f2f0cd2c835a30d497e7676add5156eccfccc',
             };
-            const cloud = await auditJoinFixture(undefined, version, '8.11.0', request, value.planSha256);
+            const cloud = await auditJoinFixture(undefined, version, '8.12.0', request, value.planSha256);
             const bound = await vmModule.joinOriginalGcpBootstrapVm({ context, bootstrap: value, cloud });
             expect(bound.bootstrapCorroborated).toBe(true);
             expect(bound.originalInsertQualified).toBe(false);
@@ -933,12 +931,12 @@ for (const providerVersion of ['15.17.3', '15.17.6'] as const) {
                 ...request,
                 metadata: { items: [request.metadata.items[0], { key: 'user-data', value: material }] },
               };
-              const foreign = await auditJoinFixture(undefined, version, '8.11.0', changed, value.planSha256);
+              const foreign = await auditJoinFixture(undefined, version, '8.12.0', changed, value.planSha256);
               await expect(
                 vmModule.joinOriginalGcpBootstrapVm({ context, bootstrap: value, cloud: foreign }),
               ).rejects.toThrow();
             }
-            const wrongPlan = await auditJoinFixture(undefined, version, '8.11.0', request, 'a'.repeat(64));
+            const wrongPlan = await auditJoinFixture(undefined, version, '8.12.0', request, 'a'.repeat(64));
             await expect(
               vmModule.joinOriginalGcpBootstrapVm({ context, bootstrap: value, cloud: wrongPlan }),
             ).rejects.toThrow('scope');
@@ -1250,7 +1248,7 @@ for (const grantCase of [
               tokenName: 'example-token',
             },
           });
-          expect(value.schemaVersion).toBe(4);
+          expect(value.schemaVersion).toBe(8);
           expect(value.readerRequestSha256).toBe(siteTarget.requestSha256);
           const checkoutModule = await import('../src/gcp-preapply-checkout');
           const bootstrapFormat = await import('../../gcloud/src/ce/bootstrap');

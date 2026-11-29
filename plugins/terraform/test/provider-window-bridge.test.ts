@@ -32,7 +32,7 @@ for (const mode of [
     const executable = { path: python, sha256: hash(await readFile(python)) };
     const binding = {
       terraformVersion: '1.17.2',
-      providerLockSha256: '74834870028124a9006ab8d34d49517b71b7a7e3ea5a3c1004b3899dacca3b4b',
+      providerLockSha256: '18b715851e8ea176e7b0f11c270f2f0cd2c835a30d497e7676add5156eccfccc',
     };
     const providerPath = '/example/terraform-provider-google_v8.12.0_x5';
     const parser = new GoogleProviderLifecycleParser({ providerPath, planSha256: 'a'.repeat(64) }, binding);
@@ -52,7 +52,7 @@ for (const mode of [
           admission = original;
           const epoch = Date.now();
           for (const [index, offset] of [0, mode === 'gap' ? 45000 : mode === 'one-ms-gap' ? 44900 : 30000].entries()) {
-            const run = await fixture('812', original.identity);
+            const run = await fixture(original.identity);
             windowRoots.push(run.context.executionDirectory);
             const mono = run.clock();
             run.mutate((result) => {

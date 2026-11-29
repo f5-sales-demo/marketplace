@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { translateGcpTerraformObserverSiteCompute } from '../../gcloud/src/ce/observer-plan';
 import { createGcpTerraformRequestReason } from '../../gcloud/src/ce/request-reason';
-import { GCP_XCSH15178_OBSERVER_ARTIFACTS } from '../../gcloud/src/ce/terraform-public-artifacts';
+import { GCP_OBSERVER_TERRAFORM_ARTIFACTS } from '../../gcloud/src/ce/terraform-public-artifacts';
 import { originalGcpBootstrapSource } from '../../platform/src/ce/gcp-bootstrap-evidence';
 import { openOriginalGcpBootstrapObservation } from '../../platform/src/ce/gcp-bootstrap-observation';
 import { createInstalledApplyController } from '../src/installed-apply-controller';
@@ -20,7 +20,7 @@ import { retainOwnedTestCapture } from './retained-test-capture';
 for (const mode of ['missing-plan', 'copied-plan', 'wrong-engine', 'wrong-directory', 'changed-budget'] as const)
   test(`complete installed capture factory refuses unbound prerequisites before cloud work: ${mode}`, async () => {
     const { createInstalledGcpCaptureFactory } = await import('../src/installed-capture-factory');
-    const run = await fixture('812');
+    const run = await fixture();
     let storageCalls = 0;
     const base = createInstalledCaptureContext({
       ...run.context,
@@ -678,13 +678,13 @@ for (const preparationMode of [
           JSON.stringify(
             translateGcpTerraformObserverSiteCompute(
               intent,
-              GCP_XCSH15178_OBSERVER_ARTIFACTS.versions,
+              GCP_OBSERVER_TERRAFORM_ARTIFACTS.versions,
               intent.observer as NonNullable<typeof intent.observer>,
               createGcpTerraformRequestReason(intent),
             ).configuration,
           ),
         undefined,
-        GCP_XCSH15178_OBSERVER_ARTIFACTS.providerLock,
+        GCP_OBSERVER_TERRAFORM_ARTIFACTS.providerLock,
         true,
         7200000,
         preparationMode === 'after-runner-retirement'

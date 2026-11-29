@@ -194,9 +194,8 @@ export async function openInstalledProviderReader(
     inputs.terraform?.sha256 ?? '',
     googleBindings[0][1].sha256,
   );
-  const windowVersion = ['8.10.0', '8.11.0', '8.12.0'].includes(versionProfile.googleVersion) ? 4 : 3;
-  const windowKind =
-    windowVersion === 4 ? 'original-provider-stderr-verified-window' : 'original-provider-stderr-coherent-window';
+  const windowVersion = 4;
+  const windowKind = 'original-provider-stderr-verified-window';
   const script = inputs['script:gcp_provider_reader.py'];
   if (
     !script ||
@@ -793,7 +792,7 @@ export async function openInstalledProviderReader(
     },
     async read(reserve?: FinalReaderReserve) {
       const result = await run(() => readInternal(reserve));
-      if (result.kind !== 'original-provider-cohort') throw new Error('Original legacy provider cohort required');
+      if (result.kind !== 'original-provider-cohort') throw new Error('Original provider cohort required');
       return result;
     },
     startStderrWindow() {

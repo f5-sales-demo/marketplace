@@ -32,13 +32,13 @@ export interface GcpTerraformBootstrapInput {
   readonly signal?: AbortSignal;
 }
 export interface OriginalGcpTerraformBootstrapEvidence {
-  readonly schemaVersion: 1;
+  readonly schemaVersion: 6;
   readonly kind: 'original-gcp-terraform-bootstrap-candidate';
   readonly planSha256: string;
   readonly stateSha256: string;
   readonly stateLineage: string;
   readonly stateSerial: number;
-  readonly xcshProviderVersion: '15.15.7';
+  readonly xcshProviderVersion: '15.17.12';
   readonly siteAddress: string;
   readonly tokenAddress: string;
   readonly bootstrap: OriginalGcpBootstrapEvidence;
@@ -46,39 +46,7 @@ export interface OriginalGcpTerraformBootstrapEvidence {
   readonly gcpWireCorroborated: true;
   readonly bootstrapOwnershipQualified: false;
 }
-/** Explicit successor mapping; legacy stored evidence and API retain schema 1. */
-export interface OriginalGcpTerraformBootstrapEvidenceV2
-  extends Omit<OriginalGcpTerraformBootstrapEvidence, 'schemaVersion' | 'xcshProviderVersion'> {
-  readonly schemaVersion: 2;
-  readonly xcshProviderVersion: '15.17.3';
-}
-export interface OriginalGcpTerraformBootstrapEvidenceV3
-  extends Omit<OriginalGcpTerraformBootstrapEvidenceV2, 'schemaVersion' | 'xcshProviderVersion'> {
-  readonly schemaVersion: 3;
-  readonly xcshProviderVersion: '15.17.6';
-}
-export interface OriginalGcpTerraformBootstrapEvidenceV4
-  extends Omit<OriginalGcpTerraformBootstrapEvidenceV2, 'schemaVersion' | 'xcshProviderVersion'> {
-  readonly schemaVersion: 4;
-  readonly xcshProviderVersion: '15.17.8';
-}
-export interface OriginalGcpTerraformBootstrapEvidenceV5
-  extends Omit<OriginalGcpTerraformBootstrapEvidenceV2, 'schemaVersion' | 'xcshProviderVersion'> {
-  readonly schemaVersion: 5;
-  readonly xcshProviderVersion: '15.17.9';
-}
-export interface OriginalGcpTerraformBootstrapEvidenceV6
-  extends Omit<OriginalGcpTerraformBootstrapEvidenceV2, 'schemaVersion' | 'xcshProviderVersion'> {
-  readonly schemaVersion: 6;
-  readonly xcshProviderVersion: '15.17.12';
-}
-type BootstrapEvidence =
-  | OriginalGcpTerraformBootstrapEvidence
-  | OriginalGcpTerraformBootstrapEvidenceV2
-  | OriginalGcpTerraformBootstrapEvidenceV3
-  | OriginalGcpTerraformBootstrapEvidenceV4
-  | OriginalGcpTerraformBootstrapEvidenceV5
-  | OriginalGcpTerraformBootstrapEvidenceV6;
+type BootstrapEvidence = OriginalGcpTerraformBootstrapEvidence;
 const issued = new WeakMap<
   BootstrapEvidence,
   { bootstrap: OriginalGcpBootstrapEvidence; platform: GcpBootstrapEvidenceSource }
@@ -111,69 +79,14 @@ function creation(state: Json, api: Json, expectedName: string): string {
   return uid;
 }
 
-/** Original post-apply field corroboration only. VM/token/NIC joins, supported
- * bootstrap admission and shared durable one-use checkout still gate execution.
- * The original runner reads its own stable state; token uid/content are never selected.
- */
+/** Current post-apply corroboration; original VM joins and durable checkout still gate execution. */
 export async function collectOriginalGcpTerraformBootstrap(
   input: GcpTerraformBootstrapInput,
 ): Promise<OriginalGcpTerraformBootstrapEvidence> {
-  const evidence = await collectBootstrap(input, '15.15.7');
-  if (evidence.schemaVersion !== 1) throw new Error('Legacy bootstrap evidence schema required');
-  return evidence;
+  return collectBootstrap(input);
 }
 
-/** Published 15.17.3 mapping only. This does not migrate a stored deployment or
- * enable bootstrap execution; original VM joins and one-use checkout still gate it.
- */
-export async function collectOriginalGcpTerraformBootstrapV2(
-  input: GcpTerraformBootstrapInput,
-): Promise<OriginalGcpTerraformBootstrapEvidenceV2> {
-  const evidence = await collectBootstrap(input, '15.17.3');
-  if (evidence.schemaVersion !== 2) throw new Error('Version 2 bootstrap evidence schema required');
-  return evidence;
-}
-
-/** Current exact mapping; this issues preparation evidence without bootstrap execution. */
-export async function collectOriginalGcpTerraformBootstrapV3(
-  input: GcpTerraformBootstrapInput,
-): Promise<OriginalGcpTerraformBootstrapEvidenceV3> {
-  const evidence = await collectBootstrap(input, '15.17.6');
-  if (evidence.schemaVersion !== 3) throw new Error('Version 3 bootstrap evidence schema required');
-  return evidence;
-}
-
-/** New exact tuple retains a distinct receipt without migrating previous evidence. */
-export async function collectOriginalGcpTerraformBootstrapV4(
-  input: GcpTerraformBootstrapInput,
-): Promise<OriginalGcpTerraformBootstrapEvidenceV4> {
-  const evidence = await collectBootstrap(input, '15.17.8');
-  if (evidence.schemaVersion !== 4) throw new Error('Version 4 bootstrap evidence schema required');
-  return evidence;
-}
-
-/** Exact latest-stable tuple retains its own evidence version. */
-export async function collectOriginalGcpTerraformBootstrapV5(
-  input: GcpTerraformBootstrapInput,
-): Promise<OriginalGcpTerraformBootstrapEvidenceV5> {
-  const evidence = await collectBootstrap(input, '15.17.9');
-  if (evidence.schemaVersion !== 5) throw new Error('Version 5 bootstrap evidence schema required');
-  return evidence;
-}
-
-/** Current signed release has a distinct receipt; this grants no live bootstrap acceptance. */
-export async function collectOriginalGcpTerraformBootstrapV6(
-  input: GcpTerraformBootstrapInput,
-): Promise<OriginalGcpTerraformBootstrapEvidenceV6> {
-  const evidence = await collectBootstrap(input, '15.17.12');
-  if (evidence.schemaVersion !== 6) throw new Error('Version 6 bootstrap evidence schema required');
-  return evidence;
-}
-
-async function collectBootstrap(
-  input: GcpTerraformBootstrapInput,
-  providerVersion: '15.15.7' | '15.17.3' | '15.17.6' | '15.17.8' | '15.17.9' | '15.17.12',
-): Promise<BootstrapEvidence> {
+async function collectBootstrap(input: GcpTerraformBootstrapInput): Promise<BootstrapEvidence> {
   input = { ...input, environment: { ...input.environment } };
   const platform = Object.freeze({ ...input.platform });
   if (
@@ -202,11 +115,7 @@ async function collectBootstrap(
     terraformVersion: input.terraformVersion,
     providerLockSha256: receipt.providerLockSha256,
   });
-  if (
-    profile.googleVersion !==
-      (['15.17.6', '15.17.8', '15.17.9', '15.17.12'].includes(providerVersion) ? '8.12.0' : '8.11.0') ||
-    profile.xcshVersion !== providerVersion
-  )
+  if (profile.googleVersion !== '8.12.0' || profile.xcshVersion !== '15.17.12')
     throw new Error('Original qualified Terraform bootstrap provider mapping required');
   await platform.assertBody(input.site);
   await platform.assertBody(input.token);
@@ -277,18 +186,11 @@ async function collectBootstrap(
     gcpWireCorroborated: true as const,
     bootstrapOwnershipQualified: false as const,
   };
-  const value: BootstrapEvidence =
-    providerVersion === '15.17.12'
-      ? Object.freeze({ ...common, schemaVersion: 6, xcshProviderVersion: '15.17.12' })
-      : providerVersion === '15.17.9'
-        ? Object.freeze({ ...common, schemaVersion: 5, xcshProviderVersion: '15.17.9' })
-        : providerVersion === '15.15.7'
-          ? Object.freeze({ ...common, schemaVersion: 1, xcshProviderVersion: '15.15.7' })
-          : providerVersion === '15.17.8'
-            ? Object.freeze({ ...common, schemaVersion: 4, xcshProviderVersion: '15.17.8' })
-            : providerVersion === '15.17.6'
-              ? Object.freeze({ ...common, schemaVersion: 3, xcshProviderVersion: '15.17.6' })
-              : Object.freeze({ ...common, schemaVersion: 2, xcshProviderVersion: '15.17.3' });
+  const value: BootstrapEvidence = Object.freeze({
+    ...common,
+    schemaVersion: 6,
+    xcshProviderVersion: '15.17.12',
+  });
   issued.set(value, { bootstrap, platform });
   return value;
 }

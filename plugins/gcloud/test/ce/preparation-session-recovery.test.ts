@@ -6,7 +6,7 @@ import { CeDeploymentStore } from '../../../platform/src/ce/deployment-store';
 import type { CeOwner } from '../../../platform/src/ce/runtime';
 import type { CePlatformService } from '../../../platform/src/ce/service';
 import { createCeTerraformService } from '../../../terraform/src/service';
-import { GCP_LEGACY_TERRAFORM_ARTIFACTS } from '../../src/ce/terraform-public-artifacts';
+import { GCP_PUBLIC_TERRAFORM_ARTIFACTS } from '../../src/ce/terraform-public-artifacts';
 import { openGcpTerraformSession } from '../../src/ce/terraform-session';
 import { intent } from './fixtures';
 
@@ -24,7 +24,7 @@ test('production session recovers failed preparation once and keeps both origina
       region: i.region,
     };
     const platform = { storage: (o: CeOwner) => CeDeploymentStore.open(root, o) } as CePlatformService;
-    const input = { ...GCP_LEGACY_TERRAFORM_ARTIFACTS, intent: i };
+    const input = { ...GCP_PUBLIC_TERRAFORM_ARTIFACTS, intent: i };
     const failed = createCeTerraformService(async () => platform, {
       resolveRuntime: async () => {
         throw new Error('synthetic credential preparation failed');
@@ -75,7 +75,7 @@ test('partial preparation with authorization cannot reopen any Terraform runtime
       region: i.region,
     };
     const platform = { storage: (o: CeOwner) => CeDeploymentStore.open(root, o) } as CePlatformService;
-    const input = { ...GCP_LEGACY_TERRAFORM_ARTIFACTS, intent: i };
+    const input = { ...GCP_PUBLIC_TERRAFORM_ARTIFACTS, intent: i };
     let opened = 0;
     const failed = createCeTerraformService(async () => platform, {
       resolveRuntime: async () => {
