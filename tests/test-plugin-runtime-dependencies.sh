@@ -52,12 +52,20 @@ fi
 # The GCP lane was qualified independently; it must not admit other plugins or future pins.
 UNQUALIFIED_GCP="$WORK/unqualified-gcp-development"
 copy_runtime_state "$UNQUALIFIED_GCP"
-jq '.devDependencies["@f5-sales-demo/xcsh"] = "25.2.4"' \
+gcp_current=$(jq -er '.devDependencies["@f5-sales-demo/xcsh"]' "$UNQUALIFIED_GCP/plugins/gcloud/package.json")
+gcp_future=$(jq -nr --arg version "$gcp_current" '$version | split(".") | map(tonumber) | .[2] += 1 | map(tostring) | join(".")')
+jq --arg version "$gcp_future" '.devDependencies["@f5-sales-demo/xcsh"] = $version' \
   "$UNQUALIFIED_GCP/plugins/gcloud/package.json" >"$UNQUALIFIED_GCP/package.tmp"
 mv "$UNQUALIFIED_GCP/package.tmp" "$UNQUALIFIED_GCP/plugins/gcloud/package.json"
-sed 's/@f5-sales-demo\/xcsh@25\.2\.3/@f5-sales-demo\/xcsh@25.2.4/g; s/@f5-sales-demo\/pi-utils@25\.2\.3/@f5-sales-demo\/pi-utils@25.2.4/g' \
-  "$UNQUALIFIED_GCP/plugins/gcloud/bun.lock" >"$UNQUALIFIED_GCP/lock.tmp"
-mv "$UNQUALIFIED_GCP/lock.tmp" "$UNQUALIFIED_GCP/plugins/gcloud/bun.lock"
+python3 -B - "$UNQUALIFIED_GCP/plugins/gcloud/bun.lock" "$gcp_current" "$gcp_future" <<'PY'
+from pathlib import Path
+import sys
+lock = Path(sys.argv[1])
+content = lock.read_text()
+for package in ("xcsh", "pi-utils"):
+    content = content.replace(f"@f5-sales-demo/{package}@{sys.argv[2]}", f"@f5-sales-demo/{package}@{sys.argv[3]}")
+lock.write_text(content)
+PY
 if REPO_ROOT="$UNQUALIFIED_GCP" bash "$CHECK" >"$UNQUALIFIED_GCP/check.log" 2>&1; then
   fail "an unqualified future GCP SDK pin must fail"
 fi
@@ -256,6 +264,10 @@ cp "$REPO_ROOT/tests/test-hermetic-python-startup.sh" "$BAD_INSTALL/tests/test-h
 cp "$REPO_ROOT/scripts/check-tests-are-hermetic.sh" "$BAD_INSTALL/scripts/check-tests-are-hermetic.sh"
 cp "$REPO_ROOT/tests/test_native_capture_tools.py" "$BAD_INSTALL/tests/test_native_capture_tools.py"
 cp "$REPO_ROOT/tests/test_ci_gcp_test_prerequisites.py" "$BAD_INSTALL/tests/test_ci_gcp_test_prerequisites.py"
+cp "$REPO_ROOT/tests/test_pre_commit_tracker.py" "$BAD_INSTALL/tests/test_pre_commit_tracker.py"
+for script in pre-commit-local.sh auto-bump-version.sh bump-version.sh; do
+  cp "$REPO_ROOT/scripts/$script" "$BAD_INSTALL/scripts/$script"
+done
 cp "$REPO_ROOT/scripts/drive-salesforce-capture.py" "$BAD_INSTALL/scripts/drive-salesforce-capture.py"
 cp "$REPO_ROOT/scripts/drive-salesforce-campaign.py" "$BAD_INSTALL/scripts/drive-salesforce-campaign.py"
 cp "$REPO_ROOT/scripts/drive-salesforce-surface-capture.py" "$BAD_INSTALL/scripts/drive-salesforce-surface-capture.py"
@@ -338,8 +350,10 @@ case "$*" in
     printf 'verify-runtime\n' >>"$GCP_PREREQUISITE_MARKER"
     exit "${GCP_RUNTIME_RESULT:-0}"
     ;;
-  '-B -m pytest -q tests/test_ci_gcp_test_prerequisites.py')
+  '-B -m pytest -q tests/test_ci_gcp_test_prerequisites.py tests/test_pre_commit_tracker.py')
     [ -f tests/test_ci_gcp_test_prerequisites.py ]
+    [ -f tests/test_pre_commit_tracker.py ]
+    [ -f scripts/pre-commit-local.sh ]
     [ "$CE_TEST_PYTHON_ARCHIVE" = "$GCP_SYNTHETIC_ARCHIVE" ]
     printf 'pytest\n' >>"$GCP_PREREQUISITE_MARKER"
     exit "${GCP_PYTEST_RESULT:-0}"
