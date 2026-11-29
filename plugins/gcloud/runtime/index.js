@@ -16152,6 +16152,93 @@ var init_service2 = __esm(() => {
   init_verified_contract();
 });
 
+// plugins/gcloud/src/ce/intent-input.ts
+function inspectGcpCeIntentInput(value) {
+  const issues = [];
+  let truncated = false;
+  const issue = (field, requirement) => {
+    if (issues.length === MAXIMUM_ISSUES) truncated = true;
+    else issues.push({ field, requirement });
+  };
+  const object = (item, path, fields) => {
+    if (item === undefined || item === null) {
+      issue(path, 'required');
+      return;
+    }
+    if (!record2(item)) {
+      issue(path, 'object');
+      return;
+    }
+    for (const field of fields)
+      if (item[field] === undefined || item[field] === null) issue(`${path}.${field}`, 'required');
+    return item;
+  };
+  const array = (items, path, visit) => {
+    if (!Array.isArray(items)) {
+      issue(path, 'array');
+      return;
+    }
+    if (!items.length) {
+      issue(path, 'nonempty-array');
+      return;
+    }
+    for (const [index, item] of items.entries()) {
+      if (issues.length === MAXIMUM_ISSUES) {
+        truncated = true;
+        break;
+      }
+      visit(item, `${path}[${index}]`);
+    }
+  };
+  const root = object(value, 'intent', GCP_CE_REQUIRED_INTENT_FIELDS);
+  if (root) {
+    if (root.schemaVersion === 2 && (root.observer === undefined || root.observer === null))
+      issue('intent.observer', 'required');
+    for (const [field, fields] of [
+      ['image', ['id', 'name', 'selfLink', 'licenses', 'architecture', 'status']],
+      ['egress', ['mode']],
+      ['ingress', ['profile']],
+      ['routing', ['profile', 'destinationCidrs']],
+    ])
+      if (root[field] !== undefined && root[field] !== null) object(root[field], `intent.${field}`, fields);
+    if (root.sites !== undefined && root.sites !== null)
+      array(root.sites, 'intent.sites', (site, sitePath) => {
+        const s = object(site, sitePath, ['name', 'nodes']);
+        if (s?.nodes !== undefined && s.nodes !== null)
+          array(s.nodes, `${sitePath}.nodes`, (node, nodePath) => {
+            const n = object(node, nodePath, ['name', 'zone', 'interfaces']);
+            if (n?.interfaces !== undefined && n.interfaces !== null)
+              array(n.interfaces, `${nodePath}.interfaces`, (nic, nicPath) => {
+                object(nic, nicPath, ['index', 'role', 'vrf', 'network', 'subnet', 'cidr']);
+              });
+          });
+      });
+  }
+  return { issues, truncated };
+}
+var GCP_CE_REQUIRED_INTENT_FIELDS,
+  MAXIMUM_ISSUES = 64,
+  record2 = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
+var init_intent_input = __esm(() => {
+  GCP_CE_REQUIRED_INTENT_FIELDS = [
+    'schemaVersion',
+    'project',
+    'region',
+    'deploymentName',
+    'platformContext',
+    'engine',
+    'operation',
+    'sites',
+    'machineType',
+    'diskGiB',
+    'image',
+    'ipForwarding',
+    'egress',
+    'ingress',
+    'routing',
+  ];
+});
+
 // plugins/gcloud/src/ce/marketplace-agreement.ts
 function validateGcpMarketplaceBinding(binding) {
   if (
@@ -16507,7 +16594,7 @@ function parseGcpGlobalHealth(value, nodeName) {
     return { ...base, status: 'unknown', reason: 'unknown-health-state' };
   return { ...base, state: row.state, status: row.state === 'PROVISIONED' ? 'healthy' : 'degraded' };
 }
-function record2(value) {
+function record3(value) {
   return value && typeof value === 'object' && !Array.isArray(value) ? value : undefined;
 }
 function evidenceFingerprint(value) {
@@ -16518,7 +16605,7 @@ function evidenceFingerprint(value) {
   }
 }
 function qualifiedGcpHaHealthContract(value) {
-  const row = record2(value);
+  const row = record3(value);
   if (!row) return false;
   const { evidenceSha256, ...semantics } = row;
   return (
@@ -16529,7 +16616,7 @@ function qualifiedGcpHaHealthContract(value) {
 }
 function evaluateGcpHaHealth(value, expected, contractFingerprint, healthContract, now = Date.now()) {
   const reasons = new Set();
-  const collection = record2(value);
+  const collection = record3(value);
   if (!qualifiedGcpHaHealthContract(healthContract)) reasons.add('health-contract-unqualified');
   if (
     expected.length !== 3 ||
@@ -16560,7 +16647,7 @@ function evaluateGcpHaHealth(value, expected, contractFingerprint, healthContrac
     reasons.add('stale-or-malformed-observation');
   const receipts = [];
   const reads = (key) => {
-    const read = record2(collection?.[key]);
+    const read = record3(collection?.[key]);
     const at = typeof read?.observedAt === 'string' ? Date.parse(read.observedAt) : NaN;
     if (!Number.isFinite(at) || at < start || at > finish) reasons.add(`${key}-observation-time-invalid`);
     if (read?.available !== true || typeof read.receiptHash !== 'string' || !HASH2.test(read.receiptHash)) {
@@ -16573,7 +16660,7 @@ function evaluateGcpHaHealth(value, expected, contractFingerprint, healthContrac
     }
     if (Number.isFinite(at) && at >= start && at <= finish)
       receipts.push({ source: key, sha256: read.receiptHash, observedAt: new Date(at).toISOString() });
-    const body = record2(read.value);
+    const body = record3(read.value);
     if (
       !body ||
       body.next_page_token ||
@@ -16593,7 +16680,7 @@ function evaluateGcpHaHealth(value, expected, contractFingerprint, healthContrac
     const rows = body?.[field];
     if (!Array.isArray(rows) || !rows.length) reasons.add(`${source}-missing-rows`);
     for (const raw of Array.isArray(rows) ? rows : []) {
-      const row = record2(raw);
+      const row = record3(raw);
       if (!row || typeof row.node !== 'string' || !row.node || typeof row[identity] !== 'string' || !row[identity]) {
         reasons.add(`${source}-malformed-row`);
         continue;
@@ -17542,7 +17629,7 @@ function createGcpCeTools(
           {
             additionalProperties: true,
             description:
-              'Versioned GCP CE intent as a JSON object, never an encoded JSON string. The owning engine stays in intent.engine; deployment fields are validated by the selected operation.',
+              'Required for readiness planning and deployment as a versioned JSON object; ledger-based teardown can omit it. The owning engine stays in intent.engine; deployment fields are validated by the selected operation.',
           },
         ),
       ),
@@ -17637,6 +17724,47 @@ function createGcpCeTools(
             },
             true,
           );
+        }
+        if (
+          (tool === 'gcp_ce_plan' && (params.operation === undefined || params.operation === 'deploy')) ||
+          (tool === 'gcp_ce_apply' && params.operation === 'deploy')
+        ) {
+          const inspected = inspectGcpCeIntentInput(params.intent);
+          const inputIssues = [
+            ...(!params.region ? [{ field: 'region', requirement: 'required' }] : []),
+            ...inspected.issues,
+          ];
+          if (inputIssues.length) {
+            const absent = params.intent === undefined || params.intent === null;
+            return result(
+              tool,
+              {
+                schemaVersion: 2,
+                availability: 'unavailable',
+                reason: absent
+                  ? 'gcp_ce_intent_required'
+                  : inputIssues.some(({ requirement }) => requirement === 'object' || requirement === 'array')
+                    ? 'gcp_ce_intent_invalid'
+                    : 'gcp_ce_intent_incomplete',
+                engine: requestedEngine,
+                requiredFields: absent
+                  ? [
+                      ...(!params.region ? ['region'] : []),
+                      ...GCP_CE_REQUIRED_INTENT_FIELDS.map((field) => `intent.${field}`),
+                    ]
+                  : inputIssues.map(({ field }) => field),
+                inputIssues,
+                inputIssuesTruncated: inspected.truncated,
+                required: [
+                  'Provide a schema-v1 or schema-v2 CE intent with explicit site/node, image/license and network identities',
+                  'Use the selected engine and matching explicit project and region',
+                ],
+                cloudReadAttempted: false,
+                mutationAttempted: false,
+              },
+              true,
+            );
+          }
         }
         const api = makeApi(ctx.cwd);
         if (tool === 'gcp_ce_access_prepare') {
@@ -18206,6 +18334,7 @@ var init_gcp_ce = __esm(() => {
   init_deployment_review();
   init_deployment_teardown();
   init_discovery();
+  init_intent_input();
   init_marketplace_agreement();
   init_marketplace_port();
   init_owned_status();

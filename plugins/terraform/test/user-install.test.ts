@@ -1,4 +1,6 @@
 import { describe, expect, test } from 'bun:test';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
   terraformInstallArgv,
@@ -30,6 +32,43 @@ describe('Terraform user-scope setup', () => {
     if (code !== 0) throw new Error(`Runtime installer safety failed: ${stdout}${stderr}`);
     expect(code).toBe(0);
   });
+
+  test('direct installer entrypoints execute all cases and release their fixtures and cache', async () => {
+    const python = process.env.CE_TEST_PYTHON ?? Bun.which('python3');
+    if (!python) throw new Error('Python fixture prerequisite is missing');
+    const root = await mkdtemp(join(tmpdir(), 'terraform-entrypoint-artifacts-'));
+    try {
+      const child = Bun.spawn(
+        [
+          python,
+          '-B',
+          '-m',
+          'pytest',
+          '-q',
+          '-p',
+          'no:cacheprovider',
+          '--basetemp',
+          join(root, 'fixtures'),
+          join(import.meta.dir, '../../../tests/test_terraform_installer_test_artifacts.py'),
+        ],
+        {
+          stdout: 'pipe',
+          stderr: 'pipe',
+          env: { ...process.env, TMPDIR: root, PYTHONDONTWRITEBYTECODE: '1' },
+        },
+      );
+      const [stdout, stderr, code] = await Promise.all([
+        new Response(child.stdout).text(),
+        new Response(child.stderr).text(),
+        child.exited,
+      ]);
+      if (code !== 0) throw new Error(`Installer artifact regression failed: ${stdout}${stderr}`);
+      expect(stdout).toContain('2 passed');
+      expect(code).toBe(0);
+    } finally {
+      await rm(root, { recursive: true });
+    }
+  }, 30_000);
 
   test('Linux setup runs the bundled pinned installer without privilege escalation', () => {
     const args = terraformInstallArgv('linux');

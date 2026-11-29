@@ -13,6 +13,7 @@ import { collectCurrentGcpCorporateFunding } from '../ce/corporate-funding';
 import { applyGcpDeploymentReview, createGcpDeploymentSources, planGcpDeploymentReview } from '../ce/deployment-review';
 import { applyGcpDeploymentTeardown, planGcpDeploymentTeardown } from '../ce/deployment-teardown';
 import { discoverGcp } from '../ce/discovery';
+import { GCP_CE_REQUIRED_INTENT_FIELDS, inspectGcpCeIntentInput } from '../ce/intent-input';
 import { applyGcpMarketplaceAcceptance, planGcpMarketplaceAcceptance } from '../ce/marketplace-agreement';
 import {
   createGcpMarketplacePort,
@@ -159,7 +160,7 @@ export function createGcpCeTools(
           {
             additionalProperties: true,
             description:
-              'Versioned GCP CE intent as a JSON object, never an encoded JSON string. The owning engine stays in intent.engine; deployment fields are validated by the selected operation.',
+              'Required for readiness planning and deployment as a versioned JSON object; ledger-based teardown can omit it. The owning engine stays in intent.engine; deployment fields are validated by the selected operation.',
           },
         ),
       ),
@@ -275,6 +276,47 @@ export function createGcpCeTools(
             },
             true,
           );
+        }
+        if (
+          (tool === 'gcp_ce_plan' && (params.operation === undefined || params.operation === 'deploy')) ||
+          (tool === 'gcp_ce_apply' && params.operation === 'deploy')
+        ) {
+          const inspected = inspectGcpCeIntentInput(params.intent);
+          const inputIssues = [
+            ...(!params.region ? [{ field: 'region', requirement: 'required' as const }] : []),
+            ...inspected.issues,
+          ];
+          if (inputIssues.length) {
+            const absent = params.intent === undefined || params.intent === null;
+            return result(
+              tool,
+              {
+                schemaVersion: 2,
+                availability: 'unavailable',
+                reason: absent
+                  ? 'gcp_ce_intent_required'
+                  : inputIssues.some(({ requirement }) => requirement === 'object' || requirement === 'array')
+                    ? 'gcp_ce_intent_invalid'
+                    : 'gcp_ce_intent_incomplete',
+                engine: requestedEngine,
+                requiredFields: absent
+                  ? [
+                      ...(!params.region ? ['region'] : []),
+                      ...GCP_CE_REQUIRED_INTENT_FIELDS.map((field) => `intent.${field}`),
+                    ]
+                  : inputIssues.map(({ field }) => field),
+                inputIssues,
+                inputIssuesTruncated: inspected.truncated,
+                required: [
+                  'Provide a schema-v1 or schema-v2 CE intent with explicit site/node, image/license and network identities',
+                  'Use the selected engine and matching explicit project and region',
+                ],
+                cloudReadAttempted: false,
+                mutationAttempted: false,
+              },
+              true,
+            );
+          }
         }
         const api = makeApi(ctx.cwd);
         if (tool === 'gcp_ce_access_prepare') {
