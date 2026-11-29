@@ -373,8 +373,16 @@ test('public pending Mesh cleanup succeeds before guest names are reported and k
   const f = await pendingFixture(false);
   const p = await f.prepare();
   expect(p.creation.interfaces.map((item) => item.device)).toEqual([null, null]);
-  const result = await runAwsNativeTeardown(f.base, f.cloud, p, p.planSha256,
-    f.runtime, f.contract, f.store, f.retireCloud);
+  const result = await runAwsNativeTeardown(
+    f.base,
+    f.cloud,
+    p,
+    p.planSha256,
+    f.runtime,
+    f.contract,
+    f.store,
+    f.retireCloud,
+  );
   expect(result.status).toBe('ce-retired-supporting-infrastructure-unverified');
   expect(f.state.events).toEqual(['token', 'cloud', 'registration', 'site']);
 });
