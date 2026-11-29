@@ -411,4 +411,15 @@ def test_interrupted_copy_retains_input_and_explicit_release_condition(
 
 
 if __name__ == "__main__":
-    unittest.main()
+    with tempfile.TemporaryDirectory(prefix="terraform-installer-tests-") as directory:
+        raise SystemExit(
+            pytest.main(
+                [
+                    "-p",
+                    "no:cacheprovider",
+                    "--basetemp",
+                    str(Path(directory) / "fixtures"),
+                    __file__,
+                ]
+            )
+        )

@@ -5,6 +5,7 @@ import importlib.util
 import io
 import json
 import os
+import tempfile
 import venv
 import zipfile
 from pathlib import Path
@@ -219,4 +220,15 @@ def test_truncated_probe_retains_incomplete_evidence(owned_probe) -> None:
 
 
 if __name__ == "__main__":
-    raise SystemExit(pytest.main([__file__]))
+    with tempfile.TemporaryDirectory(prefix="terraform-installer-tests-") as directory:
+        raise SystemExit(
+            pytest.main(
+                [
+                    "-p",
+                    "no:cacheprovider",
+                    "--basetemp",
+                    str(Path(directory) / "fixtures"),
+                    __file__,
+                ]
+            )
+        )
