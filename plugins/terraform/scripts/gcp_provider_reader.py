@@ -303,8 +303,6 @@ class ProviderWindowResult(TypedDict):
     boundaryAttempts: NotRequired[int]
 
 
-WINDOW_SCHEMA_VERSION = 2
-COHERENT_WINDOW_SCHEMA_VERSION = 3
 VERIFIED_WINDOW_SCHEMA_VERSION = 4
 COMMAND_MS = 60000
 WINDOW_MS = 45000
@@ -312,26 +310,12 @@ WINDOW_PROVIDER_LIMIT = 64
 
 
 def provider_request_profile(request: dict[str, object]) -> str:
-    """Admit the legacy snapshot or one fixed bounded original FIFO window."""
+    """Admit the current diagnostic cohort or fixed verified FIFO window."""
     version = request.get("schemaVersion")
     if not exact_integer(version):
         reject("Original provider request version required")
     if version == 1 and "kind" not in request and "windowMs" not in request:
         return "cohort"
-    if (
-        version == WINDOW_SCHEMA_VERSION
-        and request.get("kind") == "original-provider-stderr-window"
-        and exact_integer(request.get("windowMs"))
-        and request["windowMs"] == WINDOW_MS
-    ):
-        return "stderr-window"
-    if (
-        version == COHERENT_WINDOW_SCHEMA_VERSION
-        and request.get("kind") == "original-provider-stderr-coherent-window"
-        and exact_integer(request.get("windowMs"))
-        and request["windowMs"] == WINDOW_MS
-    ):
-        return "stderr-coherent-window"
     if (
         version == VERIFIED_WINDOW_SCHEMA_VERSION
         and request.get("kind") == "original-provider-stderr-verified-window"
@@ -345,11 +329,10 @@ def provider_request_profile(request: dict[str, object]) -> str:
 def collect_window_cohort(
     monitor: OriginalProviderCandidates,
     *,
-    coherent: bool,
     verify: Callable[[], None],
     deadline: int,
 ) -> tuple[bool, bool, tuple[ProviderCandidate, ...], dict[int, ProviderStderrPipe]]:
-    """Collect one original cohort with explicitly versioned acquisition semantics."""
+    """Collect one original cohort through joint process and FIFO acquisition."""
     acquired: dict[int, ProviderStderrPipe] = {}
 
     def discover_joint() -> tuple[ProviderCandidate, ...]:
@@ -361,19 +344,11 @@ def collect_window_cohort(
 
     available, closed, candidates = collect_cohort(
         dict(monitor.parent),
-        discover_joint if coherent else monitor.discover,
+        discover_joint,
         assert_inputs=verify,
         closure_deadline_ms=deadline,
     )
     return available, closed, candidates, acquired
-
-
-@dataclass(frozen=True)
-class WindowSamplingPolicy:
-    """Versioned observation policy; legacy bool callers preserve version3."""
-
-    coherent: bool
-    verified_boundary: bool = False
 
 
 @dataclass
@@ -387,9 +362,8 @@ class WindowSample:
 
 @dataclass
 class WindowSamplingState:
-    """Commit only observations admitted by the selected fixed policy."""
+    """Commit only observations verified before the fixed window boundary."""
 
-    policy: WindowSamplingPolicy
     witnesses: dict[int, ProviderStderrPipe] = field(default_factory=dict)
     observations: dict[int, ProviderWindowObservation] = field(default_factory=dict)
     boundary_attempts: int = 0
@@ -402,28 +376,18 @@ class WindowSamplingState:
         captured: int,
     ) -> WindowSample:
         """Retain original witness checks without admitting an unfinished sample."""
-        witnesses = (
-            dict(self.witnesses) if self.policy.verified_boundary else self.witnesses
-        )
-        observations = (
-            {
-                pid: cast("ProviderWindowObservation", dict(value))
-                for pid, value in self.observations.items()
-            }
-            if self.policy.verified_boundary
-            else self.observations
-        )
+        witnesses = dict(self.witnesses)
+        observations = {
+            pid: cast("ProviderWindowObservation", dict(value))
+            for pid, value in self.observations.items()
+        }
         for value in observations.values():
             value["presentAtLastSample"] = False
         for candidate in candidates:
             if candidate.pid not in witnesses:
                 if len(witnesses) >= WINDOW_PROVIDER_LIMIT:
                     reject("Original provider window candidate limit exceeded")
-                witness = (
-                    acquired[candidate.pid]
-                    if self.policy.coherent
-                    else monitor.capture_stderr(candidate)
-                )
+                witness = acquired[candidate.pid]
                 witnesses[candidate.pid] = witness
                 observations[candidate.pid] = {
                     "candidate": asdict(candidate),
@@ -439,8 +403,6 @@ class WindowSamplingState:
                     "lastObservedMs": captured,
                     "presentAtLastSample": True,
                 }
-                if not self.policy.coherent:
-                    monitor.require_stderr(witness)
             else:
                 monitor.require_stderr(witnesses[candidate.pid])
             observations[candidate.pid]["lastObservedMs"] = captured
@@ -451,12 +413,11 @@ class WindowSamplingState:
 
     def commit(self, proposed: WindowSample, verified: int) -> None:
         """Timestamp v4 evidence at completed verification, never its start."""
-        if self.policy.verified_boundary:
-            for pid in proposed.candidate_ids:
-                value = proposed.observations[pid]
-                if pid not in self.observations:
-                    value["firstObservedMs"] = verified
-                value["lastObservedMs"] = verified
+        for pid in proposed.candidate_ids:
+            value = proposed.observations[pid]
+            if pid not in self.observations:
+                value["firstObservedMs"] = verified
+            value["lastObservedMs"] = verified
         self.witnesses = proposed.witnesses
         self.observations = proposed.observations
 
@@ -491,7 +452,6 @@ def capture_stderr_window(
     deadline: int,
     verify: Callable[[], None],
     emit: Callable[[dict[str, object]], None],
-    coherent: bool | WindowSamplingPolicy = False,
     clock: Callable[[], int] = lambda: time.monotonic_ns() // 1000000,
     pause: Callable[[], None] = lambda: time.sleep(0.25),
 ) -> ProviderWindowResult:
@@ -501,39 +461,30 @@ def capture_stderr_window(
     if started >= ended:
         reject("Original provider window budget exhausted")
     command_end = min(deadline, started + COMMAND_MS)
-    state = WindowSamplingState(
-        coherent
-        if isinstance(coherent, WindowSamplingPolicy)
-        else WindowSamplingPolicy(coherent)
-    )
+    state = WindowSamplingState()
     available, closed = False, False
     try:
         verify()
         emit({"kind": "ready", "windowStartedMs": started, "windowDeadlineMs": ended})
         while clock() < ended:
             available, closed, candidates, acquired = collect_window_cohort(
-                monitor, coherent=state.policy.coherent, verify=verify, deadline=ended
+                monitor, verify=verify, deadline=ended
             )
             captured = clock()
             if captured >= ended:
-                if state.policy.verified_boundary:
-                    state.boundary(captured, None, emit)
+                state.boundary(captured, None, emit)
                 break
             proposed = state.propose(monitor, candidates, acquired, captured)
             verify()
             verified = clock()
             if verified >= ended:
-                if not state.policy.verified_boundary:
-                    reject("Original provider window capture exceeded its budget")
                 state.boundary(verified, proposed, emit)
                 break
             state.commit(proposed, verified)
             emit(
                 {
                     "kind": "sample",
-                    "capturedMonotonicMs": verified
-                    if state.policy.verified_boundary
-                    else captured,
+                    "capturedMonotonicMs": verified,
                 }
             )
             if closed:
@@ -543,9 +494,9 @@ def capture_stderr_window(
         available, closed = inspect_executor(dict(monitor.parent))
         if not available and not closed:
             reject("Original executor unavailable while its group remains live")
-        if state.policy.verified_boundary and clock() >= command_end:
+        if clock() >= command_end:
             reject("Original provider command finalisation budget exhausted")
-        if state.policy.verified_boundary and not state.observations:
+        if not state.observations:
             reject("Original verified provider observation required")
         if closed:
             state.closed()
@@ -558,9 +509,8 @@ def capture_stderr_window(
             "executorAvailable": available,
             "executorGroupClosed": closed,
         }
-        if state.policy.verified_boundary:
-            result["verificationPolicy"] = "completed-before-window-end"
-            result["boundaryAttempts"] = state.boundary_attempts
+        result["verificationPolicy"] = "completed-before-window-end"
+        result["boundaryAttempts"] = state.boundary_attempts
     except Exception:
         emit(
             {
@@ -696,11 +646,6 @@ def record_stderr_window(
         deadline=deadline,
         verify=verify,
         emit=emit,
-        coherent=WindowSamplingPolicy(
-            provider_request_profile(request)
-            in ("stderr-coherent-window", "stderr-verified-window"),
-            provider_request_profile(request) == "stderr-verified-window",
-        ),
     )
     verify()
     transport.record(
@@ -832,11 +777,7 @@ def main() -> None:
         )
         return monitor.discover()
 
-    if provider_request_profile(request) in (
-        "stderr-window",
-        "stderr-coherent-window",
-        "stderr-verified-window",
-    ):
+    if provider_request_profile(request) == "stderr-verified-window":
         record_stderr_window(
             monitor_module, transport, request, root, reader, deadline, verify
         )

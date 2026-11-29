@@ -8,6 +8,7 @@ import py_compile
 import select
 import subprocess
 import sys
+from operator import call
 from pathlib import Path
 from typing import IO, cast
 
@@ -179,7 +180,7 @@ def test_bounded_window_retains_original_fifo_and_ready_before_sampling(original
     tick = [1000]
     result = reader.capture_stderr_window(
         monitor,
-        deadline=46000,
+        deadline=100000,
         verify=lambda: None,
         emit=events.append,
         clock=lambda: tick[0],
@@ -218,7 +219,7 @@ def test_window_keeps_both_original_providers_without_latest_pid_selection(origi
 
     result = reader.capture_stderr_window(
         monitor,
-        deadline=46000,
+        deadline=100000,
         verify=lambda: None,
         emit=lambda _value: None,
         clock=lambda: tick[0],
@@ -246,7 +247,7 @@ def test_window_input_change_retains_partial_capture_without_ready_replay(origin
     with pytest.raises(ValueError, match="callback changed"):
         reader.capture_stderr_window(
             monitor,
-            deadline=46000,
+            deadline=100000,
             verify=lambda: None,
             emit=emit,
             clock=lambda: 1000,
@@ -273,7 +274,7 @@ def test_window_refuses_duplicate_reader_after_original_sample(original):
     with pytest.raises(ValueError, match="ambiguous"):
         reader.capture_stderr_window(
             monitor,
-            deadline=46000,
+            deadline=100000,
             verify=lambda: None,
             emit=events.append,
             clock=lambda: tick[0],
@@ -300,20 +301,30 @@ def test_window_deadline_exhaustion_cannot_reset_observation_budget(original):
 
 
 def test_window_profile_requires_fixed_versioned_bounds():
-    """Legacy requests retain their shape; window requests cannot extend commands."""
+    """Current operations stay fixed and superseded windows cannot be admitted."""
     assert reader.provider_request_profile({"schemaVersion": 1}) == "cohort"
     assert (
         reader.provider_request_profile(
             {
-                "schemaVersion": 2,
-                "kind": "original-provider-stderr-window",
+                "schemaVersion": 4,
+                "kind": "original-provider-stderr-verified-window",
                 "windowMs": 45000,
             }
         )
-        == "stderr-window"
+        == "stderr-verified-window"
     )
     invalid: list[dict[str, object]] = [
         {"schemaVersion": True},
+        {
+            "schemaVersion": 2,
+            "kind": "original-provider-stderr-window",
+            "windowMs": 45000,
+        },
+        {
+            "schemaVersion": 3,
+            "kind": "original-provider-stderr-coherent-window",
+            "windowMs": 45000,
+        },
         {"schemaVersion": 1, "windowMs": 45000},
         {
             "schemaVersion": 2,
@@ -469,26 +480,17 @@ def test_failed_acquisition_persistence_never_issues_capability(original):
     assert not monitor.admitted
 
 
-def test_coherent_window_profile_has_distinct_version_without_rewriting_legacy():
-    """Changed acquisition evidence cannot masquerade as the old window schema."""
-    assert (
-        reader.provider_request_profile(
-            {
-                "schemaVersion": 3,
-                "kind": "original-provider-stderr-coherent-window",
-                "windowMs": 45000,
-            }
-        )
-        == "stderr-coherent-window"
-    )
-    with pytest.raises(ValueError, match="Original provider"):
-        reader.provider_request_profile(
-            {
-                "schemaVersion": 2,
-                "kind": "original-provider-stderr-coherent-window",
-                "windowMs": 45000,
-            }
-        )
+def test_superseded_window_kind_cannot_borrow_the_current_version():
+    """Old kind/version combinations cannot enter current observation."""
+    for version in (2, 3, 4):
+        with pytest.raises(ValueError, match="Original provider"):
+            reader.provider_request_profile(
+                {
+                    "schemaVersion": version,
+                    "kind": "original-provider-stderr-coherent-window",
+                    "windowMs": 45000,
+                }
+            )
 
 
 def test_coherent_window_does_not_rediscover_then_issue_a_fifo(original):
@@ -504,10 +506,9 @@ def test_coherent_window_does_not_rediscover_then_issue_a_fifo(original):
         patches.setattr(monitor, "discover", obsolete)
         result = reader.capture_stderr_window(
             monitor,
-            deadline=46000,
+            deadline=100000,
             verify=lambda: None,
             emit=lambda _value: None,
-            coherent=True,
             clock=lambda: tick[0],
             pause=lambda: tick.__setitem__(0, 46000),
         )
@@ -530,10 +531,9 @@ def test_coherent_window_prospective_gap_is_explicitly_incomplete(original):
         with pytest.raises(ValueError, match="acquisition incomplete"):
             reader.capture_stderr_window(
                 monitor,
-                deadline=46000,
+                deadline=100000,
                 verify=lambda: None,
                 emit=events.append,
-                coherent=True,
                 clock=lambda: 1000,
                 pause=lambda: None,
             )
@@ -687,7 +687,6 @@ def test_verified_window_commits_only_completed_observations_and_preserves_late_
         emit=emit,
         clock=lambda: tick[0],
         pause=pause,
-        coherent=reader.WindowSamplingPolicy(True, True),
     )
     assert result["windowDeadlineMs"] == 46000
     assert result["observations"][0]["firstObservedMs"] == 1200
@@ -721,36 +720,22 @@ def test_verified_window_never_completes_without_an_admitted_observation(origina
             emit=emit,
             clock=lambda: tick[0],
             pause=lambda: None,
-            coherent=reader.WindowSamplingPolicy(True, True),
         )
 
 
-def test_legacy_window_keeps_its_strict_late_verification_refusal(original):
-    """Version3 meaning is unchanged by the new completed-observation policy."""
-    monitor, _, _, _ = original
-    tick = [1000]
-    ready = [False]
-    count = [0]
-
-    def emit(value):
-        if value["kind"] == "ready":
-            ready[0] = True
-
-    def verify():
-        if ready[0]:
-            count[0] += 1
-            if count[0] >= 3:
-                tick[0] = 46010
-
-    with pytest.raises(ValueError, match="budget"):
-        reader.capture_stderr_window(
-            monitor,
+def test_removed_boolean_window_policy_refuses_before_capture():
+    """A superseded boolean policy cannot select weaker acquisition semantics."""
+    events: list[dict[str, object]] = []
+    with pytest.raises(TypeError, match="coherent"):
+        call(
+            reader.capture_stderr_window,
+            object(),
             deadline=100000,
-            verify=verify,
-            emit=emit,
-            clock=lambda: tick[0],
-            pause=lambda: None,
+            verify=lambda: None,
+            emit=events.append,
+            coherent=True,
         )
+    assert not events
 
 
 def test_verified_window_profile_has_distinct_fixed_version_and_duration():
@@ -799,7 +784,6 @@ def test_verified_window_fixed_command_budget_and_changed_inputs_still_refuse(or
             emit=lambda _v: None,
             clock=lambda: tick[0],
             pause=pause,
-            coherent=reader.WindowSamplingPolicy(True, True),
         )
     tick[0] = 1000
     late[0] = False
@@ -817,7 +801,6 @@ def test_verified_window_fixed_command_budget_and_changed_inputs_still_refuse(or
             emit=lambda _v: None,
             clock=lambda: tick[0],
             pause=pause,
-            coherent=reader.WindowSamplingPolicy(True, True),
         )
 
 

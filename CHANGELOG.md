@@ -25,10 +25,13 @@ and this project adheres to
   and exact read-only GCP health and service mappings. Native and explicit
   Terraform intent diagnostics preserve the selected engine; unqualified
   lifecycle operations remain unavailable (#1559).
-- **`terraform`** v2.4.208 ships the rebuilt shared current API consumer and
+- **`terraform`** v2.4.209 ships the rebuilt shared current API consumer and
   uses Terraform 1.17.2, Google 8.12.0 and XC 15.17.12. Generic reviewed plans
   remain hash-only; installed GCP execution requires the exact provider lock,
-  original identities and cleanup evidence. Live qualification remains open (#1559).
+  original identities and cleanup evidence. Provider observation uses the current
+  verified window with joint FIFO acquisition and completed-boundary timestamps;
+  superseded window versions and boolean policies are refused. The current
+  diagnostic cohort remains available. Live qualification remains open (#1559).
 - **`platform`** v6.3.47 shares one immutable API v12.5.4 / contract 7.4.0
   publication identity across CE consumers. Current metadata GETs use scoped
   credentials; asset downloads remain anonymous. Superseded releases receive
