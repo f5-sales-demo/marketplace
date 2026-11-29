@@ -3,6 +3,27 @@
 // plugins/terraform/src/gcp-bootstrap-evidence.ts
 import { createHash } from 'node:crypto';
 import {
+  assertInstalledGcpSshClientSetup,
+  collectInstalledCeInsertWitnesses2,
+  collectInstalledObserverInsertWitnesses2,
+  collectInstalledOriginalBootstrapReaderSources2,
+  collectInstalledOriginalCeAudit2,
+  collectInstalledOriginalGuestReaderClosures2,
+  collectInstalledOriginalGuestRound2,
+  collectInstalledOriginalObserverAudit2,
+  createInstalledGcpCaptureFactory2,
+  joinOriginalGcpBootstrapVm2,
+  joinOriginalGcpInsertAuditEvidence2,
+  openInstalledApplyTraceStage2,
+  openInstalledBootstrapCapture2,
+  openInstalledDeleteCapture2,
+  openInstalledFinalGuestWorker2,
+  openInstalledGcpGuestBinding2,
+  openInstalledGuestWorker2,
+  openInstalledVmCapture2,
+  scheduleInstalledBeforeGuestRound2,
+} from './chunk-qxxq33cs.js';
+import {
   acknowledgeOriginalApplyGroupClosure2,
   assertInstalledRuntime2,
   assertOriginalApplyGcpInventoryCallback2,
@@ -124,28 +145,7 @@ import {
   TerraformApplyHookParser2,
   TerraformRunner,
   withFinalCheck,
-} from './chunk-e2mgfq37.js';
-import {
-  assertInstalledGcpSshClientSetup,
-  collectInstalledCeInsertWitnesses2,
-  collectInstalledObserverInsertWitnesses2,
-  collectInstalledOriginalBootstrapReaderSources2,
-  collectInstalledOriginalCeAudit2,
-  collectInstalledOriginalGuestReaderClosures2,
-  collectInstalledOriginalGuestRound2,
-  collectInstalledOriginalObserverAudit2,
-  createInstalledGcpCaptureFactory2,
-  joinOriginalGcpBootstrapVm2,
-  joinOriginalGcpInsertAuditEvidence2,
-  openInstalledApplyTraceStage2,
-  openInstalledBootstrapCapture2,
-  openInstalledDeleteCapture2,
-  openInstalledFinalGuestWorker2,
-  openInstalledGcpGuestBinding2,
-  openInstalledGuestWorker2,
-  openInstalledVmCapture2,
-  scheduleInstalledBeforeGuestRound2,
-} from './chunk-jsfhhy14.js';
+} from './chunk-zcnf1mb2.js';
 
 var hash = (value) => createHash('sha256').update(value).digest('hex');
 var sha256 = /^[a-f0-9]{64}$/;

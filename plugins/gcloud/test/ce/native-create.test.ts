@@ -23,6 +23,7 @@ it('lost native creation responses reconcile before dependent resources or resub
   const s = store();
   let submits = 0;
   const driver = {
+    assertCreatedIdentity: async () => {},
     observe: async () => null,
     submit: async () => {
       submits++;
@@ -49,6 +50,7 @@ it('wrong approval and existing resources cannot mutate native creation', async 
     selfLink: `https://www.googleapis.com/compute/v1/projects/${i.project}/global/networks/outside`,
   };
   const driver = {
+    assertCreatedIdentity: async () => {},
     observe: async () => resource,
     submit: async () => {
       submits++;
@@ -69,6 +71,15 @@ it('records exact created identities and resumes completed actions without resub
   const created = new Map<string, import('../../src/ce/ownership').GcpResourceIdentity>();
   let submits = 0;
   const driver = {
+    assertCreatedIdentity: async (
+      action: import('../../src/ce/compute-plan').GcpNativeAction,
+      _executionId: string,
+      observed: import('../../src/ce/ownership').GcpResourceIdentity,
+    ) => {
+      const expected = created.get(action.id);
+      if (!expected) throw new Error('Missing original fixture create identity');
+      expect(observed).toEqual(expected);
+    },
     observe: async (action: import('../../src/ce/compute-plan').GcpNativeAction) => created.get(action.id) ?? null,
     submit: async (action: import('../../src/ce/compute-plan').GcpNativeAction) => {
       submits++;

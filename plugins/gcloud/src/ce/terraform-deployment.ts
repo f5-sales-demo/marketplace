@@ -74,7 +74,6 @@ export async function captureGcpTerraformCreationOwnership(
     for (const resource of requested) {
       const scoped = {
         ...resource,
-        id: '0',
         project: intent.project,
         deploymentName: intent.deploymentName,
         engine: 'terraform' as const,

@@ -1,5 +1,6 @@
 import type { GcloudExecApi } from '../gcloud/exec';
 import { fingerprint } from './discovery';
+import { GCP_RESOURCE_COLLECTIONS, validateGcpResourceIdentity } from './ownership';
 import type { GcpCeEngine } from './types';
 
 export interface GcpOperationStore {
@@ -16,12 +17,12 @@ export interface GcpOperationBinding {
   actionId: string;
 }
 interface Checkpoint {
-  schemaVersion: 1 | 2;
+  schemaVersion: 2;
   binding: GcpOperationBinding;
   operationName: string;
   state: 'pending' | 'done' | 'failed';
   errorCodes: string[];
-  target?: GcpOperationTarget;
+  target: GcpOperationTarget;
 }
 export interface GcpOperationTarget {
   selfLink: string;
@@ -31,17 +32,28 @@ function targetIdentity(value: unknown, binding: GcpOperationBinding): GcpOperat
   if (!value || typeof value !== 'object' || Array.isArray(value))
     throw new Error('Malformed operation target identity');
   const target = value as GcpOperationTarget;
-  const prefix = `https://www.googleapis.com/compute/v1/projects/${binding.project}/${scopePath(binding)}/instances/`;
+  const prefix = `https://www.googleapis.com/compute/v1/projects/${binding.project}/${scopePath(binding)}/`;
   if (
-    !binding.zone ||
-    typeof target.id !== 'string' ||
-    !/^\d+$/.test(target.id) ||
     typeof target.selfLink !== 'string' ||
     !target.selfLink.startsWith(prefix) ||
-    !/^[a-z][a-z0-9-]{0,62}$/.test(target.selfLink.slice(prefix.length)) ||
     Object.keys(target).some((key) => !['selfLink', 'id'].includes(key))
   )
     throw new Error('Invalid operation target identity');
+  const collection = target.selfLink.slice(prefix.length).split('/')[0];
+  const mapping = Object.entries(GCP_RESOURCE_COLLECTIONS).find(([, name]) => name === collection);
+  if (!mapping) throw new Error('Unsupported operation target identity');
+  try {
+    validateGcpResourceIdentity({
+      id: target.id,
+      selfLink: target.selfLink,
+      kind: mapping[0] as keyof typeof GCP_RESOURCE_COLLECTIONS,
+      project: binding.project,
+      deploymentName: binding.deploymentName,
+      engine: binding.engine,
+    });
+  } catch (error) {
+    throw new Error('Invalid operation target identity', { cause: error });
+  }
   return { selfLink: target.selfLink, id: target.id };
 }
 function valid(binding: GcpOperationBinding) {
@@ -81,19 +93,18 @@ function filename(binding: GcpOperationBinding) {
   return `gcp-operation-${binding.actionId}.json`;
 }
 
-/** Legacy checkpoints have no original target claim and are never upgraded on read. */
+/** Only the current checkpoint can attest its exact original target. */
 export async function readGcpOperationTarget(store: GcpOperationStore, binding: GcpOperationBinding) {
   valid(binding);
   const checkpoint = (await store.read(filename(binding))) as Checkpoint;
   if (
-    !checkpoint ||
-    ![1, 2].includes(checkpoint.schemaVersion) ||
+    checkpoint?.schemaVersion !== 2 ||
     fingerprint(checkpoint.binding) !== fingerprint(binding) ||
     !/^operation-[a-z0-9-]+$/.test(checkpoint.operationName) ||
     !['pending', 'done', 'failed'].includes(checkpoint.state)
   )
     throw new Error('Operation checkpoint ownership differs');
-  return checkpoint.schemaVersion === 2 ? targetIdentity(checkpoint.target, binding) : undefined;
+  return targetIdentity(checkpoint.target, binding);
 }
 
 /** Persist exact operation identity immediately after an accepted asynchronous submission. */
@@ -101,7 +112,7 @@ export async function recordGcpOperation(
   store: GcpOperationStore,
   binding: GcpOperationBinding,
   response: unknown,
-  expectedTarget?: GcpOperationTarget,
+  expectedTarget: GcpOperationTarget,
 ): Promise<Checkpoint> {
   valid(binding);
   const operation = parseOperation(response, binding);
@@ -111,34 +122,27 @@ export async function recordGcpOperation(
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
   }
-  const expected =
-    expectedTarget ?? (previous?.schemaVersion === 2 ? targetIdentity(previous.target, binding) : undefined);
-  let target: GcpOperationTarget | undefined;
-  if (expected) {
-    const original = targetIdentity(expected, binding);
-    const row = response as Record<string, unknown>;
-    target = targetIdentity({ id: row.targetId, selfLink: row.targetLink }, binding);
-    if (target.id !== original.id || target.selfLink !== original.selfLink)
-      throw new Error('Operation target identity differs');
-  }
+  const original = targetIdentity(expectedTarget, binding);
+  const row = response as Record<string, unknown>;
+  const target = targetIdentity({ id: row.targetId, selfLink: row.targetLink }, binding);
+  if (target.id !== original.id || target.selfLink !== original.selfLink)
+    throw new Error('Operation target identity differs');
   const checkpoint: Checkpoint = {
-    schemaVersion: target ? 2 : 1,
+    schemaVersion: 2,
     binding: structuredClone(binding),
     operationName: operation.name,
     state: operation.status === 'DONE' ? (operation.errors.length ? 'failed' : 'done') : 'pending',
     errorCodes: operation.errors,
-    ...(target ? { target } : {}),
+    target,
   };
   if (previous) {
     if (
-      ![1, 2].includes(previous.schemaVersion) ||
+      previous.schemaVersion !== 2 ||
       fingerprint(previous.binding) !== fingerprint(binding) ||
       previous.operationName !== checkpoint.operationName
     )
       throw new Error('Operation checkpoint identity cannot be overwritten');
-    if (previous.schemaVersion !== checkpoint.schemaVersion)
-      throw new Error('Legacy operation checkpoint cannot acquire new target evidence');
-    if (previous.schemaVersion === 2 && fingerprint(targetIdentity(previous.target, binding)) !== fingerprint(target))
+    if (fingerprint(targetIdentity(previous.target, binding)) !== fingerprint(target))
       throw new Error('Operation target identity changed');
     if (!['pending', 'done', 'failed'].includes(previous.state))
       throw new Error('Malformed operation checkpoint state');
@@ -159,12 +163,12 @@ export async function reconcileGcpOperation(
   valid(binding);
   const checkpoint = (await store.read(filename(binding))) as Checkpoint;
   if (
-    ![1, 2].includes(checkpoint?.schemaVersion) ||
+    checkpoint?.schemaVersion !== 2 ||
     fingerprint(checkpoint.binding) !== fingerprint(binding) ||
     !/^operation-[a-z0-9-]+$/.test(checkpoint.operationName)
   )
     throw new Error('Operation checkpoint ownership differs');
-  if (checkpoint.schemaVersion === 2) targetIdentity(checkpoint.target, binding);
+  targetIdentity(checkpoint.target, binding);
   if (checkpoint.state === 'done' || checkpoint.state === 'failed') return checkpoint;
   if (checkpoint.state !== 'pending') throw new Error('Malformed operation checkpoint state');
   if (signal?.aborted) throw new Error('GCP operation observation cancelled');
@@ -187,5 +191,5 @@ export async function reconcileGcpOperation(
   }
   const operation = parseOperation(value, binding);
   if (operation.name !== checkpoint.operationName) throw new Error('GCP operation identity changed');
-  return recordGcpOperation(store, binding, value);
+  return recordGcpOperation(store, binding, value, checkpoint.target);
 }

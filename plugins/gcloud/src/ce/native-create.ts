@@ -13,8 +13,8 @@ export interface GcpNativeCreateDriver {
     receipt: unknown,
     signal?: AbortSignal,
   ): Promise<'pending' | 'done' | 'failed'>;
-  /** New drivers bind final capture to the original create result; legacy drivers remain unchanged. */
-  assertCreatedIdentity?(action: GcpNativeAction, executionId: string, observed: GcpResourceIdentity): Promise<void>;
+  /** Bind each completed capture to the exact original creation result. */
+  assertCreatedIdentity(action: GcpNativeAction, executionId: string, observed: GcpResourceIdentity): Promise<void>;
 }
 interface CreationCheckpoint {
   planHash: string;
@@ -29,6 +29,8 @@ export async function applyGcpNativeCreation(
   signal?: AbortSignal,
   beforeInstance?: (action: GcpNativeAction, signal?: AbortSignal) => Promise<void>,
 ) {
+  if (typeof driver?.assertCreatedIdentity !== 'function')
+    throw new Error('Original created identity verification is required');
   const plan = translateGcpNativeCompute(intent);
   if (reviewedHash !== plan.sha256) throw new Error('Reviewed native creation plan differs');
   signal?.throwIfAborted();
@@ -62,6 +64,7 @@ export async function applyGcpNativeCreation(
         const observed = await driver.observe(action, signal);
         if (!observed) throw new Error('Created resource disappeared');
         await assertGcpResourceOwnership(store, observed, observed);
+        await driver.assertCreatedIdentity(action, executionId, observed);
         continue;
       }
       if (!prior) {
@@ -107,7 +110,7 @@ export async function applyGcpNativeCreation(
         `https://www.googleapis.com/compute/v1/projects/${intent.project}/${scope}/${collection}/${resourceName}`
       )
         throw new Error('Created resource is not the exact planned identity');
-      await driver.assertCreatedIdentity?.(action, executionId, observed);
+      await driver.assertCreatedIdentity(action, executionId, observed);
       await recordGcpResource(store, observed);
       current.state = 'done';
       await store.write(name, checkpoint);

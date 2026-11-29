@@ -15,10 +15,10 @@ import { type GcpResourceIdentity, recordGcpResource, validateGcpResourceIdentit
 import type { GcpCeIntent } from './types';
 
 interface SynchronousCompletion {
-  schemaVersion?: 2;
+  schemaVersion: 2;
   actionFingerprint: string;
   completed: true;
-  resource?: GcpResourceIdentity;
+  resource: GcpResourceIdentity;
 }
 
 /** Scoped cloud driver; outer lifecycle must have admitted policy, plan, bootstrap and ownership. */
@@ -70,36 +70,30 @@ export function createGcpNativeCreationDriver(
       value.completed !== true
     )
       throw new Error('Ambiguous creation requires a completed command receipt');
-    if (value.schemaVersion !== undefined && value.schemaVersion !== 2)
-      throw new Error('Unsupported creation completion receipt version');
-    if (value.schemaVersion === 2) {
-      const resource = value.resource;
-      if (!resource || typeof resource.id !== 'string' || typeof resource.selfLink !== 'string')
-        throw new Error('Original create identity is unavailable');
-      validateGcpResourceIdentity(resource);
-      if (
-        resource.project !== intent.project ||
-        resource.deploymentName !== intent.deploymentName ||
-        resource.engine !== 'native' ||
-        resource.kind !== action.kind ||
-        resource.selfLink !== plannedLink(action)
-      )
-        throw new Error('Original create identity differs from planned resource');
-    }
+    if (value.schemaVersion !== 2) throw new Error('Current versioned creation completion receipt required');
+    const resource = value.resource;
+    if (!resource || typeof resource.id !== 'string' || typeof resource.selfLink !== 'string')
+      throw new Error('Original create identity is unavailable');
+    validateGcpResourceIdentity(resource);
+    if (
+      resource.project !== intent.project ||
+      resource.deploymentName !== intent.deploymentName ||
+      resource.engine !== 'native' ||
+      resource.kind !== action.kind ||
+      resource.selfLink !== plannedLink(action)
+    )
+      throw new Error('Original create identity differs from planned resource');
     return value;
   };
   const assertCreatedIdentity = async (action: GcpNativeAction, executionId: string, observed: GcpResourceIdentity) => {
     if (action.kind === 'instance') {
       const original = await readGcpOperationTarget(store, binding(action, executionId));
-      if (original && (original.id !== observed.id || original.selfLink !== observed.selfLink))
+      if (original.id !== observed.id || original.selfLink !== observed.selfLink)
         throw new Error('Original operation target identity was replaced');
       return;
     }
     const original = await completion(action, executionId);
-    if (
-      original.schemaVersion === 2 &&
-      (original.resource?.id !== observed.id || original.resource?.selfLink !== observed.selfLink)
-    )
+    if (original.resource.id !== observed.id || original.resource.selfLink !== observed.selfLink)
       throw new Error('Original create identity was replaced');
   };
   const observe: GcpNativeCreateDriver['observe'] = async (action, signal) => {
@@ -286,7 +280,7 @@ export function createGcpNativeCreationDriver(
           selfLink: string;
           disks?: Array<{ boot?: boolean; source?: string }>;
         };
-        if (outcome.target && (vm.id !== outcome.target.id || vm.selfLink !== outcome.target.selfLink))
+        if (vm.id !== outcome.target.id || vm.selfLink !== outcome.target.selfLink)
           throw new Error('Original operation target identity was replaced before disk capture');
         const boots = vm.disks?.filter((d) => d.boot === true) ?? [];
         if (

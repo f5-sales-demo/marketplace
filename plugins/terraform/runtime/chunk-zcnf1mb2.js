@@ -7411,7 +7411,6 @@ function publicTerraformCloudScope(intent) {
   }
   return [...new Map(resources.map((resource) => [resource.selfLink, resource])).values()].map((resource) => ({
     ...resource,
-    id: '0',
     project: intent.project,
     deploymentName: intent.deploymentName,
     engine: 'terraform',

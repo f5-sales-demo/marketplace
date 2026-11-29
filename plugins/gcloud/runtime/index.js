@@ -7314,174 +7314,22 @@ var init_byol_terms = __esm(() => {
   init_validation();
 });
 
-// plugins/gcloud/src/ce/native-operation.ts
-function targetIdentity(value, binding) {
-  if (!value || typeof value !== 'object' || Array.isArray(value))
-    throw new Error('Malformed operation target identity');
-  const target = value;
-  const prefix = `https://www.googleapis.com/compute/v1/projects/${binding.project}/${scopePath(binding)}/instances/`;
-  if (
-    !binding.zone ||
-    typeof target.id !== 'string' ||
-    !/^\d+$/.test(target.id) ||
-    typeof target.selfLink !== 'string' ||
-    !target.selfLink.startsWith(prefix) ||
-    !/^[a-z][a-z0-9-]{0,62}$/.test(target.selfLink.slice(prefix.length)) ||
-    Object.keys(target).some((key) => !['selfLink', 'id'].includes(key))
-  )
-    throw new Error('Invalid operation target identity');
-  return { selfLink: target.selfLink, id: target.id };
-}
-function valid(binding) {
-  if (binding.engine !== 'native') throw new Error('GCP native reconciliation requires owning engine native');
-  if (
-    !/^[a-z][a-z0-9-]{4,28}[a-z0-9]$/.test(binding.project) ||
-    [binding.zone !== undefined, binding.region !== undefined, binding.global === true].filter(Boolean).length !== 1 ||
-    (binding.zone !== undefined && !/^[a-z]+(?:-[a-z]+)+\d-[a-z]$/.test(binding.zone)) ||
-    (binding.region !== undefined && !/^[a-z]+(?:-[a-z]+)+\d$/.test(binding.region))
-  )
-    throw new Error('Explicit GCP operation scope required');
-  for (const name of [binding.deploymentName, binding.actionId])
-    if (!/^[a-z][a-z0-9-]{0,62}$/.test(name)) throw new Error('Invalid GCP operation binding');
-}
-function scopePath(binding) {
-  return binding.zone ? `zones/${binding.zone}` : binding.region ? `regions/${binding.region}` : 'global';
-}
-function parseOperation(value, binding) {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('Malformed GCP operation');
-  const row = value;
-  const prefix = `https://www.googleapis.com/compute/v1/projects/${binding.project}/${scopePath(binding)}/operations/`;
-  if (typeof row.name !== 'string' || !/^operation-[a-z0-9-]+$/.test(row.name) || row.selfLink !== prefix + row.name)
-    throw new Error('GCP operation identity mismatch');
-  if (!['PENDING', 'RUNNING', 'DONE'].includes(String(row.status))) throw new Error('Unknown GCP operation state');
-  const error = row.error;
-  if (error && (!Array.isArray(error.errors) || error.errors.length === 0))
-    throw new Error('Malformed GCP operation failure');
-  const errors = (error?.errors ?? []).map((item) =>
-    typeof item.code === 'string' && /^[A-Z0-9_]+$/.test(item.code) ? item.code : 'UNKNOWN_OPERATION_ERROR',
-  );
-  return { name: row.name, status: String(row.status), errors };
-}
-function filename(binding) {
-  return `gcp-operation-${binding.actionId}.json`;
-}
-async function readGcpOperationTarget(store, binding) {
-  valid(binding);
-  const checkpoint = await store.read(filename(binding));
-  if (
-    !checkpoint ||
-    ![1, 2].includes(checkpoint.schemaVersion) ||
-    fingerprint(checkpoint.binding) !== fingerprint(binding) ||
-    !/^operation-[a-z0-9-]+$/.test(checkpoint.operationName) ||
-    !['pending', 'done', 'failed'].includes(checkpoint.state)
-  )
-    throw new Error('Operation checkpoint ownership differs');
-  return checkpoint.schemaVersion === 2 ? targetIdentity(checkpoint.target, binding) : undefined;
-}
-async function recordGcpOperation(store, binding, response, expectedTarget) {
-  valid(binding);
-  const operation = parseOperation(response, binding);
-  let previous;
-  try {
-    previous = await store.read(filename(binding));
-  } catch (error) {
-    if (error.code !== 'ENOENT') throw error;
-  }
-  const expected =
-    expectedTarget ?? (previous?.schemaVersion === 2 ? targetIdentity(previous.target, binding) : undefined);
-  let target;
-  if (expected) {
-    const original = targetIdentity(expected, binding);
-    const row = response;
-    target = targetIdentity({ id: row.targetId, selfLink: row.targetLink }, binding);
-    if (target.id !== original.id || target.selfLink !== original.selfLink)
-      throw new Error('Operation target identity differs');
-  }
-  const checkpoint = {
-    schemaVersion: target ? 2 : 1,
-    binding: structuredClone(binding),
-    operationName: operation.name,
-    state: operation.status === 'DONE' ? (operation.errors.length ? 'failed' : 'done') : 'pending',
-    errorCodes: operation.errors,
-    ...(target ? { target } : {}),
-  };
-  if (previous) {
-    if (
-      ![1, 2].includes(previous.schemaVersion) ||
-      fingerprint(previous.binding) !== fingerprint(binding) ||
-      previous.operationName !== checkpoint.operationName
-    )
-      throw new Error('Operation checkpoint identity cannot be overwritten');
-    if (previous.schemaVersion !== checkpoint.schemaVersion)
-      throw new Error('Legacy operation checkpoint cannot acquire new target evidence');
-    if (previous.schemaVersion === 2 && fingerprint(targetIdentity(previous.target, binding)) !== fingerprint(target))
-      throw new Error('Operation target identity changed');
-    if (!['pending', 'done', 'failed'].includes(previous.state))
-      throw new Error('Malformed operation checkpoint state');
-    if (previous.state !== 'pending' && fingerprint(previous) !== fingerprint(checkpoint))
-      throw new Error('Terminal operation evidence cannot change');
-  }
-  await store.write(filename(binding), checkpoint);
-  return checkpoint;
-}
-async function reconcileGcpOperation(store, api, binding, signal) {
-  valid(binding);
-  const checkpoint = await store.read(filename(binding));
-  if (
-    ![1, 2].includes(checkpoint?.schemaVersion) ||
-    fingerprint(checkpoint.binding) !== fingerprint(binding) ||
-    !/^operation-[a-z0-9-]+$/.test(checkpoint.operationName)
-  )
-    throw new Error('Operation checkpoint ownership differs');
-  if (checkpoint.schemaVersion === 2) targetIdentity(checkpoint.target, binding);
-  if (checkpoint.state === 'done' || checkpoint.state === 'failed') return checkpoint;
-  if (checkpoint.state !== 'pending') throw new Error('Malformed operation checkpoint state');
-  if (signal?.aborted) throw new Error('GCP operation observation cancelled');
-  const args = [
-    'compute',
-    'operations',
-    'describe',
-    checkpoint.operationName,
-    `--project=${binding.project}`,
-    ...(binding.zone ? [`--zone=${binding.zone}`] : binding.region ? [`--region=${binding.region}`] : ['--global']),
-    '--format=json(name,selfLink,status,error.errors.code,targetId,targetLink)',
-  ];
-  const output = await api.exec('gcloud', args, { signal });
-  if (output.exitCode !== 0) throw new Error('GCP operation observation failed');
-  let value;
-  try {
-    value = JSON.parse(output.stdout);
-  } catch {
-    throw new Error('Malformed GCP operation response');
-  }
-  const operation = parseOperation(value, binding);
-  if (operation.name !== checkpoint.operationName) throw new Error('GCP operation identity changed');
-  return recordGcpOperation(store, binding, value);
-}
-var init_native_operation = __esm(() => {
-  init_discovery();
-});
-
 // plugins/gcloud/src/ce/ownership.ts
-function validateGcpResourceIdentity(resource) {
+function validateGcpResourceSelector(resource) {
   if (
     !resource ||
     typeof resource !== 'object' ||
     Array.isArray(resource) ||
     Object.keys(resource).some(
-      (key) => !['id', 'selfLink', 'kind', 'project', 'deploymentName', 'siteName', 'nodeName', 'engine'].includes(key),
+      (key) => !['selfLink', 'kind', 'project', 'deploymentName', 'siteName', 'nodeName', 'engine'].includes(key),
     )
   )
     throw new Error('Unexpected GCP ownership identity fields');
-  if (
-    !/^[a-z][a-z0-9-]{4,28}[a-z0-9]$/.test(resource.project) ||
-    !/^\d+$/.test(resource.id) ||
-    !['native', 'terraform'].includes(resource.engine)
-  )
+  if (!/^[a-z][a-z0-9-]{4,28}[a-z0-9]$/.test(resource.project) || !['native', 'terraform'].includes(resource.engine))
     throw new Error('Invalid GCP resource identity');
   for (const name of [resource.deploymentName, resource.siteName, resource.nodeName].filter((x) => x !== undefined))
     if (!/^[a-z][a-z0-9-]{0,62}$/.test(name)) throw new Error('Invalid GCP ownership binding');
-  const collection = COLLECTIONS[resource.kind];
+  const collection = GCP_RESOURCE_COLLECTIONS[resource.kind];
   if (!collection) throw new Error('Unsupported GCP resource kind');
   const prefix = `https://www.googleapis.com/compute/v1/projects/${resource.project}/`;
   const suffix = resource.selfLink.slice(prefix.length);
@@ -7492,6 +7340,14 @@ function validateGcpResourceIdentity(resource) {
     ).test(suffix)
   )
     throw new Error('Resource must have an exact scoped selfLink');
+}
+function validateGcpResourceIdentity(resource) {
+  if (!resource || typeof resource !== 'object' || Array.isArray(resource))
+    throw new Error('Unexpected GCP ownership identity fields');
+  const { id, ...selector } = resource;
+  if (typeof id !== 'string' || !/^[1-9]\d{0,19}$/.test(id) || BigInt(id) > 18446744073709551615n)
+    throw new Error('Invalid GCP resource identity');
+  validateGcpResourceSelector(selector);
 }
 async function readGcpResourceInventory(store, scope) {
   const ledger = await store.read('gcp-resources.json');
@@ -7547,10 +7403,10 @@ async function assertGcpResourceOwnership(store, expected, observed) {
   )
     throw new Error('GCP resource ownership mismatch');
 }
-var COLLECTIONS;
+var GCP_RESOURCE_COLLECTIONS;
 var init_ownership = __esm(() => {
   init_discovery();
-  COLLECTIONS = {
+  GCP_RESOURCE_COLLECTIONS = {
     instance: 'instances',
     disk: 'disks',
     network: 'networks',
@@ -7560,6 +7416,158 @@ var init_ownership = __esm(() => {
     router: 'routers',
     route: 'routes',
   };
+});
+
+// plugins/gcloud/src/ce/native-operation.ts
+function targetIdentity(value, binding) {
+  if (!value || typeof value !== 'object' || Array.isArray(value))
+    throw new Error('Malformed operation target identity');
+  const target = value;
+  const prefix = `https://www.googleapis.com/compute/v1/projects/${binding.project}/${scopePath(binding)}/`;
+  if (
+    typeof target.selfLink !== 'string' ||
+    !target.selfLink.startsWith(prefix) ||
+    Object.keys(target).some((key) => !['selfLink', 'id'].includes(key))
+  )
+    throw new Error('Invalid operation target identity');
+  const collection = target.selfLink.slice(prefix.length).split('/')[0];
+  const mapping = Object.entries(GCP_RESOURCE_COLLECTIONS).find(([, name]) => name === collection);
+  if (!mapping) throw new Error('Unsupported operation target identity');
+  try {
+    validateGcpResourceIdentity({
+      id: target.id,
+      selfLink: target.selfLink,
+      kind: mapping[0],
+      project: binding.project,
+      deploymentName: binding.deploymentName,
+      engine: binding.engine,
+    });
+  } catch (error) {
+    throw new Error('Invalid operation target identity', { cause: error });
+  }
+  return { selfLink: target.selfLink, id: target.id };
+}
+function valid(binding) {
+  if (binding.engine !== 'native') throw new Error('GCP native reconciliation requires owning engine native');
+  if (
+    !/^[a-z][a-z0-9-]{4,28}[a-z0-9]$/.test(binding.project) ||
+    [binding.zone !== undefined, binding.region !== undefined, binding.global === true].filter(Boolean).length !== 1 ||
+    (binding.zone !== undefined && !/^[a-z]+(?:-[a-z]+)+\d-[a-z]$/.test(binding.zone)) ||
+    (binding.region !== undefined && !/^[a-z]+(?:-[a-z]+)+\d$/.test(binding.region))
+  )
+    throw new Error('Explicit GCP operation scope required');
+  for (const name of [binding.deploymentName, binding.actionId])
+    if (!/^[a-z][a-z0-9-]{0,62}$/.test(name)) throw new Error('Invalid GCP operation binding');
+}
+function scopePath(binding) {
+  return binding.zone ? `zones/${binding.zone}` : binding.region ? `regions/${binding.region}` : 'global';
+}
+function parseOperation(value, binding) {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('Malformed GCP operation');
+  const row = value;
+  const prefix = `https://www.googleapis.com/compute/v1/projects/${binding.project}/${scopePath(binding)}/operations/`;
+  if (typeof row.name !== 'string' || !/^operation-[a-z0-9-]+$/.test(row.name) || row.selfLink !== prefix + row.name)
+    throw new Error('GCP operation identity mismatch');
+  if (!['PENDING', 'RUNNING', 'DONE'].includes(String(row.status))) throw new Error('Unknown GCP operation state');
+  const error = row.error;
+  if (error && (!Array.isArray(error.errors) || error.errors.length === 0))
+    throw new Error('Malformed GCP operation failure');
+  const errors = (error?.errors ?? []).map((item) =>
+    typeof item.code === 'string' && /^[A-Z0-9_]+$/.test(item.code) ? item.code : 'UNKNOWN_OPERATION_ERROR',
+  );
+  return { name: row.name, status: String(row.status), errors };
+}
+function filename(binding) {
+  return `gcp-operation-${binding.actionId}.json`;
+}
+async function readGcpOperationTarget(store, binding) {
+  valid(binding);
+  const checkpoint = await store.read(filename(binding));
+  if (
+    checkpoint?.schemaVersion !== 2 ||
+    fingerprint(checkpoint.binding) !== fingerprint(binding) ||
+    !/^operation-[a-z0-9-]+$/.test(checkpoint.operationName) ||
+    !['pending', 'done', 'failed'].includes(checkpoint.state)
+  )
+    throw new Error('Operation checkpoint ownership differs');
+  return targetIdentity(checkpoint.target, binding);
+}
+async function recordGcpOperation(store, binding, response, expectedTarget) {
+  valid(binding);
+  const operation = parseOperation(response, binding);
+  let previous;
+  try {
+    previous = await store.read(filename(binding));
+  } catch (error) {
+    if (error.code !== 'ENOENT') throw error;
+  }
+  const original = targetIdentity(expectedTarget, binding);
+  const row = response;
+  const target = targetIdentity({ id: row.targetId, selfLink: row.targetLink }, binding);
+  if (target.id !== original.id || target.selfLink !== original.selfLink)
+    throw new Error('Operation target identity differs');
+  const checkpoint = {
+    schemaVersion: 2,
+    binding: structuredClone(binding),
+    operationName: operation.name,
+    state: operation.status === 'DONE' ? (operation.errors.length ? 'failed' : 'done') : 'pending',
+    errorCodes: operation.errors,
+    target,
+  };
+  if (previous) {
+    if (
+      previous.schemaVersion !== 2 ||
+      fingerprint(previous.binding) !== fingerprint(binding) ||
+      previous.operationName !== checkpoint.operationName
+    )
+      throw new Error('Operation checkpoint identity cannot be overwritten');
+    if (fingerprint(targetIdentity(previous.target, binding)) !== fingerprint(target))
+      throw new Error('Operation target identity changed');
+    if (!['pending', 'done', 'failed'].includes(previous.state))
+      throw new Error('Malformed operation checkpoint state');
+    if (previous.state !== 'pending' && fingerprint(previous) !== fingerprint(checkpoint))
+      throw new Error('Terminal operation evidence cannot change');
+  }
+  await store.write(filename(binding), checkpoint);
+  return checkpoint;
+}
+async function reconcileGcpOperation(store, api, binding, signal) {
+  valid(binding);
+  const checkpoint = await store.read(filename(binding));
+  if (
+    checkpoint?.schemaVersion !== 2 ||
+    fingerprint(checkpoint.binding) !== fingerprint(binding) ||
+    !/^operation-[a-z0-9-]+$/.test(checkpoint.operationName)
+  )
+    throw new Error('Operation checkpoint ownership differs');
+  targetIdentity(checkpoint.target, binding);
+  if (checkpoint.state === 'done' || checkpoint.state === 'failed') return checkpoint;
+  if (checkpoint.state !== 'pending') throw new Error('Malformed operation checkpoint state');
+  if (signal?.aborted) throw new Error('GCP operation observation cancelled');
+  const args = [
+    'compute',
+    'operations',
+    'describe',
+    checkpoint.operationName,
+    `--project=${binding.project}`,
+    ...(binding.zone ? [`--zone=${binding.zone}`] : binding.region ? [`--region=${binding.region}`] : ['--global']),
+    '--format=json(name,selfLink,status,error.errors.code,targetId,targetLink)',
+  ];
+  const output = await api.exec('gcloud', args, { signal });
+  if (output.exitCode !== 0) throw new Error('GCP operation observation failed');
+  let value;
+  try {
+    value = JSON.parse(output.stdout);
+  } catch {
+    throw new Error('Malformed GCP operation response');
+  }
+  const operation = parseOperation(value, binding);
+  if (operation.name !== checkpoint.operationName) throw new Error('GCP operation identity changed');
+  return recordGcpOperation(store, binding, value, checkpoint.target);
+}
+var init_native_operation = __esm(() => {
+  init_discovery();
+  init_ownership();
 });
 
 // plugins/gcloud/src/ce/native-create-driver.ts
@@ -7609,36 +7617,30 @@ function createGcpNativeCreationDriver(api, store, privateDirectory, intent) {
       value.completed !== true
     )
       throw new Error('Ambiguous creation requires a completed command receipt');
-    if (value.schemaVersion !== undefined && value.schemaVersion !== 2)
-      throw new Error('Unsupported creation completion receipt version');
-    if (value.schemaVersion === 2) {
-      const resource = value.resource;
-      if (!resource || typeof resource.id !== 'string' || typeof resource.selfLink !== 'string')
-        throw new Error('Original create identity is unavailable');
-      validateGcpResourceIdentity(resource);
-      if (
-        resource.project !== intent.project ||
-        resource.deploymentName !== intent.deploymentName ||
-        resource.engine !== 'native' ||
-        resource.kind !== action.kind ||
-        resource.selfLink !== plannedLink(action)
-      )
-        throw new Error('Original create identity differs from planned resource');
-    }
+    if (value.schemaVersion !== 2) throw new Error('Current versioned creation completion receipt required');
+    const resource = value.resource;
+    if (!resource || typeof resource.id !== 'string' || typeof resource.selfLink !== 'string')
+      throw new Error('Original create identity is unavailable');
+    validateGcpResourceIdentity(resource);
+    if (
+      resource.project !== intent.project ||
+      resource.deploymentName !== intent.deploymentName ||
+      resource.engine !== 'native' ||
+      resource.kind !== action.kind ||
+      resource.selfLink !== plannedLink(action)
+    )
+      throw new Error('Original create identity differs from planned resource');
     return value;
   };
   const assertCreatedIdentity = async (action, executionId, observed) => {
     if (action.kind === 'instance') {
       const original = await readGcpOperationTarget(store, binding(action, executionId));
-      if (original && (original.id !== observed.id || original.selfLink !== observed.selfLink))
+      if (original.id !== observed.id || original.selfLink !== observed.selfLink)
         throw new Error('Original operation target identity was replaced');
       return;
     }
     const original = await completion(action, executionId);
-    if (
-      original.schemaVersion === 2 &&
-      (original.resource?.id !== observed.id || original.resource?.selfLink !== observed.selfLink)
-    )
+    if (original.resource.id !== observed.id || original.resource.selfLink !== observed.selfLink)
       throw new Error('Original create identity was replaced');
   };
   const observe = async (action, signal) => {
@@ -7812,7 +7814,7 @@ function createGcpNativeCreationDriver(api, store, privateDirectory, intent) {
         );
         if (vmResult.exitCode !== 0) throw new Error('Boot disk ownership observation unavailable');
         const vm = JSON.parse(vmResult.stdout);
-        if (outcome.target && (vm.id !== outcome.target.id || vm.selfLink !== outcome.target.selfLink))
+        if (vm.id !== outcome.target.id || vm.selfLink !== outcome.target.selfLink)
           throw new Error('Original operation target identity was replaced before disk capture');
         const boots = vm.disks?.filter((d) => d.boot === true) ?? [];
         if (
@@ -8037,6 +8039,8 @@ var init_bootstrap_issue = __esm(() => {
 
 // plugins/gcloud/src/ce/native-create.ts
 async function applyGcpNativeCreation(store, intent, reviewedHash, driver, signal, beforeInstance) {
+  if (typeof driver?.assertCreatedIdentity !== 'function')
+    throw new Error('Original created identity verification is required');
   const plan = translateGcpNativeCompute(intent);
   if (reviewedHash !== plan.sha256) throw new Error('Reviewed native creation plan differs');
   signal?.throwIfAborted();
@@ -8070,6 +8074,7 @@ async function applyGcpNativeCreation(store, intent, reviewedHash, driver, signa
         const observed = await driver.observe(action, signal);
         if (!observed) throw new Error('Created resource disappeared');
         await assertGcpResourceOwnership(store, observed, observed);
+        await driver.assertCreatedIdentity(action, executionId, observed);
         continue;
       }
       if (!prior) {
@@ -8115,7 +8120,7 @@ async function applyGcpNativeCreation(store, intent, reviewedHash, driver, signa
         `https://www.googleapis.com/compute/v1/projects/${intent.project}/${scope}/${collection}/${resourceName}`
       )
         throw new Error('Created resource is not the exact planned identity');
-      await driver.assertCreatedIdentity?.(action, executionId, observed);
+      await driver.assertCreatedIdentity(action, executionId, observed);
       await recordGcpResource(store, observed);
       current.state = 'done';
       await store.write(name, checkpoint);
@@ -11784,7 +11789,8 @@ async function assertNativeCleanupTopology(store, intent, resources) {
     throw new Error('Partial cleanup ledger differs from completed creation journal');
 }
 function gcpTeardownResourceObservationArgs(resource) {
-  validateGcpResourceIdentity(resource);
+  if (Object.hasOwn(resource, 'id')) validateGcpResourceIdentity(resource);
+  else validateGcpResourceSelector(resource);
   if (!['instance', 'disk', 'network', 'subnetwork', 'firewall'].includes(resource.kind))
     throw new Error('Qualified disposable teardown resource kind required');
   const parts = resource.selfLink.split('/'),
@@ -11821,7 +11827,10 @@ async function observeGcpTeardownResource(api, resource, signal) {
     throw new Error('Teardown ownership observation unavailable');
   }
   const result = JSON.parse(response.stdout);
-  return { id: String(result.id), selfLink: result.selfLink };
+  if (!result || typeof result !== 'object' || Array.isArray(result) || result.selfLink !== resource.selfLink)
+    throw new Error('Observed GCP resource scope differs');
+  validateGcpResourceIdentity({ ...resource, id: result.id, selfLink: result.selfLink });
+  return { id: result.id, selfLink: result.selfLink };
 }
 function assertGcpTeardownPolicyFresh(policy) {
   const age = Date.now() - Date.parse(policy.observedAt);
@@ -12147,7 +12156,6 @@ function publicTerraformCloudScope(intent) {
   }
   return [...new Map(resources.map((resource) => [resource.selfLink, resource])).values()].map((resource) => ({
     ...resource,
-    id: '0',
     project: intent.project,
     deploymentName: intent.deploymentName,
     engine: 'terraform',

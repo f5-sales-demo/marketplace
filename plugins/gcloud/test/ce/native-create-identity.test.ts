@@ -116,17 +116,17 @@ it('refuses replacement between reconciliation and final ownership capture', asy
   await expect(f.store.read('gcp-resources.json')).rejects.toThrow('missing');
 });
 
-it('recovers legacy unversioned completion without submission or receipt rewrite', async () => {
+it('refuses unversioned completion before observation without rewriting the retained receipt', async () => {
   const f = fixture();
   const executionId = `create-${'a'.repeat(40)}`;
   const name = `gcp-create-completed-${executionId}.json`;
   const receipt = { actionFingerprint: fingerprint(f.action), completed: true };
   await f.store.write(name, receipt);
-  const calls: string[][] = [];
+  let calls = 0;
   const d = createGcpNativeCreationDriver(
     {
-      exec: async (_cmd, args) => {
-        calls.push(args);
+      exec: async () => {
+        calls++;
         return { stdout: JSON.stringify(f.original), stderr: '', exitCode: 0 };
       },
     },
@@ -134,16 +134,8 @@ it('recovers legacy unversioned completion without submission or receipt rewrite
     '/private/tmp',
     f.i,
   );
-  expect(await d.reconcile(f.action, executionId, {})).toBe('done');
-  await d.assertCreatedIdentity?.(f.action, executionId, {
-    ...f.original,
-    project: f.i.project,
-    deploymentName: f.i.deploymentName,
-    engine: 'native',
-    kind: 'network',
-  });
-  expect(calls).toHaveLength(1);
-  expect(calls[0][2]).toBe('describe');
+  await expect(d.reconcile(f.action, executionId, {})).rejects.toThrow('receipt');
+  expect(calls).toBe(0);
   expect(await f.store.read(name)).toEqual(receipt);
 });
 
@@ -173,6 +165,8 @@ it('binds subnet completion to the exact planned region', async () => {
 
 for (const mutation of [
   { schemaVersion: 3 },
+  { schemaVersion: 1 },
+  { schemaVersion: undefined },
   { resource: undefined },
   { resource: { id: 123 } },
   { completed: false },

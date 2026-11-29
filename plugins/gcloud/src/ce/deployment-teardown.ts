@@ -10,8 +10,10 @@ import { applyGcpNativeTeardown } from './native-teardown';
 import {
   assertGcpResourceOwnership,
   type GcpResourceIdentity,
+  type GcpResourceSelector,
   readGcpResourceInventory,
   validateGcpResourceIdentity,
+  validateGcpResourceSelector,
 } from './ownership';
 import type { GcpPolicyReceipt } from './policy';
 import { planGcpOwnedTeardown } from './teardown-plan';
@@ -159,8 +161,9 @@ async function assertNativeCleanupTopology(
   )
     throw new Error('Partial cleanup ledger differs from completed creation journal');
 }
-export function gcpTeardownResourceObservationArgs(resource: GcpResourceIdentity): string[] {
-  validateGcpResourceIdentity(resource);
+export function gcpTeardownResourceObservationArgs(resource: GcpResourceSelector | GcpResourceIdentity): string[] {
+  if (Object.hasOwn(resource, 'id')) validateGcpResourceIdentity(resource as GcpResourceIdentity);
+  else validateGcpResourceSelector(resource);
   if (!['instance', 'disk', 'network', 'subnetwork', 'firewall'].includes(resource.kind))
     throw new Error('Qualified disposable teardown resource kind required');
   const parts = resource.selfLink.split('/'),
@@ -191,7 +194,7 @@ export function gcpTeardownResourceObservationArgs(resource: GcpResourceIdentity
 }
 export async function observeGcpTeardownResource(
   api: GcloudExecApi,
-  resource: GcpResourceIdentity,
+  resource: GcpResourceSelector | GcpResourceIdentity,
   signal?: AbortSignal,
 ) {
   const response = await api.exec('gcloud', gcpTeardownResourceObservationArgs(resource), { signal });
@@ -201,7 +204,10 @@ export async function observeGcpTeardownResource(
     throw new Error('Teardown ownership observation unavailable');
   }
   const result = JSON.parse(response.stdout) as { id: string; selfLink: string };
-  return { id: String(result.id), selfLink: result.selfLink };
+  if (!result || typeof result !== 'object' || Array.isArray(result) || result.selfLink !== resource.selfLink)
+    throw new Error('Observed GCP resource scope differs');
+  validateGcpResourceIdentity({ ...resource, id: result.id, selfLink: result.selfLink });
+  return { id: result.id, selfLink: result.selfLink };
 }
 export function assertGcpTeardownPolicyFresh(policy: GcpPolicyReceipt) {
   const age = Date.now() - Date.parse(policy.observedAt);

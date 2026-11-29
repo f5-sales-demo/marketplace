@@ -2361,25 +2361,21 @@ var init_bounded_cleanup_observations = __esm(() => {
 });
 
 // plugins/gcloud/src/ce/ownership.ts
-function validateGcpResourceIdentity(resource) {
+function validateGcpResourceSelector(resource) {
   if (
     !resource ||
     typeof resource !== 'object' ||
     Array.isArray(resource) ||
     Object.keys(resource).some(
-      (key) => !['id', 'selfLink', 'kind', 'project', 'deploymentName', 'siteName', 'nodeName', 'engine'].includes(key),
+      (key) => !['selfLink', 'kind', 'project', 'deploymentName', 'siteName', 'nodeName', 'engine'].includes(key),
     )
   )
     throw new Error('Unexpected GCP ownership identity fields');
-  if (
-    !/^[a-z][a-z0-9-]{4,28}[a-z0-9]$/.test(resource.project) ||
-    !/^\d+$/.test(resource.id) ||
-    !['native', 'terraform'].includes(resource.engine)
-  )
+  if (!/^[a-z][a-z0-9-]{4,28}[a-z0-9]$/.test(resource.project) || !['native', 'terraform'].includes(resource.engine))
     throw new Error('Invalid GCP resource identity');
   for (const name of [resource.deploymentName, resource.siteName, resource.nodeName].filter((x) => x !== undefined))
     if (!/^[a-z][a-z0-9-]{0,62}$/.test(name)) throw new Error('Invalid GCP ownership binding');
-  const collection = COLLECTIONS[resource.kind];
+  const collection = GCP_RESOURCE_COLLECTIONS[resource.kind];
   if (!collection) throw new Error('Unsupported GCP resource kind');
   const prefix = `https://www.googleapis.com/compute/v1/projects/${resource.project}/`;
   const suffix = resource.selfLink.slice(prefix.length);
@@ -2390,6 +2386,14 @@ function validateGcpResourceIdentity(resource) {
     ).test(suffix)
   )
     throw new Error('Resource must have an exact scoped selfLink');
+}
+function validateGcpResourceIdentity(resource) {
+  if (!resource || typeof resource !== 'object' || Array.isArray(resource))
+    throw new Error('Unexpected GCP ownership identity fields');
+  const { id, ...selector } = resource;
+  if (typeof id !== 'string' || !/^[1-9]\d{0,19}$/.test(id) || BigInt(id) > 18446744073709551615n)
+    throw new Error('Invalid GCP resource identity');
+  validateGcpResourceSelector(selector);
 }
 async function readGcpResourceInventory(store, scope) {
   const ledger = await store.read('gcp-resources.json');
@@ -2407,10 +2411,10 @@ async function readGcpResourceInventory(store, scope) {
 function sameScope(a, b) {
   return a.project === b.project && a.deploymentName === b.deploymentName && a.engine === b.engine;
 }
-var COLLECTIONS;
+var GCP_RESOURCE_COLLECTIONS;
 var init_ownership = __esm(() => {
   init_discovery();
-  COLLECTIONS = {
+  GCP_RESOURCE_COLLECTIONS = {
     instance: 'instances',
     disk: 'disks',
     network: 'networks',
@@ -2508,7 +2512,6 @@ function publicTerraformCloudScope(intent) {
   }
   return [...new Map(resources.map((resource) => [resource.selfLink, resource])).values()].map((resource) => ({
     ...resource,
-    id: '0',
     project: intent.project,
     deploymentName: intent.deploymentName,
     engine: 'terraform',
@@ -3296,6 +3299,7 @@ var init_byol_terms = __esm(() => {
 // plugins/gcloud/src/ce/native-operation.ts
 var init_native_operation = __esm(() => {
   init_discovery();
+  init_ownership();
 });
 
 // plugins/gcloud/src/ce/native-create-driver.ts

@@ -142,7 +142,8 @@ it('completed VM operations record only the exact attached boot disk identity', 
   const id = `create-${'a'.repeat(40)}`,
     prefix = `https://www.googleapis.com/compute/v1/projects/${i.project}/zones/${i.sites[0].nodes[0].zone}`;
   await s.write(`gcp-operation-${id}.json`, {
-    schemaVersion: 1,
+    schemaVersion: 2,
+    target: { id: '123', selfLink: `${prefix}/instances/node-a` },
     binding: {
       project: i.project,
       zone: i.sites[0].nodes[0].zone,
@@ -161,7 +162,7 @@ it('completed VM operations record only the exact attached boot disk identity', 
       exec: async (_cmd, args) => ({
         stdout: JSON.stringify(
           args[1] === 'instances'
-            ? { selfLink: vmLink, disks: [{ boot: true, source: diskLink }] }
+            ? { id: '123', selfLink: vmLink, disks: [{ boot: true, source: diskLink }] }
             : { id: '456', selfLink: diskLink, users: [vmLink] },
         ),
         stderr: '',

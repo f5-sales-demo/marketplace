@@ -149,7 +149,6 @@ export function publicTerraformCloudScope(intent: GcpCeIntent) {
   }
   return [...new Map(resources.map((resource) => [resource.selfLink, resource])).values()].map((resource) => ({
     ...resource,
-    id: '0',
     project: intent.project,
     deploymentName: intent.deploymentName,
     engine: 'terraform' as const,

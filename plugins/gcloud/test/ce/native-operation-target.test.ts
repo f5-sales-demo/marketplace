@@ -102,27 +102,28 @@ it('rejects target replacement during async reconciliation without changing the 
   expect(await s.read()).toEqual(original);
 });
 
-it('preserves legacy terminal operations without observation, rewrite or retroactive target evidence', async () => {
+it('refuses target-less receipts without observation or rewriting retained evidence', async () => {
   const s = store();
-  await recordGcpOperation(s, binding, { ...operation, status: 'DONE' });
-  const original = await s.read();
-  expect(await readGcpOperationTarget(s, binding)).toBeUndefined();
-  expect(
-    (
-      await reconcileGcpOperation(
-        s,
-        {
-          exec: async () => {
-            throw new Error('must not execute');
-          },
-        },
-        binding,
-      )
-    ).schemaVersion,
-  ).toBe(1);
-  expect(await s.read()).toEqual(original);
-  await expect(recordGcpOperation(s, binding, { ...operation, status: 'DONE' }, target)).rejects.toThrow('Legacy');
-  expect(await s.read()).toEqual(original);
+  const receipt = {
+    schemaVersion: 1,
+    binding,
+    operationName: operation.name,
+    state: 'done',
+    errorCodes: [],
+  };
+  await s.write(`gcp-operation-${binding.actionId}.json`, receipt);
+  let calls = 0;
+  const api = {
+    exec: async () => {
+      calls++;
+      return { stdout: '', stderr: '', exitCode: 0 };
+    },
+  };
+  await expect(readGcpOperationTarget(s, binding)).rejects.toThrow('ownership');
+  await expect(reconcileGcpOperation(s, api, binding)).rejects.toThrow('ownership');
+  await expect(recordGcpOperation(s, binding, { ...operation, status: 'DONE' }, target)).rejects.toThrow('overwritten');
+  expect(calls).toBe(0);
+  expect(await s.read()).toEqual(receipt);
 });
 
 it('recovers an original-target operation once and retains terminal target evidence', async () => {
@@ -146,12 +147,12 @@ it('recovers an original-target operation once and retains terminal target evide
 
 for (const value of [
   { schemaVersion: 3 },
-  { schemaVersion: 2 },
+  { schemaVersion: 2, target: undefined },
   { schemaVersion: 2, target: { ...target, id: 123 } },
 ]) {
   it(`rejects an unknown or malformed stored target checkpoint ${JSON.stringify(value)}`, async () => {
     const s = store();
-    await recordGcpOperation(s, binding, { ...operation, status: 'DONE' });
+    await recordGcpOperation(s, binding, { ...operation, status: 'DONE' }, target);
     const original = await s.read();
     await s.write('', { ...(original as object), ...value });
     await expect(readGcpOperationTarget(s, binding)).rejects.toThrow();
@@ -210,7 +211,7 @@ it('rejects replacement before boot-disk capture and final VM ownership insertio
   expect(calls).toBe(1);
   expect(await s.read()).toEqual(checkpoint);
   await expect(
-    d.assertCreatedIdentity?.(action, executionId, {
+    d.assertCreatedIdentity(action, executionId, {
       ...original,
       id: '456',
       project: i.project,
