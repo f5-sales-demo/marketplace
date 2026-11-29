@@ -2,16 +2,16 @@
 // @bun
 import { loadAwsCheckpoint, loadAwsPlan } from './runtime-554p5n3k.js';
 import { siteBindings, siteForNode } from './runtime-b55xfwtt.js';
-import { awsPlatformService } from './runtime-brmz68rd.js';
 import {
   awsTerraformFoundationDeployment,
   awsTerraformService,
   collectAwsNetworkHealth,
   readAwsTrafficProbeEvidence,
-} from './runtime-kggsjbvs.js';
+} from './runtime-jmk9kcfr.js';
 import { collectAwsCeInventory, scopedAwsApi } from './runtime-pjx5322e.js';
 import { makeExecApi } from './runtime-tcqfeg0q.js';
 import { readAwsTerraformInstanceBindings, readAwsTerraformWorkflowStatus } from './runtime-z60qg40h.js';
+import { awsPlatformService } from './runtime-zq9fr7ew.js';
 
 // src/ce/status.ts
 async function collectAwsCeStatus(plan, checkpoint, api, runtime, signal, storage) {

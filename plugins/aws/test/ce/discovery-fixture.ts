@@ -17,7 +17,11 @@ export function discoveryFixtureFetch(url: string | URL | Request): Promise<Resp
       : href === AWS_CE_TGW_GUIDE_URL
         ? 'MCN deploys three independent Secure Mesh Site v2 sites, with six GRE Connect peers and twelve BGP sessions. Both transport roles select SLI payload.'
         : `${href}\nSecure Mesh Site v2 Customer Edge current official documentation. ${'verified provider guidance '.repeat(8)}`;
-  return Promise.resolve(new Response(body, { status: 200 }));
+  const bodyId = href.endsWith('/marketplace-agreement/search-agreements.html') ? 'search-agreements' : 'main-col-body';
+  const material = href.startsWith('https://docs.aws.amazon.com/')
+    ? `<html><body><div id="${bodyId}">${body}</div></body></html>`
+    : body;
+  return Promise.resolve(new Response(material, { status: 200 }));
 }
 
 export class DiscoveryFixtureApi implements AwsExecApi {

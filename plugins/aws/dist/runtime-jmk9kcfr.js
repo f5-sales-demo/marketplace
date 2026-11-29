@@ -53,6 +53,8 @@ import {
   validateAwsCeAddressing,
 } from './runtime-b55xfwtt.js';
 import { renderAwsCeCloudInit } from './runtime-bknv90jx.js';
+import { scopedAwsApi } from './runtime-pjx5322e.js';
+import { AwsNotFoundError, detectAwsError } from './runtime-tcqfeg0q.js';
 import {
   CE_API_RELEASE,
   CeApiError,
@@ -64,9 +66,7 @@ import {
   parseSoftwareTargets,
   parseUpgradePrechecks,
   projectReplaceSnapshot,
-} from './runtime-brmz68rd.js';
-import { scopedAwsApi } from './runtime-pjx5322e.js';
-import { AwsNotFoundError, detectAwsError } from './runtime-tcqfeg0q.js';
+} from './runtime-zq9fr7ew.js';
 
 function projectInsideHttpListener(spec, schemas, validate) {
   if (!spec || typeof spec !== 'object' || Array.isArray(spec)) throw new Error('Malformed HTTP listener response');

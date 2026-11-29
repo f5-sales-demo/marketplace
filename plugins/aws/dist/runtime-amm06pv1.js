@@ -4,7 +4,6 @@
 // src/ce/native-creation-reader.ts
 import { lstat, readdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { verifyAwsTerraformUpgrade } from './runtime-8x45e172.js';
 import { canonicalSha256, safeHexEqual, sha256Hex } from './runtime-79vdgr0j.js';
 import {
   acquireProcessLock,
@@ -15,21 +14,6 @@ import {
   verifyAwsCePlan,
 } from './runtime-554p5n3k.js';
 import { AWS_CE_PROVIDER_LOCK_SHA256, siteBindings, siteForNode, siteTopology } from './runtime-b55xfwtt.js';
-import { awsPlatformService, observeAwsResources, validateInitialRegistrationRetirement } from './runtime-brmz68rd.js';
-import {
-  evidencePasses,
-  powerServiceComponentSha256,
-  reviseAwsTerraformDirectServiceRoutes,
-  reviseAwsTerraformNlbMembership,
-  reviseAwsTerraformPowerConfiguration,
-  reviseAwsTerraformStaticServiceRoutes,
-  validateAwsBgpPowerPreparation,
-  validateAwsTerraformDirectServiceReceipt,
-  validateAwsTerraformNlbMembershipReceipt,
-  validateAwsTerraformPowerReceipt,
-  validateAwsTerraformStaticServiceReceipt,
-  verifyAwsWholeSitePowerPlan,
-} from './runtime-k4d5ehh6.js';
 import {
   awsCeRevalidationDiagnostic,
   awsTerraformFoundationDeployment,
@@ -46,9 +30,25 @@ import {
   VerifiedUpgradeContract,
   withAwsNativeOperation,
   withAwsTerraformLifecycle,
-} from './runtime-kggsjbvs.js';
+} from './runtime-jmk9kcfr.js';
+import {
+  evidencePasses,
+  powerServiceComponentSha256,
+  reviseAwsTerraformDirectServiceRoutes,
+  reviseAwsTerraformNlbMembership,
+  reviseAwsTerraformPowerConfiguration,
+  reviseAwsTerraformStaticServiceRoutes,
+  validateAwsBgpPowerPreparation,
+  validateAwsTerraformDirectServiceReceipt,
+  validateAwsTerraformNlbMembershipReceipt,
+  validateAwsTerraformPowerReceipt,
+  validateAwsTerraformStaticServiceReceipt,
+  verifyAwsWholeSitePowerPlan,
+} from './runtime-k4d5ehh6.js';
 import { scopedAwsApi } from './runtime-pjx5322e.js';
+import { verifyAwsTerraformUpgrade } from './runtime-sqr97f8s.js';
 import { AwsNotFoundError, detectAwsError, execAwsJson, makeExecApi } from './runtime-tcqfeg0q.js';
+import { awsPlatformService, observeAwsResources, validateInitialRegistrationRetirement } from './runtime-zq9fr7ew.js';
 
 // src/ce/native-creation-projection.ts
 function projectAwsNativeInitialCreation(plan, checkpoints) {

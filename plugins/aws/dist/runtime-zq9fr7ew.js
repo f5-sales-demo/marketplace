@@ -341,12 +341,49 @@ async function observeAwsNetworkQuotas(api, serviceCode, region, options = {}) {
   throw new Error('Network quota read exhausted without a result');
 }
 
+// src/ce/research-document.ts
+function extractAwsResearchDocument(body, bodyId = 'main-col-body') {
+  if (!['main-col-body', 'search-agreements'].includes(bodyId)) throw new Error('Unsupported AWS document body');
+  const bodyPattern =
+    bodyId === 'search-agreements'
+      ? /\s+id\s*=\s*(?:"search-agreements"|'search-agreements')(?=\s|>)/i
+      : /\s+id\s*=\s*(?:"main-col-body"|'main-col-body')(?=\s|>)/i;
+  if (!/<html[\s>]/i.test(body)) throw new Error('AWS guide did not contain an HTML document');
+  const tokens =
+    /<!--[\s\S]*?-->|<script\b[^>]*>[\s\S]*?<\/script\s*>|<style\b[^>]*>[\s\S]*?<\/style\s*>|<\/?div\b(?:[^"'<>]|"[^"]*"|'[^']*')*>/gi;
+  const documents = [];
+  let start = -1;
+  let depth = 0;
+  for (const match of body.matchAll(tokens)) {
+    const tag = match[0];
+    if (!/^<\/?div\b/i.test(tag)) continue;
+    const closing = /^<\/div\b/i.test(tag);
+    if (start >= 0 && !closing && bodyPattern.test(tag)) {
+      throw new Error('AWS guide document body is incomplete or ambiguous');
+    }
+    if (start < 0) {
+      if (!closing && bodyPattern.test(tag)) {
+        start = (match.index ?? 0) + tag.length;
+        depth = 1;
+      }
+      continue;
+    }
+    depth += closing ? -1 : 1;
+    if (depth === 0) {
+      documents.push(body.slice(start, match.index));
+      start = -1;
+    }
+  }
+  if (start >= 0 || documents.length !== 1) throw new Error('AWS guide document body is incomplete or ambiguous');
+  return documents[0];
+}
+
 // src/ce/discovery.ts
 var AWS_SOURCES = [
   'https://docs.aws.amazon.com/accounts/latest/reference/manage-acct-regions.html',
   'https://docs.aws.amazon.com/systems-manager/latest/userguide/parameter-store-public-parameters.html',
-  'https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/allowed-amis.html',
-  'https://docs.aws.amazon.com/marketplace/latest/userguide/programmatically-accessing-agreement-details.html',
+  'https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/ec2-allowed-amis.html',
+  'https://docs.aws.amazon.com/cli/latest/reference/marketplace-agreement/search-agreements.html',
   'https://docs.aws.amazon.com/vpc/latest/tgw/tgw-connect.html',
 ];
 var ACCOUNT = /^\d{12}$/;
@@ -517,7 +554,14 @@ async function research(fetcher) {
         if (!response.ok) throw new Error(`HTTP ${response.status}`);
         const body = await response.text();
         const normalized = normalizeResearchDocument(
-          url === AWS_CE_F5_GUIDE_URL ? extractF5AwsGuideDocument(body) : body,
+          url === AWS_CE_F5_GUIDE_URL
+            ? extractF5AwsGuideDocument(body)
+            : AWS_SOURCES.some((source) => source === url)
+              ? extractAwsResearchDocument(
+                  body,
+                  url.endsWith('/marketplace-agreement/search-agreements.html') ? 'search-agreements' : 'main-col-body',
+                )
+              : body,
         );
         if (normalized.trim().length < 100) throw new Error('response was empty');
         if (

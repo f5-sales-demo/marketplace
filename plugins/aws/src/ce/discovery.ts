@@ -5,6 +5,7 @@ import { observeStandardVcpuCapacity, observeTaggedResourceCapacity } from './ca
 import { awsEbsVolume } from './ebs-retirement';
 import { observeOwnedAwsEipAssociations } from './eip-association-discovery';
 import { observeAwsNetworkQuotas } from './network-quota-observation';
+import { extractAwsResearchDocument } from './research-document';
 import { scopedAwsApi } from './scoped-exec';
 import type {
   AwsCeEgressMode,
@@ -46,8 +47,8 @@ export interface AwsComputeDiscoveryInput {
 const AWS_SOURCES = [
   'https://docs.aws.amazon.com/accounts/latest/reference/manage-acct-regions.html',
   'https://docs.aws.amazon.com/systems-manager/latest/userguide/parameter-store-public-parameters.html',
-  'https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/allowed-amis.html',
-  'https://docs.aws.amazon.com/marketplace/latest/userguide/programmatically-accessing-agreement-details.html',
+  'https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/ec2-allowed-amis.html',
+  'https://docs.aws.amazon.com/cli/latest/reference/marketplace-agreement/search-agreements.html',
   'https://docs.aws.amazon.com/vpc/latest/tgw/tgw-connect.html',
 ] as const;
 const ACCOUNT = /^\d{12}$/;
@@ -238,7 +239,14 @@ async function research(fetcher: typeof fetch): Promise<AwsCeObservation['resear
         if (!response.ok) throw new Error(`HTTP ${response.status}`);
         const body = await response.text();
         const normalized = normalizeResearchDocument(
-          url === AWS_CE_F5_GUIDE_URL ? extractF5AwsGuideDocument(body) : body,
+          url === AWS_CE_F5_GUIDE_URL
+            ? extractF5AwsGuideDocument(body)
+            : AWS_SOURCES.some((source) => source === url)
+              ? extractAwsResearchDocument(
+                  body,
+                  url.endsWith('/marketplace-agreement/search-agreements.html') ? 'search-agreements' : 'main-col-body',
+                )
+              : body,
         );
         if (normalized.trim().length < 100) throw new Error('response was empty');
         if (

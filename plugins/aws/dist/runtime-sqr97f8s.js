@@ -11,7 +11,7 @@ import {
   siteBindings,
   XCSH_PROVIDER_VERSION,
 } from './runtime-b55xfwtt.js';
-import { assessCeUpgradeTransition } from './runtime-kggsjbvs.js';
+import { assessCeUpgradeTransition } from './runtime-jmk9kcfr.js';
 
 function canonical(value) {
   if (Array.isArray(value)) return `[${value.map(canonical).join(',')}]`;
