@@ -57,7 +57,7 @@ if [[ -z "${CE_TEST_PYTHON_ARCHIVE:-}" ]]; then
   CE_TEST_PYTHON_ARCHIVE=$(python3 -B scripts/ci_gcp_test_prerequisites.py install --runner-root "$gcp_fixture_temp" --print-archive) || exit 1
   export CE_TEST_PYTHON_ARCHIVE
 fi
-python3 -B -m pytest -q tests/test_ci_gcp_test_prerequisites.py || exit 1
+python3 -B -m pytest -q tests/test_ci_gcp_test_prerequisites.py tests/test_pre_commit_tracker.py || exit 1
 bun test scripts/presentation-inventory.test.ts scripts/salesforce-campaign-observer.test.ts scripts/observed-lifecycle-component.test.ts scripts/observe-marketplace-lifecycle.test.ts || exit 1
 (cd scripts/agent-validation-runtime && bun test .) || exit 1
 
