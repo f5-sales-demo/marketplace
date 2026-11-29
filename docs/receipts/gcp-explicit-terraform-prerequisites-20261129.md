@@ -28,7 +28,21 @@ Fresh official release metadata and the dedicated Ubuntu default both select
 Terraform 1.17.2. Current qualified providers remain Google 8.12.0 and XC
 15.17.13 with SDK 25.2.5. No older-version eligibility window applies.
 
-The changed guidance still needs fresh supported installed runtime verification.
+Supported installation then verified all 919 committed plugin files, with
+doctor reporting 71 OK, zero warnings and zero errors. A fresh ordinary Ubuntu
+`bun dev` session with the actual configured model/context made five registered
+CE calls. Explicit Terraform guidance passed with its task-project plugin both
+enabled and disabled; native remained the default without a Terraform
+requirement. Terraform was restored to ready. The session, owned pane and
+scratch closed naturally, and the disposable launcher was removed.
+
+One superseded GCloud cache copy (2,311,212 bytes) was removed after exact Git
+byte verification, active-reader checks and inspection of hidden/ignored
+installation registries. Its original failure transcript and canonical
+committed executable remain available; no unique failure evidence was deleted.
+
+The [post-bump tracker repair](gcp-post-bump-tracker-20261129.md) addresses the
+newly observed CI generation-order defect. Current CI is still required.
 Full issue acceptance, live GCP lifecycle/network/traffic/recovery/cleanup,
 required review and CI, qualified publication and published user installation
 remain unfinished. No cloud campaign or infrastructure mutation was submitted.

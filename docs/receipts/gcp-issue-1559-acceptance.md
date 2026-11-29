@@ -10,7 +10,11 @@ records fresh ordinary installed Ubuntu project/discovery/refusal acceptance
 and ready statuses on the current SDK/provider tuple. A scoped disable/enable
 check exposed incomplete prerequisite guidance; its original failure is retained.
 The source repair passes 780 GCloud tests and preserves pre-provider refusals.
-Changed installed guidance and all live lifecycle/publication gates remain open.
+Changed installed guidance now passes five actual registered calls, including
+explicit Terraform requests with its scoped plugin enabled and disabled.
+The [post-bump tracker repair](gcp-post-bump-tracker-20261129.md) fixes the newly
+observed CI generation order; current CI and live lifecycle/publication gates
+remain open.
 
 Diagnostic campaigns have been submitted. The user removed the numerical campaign cap; cloud budget is not a campaign-count gate. q28 closed without submission. [q30](gcp-q30-disposable-diagnostic-20261026.md) completed independently verified cleanup after a host-trust refusal and separate read-only cleanup recovery. Its original stopped serial reader and failed capture remain unresolved. [q31](gcp-q31-installed-runtime-and-diagnostic-20261026.md) completed independently verified cleanup after a CE SSH host-algorithm negotiation failure. Historical preparation sections retain their original versions, counts and evidence attribution; those statements do not describe current authorization.
 
