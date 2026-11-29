@@ -22,7 +22,7 @@ import {
   openInstalledGuestWorker2,
   openInstalledVmCapture2,
   scheduleInstalledBeforeGuestRound2,
-} from './chunk-qxxq33cs.js';
+} from './chunk-3jj4a74q.js';
 import {
   acknowledgeOriginalApplyGroupClosure2,
   assertInstalledRuntime2,
@@ -145,7 +145,7 @@ import {
   TerraformApplyHookParser2,
   TerraformRunner,
   withFinalCheck,
-} from './chunk-zcnf1mb2.js';
+} from './chunk-4e9qhfk6.js';
 
 var hash = (value) => createHash('sha256').update(value).digest('hex');
 var sha256 = /^[a-f0-9]{64}$/;
@@ -214,7 +214,7 @@ async function collectBootstrap(input) {
     terraformVersion: input.terraformVersion,
     providerLockSha256: receipt.providerLockSha256,
   });
-  if (profile.googleVersion !== '8.12.0' || profile.xcshVersion !== '15.17.12')
+  if (profile.googleVersion !== '8.12.0' || profile.xcshVersion !== '15.17.13')
     throw new Error('Original qualified Terraform bootstrap provider mapping required');
   await platform.assertBody(input.site);
   await platform.assertBody(input.token);
@@ -288,7 +288,7 @@ async function collectBootstrap(input) {
   const value = Object.freeze({
     ...common,
     schemaVersion: 6,
-    xcshProviderVersion: '15.17.12',
+    xcshProviderVersion: '15.17.13',
   });
   issued.set(value, { bootstrap, platform });
   return value;

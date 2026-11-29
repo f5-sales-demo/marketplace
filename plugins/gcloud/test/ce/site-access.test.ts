@@ -38,7 +38,7 @@ function fixture(key = publicKey()): GcpCeIntent {
     initialAccess: { schemaVersion: 1 as const, profile: 'site-ssh-sli' as const, publicKey: key },
   });
 }
-const versions = { terraform: '1.17.2', google: '8.12.0', xcsh: '15.17.12' };
+const versions = { terraform: '1.17.2', google: '8.12.0', xcsh: '15.17.13' };
 
 it('accepts a versioned Site key intent without changing its owning engine', () => {
   const i = fixture();
@@ -201,11 +201,11 @@ it('public tools report the concrete unsupported Site access mapping before exte
 
 it('current access fingerprint rejects superseded or malformed mappings', () => {
   const i = fixture();
-  expect(gcpSiteAccessFingerprint(i, '15.17.12')).toBe(gcpSiteAccessFingerprint(i));
-  const mapping = resolveGcpSiteAccessMapping('15.17.12');
+  expect(gcpSiteAccessFingerprint(i, '15.17.13')).toBe(gcpSiteAccessFingerprint(i));
+  const mapping = resolveGcpSiteAccessMapping('15.17.13');
   expect(Object.isFrozen(mapping)).toBe(true);
   expect(mapping.sourceSchemaSha256).toBe('0ec08dc6886cf059a75db7462d33286ed24963536f09a96cde7d224ca28f2c30');
-  for (const version of ['15.13.0', '15.15.7', '15.16.2', '15.17.9', 'latest', '15.17.12\n'])
+  for (const version of ['15.13.0', '15.15.7', '15.16.2', '15.17.9', 'latest', '15.17.13\n'])
     expect(() => gcpSiteAccessFingerprint(i, version)).toThrow('Site SSH');
 });
 

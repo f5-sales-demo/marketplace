@@ -20,12 +20,12 @@ function inputs() {
   const providerLock = ['hashicorp/google', 'f5-sales-demo/xcsh']
     .map(
       (p, n) =>
-        `provider "registry.terraform.io/${p}" {\n  version     = "${n ? '15.17.12' : '8.12.0'}"\n  hashes = ["zh:${'a'.repeat(64)}"]\n}`,
+        `provider "registry.terraform.io/${p}" {\n  version     = "${n ? '15.17.13' : '8.12.0'}"\n  hashes = ["zh:${'a'.repeat(64)}"]\n}`,
     )
     .join('\n');
   return {
     intent: i,
-    versions: { google: '8.12.0', xcsh: '15.17.12', terraform: '1.17.2' },
+    versions: { google: '8.12.0', xcsh: '15.17.13', terraform: '1.17.2' },
     providerLock,
     expectedLockSha256: `sha256:${createHash('sha256').update(providerLock).digest('hex')}`,
   };

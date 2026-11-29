@@ -28,12 +28,13 @@ test('Python creation reader admits the same current XC executable as TypeScript
     'xcsh_creation_reader.py',
     'select_xcsh_pins',
     'xcsh',
-    '6b824230418d6acfda3b44c7e8def6dee3cfc03f25ca3f0766b6d5cf528c661d',
+    'ee7ae9f6f24c648aca6ba333133e022479a86b2f40679c5551235963fef4b71e',
   );
   expect(result.exitCode).toBe(0);
 });
 test('Python creation reader rejects superseded XC executables', () => {
   for (const hash of [
+    '6b824230418d6acfda3b44c7e8def6dee3cfc03f25ca3f0766b6d5cf528c661d',
     '542d99d1905fe03fadce8a889390751b3ad1531f367ef678cf03d97204ef7cc1',
     'b4ac1a7018662b26143f592b4404560f86c99299b099c9289e92a3443223dfcc',
   ])

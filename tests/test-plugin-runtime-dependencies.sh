@@ -298,7 +298,7 @@ anthropic_version="0.124.0"
 acp_version="1.4.0"
 google_genai_version="2.21.0"
 bun_types_version="1.4.4"
-if [ "$xcsh_version" = "25.2.0" ] || [ "$xcsh_version" = "25.2.3" ]; then
+if [ "$xcsh_version" = "25.2.0" ] || [ "$xcsh_version" = "25.2.5" ]; then
   anthropic_version="1.14.0"
   acp_version="2.6.0"
   google_genai_version="3.3.0"
@@ -307,7 +307,7 @@ elif [ "$xcsh_version" = "25.1.0" ] || [ "$xcsh_version" = "25.1.2" ]; then
   acp_version="2.6.0"
   google_genai_version="3.3.0"
 fi
-if [ "$xcsh_version" = "25.1.2" ] || [ "$xcsh_version" = "25.2.3" ]; then
+if [ "$xcsh_version" = "25.1.2" ] || [ "$xcsh_version" = "25.2.5" ]; then
   bun_types_version="1.4.5"
   mkdir -p node_modules/google-auth-library
   printf '{"version":"11.3.4"}\n' >node_modules/google-auth-library/package.json

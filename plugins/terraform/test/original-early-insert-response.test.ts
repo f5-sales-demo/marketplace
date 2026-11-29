@@ -5,7 +5,7 @@ import { operationFixture, requestFixture, scope, traceFixture } from './fixture
 
 const binding = {
   terraformVersion: '1.17.2',
-  providerLockSha256: '18b715851e8ea176e7b0f11c270f2f0cd2c835a30d497e7676add5156eccfccc',
+  providerLockSha256: '46a6676fe0c295df3502eeb9de8823316122f971a66d47caaadd8c8cb2fdfa0d',
 };
 
 test('unissued output interfaces cannot verify original live prefixes or invoke caller readers', async () => {

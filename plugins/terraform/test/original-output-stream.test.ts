@@ -470,7 +470,7 @@ test('original lifecycle RPC source requires issued stderr chunks and its matchi
   const path = '/example/terraform-provider-google_v8.12.0_x5';
   const binding = {
     terraformVersion: '1.17.2',
-    providerLockSha256: '18b715851e8ea176e7b0f11c270f2f0cd2c835a30d497e7676add5156eccfccc',
+    providerLockSha256: '46a6676fe0c295df3502eeb9de8823316122f971a66d47caaadd8c8cb2fdfa0d',
   };
   const scope = { providerPath: path, planSha256: 'a'.repeat(64) };
   const row = (message: string, fields = {}) =>

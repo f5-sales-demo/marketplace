@@ -91,7 +91,7 @@ async function scoped(
   includeSite = false,
   pendingTokens = 0,
   consume = false,
-  providerVersion: '15.17.12' = '15.17.12',
+  providerVersion: '15.17.13' = '15.17.13',
   nativeReader = false,
 ) {
   const root = await mkdtemp(join(tmpdir(), 'xcsh-bridge-fixture-'));
@@ -156,7 +156,7 @@ async function scoped(
         const ownedProvider = join(providerDirectory, `terraform-provider-xcsh_v${providerVersion}`);
         const provider = await fakeBinding(
           ownedProvider,
-          '6b824230418d6acfda3b44c7e8def6dee3cfc03f25ca3f0766b6d5cf528c661d',
+          'ee7ae9f6f24c648aca6ba333133e022479a86b2f40679c5551235963fef4b71e',
         );
         const started = linuxMonotonicMs();
         const context = createInstalledCaptureContext({
@@ -496,7 +496,7 @@ test('original native xcsh failure retains physical closure independently of fai
     false,
     0,
     false,
-    '15.17.12',
+    '15.17.13',
     true,
   );
 }, 120_000);
@@ -763,7 +763,7 @@ test('a fresh authenticated body cannot replace the original creation UID', asyn
   });
 });
 
-for (const providerVersion of ['15.17.12'] as const) {
+for (const providerVersion of ['15.17.13'] as const) {
   for (const finalWriteFailure of [false, true]) {
     test(`preapply bootstrap original checkout and source retirement (provider: ${providerVersion}, final write failure: ${finalWriteFailure})`, async () => {
       await scoped(
@@ -916,7 +916,7 @@ for (const providerVersion of ['15.17.12'] as const) {
             };
             const version = {
               terraformVersion: '1.17.2',
-              providerLockSha256: '18b715851e8ea176e7b0f11c270f2f0cd2c835a30d497e7676add5156eccfccc',
+              providerLockSha256: '46a6676fe0c295df3502eeb9de8823316122f971a66d47caaadd8c8cb2fdfa0d',
             };
             const cloud = await auditJoinFixture(undefined, version, '8.12.0', request, value.planSha256);
             const bound = await vmModule.joinOriginalGcpBootstrapVm({ context, bootstrap: value, cloud });

@@ -42,7 +42,7 @@ test('original inventory and bootstrap creation scope share one actual context a
   );
 }, 60000);
 
-for (const profile of [{ artifact: GCP_PUBLIC_TERRAFORM_ARTIFACTS, version: '15.17.12', schemaVersion: 8 }] as const) {
+for (const profile of [{ artifact: GCP_PUBLIC_TERRAFORM_ARTIFACTS, version: '15.17.13', schemaVersion: 8 }] as const) {
   test(`original ${profile.version} bootstrap and SDK receipts compose with the native inventory actor`, async () => {
     await withApplyInventory(
       async ({ before, store }) => {

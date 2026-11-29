@@ -38,7 +38,7 @@ export interface OriginalGcpTerraformBootstrapEvidence {
   readonly stateSha256: string;
   readonly stateLineage: string;
   readonly stateSerial: number;
-  readonly xcshProviderVersion: '15.17.12';
+  readonly xcshProviderVersion: '15.17.13';
   readonly siteAddress: string;
   readonly tokenAddress: string;
   readonly bootstrap: OriginalGcpBootstrapEvidence;
@@ -115,7 +115,7 @@ async function collectBootstrap(input: GcpTerraformBootstrapInput): Promise<Boot
     terraformVersion: input.terraformVersion,
     providerLockSha256: receipt.providerLockSha256,
   });
-  if (profile.googleVersion !== '8.12.0' || profile.xcshVersion !== '15.17.12')
+  if (profile.googleVersion !== '8.12.0' || profile.xcshVersion !== '15.17.13')
     throw new Error('Original qualified Terraform bootstrap provider mapping required');
   await platform.assertBody(input.site);
   await platform.assertBody(input.token);
@@ -189,7 +189,7 @@ async function collectBootstrap(input: GcpTerraformBootstrapInput): Promise<Boot
   const value: BootstrapEvidence = Object.freeze({
     ...common,
     schemaVersion: 6,
-    xcshProviderVersion: '15.17.12',
+    xcshProviderVersion: '15.17.13',
   });
   issued.set(value, { bootstrap, platform });
   return value;

@@ -2693,3 +2693,11 @@ verification and normal installation. All prior receipt attribution is retained.
 | Validation graph | Published SDK parser, 26 workflow tests, 98 adjacent regressions, minimum-runtime checks | Fresh delivered CI and review |
 | Reproducibility and cleanup | Exact current hashes and retained historical executor profiles | Original live identities, teardown and restoration proof |
 | Full issue completion | Source qualification only; no new cloud submission | Installation, live campaigns, CI/review, merge, publication and published acceptance |
+
+## Current provider and SDK source on November 29 UTC
+
+The [current provider and SDK receipt](gcp-current-provider-sdk-20261129.md)
+records immediate stable selection, current artifact/SDK coupling, failing-first
+source and compiled verification, and completed current source suites.
+Prior installation and live receipts retain their original attribution.
+Current installed/live acceptance and all original delivery gates remain open.

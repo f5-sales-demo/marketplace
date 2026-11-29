@@ -8,15 +8,19 @@ import {
 
 const current = {
   terraformVersion: '1.17.2',
-  providerLockSha256: '18b715851e8ea176e7b0f11c270f2f0cd2c835a30d497e7676add5156eccfccc',
+  providerLockSha256: '46a6676fe0c295df3502eeb9de8823316122f971a66d47caaadd8c8cb2fdfa0d',
 };
 test('first release admits the current authenticated tuple and its original identity', () => {
   const profile = resolveInstalledGcpVersionProfile(current);
-  expect(profile).toMatchObject({ terraformVersion: '1.17.2', googleVersion: '8.12.0', xcshVersion: '15.17.12' });
+  expect(profile).toMatchObject({ terraformVersion: '1.17.2', googleVersion: '8.12.0', xcshVersion: '15.17.13' });
   expect(isOriginalCreationScopeProfile(profile)).toBe(true);
   expect(isOriginalCreationScopeProfile({ ...profile })).toBe(false);
 });
 for (const input of [
+  {
+    terraformVersion: '1.17.2',
+    providerLockSha256: '18b715851e8ea176e7b0f11c270f2f0cd2c835a30d497e7676add5156eccfccc',
+  },
   {
     terraformVersion: '1.16.6',
     providerLockSha256: '6d7c7b6c9f2d2c0ca301e7c845b893b07722149b0bc6853f6058d5f27a28050a',

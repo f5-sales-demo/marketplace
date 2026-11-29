@@ -39,7 +39,7 @@ export interface EarlyVmFixtureInput {
 }
 const retainedBinding = {
   terraformVersion: '1.17.2',
-  providerLockSha256: '18b715851e8ea176e7b0f11c270f2f0cd2c835a30d497e7676add5156eccfccc',
+  providerLockSha256: '46a6676fe0c295df3502eeb9de8823316122f971a66d47caaadd8c8cb2fdfa0d',
 };
 export async function withEarlyVmFixture(
   run: (input: EarlyVmFixtureInput) => Promise<void>,
@@ -57,7 +57,7 @@ export async function withEarlyVmFixture(
   const binding = latest
     ? {
         terraformVersion: '1.17.2',
-        providerLockSha256: '18b715851e8ea176e7b0f11c270f2f0cd2c835a30d497e7676add5156eccfccc',
+        providerLockSha256: '46a6676fe0c295df3502eeb9de8823316122f971a66d47caaadd8c8cb2fdfa0d',
       }
     : retainedBinding;
   let state: EarlyVmFixtureState | undefined;

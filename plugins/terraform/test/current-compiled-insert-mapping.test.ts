@@ -6,7 +6,7 @@ test('shipped current insert parser and body validator agree on the pinned Googl
   const runtime = await import(join(import.meta.dir, '../runtime/index.js'));
   const binding = {
     terraformVersion: '1.17.2',
-    providerLockSha256: '18b715851e8ea176e7b0f11c270f2f0cd2c835a30d497e7676add5156eccfccc',
+    providerLockSha256: '46a6676fe0c295df3502eeb9de8823316122f971a66d47caaadd8c8cb2fdfa0d',
   };
   const parser = new runtime.GoogleHttpRpcTraceParser(scope, binding);
   const candidates = parser.push(Buffer.from(traceFixture(requestFixture(), operationFixture(), '8.12.0')));
