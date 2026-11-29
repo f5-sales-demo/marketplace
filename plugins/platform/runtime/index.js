@@ -7116,107 +7116,14 @@ class CeRuntime {
           existing = await observe();
         }
         this.#owned(existing, { ...binding, siteName: resource.name });
-        if (kind === 'bgp_routing_policy' && !subset(existing.spec, resource.spec)) {
-          const rules = object12(existing.spec).rules;
-          const legacy =
-            Array.isArray(rules) &&
-            rules.length === 1 &&
-            JSON.stringify(rules[0]) ===
-              JSON.stringify({
-                match: { ip_prefixes: { prefixes: [{ ip_prefixes: '0.0.0.0/0', equal_or_longer_than: {} }] } },
-                action: { deny: {} },
-              });
-          const uid = object12(existing.system_metadata).uid;
-          const site = await this.observeOwnedSite(binding, signal);
-          const siteUid = object12(site.system_metadata).uid;
-          if (!legacy || typeof uid !== 'string' || !uid || typeof siteUid !== 'string' || !siteUid)
-            throw new Error('Existing routing object differs from site-bound intent; replan required');
-          await checkpoint({
-            kind,
-            name: resource.name,
-            siteName: binding.siteName,
-            uid,
-            owner: binding.owner,
-            contractFingerprint: this.contract.fingerprint,
-            phase: 'export-policy-migration-pending',
-          });
-          const request = this.contract.routingReplaceRequest(kind, existing, resource.spec, siteUid);
-          try {
-            await this.#request(path, { method: 'PUT', body: JSON.stringify(request) }, signal);
-          } catch (error) {
-            if (!(error instanceof CeApiError && ['transient', 'conflict'].includes(error.category))) throw error;
-          }
-          existing = await observe();
-          this.#owned(existing, { ...binding, siteName: resource.name });
-          if (object12(existing.system_metadata).uid !== uid || !subset(existing.spec, resource.spec))
-            throw new Error('Export-policy migration readback differs');
-        }
         if (
           kind === 'bgp' &&
           Array.isArray(object12(existing.spec).peers) &&
           object12(existing.spec).peers.some(
             (peer) => peer && typeof peer === 'object' && Object.hasOwn(peer, 'routing_policies'),
           )
-        ) {
-          const legacy = structuredClone(object12(existing.spec));
-          const peers = legacy.peers;
-          const expectedPolicyName = `${binding.siteName.slice(0, 43)}-tgw-export-policy`;
-          const exactLegacyPolicies =
-            Array.isArray(peers) &&
-            peers.length > 0 &&
-            peers.every((peer) => {
-              const policy = object12(object12(peer).routing_policies).route_policy;
-              if (!Array.isArray(policy) || policy.length !== 1) return false;
-              const row = object12(policy[0]);
-              const refs = row.object_refs;
-              if (
-                Object.keys(row).sort().join(',') !== 'all_nodes,object_refs,outbound' ||
-                Object.keys(object12(row.all_nodes)).length !== 0 ||
-                Object.keys(object12(row.outbound)).length !== 0 ||
-                !Array.isArray(refs) ||
-                refs.length !== 1
-              )
-                return false;
-              const ref = object12(refs[0]);
-              return (
-                ref.name === expectedPolicyName &&
-                ref.namespace === 'system' &&
-                Object.keys(ref).every((key) => ['kind', 'name', 'namespace', 'tenant', 'uid'].includes(key))
-              );
-            });
-          if (Array.isArray(peers)) for (const peer of peers) delete object12(peer).routing_policies;
-          const uid = object12(existing.system_metadata).uid;
-          const site = await this.observeOwnedSite(binding, signal);
-          const siteUid = object12(site.system_metadata).uid;
-          if (
-            !exactLegacyPolicies ||
-            !subset(legacy, resource.spec) ||
-            typeof uid !== 'string' ||
-            !uid ||
-            typeof siteUid !== 'string' ||
-            !siteUid
-          )
-            throw new Error('Existing routing object differs from site-bound intent; replan required');
-          await checkpoint({
-            kind,
-            name: resource.name,
-            siteName: binding.siteName,
-            uid,
-            owner: binding.owner,
-            contractFingerprint: this.contract.fingerprint,
-            phase: 'bgp-export-migration-pending',
-          });
-          const request = this.contract.routingReplaceRequest(kind, existing, resource.spec, siteUid);
-          try {
-            await this.#request(path, { method: 'PUT', body: JSON.stringify(request) }, signal);
-          } catch (error) {
-            if (!(error instanceof CeApiError && ['transient', 'conflict'].includes(error.category))) throw error;
-          }
-          existing = await observe();
-          this.#owned(existing, { ...binding, siteName: resource.name });
-          if (object12(existing.system_metadata).uid !== uid || !subset(existing.spec, resource.spec))
-            throw new Error('BGP export migration readback differs');
-        }
+        )
+          throw new Error('Existing routing object uses a removed peer-policy mapping; replan required');
         if (
           object12(object12(existing.metadata).labels)['xcsh-ce-site'] !== binding.siteName ||
           !subset(existing.spec, resource.spec)
