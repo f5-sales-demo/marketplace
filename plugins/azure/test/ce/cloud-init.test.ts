@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'bun:test';
+import { randomBytes } from 'node:crypto';
 import { analyzeCloudInit, renderCeCloudInit } from '../../src/ce/cloud-init';
 
 describe('cloud-init safety', () => {
   it('renders a CE bootstrap without exposing the token in diagnostics', () => {
-    const token = 'fixture-secret-value';
+    const token = randomBytes(24).toString('hex');
     const rendered = renderCeCloudInit({ siteName: 'ce-demo', nodeName: 'ce-demo-1', token });
     const encoded = rendered.match(/content: (\S+)/)?.[1] ?? '';
     expect(Buffer.from(encoded, 'base64').toString('utf8')).toContain(token);
@@ -29,7 +30,7 @@ describe('cloud-init safety', () => {
   });
 
   it('keeps parser errors free of sensitive input', () => {
-    const secret = 'EXAMPLE_CLOUD_INIT_SECRET_SENTINEL';
+    const secret = randomBytes(24).toString('hex');
     const result = analyzeCloudInit(`#cloud-config\npassword: ${secret}\nwrite_files: [\n`);
     expect(result.valid).toBe(false);
     expect(JSON.stringify(result)).not.toContain(secret);

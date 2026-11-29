@@ -184,6 +184,7 @@ test('parent enrollment freezes exhaustive schema file and directory disposition
     await savePlanArtifact(session, replacement.input.plan, birth.current);
     process.stdout.write(`${JSON.stringify({ phase: 'replacement-begin', monotonicMs: performance.now() })}\n`);
     const replacementOutcome = await replacement.run();
+    process.stdout.write(`${JSON.stringify({ phase: 'replacement-complete', monotonicMs: performance.now() })}\n`);
     expect(replacementOutcome.status).toBe('complete');
     await saveAzureTerraformOutcome(session, replacementOutcome);
     expect(await original.storage.read('terraform-workflow.json')).toEqual(
@@ -315,6 +316,7 @@ test('parent enrollment freezes exhaustive schema file and directory disposition
       undefined,
       networkContext,
     );
+    process.stdout.write(`${JSON.stringify({ phase: 'terminal-stages-complete', monotonicMs: performance.now() })}\n`);
     expect(terminalStages.stages).toEqual([...driver.stages.keys()].sort());
     expect(terminalStages.network?.publicJournalCustodyQualified).toBe(true);
     expect(terminalStages.network?.powerRunnerRetirementQualified).toBe(true);
@@ -343,6 +345,9 @@ test('parent enrollment freezes exhaustive schema file and directory disposition
       networkContext,
       async () => ({ fixture: 'synthetic-platform-and-cloud-absence', owner: original.storage.owner }),
       {},
+    );
+    process.stdout.write(
+      `${JSON.stringify({ phase: 'terminal-planning-complete', monotonicMs: performance.now() })}\n`,
     );
     const owningSiteContractFingerprint = originalReservation.contractFingerprint;
     const upgradeContract = {
@@ -461,21 +466,12 @@ test('parent enrollment freezes exhaustive schema file and directory disposition
     process.stdout.write(
       `${JSON.stringify({
         phase: 'full-parent-disposition-namespace',
-        files: files.map((file) => ({
-          path: file.path,
-          identity: file.identity,
-          sha256: file.sha256,
-          packetSha256: file.packetSha256,
-        })),
-        directories: parent.directories.map((directory) => ({
-          path: directory.path,
-          identity: directory.identity,
-          names: directory.names,
-        })),
-        authenticatedPacketNames: parent.networkPacketNames,
-        absentPacketNames: parent.absentNetworkPacketNames,
-        sensitiveStagingDecisions: Reflect.get(parent, 'sensitiveStagingDecisions'),
-        nativeMainTransitionExcluded: parent.mainDirectory,
+        files: files.length,
+        directories: parent.directories.length,
+        dispositions: Array.isArray(Reflect.get(parent, 'parentArtifactDecisions'))
+          ? Reflect.get(parent, 'parentArtifactDecisions').length
+          : null,
+        monotonicMs: performance.now(),
       })}\n`,
     );
     const raw = Reflect.get(parent, 'parentArtifactDecisions');

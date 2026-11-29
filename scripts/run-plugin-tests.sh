@@ -31,6 +31,7 @@ command -v bun >/dev/null 2>&1 || {
 bun test tests/hermetic-dependency-precondition.test.ts || exit 1
 bun test tests/ci-openssh-installer.test.ts || exit 1
 bun test scripts/build-ce-runtime.test.ts || exit 1
+bun test scripts/run-isolated-bun-tests.test.ts || exit 1
 
 # The lockfiles are not enough: an existing workspace can remain physically linked to an
 # obsolete xcsh/provider graph and make source tests exercise different code than the
@@ -144,9 +145,9 @@ for suite in plugins/*/scripts/tests/run-tests.sh; do
       exit 1
     fi
     if [ "$plugin" = azure ]; then
-      # Bun 1.4.5 isolates each file in its own worker. Keep tests within a file serial.
-      # One worker avoids competing expensive lifecycle fixtures without changing test deadlines.
-      (cd "plugins/$plugin" && bun test . --parallel=1) || ok=1
+      # Fresh processes keep native handles and globals from earlier files out of later fixtures.
+      # Every source test and its declared deadline remain intact; scratch is retired per file.
+      bun scripts/run-isolated-bun-tests.ts "plugins/$plugin" || ok=1
     else
       (cd "plugins/$plugin" && bun test .) || ok=1
     fi
