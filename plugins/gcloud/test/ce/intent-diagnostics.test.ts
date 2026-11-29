@@ -179,3 +179,54 @@ test('large incomplete input keeps guidance bounded and explicitly incomplete', 
   expect(JSON.stringify(result)).not.toContain(marker);
   expect(f.observed()).toEqual({ adapters: 0, commands: 0 });
 });
+
+for (const incomplete of [undefined, { schemaVersion: 1, engine: 'terraform' }] as const) {
+  test(`explicit Terraform creation guidance includes installation and setup before inspecting provider state (${incomplete ? 'partial' : 'absent'} intent)`, async () => {
+    const f = fixture();
+    const result = await f.plan.execute(
+      'fixture',
+      { ...scope, engine: 'terraform', intent: incomplete as GcpCeIntent | undefined },
+      undefined,
+      null,
+      { cwd: '/tmp' },
+    );
+    expect(result.details).toMatchObject({
+      engine: 'terraform',
+      terraformReadiness: 'not_checked',
+      cloudReadAttempted: false,
+      mutationAttempted: false,
+    });
+    expect(result.details.required).toEqual(
+      expect.arrayContaining([
+        'xcsh plugin install terraform',
+        'xcsh plugin setup terraform',
+        'shared Terraform GCP runner',
+      ]),
+    );
+    expect(f.observed()).toEqual({ adapters: 0, commands: 0 });
+  });
+}
+test('native incomplete guidance does not require the optional Terraform plugin', async () => {
+  const f = fixture();
+  const result = await f.plan.execute('fixture', scope, undefined, null, { cwd: '/tmp' });
+  expect(result.details.engine).toBe('native');
+  expect(result.details).not.toHaveProperty('terraformReadiness');
+  expect(result.details.required).not.toContain('xcsh plugin install terraform');
+  expect(f.observed()).toEqual({ adapters: 0, commands: 0 });
+});
+test('unqualified explicit Terraform operation retains concrete installation and setup guidance', async () => {
+  const f = fixture();
+  const result = await f.plan.execute(
+    'fixture',
+    { ...scope, engine: 'terraform', operation: 'upgrade' },
+    undefined,
+    null,
+    { cwd: '/tmp' },
+  );
+  expect(result.details.reason).toBe('gcp_operation_not_qualified');
+  expect(result.details.terraformReadiness).toBe('not_checked');
+  expect(result.details.required).toEqual(
+    expect.arrayContaining(['xcsh plugin install terraform', 'xcsh plugin setup terraform']),
+  );
+  expect(f.observed()).toEqual({ adapters: 0, commands: 0 });
+});

@@ -56,6 +56,11 @@ function result(
     ...(isError ? { isError: true } : {}),
   };
 }
+const TERRAFORM_PREREQUISITES = [
+  'xcsh plugin install terraform',
+  'xcsh plugin setup terraform',
+  'shared Terraform GCP runner',
+];
 const UNKNOWN = {
   registration: 'unknown',
   physicalInterfaceIdentity: 'unknown',
@@ -262,7 +267,8 @@ export function createGcpCeTools(
               availability: 'unavailable',
               reason: 'gcp_operation_not_qualified',
               operation: requestedOperation,
-              engine: params.engine ?? 'native',
+              engine: requestedEngine,
+              ...(requestedEngine === 'terraform' ? { terraformReadiness: 'not_checked' } : {}),
               mutationAttempted: false,
               required: [
                 `qualified GCP ${requestedOperation} mapping and consumer admission`,
@@ -272,6 +278,7 @@ export function createGcpCeTools(
                 ...(['repair', 'failover'].includes(requestedOperation)
                   ? ['content-verified recovery within 120 seconds from the required command or disruption start']
                   : []),
+                ...(requestedEngine === 'terraform' ? TERRAFORM_PREREQUISITES : []),
               ],
             },
             true,
@@ -299,6 +306,7 @@ export function createGcpCeTools(
                     ? 'gcp_ce_intent_invalid'
                     : 'gcp_ce_intent_incomplete',
                 engine: requestedEngine,
+                ...(requestedEngine === 'terraform' ? { terraformReadiness: 'not_checked' } : {}),
                 requiredFields: absent
                   ? [
                       ...(!params.region ? ['region'] : []),
@@ -310,6 +318,7 @@ export function createGcpCeTools(
                 required: [
                   'Provide a schema-v1 or schema-v2 CE intent with explicit site/node, image/license and network identities',
                   'Use the selected engine and matching explicit project and region',
+                  ...(requestedEngine === 'terraform' ? TERRAFORM_PREREQUISITES : []),
                 ],
                 cloudReadAttempted: false,
                 mutationAttempted: false,
@@ -866,11 +875,7 @@ export function createGcpCeTools(
             ...(error instanceof GcpTerraformSetupRequired
               ? {
                   engine: 'terraform',
-                  required: [
-                    'xcsh plugin install terraform',
-                    'xcsh plugin setup terraform',
-                    'shared Terraform GCP runner',
-                  ],
+                  required: TERRAFORM_PREREQUISITES,
                 }
               : {}),
             ...(gcloudErrorType ? { errorType: gcloudErrorType } : {}),

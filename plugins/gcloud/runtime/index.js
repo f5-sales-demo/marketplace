@@ -17056,7 +17056,8 @@ function createGcpCeTools(
               availability: 'unavailable',
               reason: 'gcp_operation_not_qualified',
               operation: requestedOperation,
-              engine: params.engine ?? 'native',
+              engine: requestedEngine,
+              ...(requestedEngine === 'terraform' ? { terraformReadiness: 'not_checked' } : {}),
               mutationAttempted: false,
               required: [
                 `qualified GCP ${requestedOperation} mapping and consumer admission`,
@@ -17066,6 +17067,7 @@ function createGcpCeTools(
                 ...(['repair', 'failover'].includes(requestedOperation)
                   ? ['content-verified recovery within 120 seconds from the required command or disruption start']
                   : []),
+                ...(requestedEngine === 'terraform' ? TERRAFORM_PREREQUISITES : []),
               ],
             },
             true,
@@ -17093,6 +17095,7 @@ function createGcpCeTools(
                     ? 'gcp_ce_intent_invalid'
                     : 'gcp_ce_intent_incomplete',
                 engine: requestedEngine,
+                ...(requestedEngine === 'terraform' ? { terraformReadiness: 'not_checked' } : {}),
                 requiredFields: absent
                   ? [
                       ...(!params.region ? ['region'] : []),
@@ -17104,6 +17107,7 @@ function createGcpCeTools(
                 required: [
                   'Provide a schema-v1 or schema-v2 CE intent with explicit site/node, image/license and network identities',
                   'Use the selected engine and matching explicit project and region',
+                  ...(requestedEngine === 'terraform' ? TERRAFORM_PREREQUISITES : []),
                 ],
                 cloudReadAttempted: false,
                 mutationAttempted: false,
@@ -17651,11 +17655,7 @@ function createGcpCeTools(
             ...(error instanceof GcpTerraformSetupRequired
               ? {
                   engine: 'terraform',
-                  required: [
-                    'xcsh plugin install terraform',
-                    'xcsh plugin setup terraform',
-                    'shared Terraform GCP runner',
-                  ],
+                  required: TERRAFORM_PREREQUISITES,
                 }
               : {}),
             ...(gcloudErrorType ? { errorType: gcloudErrorType } : {}),
@@ -17670,7 +17670,7 @@ function createGcpCeTools(
     },
   }));
 }
-var UNKNOWN;
+var TERRAFORM_PREREQUISITES, UNKNOWN;
 var init_gcp_ce = __esm(() => {
   init_process_lock();
   init_service2();
@@ -17700,6 +17700,11 @@ var init_gcp_ce = __esm(() => {
   init_validation();
   init_exec();
   init_shared();
+  TERRAFORM_PREREQUISITES = [
+    'xcsh plugin install terraform',
+    'xcsh plugin setup terraform',
+    'shared Terraform GCP runner',
+  ];
   UNKNOWN = {
     registration: 'unknown',
     physicalInterfaceIdentity: 'unknown',

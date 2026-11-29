@@ -5,6 +5,13 @@ Issue: <https://github.com/f5-sales-demo/marketplace/issues/1559>. Delivery: dra
 
 This continuation starts from candidate `66d48b9314cf6c6224078122e298b54821706920` and fetched main `687541f9`. The candidate has been reconciled in a fresh issue worktree. Full issue acceptance remains incomplete. Historical successes are attributed to their original receipts; they do not qualify this changed candidate.
 
+The [explicit Terraform prerequisite guidance](gcp-explicit-terraform-prerequisites-20261129.md)
+records fresh ordinary installed Ubuntu project/discovery/refusal acceptance
+and ready statuses on the current SDK/provider tuple. A scoped disable/enable
+check exposed incomplete prerequisite guidance; its original failure is retained.
+The source repair passes 780 GCloud tests and preserves pre-provider refusals.
+Changed installed guidance and all live lifecycle/publication gates remain open.
+
 Diagnostic campaigns have been submitted. The user removed the numerical campaign cap; cloud budget is not a campaign-count gate. q28 closed without submission. [q30](gcp-q30-disposable-diagnostic-20261026.md) completed independently verified cleanup after a host-trust refusal and separate read-only cleanup recovery. Its original stopped serial reader and failed capture remain unresolved. [q31](gcp-q31-installed-runtime-and-diagnostic-20261026.md) completed independently verified cleanup after a CE SSH host-algorithm negotiation failure. Historical preparation sections retain their original versions, counts and evidence attribution; those statements do not describe current authorization.
 
 The [q35 disposition and TLS reader qualification](gcp-q35-disposition-and-tls-reader-20261026.md)

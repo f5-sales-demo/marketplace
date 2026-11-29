@@ -1,0 +1,34 @@
+# Explicit Terraform prerequisite guidance
+
+Issue: <https://github.com/f5-sales-demo/marketplace/issues/1559>.
+Delivery remains draft: <https://github.com/f5-sales-demo/marketplace/pull/1698>.
+
+The ordinary Ubuntu installed session on marketplace commit
+`f536d95dbe45f71feeb0e5350460b830654687cb` and runtime
+`a7c98ef9600c817e4b355dddc8bb6a6b9251f4d4` verified the installed GCP skill,
+actual configured model, project/discovery tools and ready integration statuses.
+A scoped Terraform disable/enable check exposed missing installation/setup
+guidance in incomplete explicit-Terraform requests. The original failed
+acceptance result remains preserved; Terraform was restored and the session,
+owned pane and temporary directory closed naturally.
+
+Early intent and unqualified-operation refusals now include the explicit
+Terraform installation/setup commands and shared-runner prerequisite. They
+report `terraformReadiness: not_checked`, retain their original refusal reason
+and selected engine, and perform no provider reads or mutations. Native
+requests continue without requiring the optional Terraform plugin.
+
+Verification: the new cases first produced 12 passes and 3 failures. The fix
+passed all 26 focused cases, all 780 GCloud tests, the GCloud typecheck,
+25 compiled-bridge/current-SDK cases and 474 inventory assertions. The normal
+bundle build changed only GCloud executable bytes; Platform and Terraform
+bundle hashes stayed unchanged. All validation scratch is independently absent.
+
+Fresh official release metadata and the dedicated Ubuntu default both select
+Terraform 1.17.2. Current qualified providers remain Google 8.12.0 and XC
+15.17.13 with SDK 25.2.5. No older-version eligibility window applies.
+
+The changed guidance still needs fresh supported installed runtime verification.
+Full issue acceptance, live GCP lifecycle/network/traffic/recovery/cleanup,
+required review and CI, qualified publication and published user installation
+remain unfinished. No cloud campaign or infrastructure mutation was submitted.
