@@ -4,14 +4,14 @@
 // ../terraform/src/ce-upgrade.ts
 import { createHash, timingSafeEqual } from 'node:crypto';
 import { canonicalSha256 } from './runtime-79vdgr0j.js';
-import { assessCeUpgradeTransition } from './runtime-a7vdxb3a.js';
 import { acquireProcessLock, initialSoftwareSettings, verifyAwsCePlan } from './runtime-m8gwpsj6.js';
 import {
   AWS_CE_TERRAFORM_VERSION,
   loadXcshProviderLock,
   siteBindings,
   XCSH_PROVIDER_VERSION,
-} from './runtime-v24kbpd8.js';
+} from './runtime-w3njekax.js';
+import { assessCeUpgradeTransition } from './runtime-w27skfzm.js';
 
 function canonical(value) {
   if (Array.isArray(value)) return `[${value.map(canonical).join(',')}]`;

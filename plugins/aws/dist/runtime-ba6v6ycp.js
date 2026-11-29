@@ -4,7 +4,33 @@
 // src/ce/native-creation-reader.ts
 import { lstat, readdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { verifyAwsTerraformUpgrade } from './runtime-5wg4q08c.js';
 import { canonicalSha256, safeHexEqual, sha256Hex } from './runtime-79vdgr0j.js';
+import { awsPlatformService, observeAwsResources, validateInitialRegistrationRetirement } from './runtime-cq8trsms.js';
+import {
+  evidencePasses,
+  powerServiceComponentSha256,
+  reviseAwsTerraformDirectServiceRoutes,
+  reviseAwsTerraformNlbMembership,
+  reviseAwsTerraformPowerConfiguration,
+  reviseAwsTerraformStaticServiceRoutes,
+  validateAwsBgpPowerPreparation,
+  validateAwsTerraformDirectServiceReceipt,
+  validateAwsTerraformNlbMembershipReceipt,
+  validateAwsTerraformPowerReceipt,
+  validateAwsTerraformStaticServiceReceipt,
+  verifyAwsWholeSitePowerPlan,
+} from './runtime-eqtqm4e3.js';
+import {
+  acquireProcessLock,
+  loadAwsCheckpoint,
+  loadAwsPlan,
+  saveAwsCheckpoint,
+  verifyAwsCePlan,
+} from './runtime-m8gwpsj6.js';
+import { scopedAwsApi } from './runtime-pjx5322e.js';
+import { AwsNotFoundError, detectAwsError, execAwsJson, makeExecApi } from './runtime-tcqfeg0q.js';
+import { AWS_CE_PROVIDER_LOCK_SHA256, siteBindings, siteForNode, siteTopology } from './runtime-w3njekax.js';
 import {
   awsCeRevalidationDiagnostic,
   awsTerraformFoundationDeployment,
@@ -21,33 +47,7 @@ import {
   VerifiedUpgradeContract,
   withAwsNativeOperation,
   withAwsTerraformLifecycle,
-} from './runtime-a7vdxb3a.js';
-import { awsPlatformService, observeAwsResources, validateInitialRegistrationRetirement } from './runtime-cq8trsms.js';
-import {
-  acquireProcessLock,
-  loadAwsCheckpoint,
-  loadAwsPlan,
-  saveAwsCheckpoint,
-  verifyAwsCePlan,
-} from './runtime-m8gwpsj6.js';
-import { scopedAwsApi } from './runtime-pjx5322e.js';
-import { verifyAwsTerraformUpgrade } from './runtime-qf8ze3jx.js';
-import { AwsNotFoundError, detectAwsError, execAwsJson, makeExecApi } from './runtime-tcqfeg0q.js';
-import { AWS_CE_PROVIDER_LOCK_SHA256, siteBindings, siteForNode, siteTopology } from './runtime-v24kbpd8.js';
-import {
-  evidencePasses,
-  powerServiceComponentSha256,
-  reviseAwsTerraformDirectServiceRoutes,
-  reviseAwsTerraformNlbMembership,
-  reviseAwsTerraformPowerConfiguration,
-  reviseAwsTerraformStaticServiceRoutes,
-  validateAwsBgpPowerPreparation,
-  validateAwsTerraformDirectServiceReceipt,
-  validateAwsTerraformNlbMembershipReceipt,
-  validateAwsTerraformPowerReceipt,
-  validateAwsTerraformStaticServiceReceipt,
-  verifyAwsWholeSitePowerPlan,
-} from './runtime-warm4q8t.js';
+} from './runtime-w27skfzm.js';
 
 // src/ce/native-creation-projection.ts
 function projectAwsNativeInitialCreation(plan, checkpoints) {

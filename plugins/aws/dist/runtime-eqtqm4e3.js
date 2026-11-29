@@ -10,7 +10,7 @@ import {
   AWS_CE_TERRAFORM_VERSION,
   siteBindings,
   siteForNode,
-} from './runtime-v24kbpd8.js';
+} from './runtime-w3njekax.js';
 
 // src/ce/whole-site-power-service-binding.ts
 function requested(base) {

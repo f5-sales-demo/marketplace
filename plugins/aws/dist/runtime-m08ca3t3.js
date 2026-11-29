@@ -1,23 +1,23 @@
 // biome-ignore-all lint: Generated Bun bundle; lint the source modules instead.
 // @bun
 
+import { prepareAwsTerraformUpgrade, runAwsTerraformUpgrade, verifyAwsTerraformUpgrade } from './runtime-5wg4q08c.js';
+import { awsPlatformService } from './runtime-cq8trsms.js';
+import { acquireProcessLock, initialSoftwareSettings, loadAwsPlan, verifyAwsCePlan } from './runtime-m8gwpsj6.js';
 import {
   assertAwsTerraformDeploymentActive,
   assessCeUpgradeTransition,
   awsTerraformService,
   VerifiedUpgradeContract,
   withAwsTerraformLifecycle,
-} from './runtime-a7vdxb3a.js';
-import { awsPlatformService } from './runtime-cq8trsms.js';
-import { acquireProcessLock, initialSoftwareSettings, loadAwsPlan, verifyAwsCePlan } from './runtime-m8gwpsj6.js';
-import { prepareAwsTerraformUpgrade, runAwsTerraformUpgrade, verifyAwsTerraformUpgrade } from './runtime-qf8ze3jx.js';
+} from './runtime-w27skfzm.js';
 import './runtime-pjx5322e.js';
 import './runtime-tcqfeg0q.js';
 
 // ../platform/src/ce/native-upgrade.ts
 import { createHash, timingSafeEqual } from 'node:crypto';
 import { canonicalSha256, safeHexEqual } from './runtime-79vdgr0j.js';
-import { siteBindings } from './runtime-v24kbpd8.js';
+import { siteBindings } from './runtime-w3njekax.js';
 
 function canonical(value) {
   if (Array.isArray(value)) return `[${value.map(canonical).join(',')}]`;

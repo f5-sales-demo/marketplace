@@ -66,7 +66,7 @@ import {
   siteTopology,
   staticAzRoutes,
   validateAwsCeAddressing,
-} from './runtime-v24kbpd8.js';
+} from './runtime-w3njekax.js';
 
 function projectInsideHttpListener(spec, schemas, validate) {
   if (!spec || typeof spec !== 'object' || Array.isArray(spec)) throw new Error('Malformed HTTP listener response');

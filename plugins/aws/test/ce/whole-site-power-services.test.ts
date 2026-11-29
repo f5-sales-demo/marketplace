@@ -80,7 +80,7 @@ test('Terraform membership revisions remove and restore only exact retained atta
   const configuration = JSON.stringify({
     terraform: {
       required_version: '= 1.17.2',
-      required_providers: { aws: { source: 'hashicorp/aws', version: '= 6.63.0' } },
+      required_providers: { aws: { source: 'hashicorp/aws', version: '= 6.74.0' } },
     },
     provider: { aws: { region: f.base.region, allowed_account_ids: [f.base.accountId] } },
     resource: {
@@ -119,7 +119,7 @@ for (const mode of [
     const configuration = {
       terraform: {
         required_version: '= 1.17.2',
-        required_providers: { aws: { source: 'hashicorp/aws', version: '= 6.63.0' } },
+        required_providers: { aws: { source: 'hashicorp/aws', version: '= 6.74.0' } },
       },
       provider: { aws: { region: f.base.region, allowed_account_ids: [f.base.accountId] } },
       resource: {
@@ -166,7 +166,7 @@ for (const effect of ['withdraw', 'restore'] as const)
     const c = JSON.stringify({
       terraform: {
         required_version: '= 1.17.2',
-        required_providers: { aws: { source: 'hashicorp/aws', version: '= 6.63.0' } },
+        required_providers: { aws: { source: 'hashicorp/aws', version: '= 6.74.0' } },
       },
       provider: { aws: { region: f.base.region, allowed_account_ids: [f.base.accountId] } },
       resource: { aws_lb_target_group_attachment: { node_1: attachment } },
@@ -355,7 +355,7 @@ async function terraformFixture(effect: 'withdraw' | 'restore' = 'withdraw', com
   const configuration = JSON.stringify({
     terraform: {
       required_version: '= 1.17.2',
-      required_providers: { aws: { source: 'hashicorp/aws', version: '= 6.63.0' } },
+      required_providers: { aws: { source: 'hashicorp/aws', version: '= 6.74.0' } },
     },
     provider: { aws: { region: f.base.region, allowed_account_ids: [f.base.accountId] } },
     resource: {

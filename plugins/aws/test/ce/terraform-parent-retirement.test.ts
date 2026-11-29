@@ -598,7 +598,7 @@ function stateConfiguration(f: Awaited<ReturnType<typeof fixture>>, node: { site
   const configuration = JSON.stringify({
     terraform: {
       required_version: '= 1.17.2',
-      required_providers: { aws: { source: 'hashicorp/aws', version: '= 6.63.0' } },
+      required_providers: { aws: { source: 'hashicorp/aws', version: '= 6.74.0' } },
     },
     provider: { aws: { region: f.base.region, allowed_account_ids: [f.base.accountId] } },
     resource: {
@@ -941,7 +941,7 @@ for (const family of ['nlb', 'static-tgw'] as const)
         : JSON.stringify({
             terraform: {
               required_version: '= 1.17.2',
-              required_providers: { aws: { source: 'hashicorp/aws', version: '= 6.63.0' } },
+              required_providers: { aws: { source: 'hashicorp/aws', version: '= 6.74.0' } },
             },
             provider: { aws: { region: f.base.region, allowed_account_ids: [f.base.accountId] } },
             resource: {

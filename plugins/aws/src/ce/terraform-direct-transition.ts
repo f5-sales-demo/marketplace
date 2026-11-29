@@ -151,7 +151,7 @@ export function renderAwsTerraformDirectTransition(
     intents = imported.intents.map((intent) => {
       const route = ownership.routes.find((r) => r.address === intent.address);
       if (!route) throw Error('Direct relinquishment route missing');
-      // AWS provider 6.63.0 routeCreateID uses IEEE CRC32, distinct from its import selector.
+      // AWS provider 6.74.0 routeCreateID uses IEEE CRC32, distinct from its import selector.
       let crc = 0xffffffff;
       for (const byte of Buffer.from(route.destinationCidr)) {
         crc ^= byte;

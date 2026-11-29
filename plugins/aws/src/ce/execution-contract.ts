@@ -1,8 +1,8 @@
 import { CE_TERRAFORM_VERSION } from '../../../terraform/src/ce-execution-contract';
 
 export const AWS_CE_TERRAFORM_VERSION = CE_TERRAFORM_VERSION;
-export const AWS_CE_TERRAFORM_PROVIDER_VERSION = '6.63.0';
-export const AWS_CE_PROVIDER_LOCK_SHA256 = 'b97165003c421c83098216c89f00ecbd10a7fb59cd6954c8abf74af0262ed843';
+export const AWS_CE_TERRAFORM_PROVIDER_VERSION = '6.74.0';
+export const AWS_CE_PROVIDER_LOCK_SHA256 = 'fc4b5a045cf4de4e8ec5089d78ead50b0ae5abb00d1d1f7db62b548b332ea55e';
 
 import type { AwsCeIntent } from './types';
 

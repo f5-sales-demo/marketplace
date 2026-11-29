@@ -51,7 +51,7 @@ async function fixture(operation: 'stop' | 'start' | 'release' = 'stop') {
   let source = JSON.stringify({
     terraform: {
       required_version: '= 1.17.2',
-      required_providers: { aws: { source: 'hashicorp/aws', version: '= 6.63.0' } },
+      required_providers: { aws: { source: 'hashicorp/aws', version: '= 6.74.0' } },
     },
     provider: { aws: { region: f.base.region, allowed_account_ids: [f.base.accountId], profile: 'ce-profile' } },
     resource: {

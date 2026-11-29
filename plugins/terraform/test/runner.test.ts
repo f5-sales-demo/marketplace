@@ -573,7 +573,7 @@ test('revision cannot change provider scope, aliases, requirements or Terraform 
   const source = {
     terraform: {
       required_version: '= 1.14.0',
-      required_providers: { aws: { source: 'hashicorp/aws', version: '= 6.63.0' } },
+      required_providers: { aws: { source: 'hashicorp/aws', version: '= 6.74.0' } },
     },
     provider: { aws: { region: 'ca-west-1', profile: 'approved-profile', allowed_account_ids: ['123456789012'] } },
   };
@@ -587,7 +587,7 @@ test('revision cannot change provider scope, aliases, requirements or Terraform 
     { ...source, terraform: { required_version: '= 1.16.1' } },
     {
       ...source,
-      terraform: { ...source.terraform, required_providers: { aws: { source: 'other/aws', version: '= 6.63.0' } } },
+      terraform: { ...source.terraform, required_providers: { aws: { source: 'other/aws', version: '= 6.74.0' } } },
     },
   ])
     await expect(runner.reviseConfiguration(hash(configuration), JSON.stringify(replacement))).rejects.toThrow(
