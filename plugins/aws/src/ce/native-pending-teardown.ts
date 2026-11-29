@@ -79,7 +79,7 @@ function scope(base: AwsCePlan, cloud: AwsCePlan, creation: AwsNativeInitialCrea
       (i, n) =>
         i.index !== n ||
         i.role !== base.interfaces[n].role ||
-        i.device !== base.interfaces[n].guestDevice ||
+        i.device !== (base.interfaces[n].guestDevice ?? null) ||
         !/^eni-[0-9a-f]{8,17}$/.test(i.id) ||
         !/^(?:[0-9a-f]{2}:){5}[0-9a-f]{2}$/.test(i.mac),
     ) ||

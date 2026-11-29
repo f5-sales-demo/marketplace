@@ -13,7 +13,7 @@ export interface AwsNativeInitialCreationProjection {
   instanceId: string;
   instanceActionId: string;
   imageId: string;
-  interfaces: Array<{ index: number; role: 'slo' | 'sli'; id: string; mac: string; device: string }>;
+  interfaces: Array<{ index: number; role: 'slo' | 'sli'; id: string; mac: string; device: string | null }>;
 }
 
 /** Creation fields are immutable across the original checkpoint stream.
@@ -33,6 +33,15 @@ export function projectAwsNativeInitialCreation(
     selected[0].binding.nodes.length !== 1
   )
     throw Error('Original native pending creation requires exactly one native node');
+  // Before registration, a Mesh reservation has no guest-interface configuration.
+  // Cleanup authority comes from the captured cloud IDs/MACs and the current
+  // attached device-index join, not a guessed guest name or operational status.
+  const declaredDevices = plan.interfaces.filter((iface) => iface.guestDevice !== undefined);
+  if (
+    (declaredDevices.length !== 0 && declaredDevices.length !== plan.interfaces.length) ||
+    (declaredDevices.length === 0 && plan.intent.adminSshPublicKey !== undefined)
+  )
+    throw Error('Original native guest device declarations are partial or require preboot configuration');
   const matching = checkpoints.filter((c) => c.planId === plan.planId && c.planSha256 === plan.planSha256);
   if (!matching.length) throw Error('Original native creation checkpoint is unavailable');
   const actionIds = plan.actions.map((a) => a.id);
@@ -68,15 +77,15 @@ export function projectAwsNativeInitialCreation(
         !['slo', 'sli'].includes(iface.role) ||
         !/^eni-[0-9a-f]{8,17}$/.test(id ?? '') ||
         !/^(?:[0-9a-f]{2}:){5}[0-9a-f]{2}$/.test(mac ?? '') ||
-        !iface.guestDevice
+        (iface.guestDevice !== undefined && !iface.guestDevice)
       )
         throw Error('Original native interface identifier, MAC, role or device is unresolved');
-      return { index: iface.index, role: iface.role as 'slo' | 'sli', id, mac, device: iface.guestDevice };
+      return { index: iface.index, role: iface.role as 'slo' | 'sli', id, mac, device: iface.guestDevice ?? null };
     });
     if (
       new Set(interfaces.map((i) => i.id)).size !== interfaces.length ||
       new Set(interfaces.map((i) => i.mac)).size !== interfaces.length ||
-      new Set(interfaces.map((i) => i.device)).size !== interfaces.length
+      new Set(interfaces.filter((i) => i.device !== null).map((i) => i.device)).size !== declaredDevices.length
     )
       throw Error('Original native interface identities are duplicated');
     projections.push({

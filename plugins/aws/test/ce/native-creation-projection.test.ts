@@ -135,8 +135,10 @@ function observation(overrides: Partial<AwsCeObservation> = {}): AwsCeObservatio
     ...overrides,
   };
 }
-function fixture() {
-  const plan = compileAwsCePlan(intent(), observation());
+function fixture(withGuestDevices = true) {
+  const requested = intent();
+  if (!withGuestDevices) requested.interfaces = requested.interfaces.map(({ guestDevice: _device, ...item }) => item);
+  const plan = compileAwsCePlan(requested, observation());
   const checkpoint: AwsCeCheckpoint = {
     schemaVersion: 2,
     engine: 'native',
@@ -220,4 +222,24 @@ test('missing/duplicate/malformed ENI, MAC and device identities reject original
     c.resolvedValues[key] = value;
     expect(() => projectAwsNativeInitialCreation(plan, [c])).toThrow();
   }
+});
+
+test('pending Mesh creation records unknown guest names without inventing physical identity', () => {
+  const { plan, checkpoint } = fixture(false);
+  const projected = projectAwsNativeInitialCreation(plan, [checkpoint]);
+  expect(projected.interfaces.map((item) => item.device)).toEqual([null, null]);
+  expect(projected.interfaces.map((item) => item.mac)).toEqual(['02:00:00:00:00:01', '02:00:00:00:00:02']);
+  const advanced = structuredClone(checkpoint);
+  advanced.completedActionIds = plan.actions.slice(0, 18).map((action) => action.id);
+  expect(() => projectAwsNativeInitialCreation(plan, [advanced])).toThrow('advanced');
+});
+test('partial declared guest names cannot enter pending creation authority', () => {
+  const requested = intent();
+  delete requested.interfaces[1].guestDevice;
+  const plan = compileAwsCePlan(requested, observation());
+  const { checkpoint } = fixture();
+  checkpoint.planId = plan.planId;
+  checkpoint.planSha256 = plan.planSha256;
+  checkpoint.authorization = { planSha256: plan.planSha256, mutations: true, destruction: false };
+  expect(() => projectAwsNativeInitialCreation(plan, [checkpoint])).toThrow();
 });

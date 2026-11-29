@@ -139,8 +139,10 @@ function observation(overrides: Partial<AwsCeObservation> = {}): AwsCeObservatio
     ...overrides,
   };
 }
-function fixture() {
-  const plan = compileAwsCePlan(intent(), observation());
+function fixture(withGuestDevices = true) {
+  const requested = intent();
+  if (!withGuestDevices) requested.interfaces = requested.interfaces.map(({ guestDevice: _device, ...item }) => item);
+  const plan = compileAwsCePlan(requested, observation());
   const checkpoint: AwsCeCheckpoint = {
     schemaVersion: 2,
     engine: 'native',
@@ -163,8 +165,8 @@ const directories: string[] = [];
 afterEach(async () => {
   for (const d of directories.splice(0)) await rm(d, { recursive: true, force: true });
 });
-async function readerFixture() {
-  const f = fixture();
+async function readerFixture(withGuestDevices = true) {
+  const f = fixture(withGuestDevices);
   const directory = await mkdtemp(join(tmpdir(), 'native-original-read-'));
   directories.push(directory);
   const path = join(directory, '9.aws-ce-checkpoint.log');
@@ -217,7 +219,7 @@ async function readerFixture() {
           Tags: [...tags, { Key: 'xcsh-interface-index', Value: String(index) }],
           Attachment: {
             InstanceId: state.fault === 'instance-join' ? 'i-87654321' : f.checkpoint.resolvedValues.__INSTANCE_1__,
-            DeviceIndex: index,
+            DeviceIndex: state.fault === 'device-index' ? 1 - index : index,
             Status: 'attached',
           },
         };
@@ -257,4 +259,14 @@ test('malformed current checkpoint evidence cannot fall back to an older matchin
   const f = await readerFixture();
   await writeFile(join(f.manager.getArtifactsDir(), 'opaque-newer.aws-ce-checkpoint.log'), '{', { mode: 0o600 });
   await expect(readAwsNativeInitialCreation(f.plan, f.manager, f.api)).rejects.toThrow('malformed');
+});
+
+test('unnamed pending Mesh interfaces retain current cloud ownership and device-index verification', async () => {
+  const f = await readerFixture(false);
+  const projected = await readAwsNativeInitialCreation(f.plan, f.manager, f.api);
+  expect(projected.interfaces.map((item) => item.device)).toEqual([null, null]);
+  for (const fault of ['mac', 'instance-join', 'device-index', 'partial', 'unavailable']) {
+    f.state.fault = fault;
+    await expect(readAwsNativeInitialCreation(f.plan, f.manager, f.api)).rejects.toThrow();
+  }
 });

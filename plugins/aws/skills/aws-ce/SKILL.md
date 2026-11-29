@@ -157,6 +157,23 @@ logical and physical UIDs, the expected generated-site state, stable node-bound
 token identities, and absence of registrations, routing and ingress resources.
 Missing identifiers or advanced registration do not authorize this path.
 
+### Native initial-node retirement before admission
+
+A single native Mesh reservation may launch before guest-interface names are
+reported. For this pending-only path, the original creation projection records
+unknown guest names as null; it never invents a name. Cloud authority still
+requires the exact original instance/image, ENI IDs, MAC addresses, interface
+indexes, owner tags, and current attached EC2 device-index joins.
+
+All guest names must be specified together or absent together. Preboot
+administrator configuration still requires complete guest names. Once a
+registration-phase action completes, this initial-creation path is unavailable.
+Pending cleanup verifies the original logical/physical/registration identities
+and revokes tokens before cloud retirement, registration deletion and site
+deletion. A guessed name, conflicting creation record, wrong owner, changed
+hardware or advanced admission blocks mutation. Unknown guest names do not
+establish interface health, traffic admission, or HA qualification.
+
 ### Native reservation retirement
 
 Before cloud resources are created, an owned single-node logical reservation can

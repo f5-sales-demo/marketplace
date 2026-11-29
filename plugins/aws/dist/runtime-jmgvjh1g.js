@@ -61,6 +61,12 @@ function projectAwsNativeInitialCreation(plan, checkpoints) {
     selected[0].binding.nodes.length !== 1
   )
     throw Error('Original native pending creation requires exactly one native node');
+  const declaredDevices = plan.interfaces.filter((iface) => iface.guestDevice !== undefined);
+  if (
+    (declaredDevices.length !== 0 && declaredDevices.length !== plan.interfaces.length) ||
+    (declaredDevices.length === 0 && plan.intent.adminSshPublicKey !== undefined)
+  )
+    throw Error('Original native guest device declarations are partial or require preboot configuration');
   const matching = checkpoints.filter((c) => c.planId === plan.planId && c.planSha256 === plan.planSha256);
   if (!matching.length) throw Error('Original native creation checkpoint is unavailable');
   const actionIds = plan.actions.map((a) => a.id);
@@ -96,15 +102,15 @@ function projectAwsNativeInitialCreation(plan, checkpoints) {
         !['slo', 'sli'].includes(iface.role) ||
         !/^eni-[0-9a-f]{8,17}$/.test(id ?? '') ||
         !/^(?:[0-9a-f]{2}:){5}[0-9a-f]{2}$/.test(mac ?? '') ||
-        !iface.guestDevice
+        (iface.guestDevice !== undefined && !iface.guestDevice)
       )
         throw Error('Original native interface identifier, MAC, role or device is unresolved');
-      return { index: iface.index, role: iface.role, id, mac, device: iface.guestDevice };
+      return { index: iface.index, role: iface.role, id, mac, device: iface.guestDevice ?? null };
     });
     if (
       new Set(interfaces.map((i) => i.id)).size !== interfaces.length ||
       new Set(interfaces.map((i) => i.mac)).size !== interfaces.length ||
-      new Set(interfaces.map((i) => i.device)).size !== interfaces.length
+      new Set(interfaces.filter((i) => i.device !== null).map((i) => i.device)).size !== declaredDevices.length
     )
       throw Error('Original native interface identities are duplicated');
     projections.push({
@@ -1201,7 +1207,7 @@ function scope2(base, cloud, creation) {
       (i, n) =>
         i.index !== n ||
         i.role !== base.interfaces[n].role ||
-        i.device !== base.interfaces[n].guestDevice ||
+        i.device !== (base.interfaces[n].guestDevice ?? null) ||
         !/^eni-[0-9a-f]{8,17}$/.test(i.id) ||
         !/^(?:[0-9a-f]{2}:){5}[0-9a-f]{2}$/.test(i.mac),
     ) ||

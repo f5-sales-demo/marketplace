@@ -149,8 +149,10 @@ function observation(overrides: Partial<AwsCeObservation> = {}): AwsCeObservatio
     ...overrides,
   };
 }
-function fixture() {
-  const plan = compileAwsCePlan(intent(), observation());
+function fixture(withGuestDevices = true) {
+  const requested = intent();
+  if (!withGuestDevices) requested.interfaces = requested.interfaces.map(({ guestDevice: _device, ...item }) => item);
+  const plan = compileAwsCePlan(requested, observation());
   const checkpoint: AwsCeCheckpoint = {
     schemaVersion: 2,
     engine: 'native',
@@ -173,8 +175,8 @@ const roots: string[] = [];
 afterEach(async () => {
   for (const root of roots.splice(0)) await rm(root, { recursive: true, force: true });
 });
-async function pendingFixture() {
-  const { plan: base, checkpoint } = fixture();
+async function pendingFixture(withGuestDevices = true) {
+  const { plan: base, checkpoint } = fixture(withGuestDevices);
   const creation = projectAwsNativeInitialCreation(base, [checkpoint]);
   const { planId: _id, planSha256: _sha, ...draft } = base;
   const c = {
@@ -365,4 +367,20 @@ test('an empty registration list cannot authorize logical deletion without exact
   ).rejects.toThrow('Exact registration object remains');
   expect(f.state.logical).toBe(true);
   expect(f.state.events).toEqual(['token', 'cloud']);
+});
+
+test('public pending Mesh cleanup succeeds before guest names are reported and keeps retirement order', async () => {
+  const f = await pendingFixture(false);
+  const p = await f.prepare();
+  expect(p.creation.interfaces.map((item) => item.device)).toEqual([null, null]);
+  const result = await runAwsNativeTeardown(f.base, f.cloud, p, p.planSha256,
+    f.runtime, f.contract, f.store, f.retireCloud);
+  expect(result.status).toBe('ce-retired-supporting-infrastructure-unverified');
+  expect(f.state.events).toEqual(['token', 'cloud', 'registration', 'site']);
+});
+test('a guessed guest name cannot replace the unknown pending Mesh creation record', async () => {
+  const f = await pendingFixture(false);
+  f.creation.interfaces[0].device = 'ens5';
+  await expect(f.prepare()).rejects.toThrow('interface coverage differs');
+  expect(f.state.events).toEqual([]);
 });
