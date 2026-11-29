@@ -3,7 +3,7 @@ import { translateGcpPublicTerraformSiteCompute } from '../../src/ce/compute-pla
 import { translateGcpTerraformObserverSiteCompute } from '../../src/ce/observer-plan';
 import { intent } from './fixtures';
 
-const versions = { terraform: '1.17.2', google: '8.11.0', xcsh: '15.15.7' };
+const versions = { terraform: '1.17.2', google: '8.12.0', xcsh: '15.17.12' };
 function key(value: number) {
   const raw = Buffer.concat([Buffer.from('0000000b7373682d6564323535313900000020', 'hex'), Buffer.alloc(32, value)]);
   return `ssh-ed25519 ${raw.toString('base64')}`;
@@ -172,13 +172,13 @@ it('versioned HA observer plan preserves its original request reason across inte
   i.observer = observer();
   const before = JSON.stringify(i);
   const reason = createGcpTerraformRequestReason(i);
-  const plan = translateGcpTerraformObserverSiteCompute(i, { ...versions, xcsh: '15.17.3' }, i.observer, reason);
+  const plan = translateGcpTerraformObserverSiteCompute(i, versions, i.observer, reason);
   const google = plan.configuration.provider.google;
   expect((Array.isArray(google) ? google[0] : google).request_reason).toBe(reason.reason);
   expect(plan.inventory.all).toHaveLength(21);
   expect(JSON.stringify(i)).toBe(before);
   expect(() =>
-    translateGcpTerraformObserverSiteCompute(i, { ...versions, xcsh: '15.17.3' }, i.observer!, {
+    translateGcpTerraformObserverSiteCompute(i, versions, i.observer!, {
       ...reason,
       intentFingerprint: 'b'.repeat(64),
     }),

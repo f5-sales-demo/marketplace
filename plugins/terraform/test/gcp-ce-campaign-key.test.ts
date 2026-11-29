@@ -24,7 +24,7 @@ async function campaign(mode = 'ok') {
     async (input) => {
       const saved = (await input.store.read('gcp-terraform-input-identity.json')) as { intent: GcpCeIntent };
       const intent = saved.intent;
-      const siteSpec = structuredClone(gcpSiteAccessSpec(intent, '15.17.6'));
+      const siteSpec = structuredClone(gcpSiteAccessSpec(intent, '15.17.12'));
       if (!siteSpec || !intent.observer || !intent.initialAccess)
         throw new Error('Original reviewed Site SSH required');
       if (mode === 'foreign-key') siteSpec.admin_user_credentials.ssh_key = intent.observer.publicKey;

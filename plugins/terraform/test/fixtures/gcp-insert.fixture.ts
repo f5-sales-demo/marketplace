@@ -8,8 +8,8 @@ import { GoogleHttpRpcTraceParser } from '../../src/gcp-http-rpc-trace';
 import { inspectOriginalGcpInsertBodies, joinOriginalGcpInsertSource } from '../../src/gcp-insert-evidence';
 import { resolveInstalledGcpVersionProfile } from '../../src/installed-version-profile';
 export const binding = {
-  terraformVersion: '1.17.1',
-  providerLockSha256: 'fafc5491583b367f9f3a915093e1b311171960cf909143fadc49acb0a862aeb0',
+  terraformVersion: '1.17.2',
+  providerLockSha256: '18b715851e8ea176e7b0f11c270f2f0cd2c835a30d497e7676add5156eccfccc',
 };
 
 export const zone = 'us-central1-a',
@@ -71,7 +71,7 @@ export const operationFixture = () => ({
   targetLink: `https://www.googleapis.com/compute/v1/projects/${project}/zones/${zone}/instances/${node}`,
 });
 
-export function traceFixture(request = requestFixture(), response = operationFixture(), googleVersion = '8.10.0') {
+export function traceFixture(request = requestFixture(), response = operationFixture(), googleVersion = '8.12.0') {
   const row = (message: string, fields = {}) =>
     `${JSON.stringify({
       '@timestamp': '2026-11-10T10:00:00Z',
@@ -108,7 +108,7 @@ export function capture(
   request: unknown = requestFixture(),
   response: unknown = operationFixture(),
   versionBinding = binding,
-  googleVersion = '8.10.0',
+  googleVersion = '8.12.0',
   planSha256 = scope.planSha256,
 ) {
   const row = (message: string, fields = {}) =>
@@ -150,7 +150,7 @@ export function capture(
 
 export function sourceJoinFixture(
   versionBinding = binding,
-  googleVersion = '8.10.0',
+  googleVersion = '8.12.0',
   request = requestFixture(),
   planSha256 = scope.planSha256,
 ) {
@@ -222,8 +222,10 @@ export function sourceJoinFixture(
     originalInsertQualified: false as const,
   };
   const window = {
-    schemaVersion: 3 as const,
-    kind: 'original-provider-stderr-coherent-window' as const,
+    schemaVersion: 4 as const,
+    kind: 'original-provider-stderr-verified-window' as const,
+    verificationPolicy: 'completed-before-window-end' as const,
+    boundaryAttempts: 0,
     executor: parent,
     reader: { ...parent, pid: 3456, group: 3456, start: '300' },
     executorAvailable: false,
@@ -272,7 +274,7 @@ export async function vmJoinFixture(
   change: Record<string, unknown> = {},
   audit?: (vm: Record<string, unknown>) => unknown[],
   versionBinding = binding,
-  googleVersion = '8.10.0',
+  googleVersion = '8.12.0',
   request = requestFixture(),
   planSha256 = scope.planSha256,
 ) {
@@ -361,7 +363,7 @@ export async function vmJoinFixture(
 export async function auditJoinFixture(
   change?: (entries: Record<string, unknown>[]) => unknown[],
   versionBinding = binding,
-  googleVersion = '8.10.0',
+  googleVersion = '8.12.0',
   request = requestFixture(),
   planSha256 = scope.planSha256,
 ) {

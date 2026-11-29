@@ -5,7 +5,7 @@ import { operationFixture, requestFixture, scope, traceFixture } from './fixture
 
 const binding = {
   terraformVersion: '1.17.2',
-  providerLockSha256: 'ddd3bbbad292cc08b82014de3060fcf800c02fb2113311c06f50720c1075d615',
+  providerLockSha256: '18b715851e8ea176e7b0f11c270f2f0cd2c835a30d497e7676add5156eccfccc',
 };
 
 test('unissued output interfaces cannot verify original live prefixes or invoke caller readers', async () => {
@@ -36,7 +36,7 @@ test('serialized early HTTP responses cannot obtain original descriptor provenan
 
 test('plain HTTP log bytes cannot mint early original insertion response references', () => {
   const parser = new http.GoogleHttpRpcTraceParser({ ...scope, instanceName: 'example-node' }, binding);
-  parser.push(Buffer.from(traceFixture(requestFixture(), operationFixture(), '8.11.0')));
+  parser.push(Buffer.from(traceFixture(requestFixture(), operationFixture(), '8.12.0')));
   expect(typeof parser.takeOriginalResponses).toBe('function');
   expect(() => parser.takeOriginalResponses()).toThrow('Original executor');
 });

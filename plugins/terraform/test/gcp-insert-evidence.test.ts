@@ -312,29 +312,29 @@ test('absent first audit metadata reports the missing request reason while spars
   expect((await joinOriginalGcpInsertAuditEvidence(sparse)).auditCorroborated).toBe(true);
 });
 
-const google811 = {
-  terraformVersion: '1.17.1',
-  providerLockSha256: 'c3c6fb09abfd85ce60f31e91fb3ef14b5d30d2ae67680c499c7f4003fcbcaf14',
+const currentBinding = {
+  terraformVersion: '1.17.2',
+  providerLockSha256: '18b715851e8ea176e7b0f11c270f2f0cd2c835a30d497e7676add5156eccfccc',
 };
 
-test('authenticated Google 8.11 map-based insert projection preserves original bodies and grants no execution', () => {
+test('authenticated current Google8.12 map-based insert projection preserves original bodies and grants no execution', () => {
   const request = {
     ...requestFixture(),
     params: {},
     serviceAccounts: [],
     disks: [{ boot: true, autoDelete: false, source: `projects/${project}/zones/${zone}/disks/${node}` }],
   };
-  const bodies = capture(request, operationFixture(), google811, '8.11.0');
-  const candidate = inspectOriginalGcpInsertBodies(bodies, google811);
+  const bodies = capture(request, operationFixture(), currentBinding, '8.12.0');
+  const candidate = inspectOriginalGcpInsertBodies(bodies, currentBinding);
   expect(candidate.nodeName).toBe(node);
   expect(candidate.requestBodySha256).toBe(bodies.requestBodySha256);
   expect(candidate.originalInsertQualified).toBe(false);
   expect(candidate.applyRpcQualified).toBe(false);
-  expect(() => inspectOriginalGcpInsertBodies({ ...bodies }, google811)).toThrow('original');
+  expect(() => inspectOriginalGcpInsertBodies({ ...bodies }, currentBinding)).toThrow('original');
 });
 
-test('Google 8.11 source correspondence requires its exact provider executable and completed version4 window', () => {
-  const original = sourceJoinFixture(google811, '8.11.0');
+test('current Google8.12 source correspondence requires its exact provider executable and completed version4 window', () => {
+  const original = sourceJoinFixture(currentBinding, '8.12.0');
   const window = {
     ...original.window,
     schemaVersion: 4 as const,
@@ -343,7 +343,12 @@ test('Google 8.11 source correspondence requires its exact provider executable a
   const joined = joinOriginalGcpInsertSource({ ...original, window });
   expect(joined.sourceCorroborated).toBe(true);
   expect(joined.originalInsertQualified).toBe(false);
-  expect(() => joinOriginalGcpInsertSource(original)).toThrow('window');
+  expect(() =>
+    joinOriginalGcpInsertSource({
+      ...original,
+      window: { ...original.window, schemaVersion: 3, kind: 'original-provider-stderr-coherent-window' },
+    }),
+  ).toThrow('verified window');
   const wrong = {
     ...window,
     observations: [
@@ -359,32 +364,32 @@ test('Google 8.11 source correspondence requires its exact provider executable a
   expect(() => joinOriginalGcpInsertSource({ ...original, window: wrong })).toThrow();
 });
 
-test('Google 8.11 rejects missing bootstrap, accounts, wrong-engine labels and provider family substitution', () => {
+test('current Google8.12 rejects missing bootstrap, accounts, wrong-engine labels and provider family substitution', () => {
   for (const request of [
     { ...requestFixture(), serviceAccounts: [{ email: 'default' }] },
     { ...requestFixture(), metadata: { items: [] } },
     { ...requestFixture(), labels: { ...requestFixture().labels, 'xcsh-engine': 'native' } },
   ])
     expect(() =>
-      inspectOriginalGcpInsertBodies(capture(request, operationFixture(), google811, '8.11.0'), google811),
+      inspectOriginalGcpInsertBodies(capture(request, operationFixture(), currentBinding, '8.12.0'), currentBinding),
     ).toThrow();
-  expect(() => inspectOriginalGcpInsertBodies(capture(), google811)).toThrow();
+  expect(() => inspectOriginalGcpInsertBodies(capture(), { ...currentBinding, terraformVersion: '1.17.1' })).toThrow();
 });
 
-test('Google 8.11 VM and audit joins require original numeric identity, bootstrap, NICs and reason', async () => {
-  const input = await auditJoinFixture(undefined, google811, '8.11.0');
+test('current Google8.12 VM and audit joins require original numeric identity, bootstrap, NICs and reason', async () => {
+  const input = await auditJoinFixture(undefined, currentBinding, '8.12.0');
   expect((await joinOriginalGcpVmEvidence(input)).cloudEvidenceCorroborated).toBe(true);
   expect((await joinOriginalGcpInsertAuditEvidence(input)).auditCorroborated).toBe(true);
   await expect(joinOriginalGcpVmEvidence({ ...input, instance: { ...input.instance } })).rejects.toThrow();
-  const changed = await vmJoinFixture({ id: '18446744073709551612' }, undefined, google811, '8.11.0');
+  const changed = await vmJoinFixture({ id: '18446744073709551612' }, undefined, currentBinding, '8.12.0');
   await expect(joinOriginalGcpVmEvidence(changed)).rejects.toThrow();
   const noReason = await auditJoinFixture(
     ([first, last]) => [
       { ...first, protoPayload: { ...(first.protoPayload as object), requestMetadata: { requestAttributes: {} } } },
       last,
     ],
-    google811,
-    '8.11.0',
+    currentBinding,
+    '8.12.0',
   );
   await expect(joinOriginalGcpInsertAuditEvidence(noReason)).rejects.toThrow('request reason');
 });

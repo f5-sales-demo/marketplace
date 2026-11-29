@@ -38,7 +38,7 @@ def request_data():
     pins = {
         "bootstrap": "aac3ade3f7d90fbf63e3ea0c46120a0cfbd159e1e503dde04721979507a1548b",
         "terraform": "dbfef0be43ba2117481be510d3b83a2d8cdfa6ae7ec69c5aeb04b3947956ff7e",
-        "xcsh": "542d99d1905fe03fadce8a889390751b3ad1531f367ef678cf03d97204ef7cc1",
+        "xcsh": "6b824230418d6acfda3b44c7e8def6dee3cfc03f25ca3f0766b6d5cf528c661d",
     }
     inputs = {}
     for role, value in pins.items():

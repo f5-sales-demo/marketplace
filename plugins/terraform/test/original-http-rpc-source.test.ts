@@ -11,7 +11,7 @@ import { capture, operationFixture, requestFixture, scope, traceFixture } from '
 
 const binding = {
   terraformVersion: '1.17.2',
-  providerLockSha256: 'ddd3bbbad292cc08b82014de3060fcf800c02fb2113311c06f50720c1075d615',
+  providerLockSha256: '18b715851e8ea176e7b0f11c270f2f0cd2c835a30d497e7676add5156eccfccc',
 };
 const roots: string[] = [];
 afterEach(async () => {
@@ -31,7 +31,7 @@ async function withTrace(
   const python = await realpath(process.env.CE_TEST_PYTHON ?? Bun.which('python3') ?? '');
   const executable = { path: python, sha256: hash(await readFile(python)) };
   const script = join(root, 'simulated-http.py');
-  const raw = Buffer.from(traceFixture(requestFixture(), operationFixture(), '8.11.0')).toString('hex');
+  const raw = Buffer.from(traceFixture(requestFixture(), operationFixture(), '8.12.0')).toString('hex');
   await writeFile(
     script,
     `import sys\nsys.stderr.buffer.write(bytes.fromhex("${raw}"))\nsys.stdout.write("synthetic stdout\\n")\n`,
@@ -91,7 +91,7 @@ test('original HTTP dump bodies join their actual executor stderr and completed 
 
 test('plain HTTP parser bodies cannot gain original descriptor source authority', async () => {
   expect(typeof http.readOriginalGoogleHttpRpcSource).toBe('function');
-  const body = capture(requestFixture(), operationFixture(), binding, '8.11.0');
+  const body = capture(requestFixture(), operationFixture(), binding, '8.12.0');
   await expect(http.readOriginalGoogleHttpRpcSource(body)).rejects.toThrow('Original');
 });
 
@@ -122,7 +122,7 @@ test('HTTP trace envelopes reject impossible calendar timestamps', () => {
   const parser = new http.GoogleHttpRpcTraceParser(scope, binding);
   expect(() =>
     parser.push(
-      Buffer.from(traceFixture(requestFixture(), operationFixture(), '8.11.0').replaceAll('2026-11-10', '2026-02-30')),
+      Buffer.from(traceFixture(requestFixture(), operationFixture(), '8.12.0').replaceAll('2026-11-10', '2026-02-30')),
     ),
   ).toThrow();
 });

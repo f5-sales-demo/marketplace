@@ -496,9 +496,9 @@ export function joinOriginalGcpInsertSource(input: OriginalGcpInsertSourceJoinIn
     rpc.providerPathSha256 !== hash(input.providerPath)
   )
     throw new Error('Original lifecycle RPC and insert source records differ');
+  if (window.schemaVersion !== 4 || window.kind !== 'original-provider-stderr-verified-window')
+    throw new Error('Original current Google verified window required');
   if (
-    window.schemaVersion !== 4 ||
-    window.kind !== 'original-provider-stderr-verified-window' ||
     window.samplingWindowComplete !== true ||
     ![window.windowStartedMs, window.windowDeadlineMs, window.finishedMs].every(
       (value) => Number.isSafeInteger(value) && value >= 0,

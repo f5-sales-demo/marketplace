@@ -467,10 +467,10 @@ test('issued output records bind exact source identity and channel without adopt
 });
 
 test('original lifecycle RPC source requires issued stderr chunks and its matching executor completion', async () => {
-  const path = '/example/terraform-provider-google_v8.10.0_x5';
+  const path = '/example/terraform-provider-google_v8.12.0_x5';
   const binding = {
-    terraformVersion: '1.17.1',
-    providerLockSha256: 'fafc5491583b367f9f3a915093e1b311171960cf909143fadc49acb0a862aeb0',
+    terraformVersion: '1.17.2',
+    providerLockSha256: '18b715851e8ea176e7b0f11c270f2f0cd2c835a30d497e7676add5156eccfccc',
   };
   const scope = { providerPath: path, planSha256: 'a'.repeat(64) };
   const row = (message: string, fields = {}) =>

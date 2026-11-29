@@ -8,16 +8,11 @@ import { scope, sourceJoinFixture, traceFixture } from './gcp-insert.fixture';
 
 const binding = {
   terraformVersion: '1.17.2',
-  providerLockSha256: 'ddd3bbbad292cc08b82014de3060fcf800c02fb2113311c06f50720c1075d615',
+  providerLockSha256: '18b715851e8ea176e7b0f11c270f2f0cd2c835a30d497e7676add5156eccfccc',
 };
-export async function fullVmFixture(input: EarlyVmFixtureInput, latest = false) {
-  const selectedBinding = latest
-    ? {
-        terraformVersion: '1.17.2',
-        providerLockSha256: 'f77a17ac8bfb5a808da63d887e8427c8663a460600174842e9b534dabf4419a5',
-      }
-    : binding;
-  const googleVersion = latest ? '8.12.0' : '8.11.0';
+export async function fullVmFixture(input: EarlyVmFixtureInput) {
+  const selectedBinding = binding;
+  const googleVersion = '8.12.0';
   const { identity, callback, reader } = input;
   const template = sourceJoinFixture(selectedBinding, googleVersion);
   const parser = new GoogleHttpRpcTraceParser(

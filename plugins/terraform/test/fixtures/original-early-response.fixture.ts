@@ -12,7 +12,7 @@ import { operationFixture, requestFixture, scope, traceFixture } from './gcp-ins
 
 export const binding = {
   terraformVersion: '1.17.2',
-  providerLockSha256: 'ddd3bbbad292cc08b82014de3060fcf800c02fb2113311c06f50720c1075d615',
+  providerLockSha256: '18b715851e8ea176e7b0f11c270f2f0cd2c835a30d497e7676add5156eccfccc',
 };
 const roots: string[] = [];
 afterEach(async () => {
@@ -41,7 +41,7 @@ export async function withEarlyResponse(
   roots.push(root);
   const python = await realpath(process.env.CE_TEST_PYTHON ?? Bun.which('python3') ?? '');
   const executable = { path: python, sha256: hash(await readFile(python)) };
-  const lines = traceFixture(requestFixture(), operationFixture(), '8.11.0').trimEnd().split('\n');
+  const lines = traceFixture(requestFixture(), operationFixture(), '8.12.0').trimEnd().split('\n');
   const last = lines.pop();
   if (!last) throw new Error('Original served request fixture required');
   const prefix = `${lines.join('\n')}\n`;

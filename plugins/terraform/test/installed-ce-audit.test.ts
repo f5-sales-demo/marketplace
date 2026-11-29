@@ -11,7 +11,7 @@ for (const mode of ['complete', 'missing', 'wrong-principal', 'wrong-vm', 'copie
     let source: OriginalGcpVmJoinInput['source'] | undefined;
     await withEarlyVmFixture(
       async (input) => {
-        source = (await fullVmFixture(input, true)).source;
+        source = (await fullVmFixture(input)).source;
         const entry = (id: string) => ({
           insertId: id,
           logName: `projects/${input.identity.project}/logs/cloudaudit.googleapis.com%2Factivity`,

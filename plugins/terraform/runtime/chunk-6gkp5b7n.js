@@ -13219,11 +13219,16 @@ class TerraformApplyHookParser2 {
   #eventEpochMs = 0;
   constructor(plan, binding, configuration) {
     const profile = binding ? resolveInstalledGcpVersionProfile(binding) : CURRENT_INSTALLED_GCP_VERSION_PROFILE;
-    if (profile.providerLockSha256 !== plan.providerLockSha256)
+    if (binding && profile.providerLockSha256 !== plan.providerLockSha256)
       throw new Error('Reviewed Terraform plan differs from authenticated provider lock');
     this.#terraformVersion = profile.terraformVersion;
     this.#provisioners = configuration === undefined ? undefined : reviewedProvisioners(plan, configuration);
-    if (plan.schemaVersion !== 1 || plan.engine !== 'terraform' || !/^[a-f0-9]{64}$/.test(plan.planSha256))
+    if (
+      plan.schemaVersion !== 1 ||
+      plan.engine !== 'terraform' ||
+      !/^[a-f0-9]{64}$/.test(plan.planSha256) ||
+      !/^[a-f0-9]{64}$/.test(plan.providerLockSha256)
+    )
       throw new Error('Reviewed Terraform plan binding required');
     this.#planSha256 = plan.planSha256;
     const addresses = new Set();
@@ -13943,9 +13948,9 @@ function joinOriginalGcpInsertSource(input) {
     rpc.providerPathSha256 !== hash17(input.providerPath)
   )
     throw new Error('Original lifecycle RPC and insert source records differ');
+  if (window.schemaVersion !== 4 || window.kind !== 'original-provider-stderr-verified-window')
+    throw new Error('Original current Google verified window required');
   if (
-    window.schemaVersion !== 4 ||
-    window.kind !== 'original-provider-stderr-verified-window' ||
     window.samplingWindowComplete !== true ||
     ![window.windowStartedMs, window.windowDeadlineMs, window.finishedMs].every(
       (value) => Number.isSafeInteger(value) && value >= 0,

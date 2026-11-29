@@ -38,7 +38,7 @@ const resource = {
 };
 const row = (type: string, fields = {}) =>
   `${JSON.stringify({ '@level': 'info', '@message': 'fixture', '@module': 'terraform.ui', '@timestamp': '2026-11-10T00:00:00Z', type, ...fields })}\n`;
-const version = row('version', { terraform: '1.16.6', ui: '1.3' });
+const version = row('version', { terraform: '1.17.2', ui: '1.3' });
 const apply = (type: string, action = 'create') =>
   row(type, { hook: { resource, action, ...(type === 'apply_start' ? {} : { elapsed_seconds: 55 }) } });
 const provision = (type: string, extra = {}, name = 'local-exec') =>

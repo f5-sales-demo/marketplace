@@ -16,7 +16,7 @@ afterEach(async () => {
 const hash = (value: Uint8Array | string) => createHash('sha256').update(value).digest('hex');
 const binding = {
   terraformVersion: '1.17.2',
-  providerLockSha256: 'ddd3bbbad292cc08b82014de3060fcf800c02fb2113311c06f50720c1075d615',
+  providerLockSha256: '18b715851e8ea176e7b0f11c270f2f0cd2c835a30d497e7676add5156eccfccc',
 };
 const plan: PlanReceipt = {
   schemaVersion: 1,
