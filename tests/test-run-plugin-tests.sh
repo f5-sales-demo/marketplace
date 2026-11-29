@@ -101,6 +101,7 @@ new_fixture() {
     "$root/tools" \
     "$root/state"
   cp "$SOURCE_ROOT/scripts/run-plugin-tests.sh" "$root/scripts/run-plugin-tests.sh"
+  cp "$SOURCE_ROOT/scripts/run-isolated-bun-tests.ts" "$root/scripts/run-isolated-bun-tests.ts"
   cp "$SOURCE_ROOT/scripts/check-plugin-runtime-dependencies.sh" \
     "$root/scripts/check-plugin-runtime-dependencies.sh"
   cp "$SOURCE_ROOT/scripts/resolve-plugin-runtime-package.cjs" "$root/scripts/resolve-plugin-runtime-package.cjs"
@@ -152,6 +153,11 @@ if [ "${1:-}" = install ]; then
   fi
   exit 0
 fi
+if [ "${1:-}" = scripts/run-isolated-bun-tests.ts ]; then
+  [ "$#" -eq 2 ] && [ "$2" = plugins/azure ] && [ -f "$1" ] || exit 64
+  touch "$TEST_STATE/isolated-ran"
+  exit "${ISOLATED_EXIT:-0}"
+fi
 if [ "${1:-}" = test ] && [[ "$PWD" = */plugins/demo ]]; then touch "$TEST_STATE/test-ran"; fi
 EOF
   cat >"$root/scripts/run-plugin-minimum-runtime.sh" <<'EOF'
@@ -199,30 +205,40 @@ else
   pass "a missing plugin lockfile stops before that plugin's Bun tests"
 fi
 
-PARALLEL_AZURE=$(new_fixture parallel-azure)
-printf '{"lockfileVersion":2}\n' >"$PARALLEL_AZURE/plugins/demo/bun.lock"
-mkdir -p "$PARALLEL_AZURE/plugins/azure/scripts/tests" "$PARALLEL_AZURE/plugins/azure/test"
-printf '#!/bin/sh\nexit 0\n' >"$PARALLEL_AZURE/plugins/azure/scripts/tests/run-tests.sh"
-printf 'test("azure", () => {});\n' >"$PARALLEL_AZURE/plugins/azure/test/azure.test.ts"
-if ! PATH="$PARALLEL_AZURE/bin:$PARALLEL_AZURE/tools" TEST_STATE="$PARALLEL_AZURE/state" \
-  bash "$PARALLEL_AZURE/scripts/run-plugin-tests.sh" >"$PARALLEL_AZURE/state/output" 2>&1; then
-  cat "$PARALLEL_AZURE/state/output" >&2
-  fail "bounded Azure file workers must preserve the full runner workflow"
+ISOLATED_AZURE=$(new_fixture isolated-azure)
+printf '{"lockfileVersion":2}\n' >"$ISOLATED_AZURE/plugins/demo/bun.lock"
+mkdir -p "$ISOLATED_AZURE/plugins/azure/scripts/tests" "$ISOLATED_AZURE/plugins/azure/test"
+printf '#!/bin/sh\nexit 0\n' >"$ISOLATED_AZURE/plugins/azure/scripts/tests/run-tests.sh"
+printf 'test("azure", () => {});\n' >"$ISOLATED_AZURE/plugins/azure/test/azure.test.ts"
+if ! PATH="$ISOLATED_AZURE/bin:$ISOLATED_AZURE/tools" TEST_STATE="$ISOLATED_AZURE/state" \
+  bash "$ISOLATED_AZURE/scripts/run-plugin-tests.sh" >"$ISOLATED_AZURE/state/output" 2>&1; then
+  cat "$ISOLATED_AZURE/state/output" >&2
+  fail "isolated Azure file processes must preserve the full runner workflow"
 fi
-if grep -Fq 'test . --parallel=1|' "$PARALLEL_AZURE/state/calls" &&
-  ! grep -Eq -- '--concurrent|--no-isolate|--shard|--test-name-pattern' "$PARALLEL_AZURE/state/calls"; then
-  pass "Azure executes its complete suite with one isolated file worker"
+if [ -e "$ISOLATED_AZURE/state/isolated-ran" ] &&
+  grep -Fq 'scripts/run-isolated-bun-tests.ts plugins/azure|' "$ISOLATED_AZURE/state/calls" &&
+  ! grep -Eq -- '--concurrent|--no-isolate|--shard|--test-name-pattern' "$ISOLATED_AZURE/state/calls"; then
+  pass "Azure delegates its complete suite to qualified isolated file processes"
 else
   fail "Azure must retain all tests, file isolation, and serial tests within each file"
 fi
 
-grep -Fxq salesforce "$PARALLEL_AZURE/state/minimum-calls" ||
+if PATH="$ISOLATED_AZURE/bin:$ISOLATED_AZURE/tools" TEST_STATE="$ISOLATED_AZURE/state" ISOLATED_EXIT=7 \
+  bash "$ISOLATED_AZURE/scripts/run-plugin-tests.sh" >"$ISOLATED_AZURE/state/isolated-failure" 2>&1; then
+  fail "an isolated Azure child failure must fail the complete runner"
+fi
+if grep -Fq 'All plugin suites passed.' "$ISOLATED_AZURE/state/isolated-failure"; then
+  fail "an isolated Azure child failure must not print success"
+fi
+pass "the complete runner propagates isolated Azure failures"
+
+grep -Fxq salesforce "$ISOLATED_AZURE/state/minimum-calls" ||
   fail "the complete runner must invoke the Salesforce minimum-runtime lane"
-if PATH="$PARALLEL_AZURE/bin:$PARALLEL_AZURE/tools" TEST_STATE="$PARALLEL_AZURE/state" MINIMUM_EXIT=7 \
-  bash "$PARALLEL_AZURE/scripts/run-plugin-tests.sh" >"$PARALLEL_AZURE/state/minimum-failure" 2>&1; then
+if PATH="$ISOLATED_AZURE/bin:$ISOLATED_AZURE/tools" TEST_STATE="$ISOLATED_AZURE/state" MINIMUM_EXIT=7 \
+  bash "$ISOLATED_AZURE/scripts/run-plugin-tests.sh" >"$ISOLATED_AZURE/state/minimum-failure" 2>&1; then
   fail "a child minimum-runtime failure must fail the complete runner"
 fi
-if grep -Fq 'All plugin suites passed.' "$PARALLEL_AZURE/state/minimum-failure"; then
+if grep -Fq 'All plugin suites passed.' "$ISOLATED_AZURE/state/minimum-failure"; then
   fail "a child minimum-runtime failure must not print success"
 fi
 pass "the complete runner invokes its minimum-runtime child and propagates its failure"
