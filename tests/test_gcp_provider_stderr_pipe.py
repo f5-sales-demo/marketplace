@@ -8,7 +8,7 @@ import py_compile
 import select
 import subprocess
 import sys
-from operator import call
+from collections.abc import Callable
 from pathlib import Path
 from typing import IO, cast
 
@@ -724,17 +724,20 @@ def test_verified_window_never_completes_without_an_admitted_observation(origina
 
 
 def test_removed_boolean_window_policy_refuses_before_capture():
-    """A superseded boolean policy cannot select weaker acquisition semantics."""
+    """A dynamic invalid packet cannot select weaker acquisition semantics."""
     events: list[dict[str, object]] = []
-    with pytest.raises(TypeError, match="coherent"):
-        call(
-            reader.capture_stderr_window,
+
+    def invoke_invalid(capture: Callable[..., reader.ProviderWindowResult]) -> None:
+        capture(
             object(),
             deadline=100000,
             verify=lambda: None,
             emit=events.append,
             coherent=True,
         )
+
+    with pytest.raises(TypeError, match="coherent"):
+        invoke_invalid(reader.capture_stderr_window)
     assert not events
 
 
