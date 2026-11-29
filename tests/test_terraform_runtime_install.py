@@ -129,7 +129,15 @@ def owned_probe(tmp_path: Path):
         "sdkFile": str(environment / "sdk/psutil/__init__.py"),
         "uid": os.getuid(),
     }
+    # CI's general SDK import shim is not part of this isolated probe fixture.
+    # Restore the caller's environment after each fixture; exercise refusal explicitly below.
+    isolated = {
+        key: value
+        for key, value in os.environ.items()
+        if key not in RUNTIME_INSTALL.LOADER_KEYS
+    }
     with (
+        patch.dict(os.environ, isolated, clear=True),
         patch.object(
             RUNTIME_INSTALL,
             "PYTHON_SHA256",
@@ -138,6 +146,22 @@ def owned_probe(tmp_path: Path):
         patch.object(RUNTIME_INSTALL, "runtime_files", return_value=binding),
     ):
         yield root, binding, expected, json
+
+
+@pytest.mark.parametrize("key", RUNTIME_INSTALL.LOADER_KEYS)
+def test_probe_rejects_loader_substitution_before_execution(
+    owned_probe, key: str
+) -> None:
+    """Isolated positive fixtures do not weaken the real loader rejection."""
+    root, binding, _, _ = owned_probe
+    with (
+        patch.dict(os.environ, {key: "private-loader-fixture"}),
+        patch.object(RUNTIME_INSTALL.os, "posix_spawn") as spawn,
+        pytest.raises(ValueError, match="Runtime loader substitution refused"),
+    ):
+        RUNTIME_INSTALL.probe_runtime(binding)
+    spawn.assert_not_called()
+    assert not (root / "checks").exists()
 
 
 def test_successful_probe_does_not_accumulate_captures(owned_probe) -> None:
