@@ -3,9 +3,6 @@
 
 // src/tools/aws-ce-power.ts
 import { randomUUID } from 'node:crypto';
-import { readAwsTerraformInstanceBindings, readAwsTerraformWorkflowStatus } from './runtime-4s4tc69p.js';
-import { canonicalSha256 } from './runtime-79vdgr0j.js';
-import { awsPlatformService } from './runtime-cq8trsms.js';
 import {
   buildAwsWholeSitePowerPlan,
   collectAwsPowerBgpServices,
@@ -29,11 +26,9 @@ import {
   validateAwsTerraformStaticServiceReceipt,
   validatePowerServiceInventory,
   verifyAwsWholeSitePowerPlan,
-} from './runtime-eqtqm4e3.js';
-import { acquireProcessLock, loadAwsCheckpoint, loadAwsPlan, verifyAwsCePlan } from './runtime-m8gwpsj6.js';
-import { scopedAwsApi } from './runtime-pjx5322e.js';
-import { makeExecApi } from './runtime-tcqfeg0q.js';
-import { siteBindings, staticAzRoutes } from './runtime-w3njekax.js';
+} from './runtime-2qjak1r7.js';
+import { siteBindings, staticAzRoutes } from './runtime-9hwb3syt.js';
+import { canonicalSha256 } from './runtime-79vdgr0j.js';
 import {
   assertAwsTerraformDeploymentActive,
   awsTerraformFoundationDeployment,
@@ -44,7 +39,12 @@ import {
   loadAwsTerraformBrownfieldBinding,
   readAwsTrafficProbeEvidence,
   withAwsTerraformLifecycle,
-} from './runtime-w27skfzm.js';
+} from './runtime-adn3v1gt.js';
+import { awsPlatformService } from './runtime-cq8trsms.js';
+import { acquireProcessLock, loadAwsCheckpoint, loadAwsPlan, verifyAwsCePlan } from './runtime-m8gwpsj6.js';
+import { scopedAwsApi } from './runtime-pjx5322e.js';
+import { readAwsTerraformInstanceBindings, readAwsTerraformWorkflowStatus } from './runtime-q1rcq008.js';
+import { makeExecApi } from './runtime-tcqfeg0q.js';
 
 // src/ce/whole-site-power-identities.ts
 var object = (value) => {

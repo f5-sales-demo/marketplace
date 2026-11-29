@@ -4,9 +4,6 @@
 // src/ce/native-creation-reader.ts
 import { lstat, readdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { verifyAwsTerraformUpgrade } from './runtime-5wg4q08c.js';
-import { canonicalSha256, safeHexEqual, sha256Hex } from './runtime-79vdgr0j.js';
-import { awsPlatformService, observeAwsResources, validateInitialRegistrationRetirement } from './runtime-cq8trsms.js';
 import {
   evidencePasses,
   powerServiceComponentSha256,
@@ -20,17 +17,9 @@ import {
   validateAwsTerraformPowerReceipt,
   validateAwsTerraformStaticServiceReceipt,
   verifyAwsWholeSitePowerPlan,
-} from './runtime-eqtqm4e3.js';
-import {
-  acquireProcessLock,
-  loadAwsCheckpoint,
-  loadAwsPlan,
-  saveAwsCheckpoint,
-  verifyAwsCePlan,
-} from './runtime-m8gwpsj6.js';
-import { scopedAwsApi } from './runtime-pjx5322e.js';
-import { AwsNotFoundError, detectAwsError, execAwsJson, makeExecApi } from './runtime-tcqfeg0q.js';
-import { AWS_CE_PROVIDER_LOCK_SHA256, siteBindings, siteForNode, siteTopology } from './runtime-w3njekax.js';
+} from './runtime-2qjak1r7.js';
+import { AWS_CE_PROVIDER_LOCK_SHA256, siteBindings, siteForNode, siteTopology } from './runtime-9hwb3syt.js';
+import { canonicalSha256, safeHexEqual, sha256Hex } from './runtime-79vdgr0j.js';
 import {
   awsCeRevalidationDiagnostic,
   awsTerraformFoundationDeployment,
@@ -47,7 +36,18 @@ import {
   VerifiedUpgradeContract,
   withAwsNativeOperation,
   withAwsTerraformLifecycle,
-} from './runtime-w27skfzm.js';
+} from './runtime-adn3v1gt.js';
+import { awsPlatformService, observeAwsResources, validateInitialRegistrationRetirement } from './runtime-cq8trsms.js';
+import {
+  acquireProcessLock,
+  loadAwsCheckpoint,
+  loadAwsPlan,
+  saveAwsCheckpoint,
+  verifyAwsCePlan,
+} from './runtime-m8gwpsj6.js';
+import { scopedAwsApi } from './runtime-pjx5322e.js';
+import { verifyAwsTerraformUpgrade } from './runtime-st34tsw3.js';
+import { AwsNotFoundError, detectAwsError, execAwsJson, makeExecApi } from './runtime-tcqfeg0q.js';
 
 // src/ce/native-creation-projection.ts
 function projectAwsNativeInitialCreation(plan, checkpoints) {

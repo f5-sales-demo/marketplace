@@ -2,7 +2,7 @@ import { CE_TERRAFORM_VERSION } from '../../../terraform/src/ce-execution-contra
 
 export const AWS_CE_TERRAFORM_VERSION = CE_TERRAFORM_VERSION;
 export const AWS_CE_TERRAFORM_PROVIDER_VERSION = '6.74.0';
-export const AWS_CE_PROVIDER_LOCK_SHA256 = 'fc4b5a045cf4de4e8ec5089d78ead50b0ae5abb00d1d1f7db62b548b332ea55e';
+export const AWS_CE_PROVIDER_LOCK_SHA256 = '28f0863263e4b081c585434d1c0d3d1b90435f94926af84476b989c551556092';
 
 import type { AwsCeIntent } from './types';
 

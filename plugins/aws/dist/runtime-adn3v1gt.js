@@ -7,6 +7,25 @@ import { chmod, mkdir, mkdtemp as mkdtemp2, rm as rm2, writeFile as writeFile2 }
 import { isIP } from 'node:net';
 import { join as join3 } from 'node:path';
 import {
+  AWS_CE_PROVIDER_LOCK_SHA256,
+  AWS_CE_TERRAFORM_PROVIDER_VERSION,
+  AWS_CE_TERRAFORM_VERSION,
+  assertAwsDeploymentCompilerOperation,
+  awsCeInterfacePrivateAddresses,
+  awsCeNlbIngress,
+  awsCeStaticIp,
+  executeRecoverableCreate,
+  hasCreateRecovery,
+  interfaceSecurityGroups,
+  nlbSettings,
+  observedConnectCidrs,
+  siteBindings,
+  siteForNode,
+  siteTopology,
+  staticAzRoutes,
+  validateAwsCeAddressing,
+} from './runtime-9hwb3syt.js';
+import {
   awsCeObservationRegion,
   canonicalSha256,
   fingerprintObservation,
@@ -48,25 +67,6 @@ import {
 } from './runtime-m8gwpsj6.js';
 import { scopedAwsApi } from './runtime-pjx5322e.js';
 import { AwsNotFoundError, detectAwsError } from './runtime-tcqfeg0q.js';
-import {
-  AWS_CE_PROVIDER_LOCK_SHA256,
-  AWS_CE_TERRAFORM_PROVIDER_VERSION,
-  AWS_CE_TERRAFORM_VERSION,
-  assertAwsDeploymentCompilerOperation,
-  awsCeInterfacePrivateAddresses,
-  awsCeNlbIngress,
-  awsCeStaticIp,
-  executeRecoverableCreate,
-  hasCreateRecovery,
-  interfaceSecurityGroups,
-  nlbSettings,
-  observedConnectCidrs,
-  siteBindings,
-  siteForNode,
-  siteTopology,
-  staticAzRoutes,
-  validateAwsCeAddressing,
-} from './runtime-w3njekax.js';
 
 function projectInsideHttpListener(spec, schemas, validate) {
   if (!spec || typeof spec !== 'object' || Array.isArray(spec)) throw new Error('Malformed HTTP listener response');
