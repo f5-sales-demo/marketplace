@@ -1,6 +1,6 @@
 // biome-ignore-all lint: Generated Bun bundle; lint the source modules instead.
 // @bun
-import { createCePlatformService, parseGeneratedInterfaceUid } from './runtime-9btwtvwn.js';
+import { createCePlatformService, parseGeneratedInterfaceUid } from './runtime-1ewvbn4v.js';
 
 // src/ce/interface-admission.ts
 var name = (v) => typeof v === 'string' && /^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,127}$/.test(v);

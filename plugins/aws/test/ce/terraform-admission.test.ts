@@ -1,5 +1,6 @@
 import { expect, it } from 'bun:test';
 import { generateKeyPairSync } from 'node:crypto';
+import type { CeRuntime } from '../../../platform/src/ce/runtime';
 import { buildWireSite, type WireSiteIntent } from '../../../platform/src/ce/wire-site';
 import { resolveCeSchemaFixture } from '../../../platform/test/fixtures/resolve-schema-fixture';
 import schemaCompact from '../../../platform/test/fixtures/smsv2-create-schema.json';
@@ -324,3 +325,52 @@ for (const failure of ['changed', 'denied'] as const) {
     expect(f.keyState.reads).toBe(1);
   });
 }
+
+it('reserves the first independent Mesh administrator policy before bootstrap and waits for registration', async () => {
+  const raw = generateKeyPairSync('ed25519').publicKey.export({ format: 'der', type: 'spki' }).subarray(-32);
+  const field = (part: Buffer) => {
+    const length = Buffer.alloc(4);
+    length.writeUInt32BE(part.length);
+    return Buffer.concat([length, part]);
+  };
+  const key = `ssh-ed25519 ${Buffer.concat([field(Buffer.from('ssh-ed25519')), field(raw)]).toString('base64')}`;
+  const f = fixture(
+    false,
+    false,
+    false,
+    (interfaces) => {
+      for (const iface of interfaces) delete iface.guestDevice;
+    },
+    key,
+  );
+  const calls: string[] = [];
+  const runtime = {
+    ...f.runtime,
+    reserveSite: async (...args: Parameters<CeRuntime['reserveSite']>) => {
+      expect(args[4]).toBe(key);
+      expect(args[0].nodes).toHaveLength(1);
+      calls.push('reserve');
+    },
+    bootstrap: async (...args: Parameters<typeof f.runtime.bootstrap>) => {
+      expect(calls.at(-1)).toBe('reserve');
+      calls.push('bootstrap');
+      return f.runtime.bootstrap(...args);
+    },
+  };
+  const result = await admitAwsTerraformSites(
+    f.plan,
+    f.session,
+    admissionRuntime(runtime),
+    f.storage,
+    f.api,
+    {},
+    undefined,
+    0,
+  );
+  expect(result.status).toBe('pending-registration');
+  expect(result.routing).toBe('unknown');
+  expect(result.traffic).toBe('unknown');
+  expect(calls).toEqual(['reserve', 'bootstrap']);
+  expect(f.ensuredSites).toEqual([]);
+  expect(f.bootstrapped).toEqual(['ce-1']);
+});

@@ -163,11 +163,16 @@ A single native Mesh reservation may launch before guest-interface names are
 reported. For this pending-only path, the original creation projection records
 unknown guest names as null; it never invents a name. Cloud authority still
 requires the exact original instance/image, ENI IDs, MAC addresses, interface
-indexes, owner tags, and current attached EC2 device-index joins.
+indices, owner tags, and current attached EC2 device-index joins.
 
-All guest names must be specified together or absent together. Preboot
-administrator configuration still requires complete guest names. Once a
-registration-phase action completes, this initial-creation path is unavailable.
+All guest names must be specified together or absent together. A DHCP Mesh
+reservation can install a validated administrator public key and a service
+policy that permits SSH on SLO while blocking SSH on SLI and DNS and the Web UI
+on both networks,
+without declaring guest interfaces. Static and HA interface configuration before
+bootstrap still requires complete guest names. This configuration path does not
+establish live SSH or interface health; qualify both in the owned fixture. Once
+a registration-phase action completes, this initial-creation path is unavailable.
 Pending cleanup verifies the original logical/physical/registration identities
 and revokes tokens before cloud retirement, registration deletion and site
 deletion. A guessed name, conflicting creation record, wrong owner, changed

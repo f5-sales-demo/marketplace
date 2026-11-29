@@ -184,6 +184,8 @@ export async function admitAwsTerraformSites(
           binding,
           (record) => storage.write(`terraform-site-${site.name}.json`, record),
           signal,
+          [],
+          plan.intent.adminSshPublicKey,
         );
       for (const [position, node] of site.nodeIndexes.entries()) {
         const previous = site.nodeIndexes[position - 1];

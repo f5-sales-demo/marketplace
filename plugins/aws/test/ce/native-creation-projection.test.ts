@@ -1,4 +1,5 @@
 import { expect, test } from 'bun:test';
+import { generateKeyPairSync } from 'node:crypto';
 import { canonicalSha256 } from '../../src/ce/canonical';
 import { projectAwsNativeInitialCreation } from '../../src/ce/native-creation-projection';
 import { compileAwsCePlan } from '../../src/ce/planner';
@@ -135,8 +136,9 @@ function observation(overrides: Partial<AwsCeObservation> = {}): AwsCeObservatio
     ...overrides,
   };
 }
-function fixture(withGuestDevices = true) {
+function fixture(withGuestDevices = true, adminSshPublicKey?: string) {
   const requested = intent();
+  if (adminSshPublicKey !== undefined) requested.adminSshPublicKey = adminSshPublicKey;
   if (!withGuestDevices) requested.interfaces = requested.interfaces.map(({ guestDevice: _device, ...item }) => item);
   const plan = compileAwsCePlan(requested, observation());
   const checkpoint: AwsCeCheckpoint = {
@@ -242,4 +244,22 @@ test('partial declared guest names cannot enter pending creation authority', () 
   checkpoint.planSha256 = plan.planSha256;
   checkpoint.authorization = { planSha256: plan.planSha256, mutations: true, destruction: false };
   expect(() => projectAwsNativeInitialCreation(plan, [checkpoint])).toThrow();
+});
+
+test('key-only Mesh pending creation keeps null guest names and original cloud identity', () => {
+  const raw = generateKeyPairSync('ed25519').publicKey.export({ format: 'der', type: 'spki' }).subarray(-32);
+  const field = (part: Buffer) => {
+    const length = Buffer.alloc(4);
+    length.writeUInt32BE(part.length);
+    return Buffer.concat([length, part]);
+  };
+  const key = `ssh-ed25519 ${Buffer.concat([field(Buffer.from('ssh-ed25519')), field(raw)]).toString('base64')}`;
+  const { plan, checkpoint } = fixture(false, key);
+  const projected = projectAwsNativeInitialCreation(plan, [checkpoint]);
+  expect(projected.interfaces.map((item) => item.device)).toEqual([null, null]);
+  expect(projected.interfaces.map((item) => item.mac)).toEqual(['02:00:00:00:00:01', '02:00:00:00:00:02']);
+  expect(projected.instanceId).toBe(checkpoint.resolvedValues.__INSTANCE_1__);
+  const changed = structuredClone(plan);
+  changed.intent.adminSshPublicKey = key + ' changed';
+  expect(() => projectAwsNativeInitialCreation(changed, [checkpoint])).toThrow();
 });

@@ -978,7 +978,7 @@ export async function executeAwsCeApply(
                 siteCheckpoint,
                 signal,
               );
-            } else await runtime.reserveSite(binding, siteCheckpoint, signal);
+            } else await runtime.reserveSite(binding, siteCheckpoint, signal, [], plan.intent.adminSshPublicKey);
             const root = storage.directory;
             await mkdir(root, { recursive: true, mode: 0o700 });
             await chmod(root, 0o700);

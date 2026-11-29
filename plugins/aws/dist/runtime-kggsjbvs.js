@@ -7,6 +7,33 @@ import { chmod, mkdir, mkdtemp as mkdtemp2, rm as rm2, writeFile as writeFile2 }
 import { isIP } from 'node:net';
 import { join as join3 } from 'node:path';
 import {
+  awsCeObservationRegion,
+  canonicalSha256,
+  fingerprintObservation,
+  fingerprintOwnedResources,
+  matchesObservationFingerprint,
+  matchesOwnedResourceFingerprint,
+  resourceConfiguration,
+  safeHexEqual,
+} from './runtime-79vdgr0j.js';
+import {
+  AWS_CE_DEFAULT_INTERFACE_MTU,
+  AWS_CE_SCHEMA_VERSION,
+  acquireProcessLock,
+  assertAwsAdminPrebootDevices,
+  assertAwsBootstrapKeyPair,
+  assertAwsEbsTeardown,
+  assertAwsEbsVolumeAvailable,
+  awsEbsInstanceVolumeIds,
+  awsInitialAdminSettings,
+  initialSoftwareSettings,
+  loadAwsCheckpoint,
+  loadAwsPlan,
+  revalidateAwsBootstrapKeyPair,
+  saveAwsCheckpoint,
+  verifyAwsCePlan,
+} from './runtime-554p5n3k.js';
+import {
   AWS_CE_PROVIDER_LOCK_SHA256,
   AWS_CE_TERRAFORM_PROVIDER_VERSION,
   AWS_CE_TERRAFORM_VERSION,
@@ -24,17 +51,7 @@ import {
   siteTopology,
   staticAzRoutes,
   validateAwsCeAddressing,
-} from './runtime-9hwb3syt.js';
-import {
-  awsCeObservationRegion,
-  canonicalSha256,
-  fingerprintObservation,
-  fingerprintOwnedResources,
-  matchesObservationFingerprint,
-  matchesOwnedResourceFingerprint,
-  resourceConfiguration,
-  safeHexEqual,
-} from './runtime-79vdgr0j.js';
+} from './runtime-b55xfwtt.js';
 import { renderAwsCeCloudInit } from './runtime-bknv90jx.js';
 import {
   CE_API_RELEASE,
@@ -47,24 +64,7 @@ import {
   parseSoftwareTargets,
   parseUpgradePrechecks,
   projectReplaceSnapshot,
-} from './runtime-cq8trsms.js';
-import {
-  AWS_CE_DEFAULT_INTERFACE_MTU,
-  AWS_CE_SCHEMA_VERSION,
-  acquireProcessLock,
-  assertAwsAdminPrebootDevices,
-  assertAwsBootstrapKeyPair,
-  assertAwsEbsTeardown,
-  assertAwsEbsVolumeAvailable,
-  awsEbsInstanceVolumeIds,
-  awsInitialAdminSettings,
-  initialSoftwareSettings,
-  loadAwsCheckpoint,
-  loadAwsPlan,
-  revalidateAwsBootstrapKeyPair,
-  saveAwsCheckpoint,
-  verifyAwsCePlan,
-} from './runtime-m8gwpsj6.js';
+} from './runtime-brmz68rd.js';
 import { scopedAwsApi } from './runtime-pjx5322e.js';
 import { AwsNotFoundError, detectAwsError } from './runtime-tcqfeg0q.js';
 
@@ -4249,7 +4249,7 @@ ${plan.planSha256}`,
                 siteCheckpoint,
                 signal,
               );
-            } else await runtime.reserveSite(binding, siteCheckpoint, signal);
+            } else await runtime.reserveSite(binding, siteCheckpoint, signal, [], plan.intent.adminSshPublicKey);
             const root = storage.directory;
             await mkdir(root, { recursive: true, mode: 448 });
             await chmod(root, 448);
@@ -8071,6 +8071,8 @@ async function admitAwsTerraformSites(plan, session, runtime, storage, api, env,
           binding,
           (record) => storage.write(`terraform-site-${site.name}.json`, record),
           signal,
+          [],
+          plan.intent.adminSshPublicKey,
         );
       for (const [position, node] of site.nodeIndexes.entries()) {
         const previous = site.nodeIndexes[position - 1];

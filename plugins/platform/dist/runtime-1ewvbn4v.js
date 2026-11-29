@@ -2111,6 +2111,60 @@ class CeIngressLifecycle {
   }
 }
 
+// src/ce/initial-admin.ts
+function normalizeCeAdminSshPublicKey(value) {
+  const fail = () => {
+    throw new Error('Administrator SSH key must be a valid OpenSSH public key');
+  };
+  if (typeof value !== 'string' || value.length > 16384 || /[\r\n\0]/.test(value)) return fail();
+  const parts = value.trim().split(/[ \t]+/);
+  const algorithm = parts[0],
+    encoded = parts[1];
+  if (!algorithm || !encoded || !/^[A-Za-z0-9+/]+={0,2}$/.test(encoded)) return fail();
+  const blob = Buffer.from(encoded, 'base64');
+  if (blob.toString('base64') !== encoded) return fail();
+  let offset = 0;
+  const field = () => {
+    if (offset + 4 > blob.length) return fail();
+    const length = blob.readUInt32BE(offset);
+    offset += 4;
+    if (!length || offset + length > blob.length) return fail();
+    const result = blob.subarray(offset, offset + length);
+    offset += length;
+    return result;
+  };
+  if (field().toString('ascii') !== algorithm) return fail();
+  if (algorithm === 'ssh-ed25519') {
+    if (field().length !== 32) return fail();
+  } else if (algorithm === 'ssh-rsa') {
+    for (const integer of [field(), field()])
+      if (integer[0] & 128 || !integer.some((byte) => byte !== 0)) return fail();
+  } else if (/^ecdsa-sha2-nistp(?:256|384|521)$/.test(algorithm)) {
+    const curve = field().toString('ascii');
+    const point = field();
+    const lengths = { nistp256: 65, nistp384: 97, nistp521: 133 };
+    if (algorithm !== `ecdsa-sha2-${curve}` || point.length !== lengths[curve] || point[0] !== 4) return fail();
+  } else return fail();
+  if (offset !== blob.length) return fail();
+  return `${algorithm} ${encoded}`;
+}
+function ceInitialAdminSettings(publicKey) {
+  return publicKey === undefined
+    ? {}
+    : {
+        admin_user_credentials: { ssh_key: normalizeCeAdminSshPublicKey(publicKey) },
+        blocked_services: {
+          blocked_sevice: [
+            { network_type: 'VIRTUAL_NETWORK_SITE_LOCAL', dns: {} },
+            { network_type: 'VIRTUAL_NETWORK_SITE_LOCAL', web_user_interface: {} },
+            { network_type: 'VIRTUAL_NETWORK_SITE_LOCAL_INSIDE', dns: {} },
+            { network_type: 'VIRTUAL_NETWORK_SITE_LOCAL_INSIDE', ssh: {} },
+            { network_type: 'VIRTUAL_NETWORK_SITE_LOCAL_INSIDE', web_user_interface: {} },
+          ],
+        },
+      };
+}
+
 // src/ce/initial-registration-retirement.ts
 import { createHash as createHash4 } from 'node:crypto';
 import { isDeepStrictEqual as isDeepStrictEqual2 } from 'node:util';
@@ -4594,8 +4648,11 @@ class CeRuntime {
       writableSiteMetadata(object18(request.metadata)),
     );
   }
-  async reserveSite(binding, checkpoint, signal, advertisedRoutes = []) {
+  async reserveSite(binding, checkpoint, signal, advertisedRoutes = [], adminSshPublicKey) {
     this.#binding(binding, true);
+    if (adminSshPublicKey !== undefined && (binding.owner.provider !== 'aws' || binding.nodes.length !== 1))
+      throw new Error('Administrator Mesh reservation requires one AWS node');
+    const administrator = ceInitialAdminSettings(adminSshPublicKey);
     if (![1, 3].includes(binding.nodes.length)) throw new Error('A site reservation needs one or three intended nodes');
     if (
       !Array.isArray(advertisedRoutes) ||
@@ -4607,7 +4664,7 @@ class CeRuntime {
       [binding.owner.provider]: { not_managed: {} },
       [binding.nodes.length === 3 ? 'enable_ha' : 'disable_ha']: {},
       disable_management_network: {},
-      block_all_services: {},
+      ...(adminSshPublicKey === undefined ? { block_all_services: {} } : administrator),
       no_network_policy: {},
       no_forward_proxy: {},
       logs_streaming_disabled: {},

@@ -17,6 +17,7 @@ import {
 } from './forwarding-route';
 import type { VerifiedIngressContract } from './ingress-contract';
 import { CeIngressLifecycle } from './ingress-lifecycle';
+import { ceInitialAdminSettings } from './initial-admin';
 import {
   type InitialRegistrationRetirement,
   initialRegistrationLocators,
@@ -805,8 +806,12 @@ export class CeRuntime {
     checkpoint: (site: Json) => Promise<void>,
     signal?: AbortSignal,
     advertisedRoutes: string[] = [],
+    adminSshPublicKey?: string,
   ): Promise<void> {
     this.#binding(binding, true);
+    if (adminSshPublicKey !== undefined && (binding.owner.provider !== 'aws' || binding.nodes.length !== 1))
+      throw new Error('Administrator Mesh reservation requires one AWS node');
+    const administrator = ceInitialAdminSettings(adminSshPublicKey);
     if (![1, 3].includes(binding.nodes.length)) throw new Error('A site reservation needs one or three intended nodes');
     if (
       !Array.isArray(advertisedRoutes) ||
@@ -818,7 +823,7 @@ export class CeRuntime {
       [binding.owner.provider]: { not_managed: {} },
       [binding.nodes.length === 3 ? 'enable_ha' : 'disable_ha']: {},
       disable_management_network: {},
-      block_all_services: {},
+      ...(adminSshPublicKey === undefined ? { block_all_services: {} } : administrator),
       no_network_policy: {},
       no_forward_proxy: {},
       logs_streaming_disabled: {},

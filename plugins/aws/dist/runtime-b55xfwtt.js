@@ -20,10 +20,10 @@ import {
   assertAwsEbsTeardown,
   initialSoftwareSettings,
   isAwsTerminatedOwnedInstance,
-  normalizeAwsAdminSshPublicKey,
   normalizeAwsBootstrapKeyPairName,
+  normalizeCeAdminSshPublicKey,
   selectAwsBootstrapKeyPair,
-} from './runtime-m8gwpsj6.js';
+} from './runtime-554p5n3k.js';
 
 var XCSH_PROVIDER_VERSION = '15.12.1';
 var XCSH_PROVIDER_LOCK_SHA256 = '6d9fd709ee430d66bfa6de99dbbbafca2801eb8471201e6c282102fb3bd1a782';
@@ -644,7 +644,7 @@ function normalizeIntent(input) {
   if (input.instance.bootstrapKeyPairName !== undefined)
     normalizeAwsBootstrapKeyPairName(input.instance.bootstrapKeyPairName);
   const adminSshPublicKey =
-    input.adminSshPublicKey === undefined ? undefined : normalizeAwsAdminSshPublicKey(input.adminSshPublicKey);
+    input.adminSshPublicKey === undefined ? undefined : normalizeCeAdminSshPublicKey(input.adminSshPublicKey);
   const deploymentName = name(input.deploymentName, 'deploymentName');
   const siteName = name(input.siteName, 'siteName');
   if (input.initialVersions !== undefined) initialSoftwareSettings(input.initialVersions);

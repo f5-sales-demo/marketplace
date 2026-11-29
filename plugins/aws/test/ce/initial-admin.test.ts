@@ -1,6 +1,10 @@
 import { expect, it } from 'bun:test';
 import { generateKeyPairSync } from 'node:crypto';
-import { awsInitialAdminSettings, normalizeAwsAdminSshPublicKey } from '../../src/ce/initial-admin';
+import {
+  assertAwsAdminPrebootDevices,
+  awsInitialAdminSettings,
+  normalizeAwsAdminSshPublicKey,
+} from '../../src/ce/initial-admin';
 import type { AwsCeIntent } from '../../src/ce/types';
 
 function wire(...parts: Buffer[]) {
@@ -52,3 +56,27 @@ it('rejects header substitution, truncated keys, trailing bytes and multiline in
   ])
     expect(() => normalizeAwsAdminSshPublicKey(value)).toThrow('OpenSSH public key');
 });
+
+for (const engine of ['native', 'terraform'] as const) {
+  it(`permits key-only DHCP Mesh reservation before guest names for ${engine}`, () => {
+    const intent = {
+      engine,
+      operation: 'deploy',
+      adminSshPublicKey: key,
+      topology: { nodeCount: 1 },
+      interfaces: [
+        { index: 0, role: 'slo', addressing: { mode: 'dhcp' } },
+        { index: 1, role: 'sli', addressing: { mode: 'dhcp' } },
+      ],
+    } as AwsCeIntent;
+    expect(() => assertAwsAdminPrebootDevices(intent)).not.toThrow();
+    const partial = structuredClone(intent);
+    partial.interfaces[0].guestDevice = 'ens5';
+    expect(() => assertAwsAdminPrebootDevices(partial)).toThrow('preboot administrator');
+    const staticallyConfigured = structuredClone(intent);
+    staticallyConfigured.interfaces[1].addressing.mode = 'static';
+    expect(() => assertAwsAdminPrebootDevices(staticallyConfigured)).toThrow('preboot administrator');
+    const ha = { ...intent, topology: { nodeCount: 3 as const } };
+    expect(() => assertAwsAdminPrebootDevices(ha)).toThrow('preboot administrator');
+  });
+}

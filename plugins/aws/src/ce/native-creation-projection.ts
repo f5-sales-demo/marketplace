@@ -1,5 +1,6 @@
 import { verifyAwsCePlan } from './artifacts';
 import { canonicalSha256 } from './canonical';
+import { assertAwsAdminPrebootDevices } from './initial-admin';
 import { siteBindings } from './topology';
 import type { AwsCeCheckpoint, AwsCePlan } from './types';
 
@@ -37,11 +38,9 @@ export function projectAwsNativeInitialCreation(
   // Cleanup authority comes from the captured cloud IDs/MACs and the current
   // attached device-index join, not a guessed guest name or operational status.
   const declaredDevices = plan.interfaces.filter((iface) => iface.guestDevice !== undefined);
-  if (
-    (declaredDevices.length !== 0 && declaredDevices.length !== plan.interfaces.length) ||
-    (declaredDevices.length === 0 && plan.intent.adminSshPublicKey !== undefined)
-  )
+  if (declaredDevices.length !== 0 && declaredDevices.length !== plan.interfaces.length)
     throw Error('Original native guest device declarations are partial or require preboot configuration');
+  assertAwsAdminPrebootDevices(plan.intent);
   const matching = checkpoints.filter((c) => c.planId === plan.planId && c.planSha256 === plan.planSha256);
   if (!matching.length) throw Error('Original native creation checkpoint is unavailable');
   const actionIds = plan.actions.map((a) => a.id);

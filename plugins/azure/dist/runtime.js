@@ -481,7 +481,7 @@ var factory = async (pi) => {
     const { createAzureCeStatusTool } = await import('./runtime-y6sk7t7n.js');
     const { createAzureCeUpgradeTool } = await import('./runtime-dy1zbbzm.js');
     const { createAzureCeFailoverTool } = await import('./runtime-g36pgb4f.js');
-    const { createAzureCeTeardownTool } = await import('./runtime-xz7wwefh.js');
+    const { createAzureCeTeardownTool } = await import('./runtime-51a9hpfn.js');
     const { createAzureCeDiagnoseTool } = await import('./runtime-fmxjejdr.js');
     const { createAzureCloudInitAnalyzeTool } = await import('./runtime-0hncp443.js');
     pi.registerTool(presentTool2(createAzAccountShowTool(pi)));

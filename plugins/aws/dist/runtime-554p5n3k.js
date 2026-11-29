@@ -6,8 +6,8 @@ import { readdir as readdir2 } from 'node:fs/promises';
 import { join as join3 } from 'node:path';
 import { awsCeObservationRegion, canonicalSha256, safeHexEqual, sha256Hex } from './runtime-79vdgr0j.js';
 
-// src/ce/initial-admin.ts
-function normalizeAwsAdminSshPublicKey(value) {
+// ../platform/src/ce/initial-admin.ts
+function normalizeCeAdminSshPublicKey(value) {
   const fail = () => {
     throw new Error('Administrator SSH key must be a valid OpenSSH public key');
   };
@@ -43,11 +43,11 @@ function normalizeAwsAdminSshPublicKey(value) {
   if (offset !== blob.length) return fail();
   return `${algorithm} ${encoded}`;
 }
-function awsInitialAdminSettings(intent) {
-  return intent.adminSshPublicKey === undefined
+function ceInitialAdminSettings(publicKey) {
+  return publicKey === undefined
     ? {}
     : {
-        admin_user_credentials: { ssh_key: normalizeAwsAdminSshPublicKey(intent.adminSshPublicKey) },
+        admin_user_credentials: { ssh_key: normalizeCeAdminSshPublicKey(publicKey) },
         blocked_services: {
           blocked_sevice: [
             { network_type: 'VIRTUAL_NETWORK_SITE_LOCAL', dns: {} },
@@ -59,10 +59,30 @@ function awsInitialAdminSettings(intent) {
         },
       };
 }
+
+// src/ce/initial-admin.ts
+function awsInitialAdminSettings(intent) {
+  return ceInitialAdminSettings(intent.adminSshPublicKey);
+}
 function assertAwsAdminPrebootDevices(intent) {
   if (intent.adminSshPublicKey === undefined) return;
-  normalizeAwsAdminSshPublicKey(intent.adminSshPublicKey);
+  normalizeCeAdminSshPublicKey(intent.adminSshPublicKey);
   const devices = intent.interfaces.map((iface) => iface.guestDevice);
+  const intendedNodes = Array.from({ length: intent.topology.nodeCount }, (_, index) => index + 1);
+  const sites = intent.topology.sites ?? [{ name: intent.siteName, nodeIndexes: intendedNodes }];
+  const siteNodes = sites.flatMap((site) => site.nodeIndexes);
+  const independentMesh =
+    sites.length === intendedNodes.length &&
+    sites.every((site) => site.nodeIndexes.length === 1) &&
+    siteNodes.length === intendedNodes.length &&
+    [...siteNodes].sort((left, right) => left - right).join(',') === intendedNodes.join(',');
+  if (
+    devices.every((device) => device === undefined) &&
+    independentMesh &&
+    intent.interfaces.length > 0 &&
+    intent.interfaces.every((iface) => ['slo', 'sli'].includes(iface.role) && iface.addressing.mode === 'dhcp')
+  )
+    return;
   if (
     devices.some((device) => typeof device !== 'string' || !device.length) ||
     new Set(devices).size !== devices.length
@@ -110,7 +130,7 @@ function parseAwsBootstrapKeyPairs(value, region, requested) {
     ) {
       throw new Error('Foreign, duplicate or unresolved EC2 bootstrap key-pair identity');
     }
-    const publicKey = normalizeAwsAdminSshPublicKey(
+    const publicKey = normalizeCeAdminSshPublicKey(
       typeof row.PublicKey === 'string' ? row.PublicKey.trim() : row.PublicKey,
     );
     if (
@@ -833,8 +853,8 @@ export {
   loadAwsCheckpoint,
   loadAwsDiscovery,
   loadAwsPlan,
-  normalizeAwsAdminSshPublicKey,
   normalizeAwsBootstrapKeyPairName,
+  normalizeCeAdminSshPublicKey,
   observeAwsBootstrapKeyPairs,
   revalidateAwsBootstrapKeyPair,
   saveAwsCheckpoint,

@@ -4,6 +4,18 @@
 // src/ce/native-creation-reader.ts
 import { lstat, readdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { verifyAwsTerraformUpgrade } from './runtime-8x45e172.js';
+import { canonicalSha256, safeHexEqual, sha256Hex } from './runtime-79vdgr0j.js';
+import {
+  acquireProcessLock,
+  assertAwsAdminPrebootDevices,
+  loadAwsCheckpoint,
+  loadAwsPlan,
+  saveAwsCheckpoint,
+  verifyAwsCePlan,
+} from './runtime-554p5n3k.js';
+import { AWS_CE_PROVIDER_LOCK_SHA256, siteBindings, siteForNode, siteTopology } from './runtime-b55xfwtt.js';
+import { awsPlatformService, observeAwsResources, validateInitialRegistrationRetirement } from './runtime-brmz68rd.js';
 import {
   evidencePasses,
   powerServiceComponentSha256,
@@ -17,9 +29,7 @@ import {
   validateAwsTerraformPowerReceipt,
   validateAwsTerraformStaticServiceReceipt,
   verifyAwsWholeSitePowerPlan,
-} from './runtime-2qjak1r7.js';
-import { AWS_CE_PROVIDER_LOCK_SHA256, siteBindings, siteForNode, siteTopology } from './runtime-9hwb3syt.js';
-import { canonicalSha256, safeHexEqual, sha256Hex } from './runtime-79vdgr0j.js';
+} from './runtime-k4d5ehh6.js';
 import {
   awsCeRevalidationDiagnostic,
   awsTerraformFoundationDeployment,
@@ -36,17 +46,8 @@ import {
   VerifiedUpgradeContract,
   withAwsNativeOperation,
   withAwsTerraformLifecycle,
-} from './runtime-adn3v1gt.js';
-import { awsPlatformService, observeAwsResources, validateInitialRegistrationRetirement } from './runtime-cq8trsms.js';
-import {
-  acquireProcessLock,
-  loadAwsCheckpoint,
-  loadAwsPlan,
-  saveAwsCheckpoint,
-  verifyAwsCePlan,
-} from './runtime-m8gwpsj6.js';
+} from './runtime-kggsjbvs.js';
 import { scopedAwsApi } from './runtime-pjx5322e.js';
-import { verifyAwsTerraformUpgrade } from './runtime-st34tsw3.js';
 import { AwsNotFoundError, detectAwsError, execAwsJson, makeExecApi } from './runtime-tcqfeg0q.js';
 
 // src/ce/native-creation-projection.ts
@@ -62,11 +63,9 @@ function projectAwsNativeInitialCreation(plan, checkpoints) {
   )
     throw Error('Original native pending creation requires exactly one native node');
   const declaredDevices = plan.interfaces.filter((iface) => iface.guestDevice !== undefined);
-  if (
-    (declaredDevices.length !== 0 && declaredDevices.length !== plan.interfaces.length) ||
-    (declaredDevices.length === 0 && plan.intent.adminSshPublicKey !== undefined)
-  )
+  if (declaredDevices.length !== 0 && declaredDevices.length !== plan.interfaces.length)
     throw Error('Original native guest device declarations are partial or require preboot configuration');
+  assertAwsAdminPrebootDevices(plan.intent);
   const matching = checkpoints.filter((c) => c.planId === plan.planId && c.planSha256 === plan.planSha256);
   if (!matching.length) throw Error('Original native creation checkpoint is unavailable');
   const actionIds = plan.actions.map((a) => a.id);

@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { createHash } from 'node:crypto';
+import { createHash, generateKeyPairSync } from 'node:crypto';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -2885,3 +2885,64 @@ for (const provider of ['aws', 'azure'] as const)
         await rm(root, { recursive: true, force: true });
       }
     });
+
+for (const engine of ['native', 'terraform'] as const) {
+  test(`Mesh administrator reservation publishes scoped SSH before guest names exist for ${engine}`, async () => {
+    const raw = generateKeyPairSync('ed25519').publicKey.export({ format: 'der', type: 'spki' }).subarray(-32);
+    const field = (part: Buffer) => {
+      const length = Buffer.alloc(4);
+      length.writeUInt32BE(part.length);
+      return Buffer.concat([length, part]);
+    };
+    const key = `ssh-ed25519 ${Buffer.concat([field(Buffer.from('ssh-ed25519')), field(raw)]).toString('base64')}`;
+    const selected = { ...binding, owner: { ...binding.owner, engine } };
+    let site: Record<string, unknown> | undefined;
+    let posts = 0;
+    const capture = (init?: RequestInit) => {
+      posts++;
+      site = { ...JSON.parse(String(init?.body)), system_metadata: { uid: 'mesh-admin-site-uid' } };
+      return {};
+    };
+    const runtime = new CeRuntime(
+      fixture(),
+      engine,
+      'https://tenant.test',
+      'test-credential',
+      async (_url, init) => {
+        if (init?.method === 'POST') return json(capture(init));
+        return site ? json(site) : json({}, 404);
+      },
+      engine === 'terraform' ? async (_owner, _path, init) => capture(init) : undefined,
+    );
+    await runtime.reserveSite(selected, async () => {}, undefined, [], key);
+    expect(site).toHaveProperty('spec.admin_user_credentials', { ssh_key: key });
+    expect(site).toHaveProperty('spec.aws.not_managed', {});
+    expect(site).not.toHaveProperty('spec.aws.not_managed.node_list');
+    expect(site).not.toHaveProperty('spec.block_all_services');
+    const spec = site?.spec as Record<string, unknown>;
+    const rules = (spec.blocked_services as { blocked_sevice: Record<string, unknown>[] }).blocked_sevice;
+    expect(rules).toHaveLength(5);
+    expect(rules.some((rule) => rule.network_type === 'VIRTUAL_NETWORK_SITE_LOCAL' && 'ssh' in rule)).toBe(false);
+    expect(rules.some((rule) => rule.network_type === 'VIRTUAL_NETWORK_SITE_LOCAL_INSIDE' && 'ssh' in rule)).toBe(true);
+    await runtime.reserveSite(selected, async () => {}, undefined, [], key);
+    expect(posts).toBe(1);
+    await expect(runtime.reserveSite(selected, async () => {}, undefined, [], 'invalid')).rejects.toThrow('OpenSSH');
+    expect(posts).toBe(1);
+  });
+}
+test('Mesh administrator reservation rejects HA and non-AWS ownership before requests', async () => {
+  let requests = 0;
+  const runtime = new CeRuntime(fixture(), 'native', 'https://tenant.test', 'test-credential', async () => {
+    requests++;
+    return json({}, 404);
+  });
+  for (const selected of [
+    { ...binding, nodes: ['node-one', 'node-two', 'node-three'] },
+    { ...binding, owner: { ...binding.owner, provider: 'azure' as const } },
+  ]) {
+    await expect(runtime.reserveSite(selected, async () => {}, undefined, [], 'invalid')).rejects.toThrow(
+      'one AWS node',
+    );
+  }
+  expect(requests).toBe(0);
+});
