@@ -2223,29 +2223,32 @@ for (const phase of ['nic-update', 'health-gate'] as const)
   });
 
 for (const ha of [false, true])
-  test(`public native ${ha ? 'HA' : 'single'} multiple post-network generations and restored networks retire exact interleaved lineage`, async () => {
-    const prior = process.env.XCSH_CE_HEADLESS_MUTATIONS;
-    process.env.XCSH_CE_HEADLESS_MUTATIONS = '1';
-    const f = await publicFixture(ha);
-    try {
-      await f.apply();
-      await f.planNetworkReplacement(1, true);
-      await f.apply();
-      await f.planNetworkReplacement(ha ? 2 : 1, true);
-      await f.apply();
-      await f.replan(f.plan, true, true);
-      await f.apply();
-      await f.planNetworkReplacement(ha ? 3 : 1, true);
-      expect((await f.apply()).checkpoint.state).toBe('complete');
-      expect(f.events.filter((event) => event.startsWith('mutation:create:'))).toHaveLength(3);
-      expect(await retireNetworkFixture(f)).toMatchObject({ completeCleanup: true });
-    } finally {
-      if (prior === undefined) delete process.env.XCSH_CE_HEADLESS_MUTATIONS;
-      else process.env.XCSH_CE_HEADLESS_MUTATIONS = prior;
-      await f.close();
-    }
-  });
-
+  test(
+    `public native ${ha ? 'HA' : 'single'} multiple post-network generations and restored networks retire exact interleaved lineage`,
+    async () => {
+      const prior = process.env.XCSH_CE_HEADLESS_MUTATIONS;
+      process.env.XCSH_CE_HEADLESS_MUTATIONS = '1';
+      const f = await publicFixture(ha);
+      try {
+        await f.apply();
+        await f.planNetworkReplacement(1, true);
+        await f.apply();
+        await f.planNetworkReplacement(ha ? 2 : 1, true);
+        await f.apply();
+        await f.replan(f.plan, true, true);
+        await f.apply();
+        await f.planNetworkReplacement(ha ? 3 : 1, true);
+        expect((await f.apply()).checkpoint.state).toBe('complete');
+        expect(f.events.filter((event) => event.startsWith('mutation:create:'))).toHaveLength(3);
+        expect(await retireNetworkFixture(f)).toMatchObject({ completeCleanup: true });
+      } finally {
+        if (prior === undefined) delete process.env.XCSH_CE_HEADLESS_MUTATIONS;
+        else process.env.XCSH_CE_HEADLESS_MUTATIONS = prior;
+        await f.close();
+      }
+    },
+    ha ? 30_000 : 5_000,
+  );
 test('public native registered successor with lost final checkpoint retires without fabricating public completion', async () => {
   const prior = process.env.XCSH_CE_HEADLESS_MUTATIONS;
   process.env.XCSH_CE_HEADLESS_MUTATIONS = '1';

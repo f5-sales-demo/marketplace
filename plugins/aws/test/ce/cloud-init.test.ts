@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'bun:test';
+import { randomBytes } from 'node:crypto';
 import { analyzeAwsCloudInit, renderAwsCeCloudInit } from '../../src/ce/cloud-init';
 
 describe('AWS CE cloud-init safety', () => {
   it('preserves issued material and adds the explicit node hostname', () => {
-    const token = 'fixture-secret-value';
+    const token = randomBytes(24).toString('base64url');
     const body = renderAwsCeCloudInit({
       nodeName: 'ce-demo-1',
       material: `#cloud-config\nwrite_files:\n  - path: /etc/vpm/user_data\n    content: |\n      token: ${token}\n`,
@@ -26,7 +27,7 @@ describe('AWS CE cloud-init safety', () => {
   });
 
   it('keeps parser errors free of sensitive input', () => {
-    const secret = 'EXAMPLE_CLOUD_INIT_SECRET_SENTINEL';
+    const secret = randomBytes(24).toString('base64url');
     const result = analyzeAwsCloudInit(`#cloud-config\npassword: ${secret}\nwrite_files: [\n`);
     expect(result.valid).toBe(false);
     expect(JSON.stringify(result)).not.toContain(secret);
