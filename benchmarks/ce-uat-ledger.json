@@ -13,14 +13,14 @@
       "azure": "4.6.0",
       "terraform": "2.3.1"
     },
-    "runtimePeer": "25.2.3",
-    "testedRuntimeVersions": [],
-    "revision": 315,
+    "runtimePeer": "25.2.6",
+    "testedRuntimeVersions": ["25.2.6"],
+    "revision": 326,
     "versions": {
-      "platform": "7.0.0-uat.315",
-      "aws": "3.0.0-uat.315",
-      "azure": "5.0.0-uat.315",
-      "terraform": "3.0.0-uat.315"
+      "platform": "7.0.0-uat.326",
+      "aws": "3.0.0-uat.326",
+      "azure": "5.0.0-uat.326",
+      "terraform": "3.0.0-uat.326"
     },
     "sourceCommit": null,
     "deliverable": false,
