@@ -699,27 +699,55 @@ for (const kind of ['missing', 'partial'])
     expect(await f.store.read('aws-terraform-metadata-retirement.json')).toEqual(saved);
   });
 
-test('orphan subnet tags retire only after exact projection and typed object absence', async () => {
-  const f = await fixture();
-  const id = 'subnet-0123456789abcdef0';
-  f.current.set(id, structuredClone(f.inventory.metadata[1].tags));
-  const api = {
-    exec: async (command: string, argv: string[], options?: { signal?: AbortSignal }) => {
-      const input = JSON.parse(argv[argv.indexOf('--cli-input-json') + 1]);
-      if (argv[1] === 'describe-subnets' && input.SubnetIds?.[0] === id)
-        return {
-          exitCode: 254,
-          stdout: '',
-          stderr:
-            'An error occurred (InvalidSubnetID.NotFound) when calling the DescribeSubnets operation: The subnet does not exist',
-        };
-      return f.api.exec(command, argv, options);
-    },
-  };
-  await retireAwsTerraformMetadata(f.plan, f.store, api);
-  expect(f.current.get(id)).toEqual([]);
-  expect(f.mutations).toContainEqual({ Resources: [id], Tags: f.inventory.metadata[1].tags });
-});
+for (const diagnosticPrefix of ['', 'aws: [ERROR]: '])
+  test(`orphan subnet tags retire only after exact projection and typed object absence ${diagnosticPrefix}`, async () => {
+    const f = await fixture();
+    const id = 'subnet-0123456789abcdef0';
+    f.current.set(id, structuredClone(f.inventory.metadata[1].tags));
+    const api = {
+      exec: async (command: string, argv: string[], options?: { signal?: AbortSignal }) => {
+        const input = JSON.parse(argv[argv.indexOf('--cli-input-json') + 1]);
+        if (argv[1] === 'describe-subnets' && input.SubnetIds?.[0] === id)
+          return {
+            exitCode: 254,
+            stdout: '',
+            stderr:
+              diagnosticPrefix +
+              'An error occurred (InvalidSubnetID.NotFound) when calling the DescribeSubnets operation: The subnet does not exist',
+          };
+        return f.api.exec(command, argv, options);
+      },
+    };
+    await retireAwsTerraformMetadata(f.plan, f.store, api);
+    expect(f.current.get(id)).toEqual([]);
+    expect(f.mutations).toContainEqual({ Resources: [id], Tags: f.inventory.metadata[1].tags });
+  });
+
+for (const diagnosticPrefix of ['aws: [WARN]: ', 'warning\naws: [ERROR]: '])
+  test(`orphan subnet tags reject an unqualified diagnostic envelope ${diagnosticPrefix}`, async () => {
+    const f = await fixture();
+    const id = 'subnet-0123456789abcdef0';
+    f.current.set(id, structuredClone(f.inventory.metadata[1].tags));
+    const api = {
+      exec: async (command: string, argv: string[], options?: { signal?: AbortSignal }) => {
+        const input = JSON.parse(argv[argv.indexOf('--cli-input-json') + 1]);
+        if (argv[1] === 'describe-subnets' && input.SubnetIds?.[0] === id)
+          return {
+            exitCode: 254,
+            stdout: '',
+            stderr:
+              diagnosticPrefix +
+              'An error occurred (InvalidSubnetID.NotFound) when calling the DescribeSubnets operation: The subnet does not exist',
+          };
+        return f.api.exec(command, argv, options);
+      },
+    };
+    await expect(retireAwsTerraformMetadata(f.plan, f.store, api)).rejects.toThrow(
+      'Orphan subnet object absence is unqualified',
+    );
+    expect(f.current.get(id)).toEqual(f.inventory.metadata[1].tags);
+    expect(f.mutations).toEqual([]);
+  });
 
 for (const mode of [
   'foreign',

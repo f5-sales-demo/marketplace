@@ -280,7 +280,7 @@ export async function retireAwsTerraformMetadata(
       if (
         result.exitCode === 0 ||
         result.stdout.trim() ||
-        !/^An error occurred \(InvalidSubnetID\.NotFound\) when calling the DescribeSubnets operation: [^\r\n]+$/.test(
+        !/^(?:aws: \[ERROR\]: )?An error occurred \(InvalidSubnetID\.NotFound\) when calling the DescribeSubnets operation: [^\r\n]+$/.test(
           result.stderr.trim(),
         )
       )

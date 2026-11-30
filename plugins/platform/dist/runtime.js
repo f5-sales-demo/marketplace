@@ -4,9 +4,9 @@ import {
   createCePlatformService,
   registerCePlatformService,
   requestTerraformResourceMutation,
-} from './runtime-amf1hky8.js';
+} from './runtime-ezzeep1b.js';
 
-// plugins/platform/src/presentation.ts
+// src/presentation.ts
 var record = (v) => (v !== null && typeof v === 'object' && !Array.isArray(v) ? v : {});
 var rows = (v) => Array.isArray(v) && v.every((x) => x !== null && typeof x === 'object' && !Array.isArray(x));
 var strings = (v) => Array.isArray(v) && v.every((x) => typeof x === 'string');
@@ -269,7 +269,7 @@ function presentTool(tool, p) {
   });
 }
 
-// plugins/platform/src/index.ts
+// src/index.ts
 function activeContextEnvironment(pi, settings) {
   const environment = { ...process.env };
   const configured = (settings ?? pi.settings)?.get('bash.environment');
@@ -330,10 +330,10 @@ var factory = async (pi) => {
     return service;
   };
   if (typeof pi.registerTool !== 'function') return;
-  const { createF5xcCeV2SiteTool } = await import('./runtime-b4ea2xtf.js');
-  const { createF5xcCeV2BootstrapTool } = await import('./runtime-5z9r9yjx.js');
-  const { createF5xcCeV2StatusTool } = await import('./runtime-ncy3e7g6.js');
-  const { createF5xcCeV2CapabilitiesTool } = await import('./runtime-arw68qw1.js');
+  const { createF5xcCeV2SiteTool } = await import('./runtime-5be82dvb.js');
+  const { createF5xcCeV2BootstrapTool } = await import('./runtime-1ekw7xw8.js');
+  const { createF5xcCeV2StatusTool } = await import('./runtime-zqmccdt4.js');
+  const { createF5xcCeV2CapabilitiesTool } = await import('./runtime-6a89zr8q.js');
   pi.registerTool(presentTool2(createF5xcCeV2CapabilitiesTool(pi, makeService)));
   pi.registerTool(presentTool2(createF5xcCeV2SiteTool(pi, makeService)));
   pi.registerTool(presentTool2(createF5xcCeV2BootstrapTool(pi, makeService)));
