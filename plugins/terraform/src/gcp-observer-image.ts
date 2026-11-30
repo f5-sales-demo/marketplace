@@ -30,7 +30,7 @@ export interface OriginalGcpObserverImageEvidence {
   readonly finishedAt: number;
   readonly owningProject: string;
   readonly imageProject: 'ubuntu-os-cloud';
-  readonly imageId: '4996011480491275419';
+  readonly imageId: typeof GCP_OBSERVER_IMAGE_PIN.id;
   readonly imageName: string;
   readonly selfLink: string;
   readonly creationTimestamp: string;
@@ -226,6 +226,11 @@ export async function openGcpObserverImageReader(
           value.selfLink !== GCP_OBSERVER_IMAGE_PIN.selfLink ||
           value.architecture !== GCP_OBSERVER_IMAGE_PIN.architecture ||
           value.status !== GCP_OBSERVER_IMAGE_PIN.status ||
+          (value.deprecated !== undefined &&
+            (value.deprecated === null ||
+              typeof value.deprecated !== 'object' ||
+              Array.isArray(value.deprecated) ||
+              (value.deprecated as Record<string, unknown>).state !== 'ACTIVE')) ||
           !isEvidenceRfc3339(value.creationTimestamp) ||
           Date.parse(value.creationTimestamp) > capture.finishedAt ||
           (originalCreationTimestamp !== undefined && originalCreationTimestamp !== value.creationTimestamp)

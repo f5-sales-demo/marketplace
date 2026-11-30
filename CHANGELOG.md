@@ -21,14 +21,14 @@ and this project adheres to
 - **`salesforce`** v3.0.0 discovers reviewed private org configuration, reuses valid authentication, pins verified user/org scope and reports generic owner-or-team pipeline with separate currencies and product values. Requires xcsh 25.1.0 (#1941).
   Breaking change: embedded organization aliases, custom-field/product assumptions and inferred renewal/quota rules are removed; optional business mappings require confirmation.
 
-- **`gcloud`** v1.7.110 binds the current immutable CE API v12.5.4 contract
+- **`gcloud`** v1.7.111 binds the current immutable CE API v12.5.4 contract
   and exact read-only GCP health and service mappings. Native and explicit
   Terraform intent diagnostics preserve the selected engine; unqualified
   lifecycle operations remain unavailable. Native creation requires exact original
   resource identities and current operation receipts; resource IDs remain canonical
   unsigned 64-bit strings. Pre-creation observations use separate selectors and
   cannot claim numeric ownership (#1559).
-- **`terraform`** v2.4.211 ships the rebuilt shared current API consumer and
+- **`terraform`** v2.4.212 ships the rebuilt shared current API consumer and
   uses Terraform 1.17.2, Google 8.12.0 and XC 15.17.12. Generic reviewed plans
   remain hash-only; installed GCP execution requires the exact provider lock,
   original identities and cleanup evidence. Provider observation uses the current

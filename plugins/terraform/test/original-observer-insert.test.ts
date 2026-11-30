@@ -8,7 +8,7 @@ test('original observer insertion joins exact plan/baseline/request/image withou
     const view = await observer.readOriginalGcpObserverInsertIdentity(packet);
     expect(view.kind).toBe('original-gcp-observer-insert-identity');
     expect(view.role).toBe('observer');
-    expect(view.imageId).toBe('4996011480491275419');
+    expect(view.imageId).toBe('2951996004148525749');
     expect(view.targetId).toBe(input.operation.targetId as string);
     expect(view.observerExecutionAuthorized).toBe(false);
     expect(JSON.stringify(view)).not.toContain('ubuntu:');

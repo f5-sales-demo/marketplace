@@ -53,7 +53,7 @@ test('current observer insertion keeps its exact profile, original baseline and 
     async (input) => {
       const packet = await collectOriginalGcpObserverInsertIdentity(input);
       const view = await readOriginalGcpObserverInsertIdentity(packet);
-      expect(view.imageId).toBe('4996011480491275419');
+      expect(view.imageId).toBe('2951996004148525749');
       expect(view.role).toBe('observer');
       expect(view.observerExecutionAuthorized).toBe(false);
       await expect(

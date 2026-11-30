@@ -143,8 +143,8 @@ function gcpSiteAccessSpec(intent, providerVersion) {
 // plugins/gcloud/src/ce/observer-scope.ts
 var GCP_TERRAFORM_OBSERVER_IMAGE = Object.freeze({
   project: 'ubuntu-os-cloud',
-  name: 'ubuntu-2404-noble-amd64-v20261021',
-  id: '4996011480491275419',
+  name: 'ubuntu-2404-noble-amd64-v20261125',
+  id: '2951996004148525749',
 });
 function assertGcpTerraformObserverScope(scope, intent) {
   if (
@@ -463,12 +463,12 @@ function compileGcpInventoryResourceTarget(project, input) {
 // plugins/terraform/src/gcp-observer-image-pin.ts
 var GCP_OBSERVER_IMAGE_PIN = Object.freeze({
   project: 'ubuntu-os-cloud',
-  name: 'ubuntu-2404-noble-amd64-v20261021',
-  id: '4996011480491275419',
+  name: 'ubuntu-2404-noble-amd64-v20261125',
+  id: '2951996004148525749',
   architecture: 'X86_64',
   status: 'READY',
   selfLink:
-    'https://www.googleapis.com/compute/v1/projects/ubuntu-os-cloud/global/images/ubuntu-2404-noble-amd64-v20261021',
+    'https://www.googleapis.com/compute/v1/projects/ubuntu-os-cloud/global/images/ubuntu-2404-noble-amd64-v20261125',
 });
 
 // plugins/terraform/src/google-adc-authentication.ts
@@ -7112,6 +7112,11 @@ async function openGcpObserverImageReader2(input, signal, fetcher = fetch) {
           value.selfLink !== GCP_OBSERVER_IMAGE_PIN.selfLink ||
           value.architecture !== GCP_OBSERVER_IMAGE_PIN.architecture ||
           value.status !== GCP_OBSERVER_IMAGE_PIN.status ||
+          (value.deprecated !== undefined &&
+            (value.deprecated === null ||
+              typeof value.deprecated !== 'object' ||
+              Array.isArray(value.deprecated) ||
+              value.deprecated.state !== 'ACTIVE')) ||
           !isEvidenceRfc3339(value.creationTimestamp) ||
           Date.parse(value.creationTimestamp) > capture.finishedAt ||
           (originalCreationTimestamp !== undefined && originalCreationTimestamp !== value.creationTimestamp)

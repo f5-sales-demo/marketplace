@@ -53,14 +53,14 @@ it('pins name and numeric image ID at apply and retains a separately owned obser
   const plan = translateGcpTerraformObserverSiteCompute(fixture(), versions, observer());
   expect(plan.configuration.data.google_compute_image.ce_test_observer).toEqual({
     project: 'ubuntu-os-cloud',
-    name: 'ubuntu-2404-noble-amd64-v20261021',
+    name: 'ubuntu-2404-noble-amd64-v20261125',
   });
   const disk = plan.configuration.resource.google_compute_disk.ce_test_observer;
   expect(disk.image).toBe(`\${data.google_compute_image.ce_test_observer.self_link}`);
   expect(disk.lifecycle).toEqual({
     precondition: [
       {
-        condition: `\${data.google_compute_image.ce_test_observer.image_id == "4996011480491275419" && data.google_compute_image.ce_test_observer.status == "READY"}`,
+        condition: `\${data.google_compute_image.ce_test_observer.image_id == "2951996004148525749" && data.google_compute_image.ce_test_observer.status == "READY"}`,
         error_message: 'Original pinned Ubuntu observer image identity required',
       },
     ],
@@ -169,16 +169,17 @@ it('versioned HA observer plan preserves its original request reason across inte
   const { createGcpTerraformRequestReason } = await import('../../src/ce/request-reason');
   const i = fixture();
   i.schemaVersion = 2;
-  i.observer = observer();
+  const access = observer();
+  i.observer = access;
   const before = JSON.stringify(i);
   const reason = createGcpTerraformRequestReason(i);
-  const plan = translateGcpTerraformObserverSiteCompute(i, versions, i.observer, reason);
+  const plan = translateGcpTerraformObserverSiteCompute(i, versions, access, reason);
   const google = plan.configuration.provider.google;
   expect((Array.isArray(google) ? google[0] : google).request_reason).toBe(reason.reason);
   expect(plan.inventory.all).toHaveLength(21);
   expect(JSON.stringify(i)).toBe(before);
   expect(() =>
-    translateGcpTerraformObserverSiteCompute(i, versions, i.observer!, {
+    translateGcpTerraformObserverSiteCompute(i, versions, access, {
       ...reason,
       intentFingerprint: 'b'.repeat(64),
     }),

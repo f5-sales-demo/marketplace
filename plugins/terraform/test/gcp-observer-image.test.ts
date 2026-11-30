@@ -7,7 +7,7 @@ import { openGcpObserverImageReader } from '../src/gcp-observer-image';
 import { GoogleComputeReadError, openGoogleAdcComputeReader } from '../src/google-adc-authentication';
 
 const imageUrl =
-  'https://compute.googleapis.com/compute/v1/projects/ubuntu-os-cloud/global/images/ubuntu-2404-noble-amd64-v20261021';
+  'https://compute.googleapis.com/compute/v1/projects/ubuntu-os-cloud/global/images/ubuntu-2404-noble-amd64-v20261125';
 const hash = (value: string) => createHash('sha256').update(value).digest('hex');
 const credential = {
   type: 'authorized_user',
@@ -18,12 +18,12 @@ const credential = {
 };
 const image = () => ({
   kind: 'compute#image',
-  id: '4996011480491275419',
-  name: 'ubuntu-2404-noble-amd64-v20261021',
+  id: '2951996004148525749',
+  name: 'ubuntu-2404-noble-amd64-v20261125',
   selfLink: imageUrl.replace('compute.googleapis.com', 'www.googleapis.com'),
   status: 'READY',
   architecture: 'X86_64',
-  creationTimestamp: '2026-10-21T00:00:00.000Z',
+  creationTimestamp: '2026-11-26T19:11:23.040Z',
 });
 function network(reply: () => Response = () => Response.json(image())) {
   const calls: Array<{ url: string; options?: RequestInit }> = [];
@@ -137,7 +137,7 @@ test('observer image producer issues original private evidence with separate res
       kind: 'original-gcp-observer-image-candidate',
       owningProject: 'example-project',
       imageProject: 'ubuntu-os-cloud',
-      imageId: '4996011480491275419',
+      imageId: '2951996004148525749',
       observerExecutionAuthorized: false,
     });
     expect(Object.isFrozen(record)).toBe(true);
@@ -241,5 +241,29 @@ test('observer image evidence rejects changes during its final original-input gu
     await expect(f.reader.readEvidence(record)).rejects.toThrow('input');
   } finally {
     await f.close();
+  }
+});
+
+test('READY observer images with deprecated, obsolete, deleted or malformed deprecation metadata are retained and refused', async () => {
+  for (const deprecated of [
+    { state: 'DEPRECATED' },
+    { state: 'OBSOLETE' },
+    { state: 'DELETED' },
+    { state: 'UNKNOWN' },
+    null,
+    'DEPRECATED',
+  ]) {
+    const f = await imageFixture(() => Response.json({ ...image(), deprecated }));
+    try {
+      await expect(f.reader.read()).rejects.toThrow('observer image');
+      const captures = (await readdir(f.root)).filter((p) => p.endsWith('.body.private.bin'));
+      expect(captures).toHaveLength(1);
+      expect(JSON.parse(await readFile(join(f.root, captures[0]), 'utf8'))).toEqual({ ...image(), deprecated });
+      const calls = f.n.calls.length;
+      await expect(f.reader.read()).rejects.toThrow('retired');
+      expect(f.n.calls).toHaveLength(calls);
+    } finally {
+      await f.close();
+    }
   }
 });
