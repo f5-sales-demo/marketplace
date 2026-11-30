@@ -5,7 +5,7 @@
     "": {
       "name": "@f5-sales-demo/xcsh-terraform",
       "devDependencies": {
-        "@f5-sales-demo/xcsh": "25.2.5",
+        "@f5-sales-demo/xcsh": "25.2.6",
         "@sinclair/typebox": "0.34.52",
         "@tobilu/qmd": "2.9.0",
         "@types/bun": "1.4.5",
@@ -15,7 +15,7 @@
         "typescript-compiler": "npm:typescript@7.0.2",
       },
       "peerDependencies": {
-        "@f5-sales-demo/xcsh": ">=25.2.5",
+        "@f5-sales-demo/xcsh": ">=25.2.6",
       },
     },
   },
@@ -75,33 +75,33 @@
 
     "@f5-sales-demo/i18n-core": ["@f5-sales-demo/i18n-core@1.0.60", "", {}, "sha512-6GmO8ICLo1Vka3bcsoB8YGZcvjE5KvN9ybrKC1H8Yhie2B5pmJVWSbM01QJtu8LaBFY4kctEkog2GXkXa9lidQ=="],
 
-    "@f5-sales-demo/pi-agent-core": ["@f5-sales-demo/pi-agent-core@25.2.5", "", { "dependencies": { "@f5-sales-demo/pi-ai": "25.2.5", "@f5-sales-demo/pi-utils": "25.2.5" } }, "sha512-if2XgpNA3xf3ToA7VNPHE/aGM/vR/uzIbMYZw6UWJ43cf2r3YN9ZBqygl2onqTnjVKRrHVALM5rHdue+6Emy5g=="],
+    "@f5-sales-demo/pi-agent-core": ["@f5-sales-demo/pi-agent-core@25.2.6", "", { "dependencies": { "@f5-sales-demo/pi-ai": "25.2.6", "@f5-sales-demo/pi-utils": "25.2.6" } }, "sha512-QCoBbedcB7SoHt42qtK/dFxg9JaSbfqAyQDWyUgpSkXciLKjTE+YQKjC1SKlenTTyFeKw+MVe3qfpV62QyzSuQ=="],
 
-    "@f5-sales-demo/pi-ai": ["@f5-sales-demo/pi-ai@25.2.5", "", { "dependencies": { "@anthropic-ai/sdk": "1.14.0", "@aws-sdk/client-bedrock-runtime": "3.1168.0", "@bufbuild/protobuf": "2.17.0", "@f5-sales-demo/pi-utils": "25.2.5", "@google/genai": "3.3.0", "@sinclair/typebox": "0.34.52", "@smithy/node-http-handler": "4.14.2", "ajv": "8.20.0", "ajv-formats": "3.0.1", "google-auth-library": "11.3.4", "openai": "7.56.0", "partial-json": "0.1.7", "zod": "4.6.7" }, "bin": { "pi-ai": "src/cli.ts" } }, "sha512-gGxSW8acLjjMiNy7Nad+GBkw5bJ/o00jWNaL4qnjuUAMwWL0AwUX1R1aCn0GHZzHiFPs6wFoUlPGbt0Q4zgqdg=="],
+    "@f5-sales-demo/pi-ai": ["@f5-sales-demo/pi-ai@25.2.6", "", { "dependencies": { "@anthropic-ai/sdk": "1.14.0", "@aws-sdk/client-bedrock-runtime": "3.1168.0", "@bufbuild/protobuf": "2.17.0", "@f5-sales-demo/pi-utils": "25.2.6", "@google/genai": "3.3.0", "@sinclair/typebox": "0.34.52", "@smithy/node-http-handler": "4.14.2", "ajv": "8.20.0", "ajv-formats": "3.0.1", "google-auth-library": "11.3.4", "openai": "7.56.0", "partial-json": "0.1.7", "zod": "4.6.7" }, "bin": { "pi-ai": "src/cli.ts" } }, "sha512-xeM43JTayG2N0jqIcUwxE1jeud1vnVDXkkajcpt4N0j6lDdjgZ5tF5PbxGmRREizb6duKA5PAqJagUkrWxAs4A=="],
 
-    "@f5-sales-demo/pi-natives": ["@f5-sales-demo/pi-natives@25.2.5", "", { "optionalDependencies": { "@f5-sales-demo/pi-natives-darwin-arm64": "25.2.5", "@f5-sales-demo/pi-natives-darwin-x64": "25.2.5", "@f5-sales-demo/pi-natives-linux-arm64-gnu": "25.2.5", "@f5-sales-demo/pi-natives-linux-x64-gnu": "25.2.5", "@f5-sales-demo/pi-natives-win32-x64-msvc": "25.2.5" } }, "sha512-pFIjTmXb2yIaUkwq03LywmyPX2YG9aUslt+L7oSKX3KDj/xwcnp1a492n4Y0MK5uCdMsJwdUjo4s6lILDPLd8A=="],
+    "@f5-sales-demo/pi-natives": ["@f5-sales-demo/pi-natives@25.2.6", "", { "optionalDependencies": { "@f5-sales-demo/pi-natives-darwin-arm64": "25.2.6", "@f5-sales-demo/pi-natives-darwin-x64": "25.2.6", "@f5-sales-demo/pi-natives-linux-arm64-gnu": "25.2.6", "@f5-sales-demo/pi-natives-linux-x64-gnu": "25.2.6", "@f5-sales-demo/pi-natives-win32-x64-msvc": "25.2.6" } }, "sha512-5m0U1bjCmr94dfnk9bxRQ/a7F1MfcZsvoVyW3oa/JTpfwjwq+c14NNrvvoUIUAjGE5GhlzAObUGarWrEsHuacQ=="],
 
-    "@f5-sales-demo/pi-natives-darwin-arm64": ["@f5-sales-demo/pi-natives-darwin-arm64@25.2.5", "", { "os": "darwin", "cpu": "arm64" }, "sha512-M2vdUTTtBFe5aKoI2YFyOmeL84O9IfPPLkr6GJV5hL+Euht5AqoF3J2mZuJo5P8BjB/9z0ilEViL7ocErQpGfQ=="],
+    "@f5-sales-demo/pi-natives-darwin-arm64": ["@f5-sales-demo/pi-natives-darwin-arm64@25.2.6", "", { "os": "darwin", "cpu": "arm64" }, "sha512-+YZM2uoKoCkdUMEEUJEpVwtYK2e+aEIo197dIkdCXQ6M3QnTCVakWYXBF4s6Wn6GyTRmVL6xCXjxvMfxdS2CbA=="],
 
-    "@f5-sales-demo/pi-natives-darwin-x64": ["@f5-sales-demo/pi-natives-darwin-x64@25.2.5", "", { "os": "darwin", "cpu": "x64" }, "sha512-+3l35anORXtTg+ajfZHV3iO3LqXy9VEY708p0nPDWRefATSe0I+yB5I4y2S6EXU24GtAFkYyrnc6ZY4o8HNk0Q=="],
+    "@f5-sales-demo/pi-natives-darwin-x64": ["@f5-sales-demo/pi-natives-darwin-x64@25.2.6", "", { "os": "darwin", "cpu": "x64" }, "sha512-2cTR+koztPzELnwQQ8M4UIeDezq3xvRxc7Epu0dmVrNW5OpPIctHxixAY7k8w985pazhW3K6YRj6OHkhY1oFDw=="],
 
-    "@f5-sales-demo/pi-natives-linux-arm64-gnu": ["@f5-sales-demo/pi-natives-linux-arm64-gnu@25.2.5", "", { "os": "linux", "cpu": "arm64" }, "sha512-8C3Gi72XxCIjHc/MFdCCViowl3gOSvzoipZtqy3So5arM9aVPtGZqY1UIYCDaYpUGLu5rb+CV5Tsyq3yWMjkvA=="],
+    "@f5-sales-demo/pi-natives-linux-arm64-gnu": ["@f5-sales-demo/pi-natives-linux-arm64-gnu@25.2.6", "", { "os": "linux", "cpu": "arm64" }, "sha512-0cEAG2RyVR4+pTNyTnnaUlFN+yBbZtSxLlONRTVsygwt9yczcTdfD48t0JgQidqxr+5eby4N4YkWMg+1FgsN8w=="],
 
-    "@f5-sales-demo/pi-natives-linux-x64-gnu": ["@f5-sales-demo/pi-natives-linux-x64-gnu@25.2.5", "", { "os": "linux", "cpu": "x64" }, "sha512-SCbsCJ2Ecs2jjjYK2SJOztmv/8hH/SXTRSlrWr5EEl15POFz/yVfPw8lIMD0lEFsHy2lnuY6WBQ+xxECtDWNZg=="],
+    "@f5-sales-demo/pi-natives-linux-x64-gnu": ["@f5-sales-demo/pi-natives-linux-x64-gnu@25.2.6", "", { "os": "linux", "cpu": "x64" }, "sha512-TheqkOM0I9tWpOxyTDQfcvNqnrWmt9NWwRb6ptqcgVKa5oIm8afKaobBllvTFVLfllNNzyefEvyTEbm+ikxRBA=="],
 
-    "@f5-sales-demo/pi-natives-win32-x64-msvc": ["@f5-sales-demo/pi-natives-win32-x64-msvc@25.2.5", "", { "os": "win32", "cpu": "x64" }, "sha512-rgELqbODA7eIZ8DQUKb4p7rK/6MTEXRf5/r/o7QhtaBiSS/x6/QfgFaeTRqtgaoIJpRnQqmk49qgxryktlvclQ=="],
+    "@f5-sales-demo/pi-natives-win32-x64-msvc": ["@f5-sales-demo/pi-natives-win32-x64-msvc@25.2.6", "", { "os": "win32", "cpu": "x64" }, "sha512-QRVs2nhIfZnFETSXZG618vBplrnqvcEvWuGqgr+JtYoRUBmXQXGLd5DQ9goHv6hM9irugnJNfI9eZ7M3nx40WQ=="],
 
-    "@f5-sales-demo/pi-resource-management": ["@f5-sales-demo/pi-resource-management@25.2.5", "", { "dependencies": { "yaml": "2.9.1" } }, "sha512-mpcvwrO/njJ7llVsldkbLN59HcXYeT/LqvdM/47/nXlMPpELTdnFevIgo0I0zmLqZ9inv9vjp7ymPyFoQ+cgHA=="],
+    "@f5-sales-demo/pi-resource-management": ["@f5-sales-demo/pi-resource-management@25.2.6", "", { "dependencies": { "yaml": "2.9.1" } }, "sha512-avsqyDwhKoSKeOFYdWwyxgwxdog/9/du5KGKOwXg431ByvOl4fVBLVCt6tcZOhTxxjyGgsCofBM8jpzkLOV55Q=="],
 
-    "@f5-sales-demo/pi-tui": ["@f5-sales-demo/pi-tui@25.2.5", "", { "dependencies": { "@f5-sales-demo/pi-natives": "25.2.5", "@f5-sales-demo/pi-utils": "25.2.5", "marked": "18.2.0" } }, "sha512-cPzcU5FcfhfLYm9gb2dzEkZa4I/sRAaB0+GH1hkuflAkxtkqneCWbArfxCJPSgYIIrbhskvWCrQ/s/n5pWGitA=="],
+    "@f5-sales-demo/pi-tui": ["@f5-sales-demo/pi-tui@25.2.6", "", { "dependencies": { "@f5-sales-demo/pi-natives": "25.2.6", "@f5-sales-demo/pi-utils": "25.2.6", "marked": "18.2.0" } }, "sha512-w27BKIrtzuDY3MaqLABStL8idOUOPAhwdMunYLGbPEk0FssiE8SlV8JMh1wwBcOeuIhx5m5x4PhfZb9y6hka5g=="],
 
-    "@f5-sales-demo/pi-utils": ["@f5-sales-demo/pi-utils@25.2.5", "", { "dependencies": { "@f5-sales-demo/i18n-core": "1.0.60", "beautiful-mermaid": "1.1.3", "handlebars": "4.7.10", "highlight.js": "11.12.0", "winston": "3.19.0", "winston-daily-rotate-file": "5.0.0", "yaml": "2.9.1" } }, "sha512-0ufAfcKxHBiP4eBbBGTn21V4nzviIo9tjXSHqihL0d6NIXj9FEpVXP6fmMQBFrCM1flspMytzQUIyDmXpJ5Vlg=="],
+    "@f5-sales-demo/pi-utils": ["@f5-sales-demo/pi-utils@25.2.6", "", { "dependencies": { "@f5-sales-demo/i18n-core": "1.0.60", "beautiful-mermaid": "1.1.3", "handlebars": "4.7.10", "highlight.js": "11.12.0", "winston": "3.19.0", "winston-daily-rotate-file": "5.0.0", "yaml": "2.9.1" } }, "sha512-dcQLiwF2q+F5PFGU4Dg0hvz8Op0MZnikdR6sqiXDbmzZZe1XI2/+jVJNOU9DCcGkZ/2+Sf/b1hyV8OWwz9VcMw=="],
 
-    "@f5-sales-demo/xcsh": ["@f5-sales-demo/xcsh@25.2.5", "", { "dependencies": { "@agentclientprotocol/sdk": "2.6.0", "@f5-sales-demo/pi-agent-core": "25.2.5", "@f5-sales-demo/pi-ai": "25.2.5", "@f5-sales-demo/pi-natives": "25.2.5", "@f5-sales-demo/pi-resource-management": "25.2.5", "@f5-sales-demo/pi-tui": "25.2.5", "@f5-sales-demo/pi-utils": "25.2.5", "@f5-sales-demo/xcsh-f5-core": "25.2.5", "@f5-sales-demo/xcsh-stats": "25.2.5", "@mozilla/readability": "0.6.0", "@resvg/resvg-wasm": "2.6.2", "@shiftlabs/markit": "0.7.2", "@sinclair/typebox": "0.34.52", "@xterm/headless": "6.0.0", "ajv": "8.20.0", "chalk": "6.0.1", "diff": "9.0.0", "fflate": "0.8.3", "google-auth-library": "11.3.4", "linkedom": "0.18.15", "lru-cache": "11.5.3", "puppeteer": "25.17.0", "tar-stream": "3.2.2", "yaml": "2.9.1" }, "bin": { "xcsh": "bin/xcsh.ts" } }, "sha512-mH0qKfwOwzdSCyQV+E+b/gGc5759Sl3mhXzzh6RaO6Js+PlGpO54uO+lKvJ8eNnNCLQl2X8Bf9DyikzOG34VaQ=="],
+    "@f5-sales-demo/xcsh": ["@f5-sales-demo/xcsh@25.2.6", "", { "dependencies": { "@agentclientprotocol/sdk": "2.6.0", "@f5-sales-demo/pi-agent-core": "25.2.6", "@f5-sales-demo/pi-ai": "25.2.6", "@f5-sales-demo/pi-natives": "25.2.6", "@f5-sales-demo/pi-resource-management": "25.2.6", "@f5-sales-demo/pi-tui": "25.2.6", "@f5-sales-demo/pi-utils": "25.2.6", "@f5-sales-demo/xcsh-f5-core": "25.2.6", "@f5-sales-demo/xcsh-stats": "25.2.6", "@mozilla/readability": "0.6.0", "@resvg/resvg-wasm": "2.6.2", "@shiftlabs/markit": "0.7.2", "@sinclair/typebox": "0.34.52", "@xterm/headless": "6.0.0", "ajv": "8.20.0", "chalk": "6.0.1", "diff": "9.0.0", "fflate": "0.8.3", "google-auth-library": "11.3.4", "linkedom": "0.18.15", "lru-cache": "11.5.3", "puppeteer": "25.17.0", "tar-stream": "3.2.2", "yaml": "2.9.1" }, "bin": { "xcsh": "bin/xcsh.ts" } }, "sha512-unQJmedLYKYF6Yr42x00ayzZug9uCLucijDbunukUldBwpdQ0KKamMRzwpCZzmMMhtfNOmE5B83E7MU31w2jjQ=="],
 
-    "@f5-sales-demo/xcsh-f5-core": ["@f5-sales-demo/xcsh-f5-core@25.2.5", "", { "dependencies": { "@f5-sales-demo/pi-resource-management": "25.2.5" } }, "sha512-aZMG6NUuWUvM1/8k5FaT+WaTf9Fm615u/qFeyLwuQ7a90UplKekFD6liiSgddx4RfPkrwxcBg3KyvppYYlh9Kg=="],
+    "@f5-sales-demo/xcsh-f5-core": ["@f5-sales-demo/xcsh-f5-core@25.2.6", "", { "dependencies": { "@f5-sales-demo/pi-resource-management": "25.2.6" } }, "sha512-Uqg4exDXaH68Lwyp/gONq8CtXduBmW2i5rcuWl7iXUF69YRxzsF9sviOs5QYJWVIOYXDY4LfXziFH4LBjnIfHw=="],
 
-    "@f5-sales-demo/xcsh-stats": ["@f5-sales-demo/xcsh-stats@25.2.5", "", { "dependencies": { "@f5-sales-demo/pi-ai": "25.2.5", "@f5-sales-demo/pi-utils": "25.2.5", "@tailwindcss/node": "4.3.5", "chart.js": "4.6.1", "date-fns": "4.4.0", "lucide-react": "1.72.0", "react": "19.3.1", "react-chartjs-2": "5.3.1", "react-dom": "19.3.1" }, "bin": { "xcsh-stats": "src/index.ts" } }, "sha512-cfYWXfHkEGOS8x4Wq9SVMVMFMhiALIS6O1izOz0+jGa20WkZbfbJd4pjWkoLOwy2PCmG4hnWejVYuqzvr7H1IA=="],
+    "@f5-sales-demo/xcsh-stats": ["@f5-sales-demo/xcsh-stats@25.2.6", "", { "dependencies": { "@f5-sales-demo/pi-ai": "25.2.6", "@f5-sales-demo/pi-utils": "25.2.6", "@tailwindcss/node": "4.3.5", "chart.js": "4.6.1", "date-fns": "4.4.0", "lucide-react": "1.72.0", "react": "19.3.1", "react-chartjs-2": "5.3.1", "react-dom": "19.3.1" }, "bin": { "xcsh-stats": "src/index.ts" } }, "sha512-xndiADrP4qrbq89TKy5bdOwWJLXw8Nt2gWETsMqdp10ACO360peN9fdqvO9Q8MuKobmG21kWbi160OUEY6KJJg=="],
 
     "@google/genai": ["@google/genai@3.3.0", "", { "dependencies": { "google-auth-library": "^10.3.0", "p-retry": "^4.6.2", "protobufjs": "^7.6.5", "ws": "^8.21.0" }, "peerDependencies": { "@modelcontextprotocol/sdk": "^1.25.2" }, "optionalPeers": ["@modelcontextprotocol/sdk"] }, "sha512-XLjXedj0X8UrULZz1GnlTMSQxBDFdr+NCKZkOBaSVVYqmK30C6FCnKW31Ppn0ItO9DpNspCHFui257kPNpumKQ=="],
 

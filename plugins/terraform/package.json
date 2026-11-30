@@ -1,6 +1,6 @@
 {
   "name": "@f5-sales-demo/xcsh-terraform",
-  "version": "2.4.212",
+  "version": "2.4.213",
   "description": "Isolated Terraform lifecycle execution with immutable saved plans and deployment ownership",
   "license": "Apache-2.0",
   "main": "src/index.ts",
@@ -10,17 +10,17 @@
   },
   "xcsh": {
     "name": "Terraform",
-    "version": "2.4.212",
+    "version": "2.4.213",
     "extensions": [
       "extensions/integration.ts",
       "runtime/index.js"
     ]
   },
   "peerDependencies": {
-    "@f5-sales-demo/xcsh": ">=25.2.5"
+    "@f5-sales-demo/xcsh": ">=25.2.6"
   },
   "devDependencies": {
-    "@f5-sales-demo/xcsh": "25.2.5",
+    "@f5-sales-demo/xcsh": "25.2.6",
     "@sinclair/typebox": "0.34.52",
     "@tobilu/qmd": "2.9.0",
     "@types/bun": "1.4.5",
