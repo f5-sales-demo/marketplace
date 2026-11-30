@@ -201,8 +201,8 @@ mkdir -p \
   "$AWS_NODE_MODULES/@agentclientprotocol/sdk" \
   "$AWS_NODE_MODULES/@google/genai" \
   "$AWS_NODE_MODULES/bun-types"
-printf '{"version":"25.2.3"}\n' >"$AWS_NODE_MODULES/@f5-sales-demo/xcsh/package.json"
-printf '{"version":"25.2.3"}\n' >"$AWS_NODE_MODULES/@f5-sales-demo/pi-utils/package.json"
+printf '{"version":"25.2.6"}\n' >"$AWS_NODE_MODULES/@f5-sales-demo/xcsh/package.json"
+printf '{"version":"25.2.6"}\n' >"$AWS_NODE_MODULES/@f5-sales-demo/pi-utils/package.json"
 printf '{"version":"1.14.0"}\n' >"$AWS_NODE_MODULES/@anthropic-ai/sdk/package.json"
 printf '{"version":"2.6.0"}\n' >"$AWS_NODE_MODULES/@agentclientprotocol/sdk/package.json"
 printf '{"version":"3.3.0"}\n' >"$AWS_NODE_MODULES/@google/genai/package.json"
@@ -289,7 +289,7 @@ pi_utils_version="$xcsh_version"
 anthropic_version="0.124.0"
 acp_version="1.4.0"
 google_genai_version="2.21.0"
-if [ "$xcsh_version" = "25.2.0" ] || [ "$xcsh_version" = "25.2.3" ]; then
+if [ "$xcsh_version" = "25.2.0" ] || [ "$xcsh_version" = "25.2.6" ]; then
   anthropic_version="1.14.0"
   acp_version="2.6.0"
   google_genai_version="3.3.0"

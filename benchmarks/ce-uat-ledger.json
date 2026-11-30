@@ -15,12 +15,12 @@
     },
     "runtimePeer": "25.2.6",
     "testedRuntimeVersions": ["25.2.6"],
-    "revision": 326,
+    "revision": 327,
     "versions": {
-      "platform": "7.0.0-uat.326",
-      "aws": "3.0.0-uat.326",
-      "azure": "5.0.0-uat.326",
-      "terraform": "3.0.0-uat.326"
+      "platform": "7.0.0-uat.327",
+      "aws": "3.0.0-uat.327",
+      "azure": "5.0.0-uat.327",
+      "terraform": "3.0.0-uat.327"
     },
     "sourceCommit": null,
     "deliverable": false,

@@ -127,7 +127,7 @@ if [ "${1:-}" = install ]; then
     acp_version=1.4.0
     google_genai_version=2.21.0
     case "$sdk" in
-    25.2.0 | 25.2.3)
+    25.2.0 | 25.2.6)
       anthropic_version=1.14.0
       acp_version=2.6.0
       google_genai_version=3.3.0
