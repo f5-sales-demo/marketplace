@@ -10495,13 +10495,525 @@ var init_capture_cleanup_admission = __esm(() => {
   init_terraform_public_teardown();
 });
 
-// plugins/gcloud/src/ce/applied-source-cleanup-durable.ts
-import { lstat as lstat11 } from 'node:fs/promises';
-import { basename as basename4, isAbsolute as isAbsolute9, join as join16, resolve as resolve7 } from 'node:path';
+// plugins/gcloud/src/ce/initial-qualification.ts
+function assertInitialGcpQualificationScope(intent) {
+  intent = structuredClone(intent);
+  validateIntent(intent);
+  const nodes = intent.sites[0]?.nodes;
+  if (
+    intent.schemaVersion !== 2 ||
+    intent.engine !== 'terraform' ||
+    intent.operation !== 'deploy' ||
+    intent.region !== 'northamerica-northeast1' ||
+    intent.machineType !== 'n2-standard-8' ||
+    intent.diskGiB !== 80 ||
+    !intent.image.name.endsWith('-byol') ||
+    intent.sites.length !== 1 ||
+    nodes?.length !== 3 ||
+    !intent.observer ||
+    intent.egress.mode !== 'external-ip' ||
+    intent.ingress.profile !== 'none' ||
+    intent.routing.profile !== 'static-insertion' ||
+    intent.routing.destinationCidrs.length !== 0 ||
+    fingerprint(nodes.map((node) => node.zone).sort()) !==
+      fingerprint(['northamerica-northeast1-a', 'northamerica-northeast1-b', 'northamerica-northeast1-c']) ||
+    nodes.some((node) => fingerprint(node.interfaces) !== fingerprint(nodes[0].interfaces))
+  )
+    throw new Error('Exact initial three-node Terraform qualification scope required');
+  const translated = translateGcpTerraformObserverSiteCompute(
+    intent,
+    GCP_OBSERVER_TERRAFORM_ARTIFACTS.versions,
+    intent.observer,
+  );
+  return {
+    schemaVersion: 1,
+    kind: 'initial-gcp-terraform-ha-qualification',
+    intentFingerprint: fingerprint(intent),
+    inventory: translated.inventory,
+    configurationFingerprint: fingerprint(translated.configuration),
+    originalOperationMs: 7200000,
+    finalReserveMs: 300000,
+    executionAuthorized: false,
+    publicationQualified: false,
+  };
+}
+var init_initial_qualification = __esm(() => {
+  init_contract();
+  init_deployment_review();
+  init_discovery();
+  init_observer_plan();
+  init_terraform_public_artifacts();
+  init_validation();
+});
+
+// plugins/gcloud/src/ce/initial-qualification-plan.ts
+import { createHash as createHash13 } from 'node:crypto';
+
+async function readInitialGcpQualificationBinding(runtime, intent, readCleanupConfiguration) {
+  const scope = assertInitialGcpQualificationScope(intent);
+  await runtime.store.verify();
+  const owner = runtime.store.owner;
+  if (
+    owner.provider !== 'gcp' ||
+    owner.engine !== 'terraform' ||
+    owner.account !== intent.project ||
+    owner.region !== intent.region ||
+    owner.deploymentId !== intent.deploymentName
+  )
+    throw new Error('Initial qualification storage owner differs');
+  const saved = await runtime.store.read('gcp-terraform-session-inputs.json');
+  const identity = await runtime.store.read('gcp-terraform-input-identity.json');
+  if (
+    saved.schemaVersion !== 1 ||
+    !saved.inputs ||
+    saved.inputs.configurationVersion !== 3 ||
+    identity.schemaVersion !== 1 ||
+    identity.engine !== 'terraform' ||
+    fingerprint(saved.inputs.intent) !== fingerprint(intent) ||
+    fingerprint(identity.intent) !== fingerprint(intent) ||
+    identity.intentFingerprint !== fingerprint(intent) ||
+    identity.platformContext !== intent.platformContext
+  )
+    throw new Error('Original initial qualification intent binding differs');
+  const artifacts = resolveGcpTerraformArtifacts(saved.inputs);
+  if (
+    fingerprint(artifacts) !== fingerprint(GCP_OBSERVER_TERRAFORM_ARTIFACTS) ||
+    identity.providerLockSha256 !== artifacts.expectedLockSha256 ||
+    bytesHash(saved.inputs.providerLock) !== artifacts.expectedLockSha256.slice(7)
+  )
+    throw new Error('Original initial qualification artifact binding differs');
+  assertGcpTerraformRequestReason(saved.inputs.requestReason, intent, artifacts.versions.google);
+  if (identity.requestReasonFingerprint !== fingerprint(saved.inputs.requestReason))
+    throw new Error('Original initial qualification request reason differs');
+  if (!intent.observer) throw new Error('Initial observer required');
+  const translated = translateGcpTerraformObserverSiteCompute(
+    intent,
+    artifacts.versions,
+    intent.observer,
+    saved.inputs.requestReason,
+  );
+  if (
+    identity.configurationFingerprint !== fingerprint(translated.configuration) ||
+    fingerprint(scope.inventory.all) !== fingerprint(publicTerraformAddresses(intent).sort())
+  )
+    throw new Error('Original initial qualification configuration differs');
+  if (!runtime.session.readConfigurationSha256) throw new Error('Original configuration inspection required');
+  const configurationSha256 = await (
+    readCleanupConfiguration ?? runtime.session.readConfigurationSha256.bind(runtime.session)
+  )();
+  if (configurationSha256 !== bytesHash(JSON.stringify(translated.configuration)))
+    throw new Error('Original initial qualification configuration bytes differ');
+  const platformContextHash = await assertPublicTerraformContext(runtime, intent);
+  const credential = runtime.environment.XCSH_API_TOKEN;
+  if (typeof credential !== 'string' || !credential) throw new Error('Original scoped Platform credential unavailable');
+  return {
+    inputFingerprint: fingerprint(saved),
+    configurationSha256,
+    providerLockSha256: artifacts.expectedLockSha256.slice(7),
+    platformContextHash,
+    platformCredentialSha256: bytesHash(credential),
+  };
+}
+var bytesHash = (value) => createHash13('sha256').update(value).digest('hex');
+var init_initial_qualification_plan = __esm(() => {
+  init_process_lock();
+  init_deployment_review();
+  init_discovery();
+  init_initial_qualification();
+  init_observer_plan();
+  init_planner();
+  init_request_reason();
+  init_terraform_context();
+  init_terraform_public_artifacts();
+  init_terraform_public_ownership();
+  init_terraform_public_teardown();
+  init_terraform_teardown();
+});
+
+// plugins/gcloud/src/ce/initial-qualification-apply.ts
+async function readInitialGcpQualificationReview(runtime, intent, record, approvedPlanHash) {
+  const review = JSON.parse((await runtime.store.readImmutableBytes(record)).toString());
+  const { planHash, ...body } = review;
+  if (
+    !/^sha256:[a-f0-9]{64}$/.test(approvedPlanHash) ||
+    planHash !== approvedPlanHash ||
+    planHash !== fingerprint(body) ||
+    review.schemaVersion !== 1 ||
+    review.kind !== 'initial-gcp-terraform-ha-review' ||
+    review.operation !== 'deploy' ||
+    review.engine !== 'terraform' ||
+    review.approval !== 'required' ||
+    review.executionAuthorized !== false ||
+    review.publicationQualified !== false ||
+    review.intentFingerprint !== fingerprint(intent) ||
+    fingerprint(review.scope) !== fingerprint(assertInitialGcpQualificationScope(intent))
+  )
+    throw new Error('Original reviewed initial qualification approval differs');
+  if (review.savedPlan.schemaVersion !== 1) throw new Error('Current original saved-plan schema required');
+  assertGcpTerraformOwnedTransition(intent, review.savedPlan, 'deploy', review.scope.inventory.all);
+  return review;
+}
+var INITIAL_GCP_AUTHORIZATION = 'immutable-gcp-initial-authorization.json';
+var init_initial_qualification_apply = __esm(() => {
+  init_process_lock();
+  init_deployment_review();
+  init_discovery();
+  init_initial_qualification();
+  init_initial_qualification_plan();
+  init_terraform_public_teardown();
+  init_terraform_teardown();
+});
+
+// plugins/gcloud/src/ce/initial-qualification-cleanup-origin.ts
+import { join as join16 } from 'node:path';
 
 function freeze3(value) {
   if (value && typeof value === 'object') {
     Object.values(value).forEach(freeze3);
+    Object.freeze(value);
+  }
+  return value;
+}
+async function readInitialGcpCleanupAuthority(input) {
+  const { runtime, intent } = input;
+  const record = structuredClone(input.review);
+  const review = await readInitialGcpQualificationReview(runtime, intent, record, input.approvedPlanHash);
+  const authorizationRecord = await runtime.store.read('gcp-initial-authorization-source.json');
+  if (authorizationRecord.name !== INITIAL_GCP_AUTHORIZATION)
+    throw new Error('Original initial authorization source required');
+  const authorization = JSON.parse((await runtime.store.readImmutableBytes(authorizationRecord)).toString());
+  const age = Date.parse(authorization.createdAt ?? '') - Date.parse(review.createdAt);
+  if (
+    authorization.schemaVersion !== 1 ||
+    authorization.kind !== 'original-initial-gcp-terraform-ha-authorization' ||
+    authorization.planHash !== review.planHash ||
+    authorization.intentFingerprint !== fingerprint(intent) ||
+    authorization.receiptFingerprint !== fingerprint(review.savedPlan) ||
+    authorization.bindingFingerprint !== fingerprint(review.binding) ||
+    authorization.reviewSourceSha256 !== record.binding.sha256 ||
+    !Number.isFinite(age) ||
+    age < 0 ||
+    age > 300000
+  )
+    throw new Error('Original initial cleanup consumed authorization differs');
+  return { record, review, authorizationRecord };
+}
+function lifetime(runtime, intent, source, assertClosure, closeSource = () => {}, signal) {
+  const { record, review, authorizationRecord } = source;
+  const { store, environment, session } = runtime;
+  const { api, observePlatform } = runtime;
+  const readCleanupConfiguration = runtime.readCleanupConfigurationSha256;
+  let closed = false,
+    refusal;
+  const close = () => {
+    closed = true;
+    closeSource();
+  };
+  const same = () => {
+    if (
+      closed ||
+      runtime.store !== store ||
+      runtime.environment !== environment ||
+      runtime.session !== session ||
+      runtime.api !== api ||
+      runtime.observePlatform !== observePlatform ||
+      runtime.readCleanupConfigurationSha256 !== readCleanupConfiguration
+    )
+      throw new Error('Original initial cleanup runtime or lifetime changed');
+  };
+  const binding = async () => {
+    const { platformCredentialSha256: _current, ...current } = await readInitialGcpQualificationBinding(
+      runtime,
+      intent,
+      readCleanupConfiguration,
+    );
+    const { platformCredentialSha256: _original, ...original } = review.binding;
+    if (
+      fingerprint(current) !== fingerprint(original) ||
+      publicTerraformContextHash(intent, environment.XCSH_API_URL) !== review.binding.platformContextHash
+    )
+      throw new Error('Original initial cleanup input or context changed');
+  };
+  const guard = async () => {
+    same();
+    if (refusal) throw refusal;
+    try {
+      signal?.throwIfAborted();
+      await store.readImmutableBytes(record);
+      await store.readImmutableBytes(authorizationRecord);
+      await assertClosure();
+      await binding();
+      await assertClosure();
+      await binding();
+      await store.readImmutableBytes(record);
+      await store.readImmutableBytes(authorizationRecord);
+      same();
+      if (publicTerraformContextHash(intent, environment.XCSH_API_URL) !== review.binding.platformContextHash)
+        throw new Error('Original initial cleanup context changed during inspection');
+      signal?.throwIfAborted();
+    } catch (error) {
+      refusal = error;
+      throw error;
+    }
+  };
+  return { guard, close };
+}
+function issue(runtime, intent, source, owned, life) {
+  const proof = freeze3({
+    storageDirectory: runtime.store.directory,
+    original: {
+      schemaVersion: 1,
+      kind: 'initial-gcp-qualification-cleanup',
+      intentFingerprint: fingerprint(intent),
+      planHash: source.review.planHash,
+      receiptFingerprint: fingerprint(source.review.savedPlan),
+      reviewSourceSha256: source.record.binding.sha256,
+      authorizationSourceSha256: source.authorizationRecord.binding.sha256,
+    },
+    owned: structuredClone(owned),
+    contextHash: source.review.binding.platformContextHash,
+    review: structuredClone(source.review),
+  });
+  const origin = Object.freeze({
+    schemaVersion: 1,
+    kind: 'initial-gcp-cleanup-origin',
+    executionAuthorized: false,
+    close: life.close,
+  });
+  issued2.set(origin, { proof, assertOriginal: life.guard });
+  return origin;
+}
+async function openInitialGcpCleanupOrigin(input, signal) {
+  const intent = structuredClone(input.intent),
+    runtime = input.runtime;
+  const readCheckpoint = runtime.session.readApplyCheckpoint?.bind(runtime.session);
+  const readState = runtime.session.readStateIdentity?.bind(runtime.session);
+  if (
+    !readCheckpoint ||
+    !readState ||
+    !runtime.session.readApplyAttemptResourceFields ||
+    typeof input.assertIndependentClosure !== 'function'
+  )
+    throw new Error('Original initial cleanup checkpoint, state, observations and closure required');
+  const source = await authority({ ...input, intent });
+  const life = lifetime(runtime, intent, source, input.assertIndependentClosure.bind(input), undefined, signal);
+  try {
+    await life.guard();
+    const checkpoint = await readCheckpoint(source.review.savedPlan);
+    if (
+      checkpoint.schemaVersion !== 1 ||
+      checkpoint.planSha256 !== source.review.savedPlan.planSha256 ||
+      !['applying', 'applied'].includes(checkpoint.state)
+    )
+      throw new Error('Original submitted initial apply checkpoint required');
+    if (input.successful) {
+      if (checkpoint.state !== 'applied' || !runtime.session.assertApplied)
+        throw new Error('Original successful initial attestation required');
+      await runtime.session.assertApplied(source.review.savedPlan);
+    }
+    const before = await readState();
+    const owned = await inspectPublicTerraformOwnership(runtime, intent, source.review.savedPlan, signal);
+    if (input.successful && !owned.complete) throw new Error('Complete successful initial ownership required');
+    const after = await readState();
+    if (fingerprint(before) !== fingerprint(after) || fingerprint(owned.state) !== fingerprint(after))
+      throw new Error('Original initial cleanup owning state changed');
+    await verifyPublicTerraformLiveOwnership(runtime, intent, owned, signal);
+    if (fingerprint(await readState()) !== fingerprint(after))
+      throw new Error('Original initial cleanup state changed during independent observation');
+    await life.guard();
+    return issue(runtime, intent, source, owned, life);
+  } catch (error) {
+    life.close();
+    throw error;
+  }
+}
+async function resumeInitialGcpCleanupOrigin(input, signal) {
+  const intent = structuredClone(input.intent),
+    runtime = input.runtime;
+  if (
+    fingerprint(input.source.intent) !== fingerprint(intent) ||
+    input.source.executionDirectory !== join16(runtime.store.directory, intent.deploymentName)
+  )
+    throw new Error('Original initial durable cleanup source scope differs');
+  const source = await authority({ ...input, intent });
+  const resumed = await resumeGcpCaptureCleanupOrigin(
+    {
+      ...input.source,
+      intent,
+      environment: runtime.environment,
+      api: runtime.api,
+      observePlatform: runtime.observePlatform,
+    },
+    signal,
+  );
+  const life = lifetime(runtime, intent, source, resumed.recovery.assertIndependentClosure, resumed.close, signal);
+  try {
+    if (
+      fingerprint(resumed.createReceipt) !== fingerprint(source.review.savedPlan) ||
+      resumed.ownership.intentFingerprint !== fingerprint(intent) ||
+      resumed.ownership.receiptFingerprint !== fingerprint(source.review.savedPlan)
+    )
+      throw new Error('Original initial authority and durable captured receipt differ');
+    await life.guard();
+    const origin = issue(runtime, intent, source, resumed.ownership, life);
+    return Object.freeze({
+      origin,
+      recovery: resumed.recovery,
+      mode: resumed.mode,
+      requiresNewReviewedPlan: resumed.requiresNewReviewedPlan,
+      absent: resumed.absent,
+      close: origin.close,
+    });
+  } catch (error) {
+    life.close();
+    throw error;
+  }
+}
+async function resumeInitialGcpAppliedCleanupOrigin(input, signal) {
+  const intent = structuredClone(input.intent),
+    runtime = input.runtime;
+  if (
+    fingerprint(input.source.intent) !== fingerprint(intent) ||
+    input.source.executionDirectory !== join16(runtime.store.directory, intent.deploymentName)
+  )
+    throw new Error('Original initial successful cleanup source scope differs');
+  const source = await authority({ ...input, intent });
+  const resumed = await inspectInitialGcpAppliedCleanupResume(
+    {
+      ...input.source,
+      intent,
+      environment: runtime.environment,
+      api: runtime.api,
+      observePlatform: runtime.observePlatform,
+    },
+    signal,
+  );
+  const life = lifetime(runtime, intent, source, resumed.assertOriginal, resumed.close, signal);
+  try {
+    if (
+      resumed.proof.original.kind !== 'initial-gcp-qualification-cleanup' ||
+      fingerprint(resumed.createReceipt) !== fingerprint(source.review.savedPlan) ||
+      resumed.proof.original.reviewSourceSha256 !== source.record.binding.sha256 ||
+      resumed.proof.original.authorizationSourceSha256 !== source.authorizationRecord.binding.sha256 ||
+      !('storageDirectory' in resumed.proof) ||
+      resumed.proof.storageDirectory !== runtime.store.directory
+    )
+      throw new Error('Original successful initial authority and archived applied proof differ');
+    await life.guard();
+    const origin = issue(runtime, intent, source, resumed.proof.owned, life);
+    return Object.freeze({ origin, mode: resumed.mode, close: origin.close });
+  } catch (error) {
+    life.close();
+    throw error;
+  }
+}
+async function readInitialGcpCleanupOrigin(origin, intent) {
+  const source = issued2.get(origin);
+  if (!source || source.proof.original.intentFingerprint !== fingerprint(intent))
+    throw new Error('Source-issued original initial cleanup capability required');
+  await source.assertOriginal();
+  return source.proof;
+}
+var issued2, authority;
+var init_initial_qualification_cleanup_origin = __esm(() => {
+  init_applied_source_cleanup_durable();
+  init_capture_cleanup_durable();
+  init_discovery();
+  init_initial_qualification_apply();
+  init_initial_qualification_plan();
+  init_terraform_context();
+  init_terraform_public_ownership();
+  init_terraform_public_teardown();
+  issued2 = new WeakMap();
+  authority = readInitialGcpCleanupAuthority;
+});
+
+// plugins/gcloud/src/ce/applied-source-cleanup-durable.ts
+import { lstat as lstat11 } from 'node:fs/promises';
+import { basename as basename4, isAbsolute as isAbsolute9, join as join17, resolve as resolve7 } from 'node:path';
+
+function initialSource(source) {
+  return 'kind' in source;
+}
+async function openAuthority(intent, directory, source, receipt, proof) {
+  if (initialSource(source)) {
+    if (source.kind !== 'initial-gcp-applied-authority' || proof.original.kind !== 'initial-gcp-qualification-cleanup')
+      throw new Error('Original initial successful authority required');
+    const store = await CeDeploymentStore.open(join17(directory, '..', '..'), {
+      provider: 'gcp',
+      engine: 'terraform',
+      account: intent.project,
+      region: intent.region,
+      deploymentId: intent.deploymentName,
+    });
+    const read = () =>
+      readInitialGcpCleanupAuthority({
+        runtime: { store },
+        intent,
+        review: source.review,
+        approvedPlanHash: source.approvedPlanHash,
+      });
+    const authority = await read();
+    const expected = {
+      schemaVersion: 1,
+      kind: 'initial-gcp-qualification-cleanup',
+      intentFingerprint: fingerprint(intent),
+      planHash: authority.review.planHash,
+      receiptFingerprint: fingerprint(receipt),
+      reviewSourceSha256: authority.record.binding.sha256,
+      authorizationSourceSha256: authority.authorizationRecord.binding.sha256,
+    };
+    if (
+      !('storageDirectory' in proof) ||
+      proof.storageDirectory !== store.directory ||
+      fingerprint(proof.original) !== fingerprint(expected) ||
+      fingerprint(proof.review) !== fingerprint(authority.review) ||
+      fingerprint(authority.review.savedPlan) !== fingerprint(receipt) ||
+      proof.contextHash !== authority.review.binding.platformContextHash
+    )
+      throw new Error('Original initial successful authority differs');
+    const inputs = { review: authority.record.binding, authorization: authority.authorizationRecord.binding };
+    let closed = false;
+    return {
+      inputs,
+      close: () => {
+        closed = true;
+      },
+      assertOriginal: async () => {
+        if (closed) throw new Error('Original initial successful authority retired');
+        const current = await read();
+        if (fingerprint(current) !== fingerprint(authority))
+          throw new Error('Original initial successful authority changed');
+      },
+    };
+  }
+  if (proof.original.kind !== 'applied-source-qualification')
+    throw new Error('Original successful worker authority required');
+  const evidence = await openGcpSourceCampaignEvidence({ intent, source });
+  try {
+    assertSuccessfulGcpSourceTerminal(evidence.terminal);
+    await evidence.assertReceipt(receipt);
+    const expected = {
+      schemaVersion: 1,
+      kind: 'applied-source-qualification',
+      planHash: `sha256:${evidence.authorizationSha256}`,
+      receiptFingerprint: fingerprint(receipt),
+      intentFingerprint: fingerprint(intent),
+      originSha256: evidence.sourceHash.slice(7),
+      authorizationSha256: evidence.authorizationSha256,
+      reviewSha256: evidence.reviewSha256,
+    };
+    if (fingerprint(proof.original) !== fingerprint(expected))
+      throw new Error('Original durable applied authorization differs');
+    return { inputs: source, assertOriginal: evidence.assertOriginal, close: evidence.close };
+  } catch (error) {
+    evidence.close();
+    throw error;
+  }
+}
+function freeze4(value) {
+  if (value && typeof value === 'object') {
+    Object.values(value).forEach(freeze4);
     Object.freeze(value);
   }
   return value;
@@ -10516,8 +11028,18 @@ function mergeInputs2(...sets) {
     }
   return Object.fromEntries([...paths.values()].map((row, index) => [`original-${index}`, row]));
 }
-async function assertRetainedExecutorAbsent(directory) {
-  const lock = join16(directory, '.terraform-executor-lock');
+async function assertRetainedExecutorAbsent(directory, successfulInitial = false) {
+  if (successfulInitial) {
+    let failed = false;
+    try {
+      await lstat11(join17(directory, '.terraform-executor-lock', 'capture-unresolved.json'));
+      failed = true;
+    } catch (error) {
+      if (error.code !== 'ENOENT') throw error;
+    }
+    if (failed) throw new Error('Failed capture cannot enter successful initial cleanup');
+  }
+  const lock = join17(directory, '.terraform-executor-lock');
   try {
     await lstat11(lock);
   } catch (error) {
@@ -10535,7 +11057,7 @@ async function storeFor2(intent, directory) {
     basename4(directory) !== intent.deploymentName
   )
     throw new Error('Original applied GCP cleanup directory required');
-  return CeDeploymentStore.open(join16(directory, 'applied-source-cleanup-verification', 'admissions'), {
+  return CeDeploymentStore.open(join17(directory, 'applied-source-cleanup-verification', 'admissions'), {
     provider: 'gcp',
     engine: 'terraform',
     account: intent.project,
@@ -10574,9 +11096,9 @@ function assertDelete2(origin, receipt, addresses) {
     throw new Error('Exact original applied cleanup delete-only plan required');
 }
 async function currentSnapshot2(origin) {
-  const state = await owned(join16(origin.directory, 'terraform.tfstate'));
-  const checkpoint = await owned(join16(origin.directory, 'plan-receipt.json'));
-  const plan = await owned(join16(origin.directory, 'saved.tfplan'));
+  const state = await owned(join17(origin.directory, 'terraform.tfstate'));
+  const checkpoint = await owned(join17(origin.directory, 'plan-receipt.json'));
+  const plan = await owned(join17(origin.directory, 'saved.tfplan'));
   const candidate = readGcpCaptureCleanupStateCandidate({
     intent: origin.intent,
     createReceipt: origin.receipt,
@@ -10614,7 +11136,8 @@ async function loadOrigin2(input, signal) {
   const origin = decodeEvidenceObject(await store.readImmutableBytes(input.reference));
   if (
     origin.schemaVersion !== 1 ||
-    origin.kind !== 'gcp-applied-source-cleanup-origin' ||
+    origin.kind !==
+      (initialSource(origin.source) ? 'initial-gcp-applied-cleanup-origin' : 'gcp-applied-source-cleanup-origin') ||
     origin.directory !== input.executionDirectory ||
     fingerprint(origin.intent) !== fingerprint(intent) ||
     origin.contextHash !== contextHash ||
@@ -10622,7 +11145,7 @@ async function loadOrigin2(input, signal) {
   )
     throw new Error('Original durable applied cleanup context differs');
   for (const name of scopeNames2)
-    if (origin.scopeInputs[name].path !== join16(origin.directory, name))
+    if (origin.scopeInputs[name].path !== join17(origin.directory, name))
       throw new Error('Original applied cleanup source path differs');
   if (
     origin.scopeInputs['main.tf.json'].sha256 !== origin.receipt.configurationSha256 ||
@@ -10651,7 +11174,7 @@ async function loadOrigin2(input, signal) {
       fingerprint(candidate.resources.map((row) => row.address).sort())
   )
     throw new Error('Original durable applied cleanup snapshots differ');
-  const evidence = await openGcpSourceCampaignEvidence({ intent, source: origin.source });
+  const evidence = await openAuthority(intent, origin.directory, origin.source, origin.receipt, origin.proof);
   let monitor;
   let closed = false,
     refusal;
@@ -10661,25 +11184,9 @@ async function loadOrigin2(input, signal) {
     monitor?.close();
   };
   try {
-    assertSuccessfulGcpSourceTerminal(evidence.terminal);
-    await evidence.assertReceipt(origin.receipt);
-    const expectedOriginal = {
-      schemaVersion: 1,
-      kind: 'applied-source-qualification',
-      planHash: `sha256:${evidence.authorizationSha256}`,
-      receiptFingerprint: fingerprint(origin.receipt),
-      intentFingerprint: fingerprint(intent),
-      originSha256: evidence.sourceHash.slice(7),
-      authorizationSha256: evidence.authorizationSha256,
-      reviewSha256: evidence.reviewSha256,
-    };
-    if (
-      fingerprint(origin.proof.original) !== fingerprint(expectedOriginal) ||
-      origin.proof.contextHash !== contextHash
-    )
-      throw new Error('Original durable applied authorization differs');
+    if (origin.proof.contextHash !== contextHash) throw new Error('Original durable applied authorization differs');
     monitor = await monitorOriginalInputs(
-      mergeInputs2(origin.scopeInputs, origin.readerInputs, origin.source, {
+      mergeInputs2(origin.scopeInputs, origin.readerInputs, evidence.inputs, {
         origin: input.reference.binding,
         state: origin.stateSnapshot.binding,
         plan: origin.planSnapshot.binding,
@@ -10698,8 +11205,8 @@ async function loadOrigin2(input, signal) {
           publicTerraformContextHash(intent, environment.XCSH_API_URL) !== contextHash
         )
           throw new Error('Original durable applied context changed');
-        await assertRetainedExecutorAbsent(origin.directory);
-        await assertIndependentClosure(freeze3(structuredClone(origin.readerInputs)));
+        await assertRetainedExecutorAbsent(origin.directory, initialSource(origin.source));
+        await assertIndependentClosure(freeze4(structuredClone(origin.readerInputs)));
         await monitor?.assertOriginal();
         await evidence.assertOriginal();
         if (
@@ -10715,13 +11222,13 @@ async function loadOrigin2(input, signal) {
       }
     };
     await assertOriginal();
-    return { store, origin: freeze3(origin), assertOriginal, close };
+    return { store, origin: freeze4(origin), assertOriginal, close };
   } catch (error) {
     close();
     throw error;
   }
 }
-async function persistGcpAppliedSourceCleanupOrigin(input, signal) {
+async function persistSuccessfulGcpCleanupOrigin(input, signal) {
   const intent = structuredClone(input.intent),
     receipt = structuredClone(input.receipt);
   const source = structuredClone(input.source),
@@ -10730,20 +11237,20 @@ async function persistGcpAppliedSourceCleanupOrigin(input, signal) {
     contextHash = publicTerraformContextHash(intent, environment.XCSH_API_URL);
   const assertIndependentClosure = input.assertIndependentClosure.bind(input);
   const store = await storeFor2(intent, input.executionDirectory);
-  const proof = await readGcpAppliedSourceTeardownOrigin(input.origin, intent);
+  const readProof = () =>
+    initialSource(source)
+      ? readInitialGcpCleanupOrigin(input.origin, intent)
+      : readGcpAppliedSourceTeardownOrigin(input.origin, intent);
+  const proof = await readProof();
   if (proof.contextHash !== contextHash || proof.original.receiptFingerprint !== fingerprint(receipt))
     throw new Error('Original applied cleanup publisher context or receipt differs');
-  const evidence = await openGcpSourceCampaignEvidence({ intent, source });
+  const evidence = await openAuthority(intent, input.executionDirectory, source, receipt, proof);
   let current;
   let monitor;
   try {
-    assertSuccessfulGcpSourceTerminal(evidence.terminal);
-    await evidence.assertReceipt(receipt);
-    if (proof.original.originSha256 !== evidence.sourceHash.slice(7))
-      throw new Error('Original issued source evidence differs');
     const scopeInputs = Object.fromEntries(
       await Promise.all(
-        scopeNames2.map(async (name) => [name, (await owned(join16(input.executionDirectory, name))).binding]),
+        scopeNames2.map(async (name) => [name, (await owned(join17(input.executionDirectory, name))).binding]),
       ),
     );
     if (
@@ -10760,14 +11267,14 @@ async function persistGcpAppliedSourceCleanupOrigin(input, signal) {
       current.candidate.resources.length !== publicTerraformAddresses(intent).length
     )
       throw new Error('Original successful applied checkpoint and complete state required');
-    monitor = await monitorOriginalInputs(mergeInputs2(source, scopeInputs, readerInputs));
+    monitor = await monitorOriginalInputs(mergeInputs2(evidence.inputs, scopeInputs, readerInputs));
     const guard = async () => {
       signal?.throwIfAborted();
       await monitor?.assertOriginal();
       await current?.monitor.assertOriginal();
-      await readGcpAppliedSourceTeardownOrigin(input.origin, intent);
-      await assertRetainedExecutorAbsent(input.executionDirectory);
-      await assertIndependentClosure(freeze3(structuredClone(readerInputs)));
+      await readProof();
+      await assertRetainedExecutorAbsent(input.executionDirectory, initialSource(source));
+      await assertIndependentClosure(freeze4(structuredClone(readerInputs)));
       await monitor?.assertOriginal();
       await current?.monitor.assertOriginal();
       if (
@@ -10794,7 +11301,7 @@ async function persistGcpAppliedSourceCleanupOrigin(input, signal) {
     );
     const origin = {
       schemaVersion: 1,
-      kind: 'gcp-applied-source-cleanup-origin',
+      kind: initialSource(source) ? 'initial-gcp-applied-cleanup-origin' : 'gcp-applied-source-cleanup-origin',
       intent,
       directory: input.executionDirectory,
       contextHash,
@@ -10814,7 +11321,7 @@ async function persistGcpAppliedSourceCleanupOrigin(input, signal) {
       Buffer.from(JSON.stringify(origin)),
     );
     await guard();
-    return freeze3({ reference, ownership: proof.owned, original: proof.original, executionAuthorized: false });
+    return freeze4({ reference, ownership: proof.owned, original: proof.original, executionAuthorized: false });
   } finally {
     current?.monitor.close();
     monitor?.close();
@@ -10829,12 +11336,19 @@ function assertReview(origin, review, before) {
     before.resources.map((row) => row.address),
   );
   if (
-    review.schemaVersion !== 3 ||
+    (initialSource(origin.source)
+      ? review.schemaVersion !== 1 ||
+        !('kind' in review) ||
+        review.kind !== 'initial-gcp-qualification-cleanup-review' ||
+        review.executionAuthorized !== false ||
+        review.publicationQualified !== false
+      : review.schemaVersion !== 3) ||
     review.operation !== 'teardown' ||
     review.engine !== 'terraform' ||
     review.intentFingerprint !== fingerprint(origin.intent) ||
     review.ownershipHash !== fingerprint(origin.proof.owned) ||
-    fingerprint(review.originalAuthorization) !== fingerprint(origin.proof.original) ||
+    fingerprint('original' in review ? review.original : review.originalAuthorization) !==
+      fingerprint(origin.proof.original) ||
     fingerprint(review.state) !== fingerprint(before.state) ||
     fingerprint(body) !== planHash ||
     fingerprint(review.remaining.slice().sort()) !== fingerprint(before.resources.map((row) => row.address).sort())
@@ -10893,14 +11407,14 @@ async function persistGcpAppliedSourceCleanupReview(input, signal) {
     source.close();
   }
 }
-async function inspectGcpAppliedSourceCleanupResume(input, signal) {
+async function inspectSuccessfulGcpCleanupResume(input, signal) {
   const source = await loadOrigin2(input, signal);
   let current;
   let reviewMonitor;
   let release;
   let returned = false;
   try {
-    release = await acquireProcessLock(join16(source.store.directory, '.gcp-cleanup-resume-lock'));
+    release = await acquireProcessLock(join17(source.store.directory, '.gcp-cleanup-resume-lock'));
     current = await currentSnapshot2(source.origin);
     assertCandidate2(source.origin, current.candidate);
     const receipt = current.journal.receipt;
@@ -10996,8 +11510,8 @@ async function inspectGcpAppliedSourceCleanupResume(input, signal) {
       createReceipt: source.origin.receipt,
       state: current.candidate.state,
       mode,
-      absent: freeze3(absent),
-      remaining: freeze3(remaining),
+      absent: freeze4(absent),
+      remaining: freeze4(remaining),
       executionAuthorized: false,
       requiresNewReviewedPlan:
         mode === 'partial-replan-required' ||
@@ -11019,6 +11533,34 @@ async function inspectGcpAppliedSourceCleanupResume(input, signal) {
     }
   }
 }
+async function persistGcpAppliedSourceCleanupOrigin(input, signal) {
+  const result = await persistSuccessfulGcpCleanupOrigin(input, signal);
+  if (result.original.kind !== 'applied-source-qualification')
+    throw new Error('Original worker cleanup authority required');
+  return Object.freeze({ ...result, original: result.original });
+}
+async function persistInitialGcpAppliedCleanupOrigin(input, signal) {
+  const result = await persistSuccessfulGcpCleanupOrigin(input, signal);
+  if (result.original.kind !== 'initial-gcp-qualification-cleanup')
+    throw new Error('Original initial cleanup authority required');
+  return Object.freeze({ ...result, original: result.original });
+}
+async function inspectGcpAppliedSourceCleanupResume(input, signal) {
+  const result = await inspectSuccessfulGcpCleanupResume(input, signal);
+  if ('storageDirectory' in result.proof) {
+    result.close();
+    throw new Error('Original worker cleanup authority required');
+  }
+  return Object.freeze({ ...result, proof: result.proof });
+}
+async function inspectInitialGcpAppliedCleanupResume(input, signal) {
+  const result = await inspectSuccessfulGcpCleanupResume(input, signal);
+  if (!('storageDirectory' in result.proof)) {
+    result.close();
+    throw new Error('Original initial cleanup authority required');
+  }
+  return Object.freeze({ ...result, proof: result.proof });
+}
 var scopeNames2;
 var init_applied_source_cleanup_durable = __esm(() => {
   init_deployment_store();
@@ -11030,6 +11572,7 @@ var init_applied_source_cleanup_durable = __esm(() => {
   init_capture_cleanup_admission();
   init_capture_cleanup_state();
   init_discovery();
+  init_initial_qualification_cleanup_origin();
   init_source_campaign_evidence();
   init_terraform_context();
   init_terraform_public_ownership();
@@ -11038,9 +11581,9 @@ var init_applied_source_cleanup_durable = __esm(() => {
 });
 
 // plugins/gcloud/src/ce/applied-source-teardown-origin.ts
-function freeze4(value) {
+function freeze5(value) {
   if (value && typeof value === 'object') {
-    Object.values(value).forEach(freeze4);
+    Object.values(value).forEach(freeze5);
     Object.freeze(value);
   }
   return value;
@@ -11121,7 +11664,7 @@ async function openGcpAppliedSourceTeardownOrigin(input, signal) {
     )
       throw new Error('Complete original applied ownership and stable state required');
     await guard();
-    const original = freeze4({
+    const original = freeze5({
       schemaVersion: 1,
       kind: 'applied-source-qualification',
       planHash: `sha256:${evidence.authorizationSha256}`,
@@ -11137,11 +11680,11 @@ async function openGcpAppliedSourceTeardownOrigin(input, signal) {
       executionAuthorized: false,
       close,
     });
-    issued2.set(value, {
+    issued3.set(value, {
       intent: fingerprint(intent),
       contextHash,
       original,
-      owned: freeze4(structuredClone(owned)),
+      owned: freeze5(structuredClone(owned)),
       assertOriginal: guard,
     });
     returned = true;
@@ -11151,7 +11694,7 @@ async function openGcpAppliedSourceTeardownOrigin(input, signal) {
   }
 }
 async function readGcpAppliedSourceTeardownOrigin(value, intent) {
-  const original = issued2.get(value);
+  const original = issued3.get(value);
   if (!original || original.intent !== fingerprint(intent))
     throw new Error('Source-issued original applied teardown capability required');
   await original.assertOriginal();
@@ -11165,7 +11708,7 @@ async function resumeGcpAppliedSourceTeardownOrigin(input, signal) {
     executionAuthorized: false,
     close: resumed.close,
   });
-  issued2.set(origin, {
+  issued3.set(origin, {
     intent: fingerprint(input.intent),
     contextHash: resumed.proof.contextHash,
     original: resumed.proof.original,
@@ -11175,7 +11718,7 @@ async function resumeGcpAppliedSourceTeardownOrigin(input, signal) {
   const { proof: _proof, assertOriginal: _assertOriginal, ...view } = resumed;
   return Object.freeze({ ...view, origin });
 }
-var issued2;
+var issued3;
 var init_applied_source_teardown_origin = __esm(() => {
   init_applied_source_cleanup_durable();
   init_discovery();
@@ -11183,7 +11726,7 @@ var init_applied_source_teardown_origin = __esm(() => {
   init_terraform_context();
   init_terraform_public_ownership();
   init_terraform_teardown();
-  issued2 = new WeakMap();
+  issued3 = new WeakMap();
 });
 
 // plugins/gcloud/src/ce/terraform-ha-profile.ts
@@ -11308,7 +11851,7 @@ var init_terraform_ha_profile = __esm(() => {
 });
 
 // plugins/gcloud/src/ce/operational-release.ts
-import { createHash as createHash13 } from 'node:crypto';
+import { createHash as createHash14 } from 'node:crypto';
 
 async function resolveGcpOperationalRelease(
   fetcher = fetchGcpRelease,
@@ -11382,7 +11925,7 @@ async function resolveGcpOperationalRelease(
     if (assets.length !== 1 || assets[0].digest !== digest || assets[0].browser_download_url !== url)
       throw new Error('Operational release asset identity differs');
     const bytes = await read(url);
-    if (`sha256:${createHash13('sha256').update(bytes).digest('hex')}` !== digest)
+    if (`sha256:${createHash14('sha256').update(bytes).digest('hex')}` !== digest)
       throw new Error('Operational release asset bytes differ');
     return decode(bytes);
   };
@@ -11422,7 +11965,7 @@ var init_operational_release = __esm(() => {
 });
 
 // plugins/gcloud/src/ce/contract.ts
-import { createHash as createHash14 } from 'node:crypto';
+import { createHash as createHash15 } from 'node:crypto';
 
 function qualifiedGcpHaObservationMappings(assets) {
   if (!Array.isArray(assets)) return;
@@ -11489,7 +12032,7 @@ async function resolveGcpContract(fetcher = fetchGcpRelease, signal) {
   )
     throw new Error('Contract asset identity mismatch');
   const bytes = await read(expectedUrl, 4 * 1024 * 1024);
-  if (`sha256:${createHash14('sha256').update(bytes).digest('hex')}` !== GCP_CE_API_RELEASE.contractDigest)
+  if (`sha256:${createHash15('sha256').update(bytes).digest('hex')}` !== GCP_CE_API_RELEASE.contractDigest)
     throw new Error('Contract asset digest mismatch');
   const contract = decode(bytes);
   if (
@@ -11732,7 +12275,7 @@ var init_native_teardown = __esm(() => {
 });
 
 // plugins/gcloud/src/ce/deployment-teardown.ts
-import { join as join17 } from 'node:path';
+import { join as join18 } from 'node:path';
 
 function assertGcpTeardownProfile(intent, contract, engine = 'native') {
   validateIntent(intent);
@@ -11998,7 +12541,7 @@ async function applyGcpDeploymentTeardown(platform, api, intent, approvedHash, c
   const age = Date.now() - Date.parse(plan.createdAt);
   if (authorization ? authorization.planHash !== approvedHash : !Number.isFinite(age) || age < 0 || age > 5 * 60000)
     throw new Error('Teardown authorization missing or review stale');
-  const release = await acquireProcessLock(join17(store.directory, '.gcp-deployment-lock'));
+  const release = await acquireProcessLock(join18(store.directory, '.gcp-deployment-lock'));
   try {
     const resources = await readGcpResourceInventory(store, intent);
     await assertNativeCleanupTopology(store, intent, resources);
@@ -12636,7 +13179,7 @@ var init_terraform_public_ownership = __esm(() => {
 });
 
 // plugins/terraform/src/original-gcp-inventory-scope.ts
-var _issued3, _pending;
+var _issued4, _pending;
 var init_original_gcp_inventory_scope = __esm(() => {
   init_discovery();
   init_observer_scope();
@@ -12646,7 +13189,7 @@ var init_original_gcp_inventory_scope = __esm(() => {
   init_installed_runtime();
   init_original_input_monitor();
   init_runner();
-  _issued3 = new WeakMap();
+  _issued4 = new WeakMap();
   _pending = new WeakMap();
 });
 
@@ -12784,7 +13327,7 @@ var init_gcp_observer_clock = __esm(() => {
 var init_gcp_observer_client_abi_pins = () => {};
 
 // plugins/terraform/src/original-access-reader-source.ts
-var _issued4, _ports, _collections, _collectionOpenings;
+var _issued5, _ports, _collections, _collectionOpenings;
 var init_original_access_reader_source = __esm(() => {
   init_installed_apply_controller();
   init_installed_runtime();
@@ -12792,7 +13335,7 @@ var init_original_access_reader_source = __esm(() => {
   init_original_reader_group_closure();
   init_reader_final_reserve();
   init_signal_free_executor();
-  _issued4 = new WeakMap();
+  _issued5 = new WeakMap();
   _ports = new WeakMap();
   _collections = new WeakMap();
   _collectionOpenings = new WeakSet();
@@ -13170,7 +13713,7 @@ function assertPinnedExecutableMetadata(original, invokerUid) {
 }
 
 // plugins/terraform/src/signal-free-executor.ts
-import { createHash as createHash15, randomUUID as randomUUID6 } from 'node:crypto';
+import { createHash as createHash16, randomUUID as randomUUID6 } from 'node:crypto';
 import { constants as constants6, watch as watch3 } from 'node:fs';
 import {
   lstat as lstat12,
@@ -13182,7 +13725,7 @@ import {
   stat as stat2,
   writeFile as writeFile5,
 } from 'node:fs/promises';
-import { dirname as dirname8, isAbsolute as isAbsolute10, join as join18, resolve as resolve8 } from 'node:path';
+import { dirname as dirname8, isAbsolute as isAbsolute10, join as join19, resolve as resolve8 } from 'node:path';
 
 async function pinned(binding) {
   if (
@@ -13244,9 +13787,9 @@ async function retainOriginalUnspawnedInvocation(input) {
     (await realpath9(cwd)) !== cwd
   )
     throw new Error('Original unspawned execution directory required');
-  const directory = join18(cwd, 'executor-unspawned', randomUUID6());
+  const directory = join19(cwd, 'executor-unspawned', randomUUID6());
   await mkdir6(directory, { recursive: true, mode: 448 });
-  const path = join18(directory, 'source.private.json');
+  const path = join19(directory, 'source.private.json');
   const file = await open6(path, 'wx', 256);
   try {
     await file.writeFile(
@@ -13404,10 +13947,10 @@ function originalExecutor(input, reserve) {
       python.close();
       throw error;
     }
-    const root = join18(cwd, 'executor-diagnostics', randomUUID6());
+    const root = join19(cwd, 'executor-diagnostics', randomUUID6());
     await mkdir6(root, { recursive: true, mode: 448 });
-    const script = join18(root, 'gate.py');
-    const bootstrap = join18(root, 'bootstrap.json');
+    const script = join19(root, 'gate.py');
+    const bootstrap = join19(root, 'bootstrap.json');
     await writeFile5(script, signalFreeBootstrapSource, { flag: 'wx', mode: 256 });
     const generatedBindings = {};
     const gate = await owned(script);
@@ -13428,8 +13971,8 @@ function originalExecutor(input, reserve) {
         throw new Error('Original stdin metadata bytes changed before admission');
       generatedBindings.stdinControl = control.binding;
     }
-    const stdoutPath = join18(root, 'stdout.private');
-    const stderrPath = join18(root, 'stderr.private');
+    const stdoutPath = join19(root, 'stdout.private');
+    const stderrPath = join19(root, 'stderr.private');
     const stdout = await open6(
       stdoutPath,
       constants6.O_CREAT | constants6.O_EXCL | constants6.O_WRONLY | constants6.O_NOFOLLOW,
@@ -13442,7 +13985,7 @@ function originalExecutor(input, reserve) {
     );
     const outIdentity = await stdout.stat({ bigint: true });
     const errIdentity = await stderr.stat({ bigint: true });
-    const lock = join18(cwd, '.terraform-executor-lock');
+    const lock = join19(cwd, '.terraform-executor-lock');
     let release;
     let child;
     let submitted = false;
@@ -13468,7 +14011,7 @@ function originalExecutor(input, reserve) {
       startupEvidence.length ? { startupFailureEvidence: Object.freeze([...startupEvidence]) } : {};
     const retainStartupFailure = async (phase, error) => {
       fail('startup');
-      const path = join18(root, `startup-${phase}-failure.private.json`);
+      const path = join19(root, `startup-${phase}-failure.private.json`);
       const raw = JSON.stringify({
         schemaVersion: 1,
         kind: 'original-executor-startup-failure',
@@ -13499,7 +14042,7 @@ function originalExecutor(input, reserve) {
       fail('input-changed');
       if (inputFailureObserved) return;
       inputFailureObserved = true;
-      const path = join18(root, 'input-failure.private.json');
+      const path = join19(root, 'input-failure.private.json');
       const raw = JSON.stringify({
         schemaVersion: 1,
         kind: 'original-executor-input-failure',
@@ -13732,7 +14275,7 @@ function originalExecutor(input, reserve) {
       }
       if (!reason) {
         await writeFile5(
-          join18(root, 'submission.private.json'),
+          join19(root, 'submission.private.json'),
           JSON.stringify({
             schemaVersion: 1,
             pid: child.pid,
@@ -13789,7 +14332,7 @@ function originalExecutor(input, reserve) {
       };
       const finalErrors = [];
       try {
-        await writeFile5(join18(root, 'final.private.json'), JSON.stringify(capture), { mode: 256, flag: 'wx' });
+        await writeFile5(join19(root, 'final.private.json'), JSON.stringify(capture), { mode: 256, flag: 'wx' });
       } catch (error) {
         finalErrors.push(error);
       }
@@ -13851,7 +14394,7 @@ function originalExecutor(input, reserve) {
       }
       try {
         await writeFile5(
-          join18(root, 'completion.private.json'),
+          join19(root, 'completion.private.json'),
           JSON.stringify({
             ...capture,
             ...startupFields(),
@@ -13901,7 +14444,7 @@ function originalExecutor(input, reserve) {
       if (release) {
         try {
           await writeFile5(
-            join18(lock, 'capture-unresolved.json'),
+            join19(lock, 'capture-unresolved.json'),
             JSON.stringify({
               schemaVersion: 1,
               pid: child?.pid,
@@ -13931,7 +14474,7 @@ function originalExecutor(input, reserve) {
   return execute;
 }
 var unspawnedExecutors,
-  hash4 = (value) => createHash15('sha256').update(value).digest('hex'),
+  hash4 = (value) => createHash16('sha256').update(value).digest('hex'),
   now,
   pause = () => Bun.sleep(25),
   signalFreeBootstrapSource = `import fcntl,hashlib,json,os,stat,sys,time
@@ -14084,7 +14627,7 @@ var init_installed_xcsh_creation_reader = __esm(() => {
 });
 
 // plugins/terraform/src/xcsh-creation-body.ts
-var _issued5, _contexts, _providerProfiles, _callbacks2;
+var _issued6, _contexts, _providerProfiles, _callbacks2;
 var init_xcsh_creation_body = __esm(() => {
   init_security();
   init_installed_apply_controller();
@@ -14092,14 +14635,14 @@ var init_xcsh_creation_body = __esm(() => {
   init_installed_xcsh_creation_reader();
   init_linux_clock();
   init_prepared_creation_scope();
-  _issued5 = new WeakMap();
+  _issued6 = new WeakMap();
   _contexts = new WeakMap();
   _providerProfiles = new WeakMap();
   _callbacks2 = new WeakMap();
 });
 
 // plugins/terraform/src/gcp-preapply-bootstrap.ts
-var _issued6, _contextChecks, _callbackChecks, _siteAccessReads;
+var _issued7, _contextChecks, _callbackChecks, _siteAccessReads;
 var init_gcp_preapply_bootstrap = __esm(() => {
   init_discovery();
   init_site_access();
@@ -14107,7 +14650,7 @@ var init_gcp_preapply_bootstrap = __esm(() => {
   init_installed_version_profile();
   init_original_input_monitor();
   init_xcsh_creation_body();
-  _issued6 = new WeakMap();
+  _issued7 = new WeakMap();
   _contextChecks = new WeakMap();
   _callbackChecks = new WeakMap();
   _siteAccessReads = new WeakMap();
@@ -14207,10 +14750,10 @@ var init_installed_terraform_executable = __esm(() => {
 var init_provider_package = () => {};
 
 // plugins/terraform/src/installed-runtime.ts
-import { createHash as createHash16 } from 'node:crypto';
+import { createHash as createHash17 } from 'node:crypto';
 import { constants as constants7 } from 'node:fs';
 import { lstat as lstat13, open as open7, realpath as realpath10 } from 'node:fs/promises';
-import { dirname as dirname9, isAbsolute as isAbsolute11, join as join19, resolve as resolve9 } from 'node:path';
+import { dirname as dirname9, isAbsolute as isAbsolute11, join as join20, resolve as resolve9 } from 'node:path';
 
 async function owned(path, maximum = 256 * 1024 * 1024) {
   if (!isAbsolute11(path) || resolve9(path) !== path || (await realpath10(path)) !== path)
@@ -14253,7 +14796,7 @@ async function owned(path, maximum = 256 * 1024 * 1024) {
     await handle.close();
   }
 }
-var hash5 = (raw) => createHash16('sha256').update(raw).digest('hex'),
+var hash5 = (raw) => createHash17('sha256').update(raw).digest('hex'),
   _installer,
   _retainedInspectionMonitors;
 var init_installed_runtime = __esm(() => {
@@ -14276,12 +14819,12 @@ var init_installed_runtime = __esm(() => {
   init_provider_package();
   init_runner();
   init_signal_free_executor();
-  _installer = join19(import.meta.dir, '../scripts/install_runtime.py');
+  _installer = join20(import.meta.dir, '../scripts/install_runtime.py');
   _retainedInspectionMonitors = new Map();
 });
 
 // plugins/terraform/src/service.ts
-import { join as join20 } from 'node:path';
+import { join as join21 } from 'node:path';
 
 function snapshotCaptureCleanup(input, execute) {
   if (!input) return;
@@ -14352,7 +14895,7 @@ function createCeTerraformService(platform, options = {}) {
       if (deployment.stage !== undefined && !/^[a-z][a-z0-9-]{0,62}$/.test(deployment.stage))
         throw new Error('Invalid Terraform stage identity');
       const directory = deployment.stage
-        ? join20(store.directory, 'terraform-stages', deployment.stage)
+        ? join21(store.directory, 'terraform-stages', deployment.stage)
         : store.directory;
       const { execute, googleAdc, assertApplyReady, planSource, captureCleanup } = resolveRuntime
         ? freezeRuntime(
@@ -15065,21 +15608,21 @@ var init_gcloud_help2 = __esm(() => {
 });
 
 // plugins/platform/src/ce/gcp-http-capture.ts
-import { createHash as createHash19 } from 'node:crypto';
+import { createHash as createHash21 } from 'node:crypto';
 
 async function assertOriginalGcpPlatformHttpBody(value) {
   const issued = bodies.get(value);
   if (!issued || hash6(value.bytes) !== issued.sha256) throw new Error('Original GCP Platform HTTP body required');
   await issued.assertOriginal();
 }
-var hash6 = (bytes) => createHash19('sha256').update(bytes).digest('hex'),
+var hash6 = (bytes) => createHash21('sha256').update(bytes).digest('hex'),
   bodies;
 var init_gcp_http_capture = __esm(() => {
   bodies = new WeakMap();
 });
 
 // plugins/platform/src/ce/gcp-bootstrap-evidence.ts
-import { createHash as createHash20 } from 'node:crypto';
+import { createHash as createHash22 } from 'node:crypto';
 
 function object6(value) {
   if (!value || typeof value !== 'object' || Array.isArray(value))
@@ -15207,25 +15750,25 @@ async function inspectOriginalGcpBootstrap(site, token, input) {
     metadataCorroborated: true,
     bootstrapOwnershipQualified: false,
   });
-  issued7.set(value, { site, token, jwt: material.jwt });
+  issued8.set(value, { site, token, jwt: material.jwt });
   return value;
 }
 async function readOriginalGcpBootstrapJwt(value) {
-  const source = issued7.get(value);
+  const source = issued8.get(value);
   if (!source) throw new Error('Original bootstrap candidate required');
   await assertOriginalGcpPlatformHttpBody(source.site);
   await assertOriginalGcpPlatformHttpBody(source.token);
   return source.jwt;
 }
-var hash7 = (value) => createHash20('sha256').update(value).digest('hex'),
+var hash7 = (value) => createHash22('sha256').update(value).digest('hex'),
   name2,
-  issued7,
+  issued8,
   _originalGcpBootstrapSource;
 var init_gcp_bootstrap_evidence = __esm(() => {
   init_gcp_http_capture();
   init_security();
   name2 = /^[a-z][a-z0-9-]{0,62}$/;
-  issued7 = new WeakMap();
+  issued8 = new WeakMap();
   _originalGcpBootstrapSource = Object.freeze({
     assertBody: assertOriginalGcpPlatformHttpBody,
     inspect: inspectOriginalGcpBootstrap,
@@ -16640,14 +17183,14 @@ var init_funding_session = __esm(() => {
 
 // plugins/gcloud/src/ce/terraform-preparation-resume.ts
 import { lstat as lstat15, readdir as readdir3 } from 'node:fs/promises';
-import { join as join24 } from 'node:path';
+import { join as join26 } from 'node:path';
 
 async function resolveGcpTerraformPreparationResume(store, deploymentId, resume) {
   if (!resume) return false;
   await store.verify();
   if (!/^[a-z][a-z0-9-]{0,62}$/.test(deploymentId)) throw new Error('Original preparation identity required');
   try {
-    const existing = await lstat15(join24(store.directory, deploymentId));
+    const existing = await lstat15(join26(store.directory, deploymentId));
     if (!existing.isDirectory() || existing.isSymbolicLink())
       throw new Error('Original runner directory differs; reconcile preparation');
     return resume;
@@ -16662,7 +17205,7 @@ async function resolveGcpTerraformPreparationResume(store, deploymentId, resume)
       throw new Error('Original preparation has missing or additional evidence; reconcile without recreation');
     const records = [];
     for (const name of ['', ...names]) {
-      const stat = await lstat15(join24(store.directory, name), { bigint: true });
+      const stat = await lstat15(join26(store.directory, name), { bigint: true });
       const directory = name === '' || name === 'gcp-campaign-access';
       if (
         stat.isSymbolicLink() ||
@@ -16933,7 +17476,7 @@ var init_terraform_public_runtime = __esm(() => {
 });
 
 // plugins/gcloud/src/tools/gcp-ce.ts
-import { join as join25 } from 'node:path';
+import { join as join27 } from 'node:path';
 
 function result(tool, data, isError = false) {
   return {
@@ -17325,7 +17868,7 @@ function createGcpCeTools(
             undefined,
             signal,
           );
-          const release = await acquireProcessLock(join25(store.directory, '.gcp-deployment-lock'));
+          const release = await acquireProcessLock(join27(store.directory, '.gcp-deployment-lock'));
           try {
             if (params.enableMarketplaceApi) await enableGcpMarketplaceApi(api, intent.project, signal);
             if (intent.image.name.endsWith('-byol') && !params.agreement) {
@@ -18047,8 +18590,8 @@ init_discovery();
 init_terraform_context();
 init_validation();
 
-import { createHash as createHash17 } from 'node:crypto';
-import { dirname as dirname10, join as join21 } from 'node:path';
+import { createHash as createHash18 } from 'node:crypto';
+import { dirname as dirname10, join as join22 } from 'node:path';
 
 async function openGcpAppliedCleanupRuntime(input, signal) {
   const intent = structuredClone(input.intent),
@@ -18092,10 +18635,10 @@ async function openGcpAppliedCleanupRuntime(input, signal) {
   const inputs = Object.fromEntries(
     await Promise.all(
       [
-        join21(directory, 'deployment.json'),
-        join21(directory, 'main.tf.json'),
-        join21(directory, '.terraform.lock.hcl'),
-        join21(store.directory, 'gcp-terraform-input-identity.json'),
+        join22(directory, 'deployment.json'),
+        join22(directory, 'main.tf.json'),
+        join22(directory, '.terraform.lock.hcl'),
+        join22(store.directory, 'gcp-terraform-input-identity.json'),
       ].map(async (path, index) => [String(index), (await owned(path)).binding]),
     ),
   );
@@ -18137,10 +18680,10 @@ async function openGcpAppliedCleanupRuntime(input, signal) {
       saved.platformContext !== intent.platformContext
     )
       throw new Error('Original applied cleanup persisted intent differs');
-    const manifest = decodeEvidenceObject((await owned(join21(directory, 'deployment.json'))).bytes);
-    const configuration = (await owned(join21(directory, 'main.tf.json'))).bytes,
-      providerLock = (await owned(join21(directory, '.terraform.lock.hcl'))).bytes;
-    const hash = (bytes) => createHash17('sha256').update(bytes).digest('hex');
+    const manifest = decodeEvidenceObject((await owned(join22(directory, 'deployment.json'))).bytes);
+    const configuration = (await owned(join22(directory, 'main.tf.json'))).bytes,
+      providerLock = (await owned(join22(directory, '.terraform.lock.hcl'))).bytes;
+    const hash = (bytes) => createHash18('sha256').update(bytes).digest('hex');
     if (
       manifest.stage !== undefined ||
       manifest.configurationSha256 !== hash(configuration) ||
@@ -18294,7 +18837,7 @@ import {
   realpath as realpath11,
   writeFile as writeFile7,
 } from 'node:fs/promises';
-import { dirname as dirname11, isAbsolute as isAbsolute12, join as join22, resolve as resolve10 } from 'node:path';
+import { dirname as dirname11, isAbsolute as isAbsolute12, join as join23, resolve as resolve10 } from 'node:path';
 
 // plugins/terraform/src/pending-original-verification.ts
 function sharePendingOriginalVerification(verify, assertAvailable) {
@@ -18414,8 +18957,8 @@ function createGcpCaptureCleanupCli(options) {
     !isAbsolute12(diagnosticsDirectory) ||
     resolve10(diagnosticsDirectory) !== diagnosticsDirectory ||
     directory === diagnosticsDirectory ||
-    diagnosticsDirectory === join22(directory, '.terraform-executor-lock') ||
-    diagnosticsDirectory.startsWith(`${join22(directory, '.terraform-executor-lock')}/`) ||
+    diagnosticsDirectory === join23(directory, '.terraform-executor-lock') ||
+    diagnosticsDirectory.startsWith(`${join23(directory, '.terraform-executor-lock')}/`) ||
     typeof account !== 'string' ||
     !account ||
     !/^[a-zA-Z0-9][a-zA-Z0-9_.@+-]{0,253}$/.test(account) ||
@@ -18501,7 +19044,7 @@ function createGcpCaptureCleanupCli(options) {
         active++;
         try {
           await guard(false);
-          const commandDirectory = join22(diagnosticsDirectory, randomUUID8());
+          const commandDirectory = join23(diagnosticsDirectory, randomUUID8());
           await mkdir8(commandDirectory, { mode: 448 });
           let capture;
           const execute = signalFreeTerraformExecutor({
@@ -18519,7 +19062,7 @@ function createGcpCaptureCleanupCli(options) {
             finalCapture: async (current) => {
               capture = current;
               await writeFile7(
-                join22(commandDirectory, 'cleanup-observation-partial.private.json'),
+                join23(commandDirectory, 'cleanup-observation-partial.private.json'),
                 JSON.stringify(current),
                 { flag: 'wx', mode: 256 },
               );
@@ -18532,7 +19075,7 @@ function createGcpCaptureCleanupCli(options) {
             signal,
           });
           if (!capture) throw new Error('Original cleanup observation final capture missing');
-          const completion = await owned(join22(dirname11(capture.stdoutPath), 'completion.private.json'), 1048576);
+          const completion = await owned(join23(dirname11(capture.stdoutPath), 'completion.private.json'), 1048576);
           const final = decodeEvidenceObject(completion.bytes);
           if (
             JSON.stringify(final.identity) !== JSON.stringify(capture.identity) ||
@@ -18544,7 +19087,7 @@ function createGcpCaptureCleanupCli(options) {
           )
             throw new Error('Original cleanup observation completion binding differs');
           await writeFile7(
-            join22(commandDirectory, 'cleanup-observation-final.private.json'),
+            join23(commandDirectory, 'cleanup-observation-final.private.json'),
             JSON.stringify({ ...final, completionInput: completion.binding }),
             { flag: 'wx', mode: 256 },
           );
@@ -18582,8 +19125,8 @@ init_discovery();
 init_terraform_context();
 init_validation();
 
-import { createHash as createHash18 } from 'node:crypto';
-import { dirname as dirname12, join as join23 } from 'node:path';
+import { createHash as createHash19 } from 'node:crypto';
+import { dirname as dirname12, join as join24 } from 'node:path';
 
 async function openGcpCapturedCleanupRuntime(input, signal) {
   const intent = structuredClone(input.intent),
@@ -18628,10 +19171,10 @@ async function openGcpCapturedCleanupRuntime(input, signal) {
   const inputs = Object.fromEntries(
     await Promise.all(
       [
-        join23(directory, 'deployment.json'),
-        join23(directory, 'main.tf.json'),
-        join23(directory, '.terraform.lock.hcl'),
-        join23(store.directory, 'gcp-terraform-input-identity.json'),
+        join24(directory, 'deployment.json'),
+        join24(directory, 'main.tf.json'),
+        join24(directory, '.terraform.lock.hcl'),
+        join24(store.directory, 'gcp-terraform-input-identity.json'),
       ].map(async (path, index) => [String(index), (await owned(path)).binding]),
     ),
   );
@@ -18664,10 +19207,10 @@ async function openGcpCapturedCleanupRuntime(input, signal) {
       saved.platformContext !== intent.platformContext
     )
       throw new Error('Original captured cleanup persisted intent differs');
-    const manifest = decodeEvidenceObject((await owned(join23(directory, 'deployment.json'))).bytes);
-    const configuration = (await owned(join23(directory, 'main.tf.json'))).bytes,
-      providerLock = (await owned(join23(directory, '.terraform.lock.hcl'))).bytes;
-    const hash = (bytes) => createHash18('sha256').update(bytes).digest('hex');
+    const manifest = decodeEvidenceObject((await owned(join24(directory, 'deployment.json'))).bytes);
+    const configuration = (await owned(join24(directory, 'main.tf.json'))).bytes,
+      providerLock = (await owned(join24(directory, '.terraform.lock.hcl'))).bytes;
+    const hash = (bytes) => createHash19('sha256').update(bytes).digest('hex');
     if (
       manifest.stage !== undefined ||
       manifest.configurationSha256 !== hash(configuration) ||
@@ -18751,6 +19294,435 @@ async function openGcpCapturedCleanupRuntime(input, signal) {
 
 // plugins/gcloud/src/index.ts
 init_captured_teardown_origin();
+
+// plugins/gcloud/src/ce/initial-qualification-captured-cleanup.ts
+init_evidence_json();
+init_installed_runtime();
+init_original_input_monitor();
+init_service();
+init_applied_source_cleanup_durable();
+init_capture_cleanup_admission();
+init_capture_cleanup_durable();
+init_discovery();
+init_initial_qualification_cleanup_origin();
+init_terraform_context();
+
+import { createHash as createHash20 } from 'node:crypto';
+import { dirname as dirname13, join as join25 } from 'node:path';
+
+async function compose(input, signal, successful = false) {
+  const intent = structuredClone(input.intent),
+    review = structuredClone(input.review);
+  const original = 'inspection' in input;
+  const { platform, execute, api } = input;
+  const directory = original ? input.inspection.directory : input.executionDirectory;
+  const assertClosure = original ? input.inspection.assertIndependentClosure.bind(input.inspection) : undefined;
+  const owner = {
+    provider: 'gcp',
+    engine: 'terraform',
+    account: intent.project,
+    region: intent.region,
+    deploymentId: intent.deploymentName,
+  };
+  if (
+    intent.engine !== 'terraform' ||
+    intent.schemaVersion !== 2 ||
+    typeof execute !== 'function' ||
+    (original
+      ? typeof assertClosure !== 'function' || !Object.keys(input.readerInputs).length
+      : typeof input.assertIndependentClosure !== 'function')
+  )
+    throw new Error('Original initial captured cleanup scope, readers and compiled executor required');
+  await assertClosure?.();
+  if (!platform.gcpObservations) throw new Error('Normal Platform cleanup observations required');
+  const store = await platform.storage(owner);
+  const checkStore = async () => {
+    const current = await platform.storage(owner);
+    if (
+      directory !== join25(store.directory, intent.deploymentName) ||
+      dirname13(directory) !== store.directory ||
+      current.directory !== store.directory ||
+      fingerprint(store.owner) !== fingerprint(owner) ||
+      fingerprint(current.owner) !== fingerprint(owner)
+    )
+      throw new Error('Original initial cleanup Platform storage differs');
+    await current.verify();
+    await store.verify();
+  };
+  await checkStore();
+  const observations = await platform.gcpObservations(owner, intent.platformContext, signal);
+  if (!observations.teardown || !observations.terraformEnvironment)
+    throw new Error('Normal Platform cleanup environment and observations unavailable');
+  const readEnvironment = observations.terraformEnvironment.bind(observations);
+  const teardown = observations.teardown.bind(observations);
+  const environment = { ...(await readEnvironment()) };
+  const contextHash = publicTerraformContextHash(intent, environment.XCSH_API_URL);
+  if (
+    !environment.XCSH_API_TOKEN ||
+    (original && contextHash !== publicTerraformContextHash(intent, input.inspection.environment.XCSH_API_URL))
+  )
+    throw new Error('Original initial captured cleanup context differs');
+  const paths = [
+    join25(directory, 'deployment.json'),
+    join25(directory, 'main.tf.json'),
+    join25(directory, '.terraform.lock.hcl'),
+    join25(store.directory, 'gcp-terraform-input-identity.json'),
+    join25(store.directory, 'gcp-terraform-session-inputs.json'),
+  ];
+  const inputs = Object.fromEntries(
+    await Promise.all(paths.map(async (path, n) => [String(n), (await owned(path)).binding])),
+  );
+  const monitor = await monitorOriginalInputs(inputs);
+  let retired = false,
+    refusal;
+  let admission;
+  let recovered;
+  let origin;
+  let applied;
+  const close = () => {
+    retired = true;
+    origin?.close();
+    recovered?.close();
+    applied?.close();
+    admission?.close();
+    monitor.close();
+  };
+  const guard = async () => {
+    if (retired) throw new Error('Original initial captured cleanup runtime is retired');
+    if (refusal) throw refusal;
+    try {
+      signal?.throwIfAborted();
+      await checkStore();
+      await monitor.assertOriginal();
+      await assertClosure?.();
+      await admission?.recovery.assertIndependentClosure();
+      await recovered?.recovery.assertIndependentClosure();
+      await applied?.assertOriginal();
+      const selected = await readEnvironment();
+      if (publicTerraformContextHash(intent, selected.XCSH_API_URL) !== contextHash || !selected.XCSH_API_TOKEN)
+        throw new Error('Original initial cleanup selected context changed');
+      Object.assign(environment, selected);
+      await monitor.assertOriginal();
+      await checkStore();
+      if (retired) throw new Error('Original initial captured cleanup retired during inspection');
+      signal?.throwIfAborted();
+    } catch (error) {
+      refusal = error;
+      throw error;
+    }
+  };
+  try {
+    await guard();
+    const manifest = decodeEvidenceObject((await owned(paths[0])).bytes);
+    const configuration = (await owned(paths[1])).bytes;
+    const lock = (await owned(paths[2])).bytes;
+    const hash = (bytes) => createHash20('sha256').update(bytes).digest('hex');
+    if (
+      manifest.stage !== undefined ||
+      manifest.configurationSha256 !== hash(configuration) ||
+      manifest.providerLockSha256 !== hash(lock)
+    )
+      throw new Error('Original initial cleanup deployment bytes differ');
+    const { configurationSha256: _configuration, providerLockSha256: _lock, ...fields } = manifest;
+    const deployment = {
+      ...fields,
+      configuration: configuration.toString('utf8'),
+      providerLock: lock.toString('utf8'),
+    };
+    const observePlatform = async (...args) => {
+      await guard();
+      return withFinalCheck(() => teardown(...args), guard, 'Original initial Platform cleanup observation changed');
+    };
+    const wrappedExecute = async (invocation) => {
+      await guard();
+      if (
+        invocation.env.XCSH_API_URL !== undefined &&
+        publicTerraformContextHash(intent, invocation.env.XCSH_API_URL) !== contextHash
+      )
+        throw new Error('Original initial cleanup invocation context differs');
+      return withFinalCheck(
+        () =>
+          execute({
+            ...invocation,
+            env: {
+              ...invocation.env,
+              XCSH_API_URL: environment.XCSH_API_URL,
+              XCSH_API_TOKEN: environment.XCSH_API_TOKEN,
+            },
+          }),
+        guard,
+        'Original initial cleanup execution or source binding failed',
+      );
+    };
+    const runtimeFor = (session) => ({
+      store,
+      session,
+      api,
+      observePlatform,
+      environment,
+      readCleanupConfigurationSha256: async () => {
+        await guard();
+        const bytes = (await owned(paths[1])).bytes;
+        await guard();
+        return hash(bytes);
+      },
+    });
+    let reference;
+    let source;
+    if (successful) {
+      const service = createCeTerraformService(async () => platform, {
+        assertApplyReady: guard,
+        execute: wrappedExecute,
+      });
+      const session = await service.open(owner, deployment, true);
+      const guarded = Object.fromEntries(
+        Object.entries(session).map(([name, operation]) => [
+          name,
+          typeof operation !== 'function'
+            ? operation
+            : async (...args) => {
+                await guard();
+                if (['plan', 'planAction', 'reviseConfiguration'].includes(name))
+                  throw new Error('Successful initial cleanup cannot prepare create or lifecycle actions');
+                if (name === 'apply' || name === 'reconcileApplyFromEvidence') {
+                  if (args[0]?.operation !== 'destroy' || applied?.mode === 'completed-readonly')
+                    throw new Error('Successful initial cleanup cannot replay creation or completed destruction');
+                }
+                return withFinalCheck(() => operation(...args), guard, 'Original successful initial session changed');
+              },
+        ]),
+      );
+      const runtime = runtimeFor(Object.freeze(guarded));
+      const readers = original ? structuredClone(input.readerInputs) : undefined;
+      const assertReaders = original
+        ? async (current) => {
+            if (fingerprint(current) !== fingerprint(readers))
+              throw new Error('Original successful initial reader bindings differ');
+            await assertClosure?.();
+          }
+        : input.assertIndependentClosure.bind(input);
+      if (original) {
+        if (!readers) throw new Error('Original successful initial reader bindings required');
+        origin = await openInitialGcpCleanupOrigin(
+          {
+            runtime,
+            intent,
+            review,
+            approvedPlanHash: input.approvedPlanHash,
+            successful: true,
+            assertIndependentClosure: guard,
+          },
+          signal,
+        );
+        const persisted = await persistInitialGcpAppliedCleanupOrigin(
+          {
+            intent,
+            executionDirectory: directory,
+            environment,
+            api,
+            observePlatform,
+            assertIndependentClosure: assertReaders,
+            readerInputs: readers,
+            origin,
+            receipt: input.inspection.receipt,
+            source: { kind: 'initial-gcp-applied-authority', review, approvedPlanHash: input.approvedPlanHash },
+          },
+          signal,
+        );
+        reference = persisted.reference;
+        await store.write('gcp-initial-applied-source-reference.json', reference);
+      } else reference = structuredClone(input.reference);
+      const appliedSource = {
+        intent,
+        executionDirectory: directory,
+        environment,
+        api,
+        observePlatform,
+        reference,
+        ...(!original && input.reviewReference ? { reviewReference: structuredClone(input.reviewReference) } : {}),
+        assertIndependentClosure: assertReaders,
+      };
+      applied = await inspectInitialGcpAppliedCleanupResume(appliedSource, signal);
+      if (!original) {
+        const issued = await resumeInitialGcpAppliedCleanupOrigin(
+          { runtime, intent, review, approvedPlanHash: input.approvedPlanHash, source: appliedSource },
+          signal,
+        );
+        origin = issued.origin;
+        if (issued.mode !== applied.mode) throw new Error('Original successful initial cleanup mode changed');
+      }
+      if (!origin) throw new Error('Original successful initial cleanup authority missing');
+      const proof = await readInitialGcpCleanupOrigin(origin, intent);
+      if (
+        fingerprint(proof.owned) !== fingerprint(applied.proof.owned) ||
+        fingerprint(proof.review.savedPlan) !== fingerprint(applied.createReceipt)
+      )
+        throw new Error('Original successful initial ownership or receipt differs');
+      runtime.initialCleanupPersistence = Object.freeze({
+        reference,
+        persistReview: async (record, planHash) => {
+          await guard();
+          const current = decodeEvidenceObject(await store.readImmutableBytes(record));
+          if (
+            current.kind !== 'initial-gcp-qualification-cleanup-review' ||
+            current.planHash !== planHash ||
+            fingerprint(current.original) !== fingerprint(proof.original)
+          )
+            throw new Error('Original successful initial immutable cleanup review differs');
+          const retained = await persistGcpAppliedSourceCleanupReview({ ...appliedSource, review: current }, signal);
+          await store.write(`gcp-initial-applied-review-${planHash.slice(7)}.json`, retained.reference);
+          await guard();
+          return retained.reference;
+        },
+      });
+      await guard();
+      return Object.freeze({ runtime, origin, reference, mode: applied.mode, close });
+    }
+    if (original) {
+      const readerInputs = structuredClone(input.readerInputs);
+      const assertReaders = async (current) => {
+        if (fingerprint(current) !== fingerprint(readerInputs))
+          throw new Error('Original initial reader bindings differ');
+        await guard();
+        await input.inspection.assertIndependentClosure();
+        await guard();
+      };
+      admission = await openGcpCaptureCleanupAdmission(
+        { intent, inspection: input.inspection, api, observePlatform },
+        signal,
+      );
+      const persisted = await persistGcpCaptureCleanupOrigin(
+        {
+          intent,
+          executionDirectory: directory,
+          environment,
+          api,
+          observePlatform,
+          assertIndependentClosure: assertReaders,
+          inspection: input.inspection,
+          readerInputs,
+        },
+        signal,
+      );
+      reference = persisted.reference;
+      source = {
+        intent,
+        executionDirectory: directory,
+        environment,
+        api,
+        observePlatform,
+        reference,
+        assertIndependentClosure: assertReaders,
+      };
+      await store.write('gcp-initial-captured-source-reference.json', reference);
+    } else {
+      reference = structuredClone(input.reference);
+      source = {
+        intent,
+        executionDirectory: directory,
+        environment,
+        api,
+        observePlatform,
+        reference,
+        ...(input.reviewReference ? { reviewReference: structuredClone(input.reviewReference) } : {}),
+        assertIndependentClosure: input.assertIndependentClosure.bind(input),
+      };
+      recovered = await resumeGcpCaptureCleanupOrigin(source, signal);
+    }
+    await guard();
+    const recovery = admission?.recovery ?? recovered?.recovery;
+    if (!recovery) throw new Error('Original initial captured cleanup recovery missing');
+    const service = createCeTerraformService(async () => platform, {
+      captureCleanup: { ...recovery, assertIndependentClosure: guard },
+      assertApplyReady: guard,
+      execute: async (invocation) => {
+        await guard();
+        if (
+          invocation.env.XCSH_API_URL !== undefined &&
+          publicTerraformContextHash(intent, invocation.env.XCSH_API_URL) !== contextHash
+        )
+          throw new Error('Original initial cleanup invocation context differs');
+        return withFinalCheck(
+          () =>
+            execute({
+              ...invocation,
+              env: {
+                ...invocation.env,
+                XCSH_API_URL: environment.XCSH_API_URL,
+                XCSH_API_TOKEN: environment.XCSH_API_TOKEN,
+              },
+            }),
+          guard,
+          'Original initial cleanup execution or source binding failed',
+        );
+      },
+    });
+    const session = await service.open(owner, deployment, true);
+    const runtime = {
+      store,
+      session,
+      api,
+      observePlatform,
+      environment,
+      readCleanupConfigurationSha256: async () => {
+        await guard();
+        const bytes = (await owned(paths[1])).bytes;
+        await guard();
+        return hash(bytes);
+      },
+    };
+    if (original) {
+      origin = await openInitialGcpCleanupOrigin(
+        { runtime, intent, review, approvedPlanHash: input.approvedPlanHash, assertIndependentClosure: guard },
+        signal,
+      );
+    } else {
+      const issued = await resumeInitialGcpCleanupOrigin(
+        { runtime, intent, review, approvedPlanHash: input.approvedPlanHash, source },
+        signal,
+      );
+      origin = issued.origin;
+      if (issued.mode !== recovered?.mode) throw new Error('Original initial resumed cleanup mode changed');
+    }
+    const proof = await readInitialGcpCleanupOrigin(origin, intent);
+    const owned2 = admission?.ownership ?? recovered?.ownership;
+    const receipt = original ? input.inspection.receipt : recovered?.createReceipt;
+    if (
+      fingerprint(proof.owned) !== fingerprint(owned2) ||
+      fingerprint(proof.review.savedPlan) !== fingerprint(receipt)
+    )
+      throw new Error('Original initial immutable authority and captured ownership differ');
+    runtime.initialCleanupPersistence = Object.freeze({
+      reference,
+      persistReview: async (record, planHash) => {
+        await guard();
+        const current = decodeEvidenceObject(await store.readImmutableBytes(record));
+        if (
+          current.kind !== 'initial-gcp-qualification-cleanup-review' ||
+          current.planHash !== planHash ||
+          fingerprint(current.original) !== fingerprint(proof.original)
+        )
+          throw new Error('Original initial immutable cleanup review differs');
+        const retained = await persistGcpCaptureCleanupReview({ ...source, review: current }, signal);
+        await store.write(`gcp-initial-captured-review-${planHash.slice(7)}.json`, retained.reference);
+        await guard();
+        return retained.reference;
+      },
+    });
+    await guard();
+    return Object.freeze({ runtime, origin, reference, mode: recovered?.mode ?? 'original', close });
+  } catch (error) {
+    close();
+    throw error;
+  }
+}
+function openInitialGcpAppliedCleanupRuntime(input, signal) {
+  return compose(input, signal, true);
+}
+function resumeInitialGcpAppliedCleanupRuntime(input, signal) {
+  return compose(input, signal, true);
+}
+// plugins/gcloud/src/index.ts
 init_terraform_public_teardown();
 function sanitizeHintField(value, maxLen = 200) {
   if (typeof value !== 'string') return '';
@@ -18925,6 +19897,7 @@ export {
   openGcpCaptureCleanupAdmission,
   openGcpCapturedCleanupRuntime,
   openGcpCapturedTeardownOrigin,
+  openInitialGcpAppliedCleanupRuntime,
   persistGcpAppliedSourceCleanupOrigin,
   persistGcpAppliedSourceCleanupReview,
   persistGcpCaptureCleanupOrigin,
@@ -18935,6 +19908,7 @@ export {
   readPublicTerraformCleanupOwnership,
   resumeGcpAppliedSourceTeardownOrigin,
   resumeGcpCaptureCleanupOrigin,
+  resumeInitialGcpAppliedCleanupRuntime,
   retryAfterMsFromHeaders,
   src_default as default,
   withErrorType,

@@ -3443,6 +3443,57 @@ var init_capture_cleanup_admission = __esm(() => {
   init_terraform_public_teardown();
 });
 
+// plugins/gcloud/src/ce/initial-qualification.ts
+var init_initial_qualification = __esm(() => {
+  init_contract();
+  init_deployment_review();
+  init_discovery();
+  init_observer_plan();
+  init_terraform_public_artifacts();
+  init_validation();
+});
+
+// plugins/gcloud/src/ce/initial-qualification-plan.ts
+var init_initial_qualification_plan = __esm(() => {
+  init_process_lock();
+  init_deployment_review();
+  init_discovery();
+  init_initial_qualification();
+  init_observer_plan();
+  init_planner();
+  init_request_reason();
+  init_terraform_context();
+  init_terraform_public_artifacts();
+  init_terraform_public_ownership();
+  init_terraform_public_teardown();
+  init_terraform_teardown();
+});
+
+// plugins/gcloud/src/ce/initial-qualification-apply.ts
+var init_initial_qualification_apply = __esm(() => {
+  init_process_lock();
+  init_deployment_review();
+  init_discovery();
+  init_initial_qualification();
+  init_initial_qualification_plan();
+  init_terraform_public_teardown();
+  init_terraform_teardown();
+});
+
+// plugins/gcloud/src/ce/initial-qualification-cleanup-origin.ts
+var _issued7;
+var init_initial_qualification_cleanup_origin = __esm(() => {
+  init_applied_source_cleanup_durable();
+  init_capture_cleanup_durable();
+  init_discovery();
+  init_initial_qualification_apply();
+  init_initial_qualification_plan();
+  init_terraform_context();
+  init_terraform_public_ownership();
+  init_terraform_public_teardown();
+  _issued7 = new WeakMap();
+});
+
 // plugins/gcloud/src/ce/applied-source-cleanup-durable.ts
 var init_applied_source_cleanup_durable = __esm(() => {
   init_deployment_store();
@@ -3454,6 +3505,7 @@ var init_applied_source_cleanup_durable = __esm(() => {
   init_capture_cleanup_admission();
   init_capture_cleanup_state();
   init_discovery();
+  init_initial_qualification_cleanup_origin();
   init_source_campaign_evidence();
   init_terraform_context();
   init_terraform_public_ownership();
@@ -3461,7 +3513,7 @@ var init_applied_source_cleanup_durable = __esm(() => {
 });
 
 // plugins/gcloud/src/ce/applied-source-teardown-origin.ts
-var _issued7;
+var _issued8;
 var init_applied_source_teardown_origin = __esm(() => {
   init_applied_source_cleanup_durable();
   init_discovery();
@@ -3469,7 +3521,7 @@ var init_applied_source_teardown_origin = __esm(() => {
   init_terraform_context();
   init_terraform_public_ownership();
   init_terraform_teardown();
-  _issued7 = new WeakMap();
+  _issued8 = new WeakMap();
 });
 
 // plugins/gcloud/src/ce/terraform-ha-profile.ts

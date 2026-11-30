@@ -21,33 +21,16 @@ and this project adheres to
 - **`salesforce`** v3.0.0 discovers reviewed private org configuration, reuses valid authentication, pins verified user/org scope and reports generic owner-or-team pipeline with separate currencies and product values. Requires xcsh 25.1.0 (#1941).
   Breaking change: embedded organization aliases, custom-field/product assumptions and inferred renewal/quota rules are removed; optional business mappings require confirmation.
 
-- **`gcloud`** v1.7.114 restores initial failed-capture cleanup across processes,
-  preserves its distinct reviewed authority and reuses one final effect proof.
-  Interrupted destruction requires a new review of the surviving owned subset.
-  It adds initial Terraform qualification source with immutable
-  review, single-use authorization and separately reviewed original-resource
-  cleanup. Initial execution tools remain unregistered pending successful-apply
-  recovery and installed acceptance. Project descriptions improve tool discovery, and
-  cleanup errors identify the failed capture phase. It binds the current immutable CE API v12.5.4 contract
-  and exact read-only GCP health and service mappings. Native and explicit
-  Terraform intent diagnostics preserve the selected engine; unqualified
-  lifecycle operations remain unavailable. Native creation requires exact original
-  resource identities and current operation receipts; resource IDs remain canonical
-  unsigned 64-bit strings. Pre-creation observations use separate selectors and
-  cannot claim numeric ownership (#1559).
-- **`terraform`** v2.4.213 ships the rebuilt shared current API consumer and
-  uses Terraform 1.17.2, Google 8.12.0 and XC 15.17.12. Generic reviewed plans
-  remain hash-only; installed GCP execution requires the exact provider lock,
-  original identities and cleanup evidence. Provider observation uses the current
-  verified window with joint FIFO acquisition and completed-boundary timestamps;
-  superseded window versions and boolean policies are refused. The current
-  diagnostic cohort remains available. Live qualification remains open (#1559).
-- **`platform`** v6.3.52 shares one immutable API v12.5.4 / contract 7.4.0
-  publication identity across CE consumers. Current metadata GETs use scoped
-  credentials; asset downloads remain anonymous. Superseded releases receive
-  no automatic credentials, and the current GCP operational hold remains (#1559).
-  Removed export and peer policy mappings require a reviewed replan; current
-  replacement routing retains exact Site UID rebinding without automatic migration.
+- **`gcloud`** v1.7.115 restores successful initial cleanup through its original
+  immutable review and applied shared state, without failed-capture flags or
+  substitute worker journals. Reviewed cleanup supports partial re-planning,
+  credential rotation and completed resumes without replay (#1559).
+
+- **`terraform`** v2.4.214 refreshes the shared successful-initial cleanup
+  bundle used by GCloud original-authority recovery (#1559).
+
+- **`platform`** v6.3.53 refreshes the shared successful-initial cleanup
+  bundle used by GCloud original-authority recovery (#1559).
 
 - **`terraform`** v2.4.199 registers installed GCP capture through the shared
   runner and ships complete runtime chunks within the existing artifact limit.

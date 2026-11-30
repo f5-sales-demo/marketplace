@@ -39,7 +39,16 @@ readiness refusals, authentication refusal and unsupported failover refusal.
 The earlier child-worktree scope mismatch used user plugins; its transcript is
 preserved separately and does not qualify current installed bytes.
 
-Initial execution tools remain unregistered. Successful-apply recovery,
-supported installed initial tools, ordinary
-Ubuntu runtime, live campaigns, review, CI, publication and installed smoke
-remain required. No live deployment or publication qualification is claimed.
+Successful initial cleanup now preserves its original consumed review and
+complete attested shared state without failed-capture flags or substitute worker
+journals. It reuses immutable state and saved-plan snapshots, supports a newly
+reviewed surviving subset after interrupted deletion, and refuses creation or
+completed-destruction replay. Source fixtures verify a fresh Bun process,
+credential rotation, original reader closure and changed numeric ownership.
+Another 61 focused regressions with 535 assertions, current GCloud typechecking,
+runtime builds and the generated catalog check passed. The current full shared
+suite is running; its result remains a separate gate.
+
+Initial execution tools remain unregistered. Supported installed initial tools,
+ordinary Ubuntu runtime, live campaigns, review, CI, publication and installed
+smoke remain required. No live deployment or publication qualification is claimed.

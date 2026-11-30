@@ -13,6 +13,12 @@ import {
 import { boundedGcpCleanupObservers, gcpCleanupSignal } from './capture-cleanup-admission';
 import { readGcpCaptureCleanupStateCandidate } from './capture-cleanup-state';
 import { fingerprint } from './discovery';
+import type { InitialGcpQualificationCleanupReview } from './initial-qualification-cleanup';
+import {
+  type InitialGcpCleanupOrigin,
+  readInitialGcpCleanupAuthority,
+  readInitialGcpCleanupOrigin,
+} from './initial-qualification-cleanup-origin';
 import {
   assertSuccessfulGcpSourceTerminal,
   type GcpSourceCampaignInputs,
@@ -24,16 +30,112 @@ import { type PublicTerraformCleanupReview, verifyPublicTerraformLiveOwnership }
 import type { GcpCeIntent } from './types';
 
 type Candidate = ReturnType<typeof readGcpCaptureCleanupStateCandidate>;
-type Proof = Awaited<ReturnType<typeof readGcpAppliedSourceTeardownOrigin>>;
+type Proof =
+  | Awaited<ReturnType<typeof readGcpAppliedSourceTeardownOrigin>>
+  | Awaited<ReturnType<typeof readInitialGcpCleanupOrigin>>;
+interface InitialSource {
+  kind: 'initial-gcp-applied-authority';
+  review: CeImmutableRecord;
+  approvedPlanHash: string;
+}
+type Source = GcpSourceCampaignInputs | InitialSource;
+type CleanupReview = PublicTerraformCleanupReview | InitialGcpQualificationCleanupReview;
+function initialSource(source: Source): source is InitialSource {
+  return 'kind' in source;
+}
+/** Both successful authorities share immutable state/review recovery. Each
+ * validates its own schema and originals; no substitute evidence is produced. */
+async function openAuthority(
+  intent: GcpCeIntent,
+  directory: string,
+  source: Source,
+  receipt: PlanReceipt,
+  proof: Proof,
+) {
+  if (initialSource(source)) {
+    if (source.kind !== 'initial-gcp-applied-authority' || proof.original.kind !== 'initial-gcp-qualification-cleanup')
+      throw new Error('Original initial successful authority required');
+    const store = await CeDeploymentStore.open(join(directory, '..', '..'), {
+      provider: 'gcp',
+      engine: 'terraform',
+      account: intent.project,
+      region: intent.region,
+      deploymentId: intent.deploymentName,
+    });
+    const read = () =>
+      readInitialGcpCleanupAuthority({
+        runtime: { store },
+        intent,
+        review: source.review,
+        approvedPlanHash: source.approvedPlanHash,
+      });
+    const authority = await read();
+    const expected = {
+      schemaVersion: 1,
+      kind: 'initial-gcp-qualification-cleanup',
+      intentFingerprint: fingerprint(intent),
+      planHash: authority.review.planHash,
+      receiptFingerprint: fingerprint(receipt),
+      reviewSourceSha256: authority.record.binding.sha256,
+      authorizationSourceSha256: authority.authorizationRecord.binding.sha256,
+    };
+    if (
+      !('storageDirectory' in proof) ||
+      proof.storageDirectory !== store.directory ||
+      fingerprint(proof.original) !== fingerprint(expected) ||
+      fingerprint(proof.review) !== fingerprint(authority.review) ||
+      fingerprint(authority.review.savedPlan) !== fingerprint(receipt) ||
+      proof.contextHash !== authority.review.binding.platformContextHash
+    )
+      throw new Error('Original initial successful authority differs');
+    const inputs = { review: authority.record.binding, authorization: authority.authorizationRecord.binding };
+    let closed = false;
+    return {
+      inputs,
+      close: () => {
+        closed = true;
+      },
+      assertOriginal: async () => {
+        if (closed) throw new Error('Original initial successful authority retired');
+        const current = await read();
+        if (fingerprint(current) !== fingerprint(authority))
+          throw new Error('Original initial successful authority changed');
+      },
+    };
+  }
+  if (proof.original.kind !== 'applied-source-qualification')
+    throw new Error('Original successful worker authority required');
+  const evidence = await openGcpSourceCampaignEvidence({ intent, source });
+  try {
+    assertSuccessfulGcpSourceTerminal(evidence.terminal);
+    await evidence.assertReceipt(receipt);
+    const expected = {
+      schemaVersion: 1,
+      kind: 'applied-source-qualification',
+      planHash: `sha256:${evidence.authorizationSha256}`,
+      receiptFingerprint: fingerprint(receipt),
+      intentFingerprint: fingerprint(intent),
+      originSha256: evidence.sourceHash.slice(7),
+      authorizationSha256: evidence.authorizationSha256,
+      reviewSha256: evidence.reviewSha256,
+    };
+    if (fingerprint(proof.original) !== fingerprint(expected))
+      throw new Error('Original durable applied authorization differs');
+    return { inputs: source, assertOriginal: evidence.assertOriginal, close: evidence.close };
+  } catch (error) {
+    evidence.close();
+    throw error;
+  }
+}
 const scopeNames = ['deployment.json', 'main.tf.json', '.terraform.lock.hcl', 'deployment.tfrc'] as const;
 interface Origin {
   schemaVersion: 1;
-  kind: 'gcp-applied-source-cleanup-origin';
+  kind: 'gcp-applied-source-cleanup-origin' | 'initial-gcp-applied-cleanup-origin';
   intent: GcpCeIntent;
   directory: string;
   contextHash: string;
   receipt: PlanReceipt;
-  source: GcpSourceCampaignInputs;
+  source: Source;
   proof: Proof;
   candidate: Candidate;
   scopeInputs: Record<string, OriginalInputBinding>;
@@ -46,7 +148,7 @@ interface Review {
   schemaVersion: 1;
   kind: 'gcp-applied-source-cleanup-review';
   origin: CeImmutableRecord;
-  review: PublicTerraformCleanupReview;
+  review: CleanupReview;
   candidate: Candidate;
   stateSnapshot: CeImmutableRecord;
   planSnapshot: CeImmutableRecord;
@@ -81,7 +183,17 @@ function mergeInputs(...sets: Readonly<Record<string, OriginalInputBinding>>[]) 
 }
 /** Successful runner closure can retire its lock; physical original-reader
  * closure is still independently required by every caller after this check. */
-async function assertRetainedExecutorAbsent(directory: string) {
+async function assertRetainedExecutorAbsent(directory: string, successfulInitial = false) {
+  if (successfulInitial) {
+    let failed = false;
+    try {
+      await lstat(join(directory, '.terraform-executor-lock', 'capture-unresolved.json'));
+      failed = true;
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+    }
+    if (failed) throw new Error('Failed capture cannot enter successful initial cleanup');
+  }
   const lock = join(directory, '.terraform-executor-lock');
   try {
     await lstat(lock);
@@ -184,7 +296,8 @@ async function loadOrigin(input: GcpAppliedSourceCleanupResumeInput, signal?: Ab
   const origin = decodeEvidenceObject(await store.readImmutableBytes(input.reference)) as unknown as Origin;
   if (
     origin.schemaVersion !== 1 ||
-    origin.kind !== 'gcp-applied-source-cleanup-origin' ||
+    origin.kind !==
+      (initialSource(origin.source) ? 'initial-gcp-applied-cleanup-origin' : 'gcp-applied-source-cleanup-origin') ||
     origin.directory !== input.executionDirectory ||
     fingerprint(origin.intent) !== fingerprint(intent) ||
     origin.contextHash !== contextHash ||
@@ -221,7 +334,7 @@ async function loadOrigin(input: GcpAppliedSourceCleanupResumeInput, signal?: Ab
       fingerprint(candidate.resources.map((row) => row.address).sort())
   )
     throw new Error('Original durable applied cleanup snapshots differ');
-  const evidence = await openGcpSourceCampaignEvidence({ intent, source: origin.source });
+  const evidence = await openAuthority(intent, origin.directory, origin.source, origin.receipt, origin.proof);
   let monitor: Awaited<ReturnType<typeof monitorOriginalInputs>> | undefined;
   let closed = false,
     refusal: unknown;
@@ -231,25 +344,9 @@ async function loadOrigin(input: GcpAppliedSourceCleanupResumeInput, signal?: Ab
     monitor?.close();
   };
   try {
-    assertSuccessfulGcpSourceTerminal(evidence.terminal);
-    await evidence.assertReceipt(origin.receipt);
-    const expectedOriginal = {
-      schemaVersion: 1,
-      kind: 'applied-source-qualification',
-      planHash: `sha256:${evidence.authorizationSha256}`,
-      receiptFingerprint: fingerprint(origin.receipt),
-      intentFingerprint: fingerprint(intent),
-      originSha256: evidence.sourceHash.slice(7),
-      authorizationSha256: evidence.authorizationSha256,
-      reviewSha256: evidence.reviewSha256,
-    };
-    if (
-      fingerprint(origin.proof.original) !== fingerprint(expectedOriginal) ||
-      origin.proof.contextHash !== contextHash
-    )
-      throw new Error('Original durable applied authorization differs');
+    if (origin.proof.contextHash !== contextHash) throw new Error('Original durable applied authorization differs');
     monitor = await monitorOriginalInputs(
-      mergeInputs(origin.scopeInputs, origin.readerInputs, origin.source, {
+      mergeInputs(origin.scopeInputs, origin.readerInputs, evidence.inputs, {
         origin: input.reference.binding,
         state: origin.stateSnapshot.binding,
         plan: origin.planSnapshot.binding,
@@ -268,7 +365,7 @@ async function loadOrigin(input: GcpAppliedSourceCleanupResumeInput, signal?: Ab
           publicTerraformContextHash(intent, environment.XCSH_API_URL) !== contextHash
         )
           throw new Error('Original durable applied context changed');
-        await assertRetainedExecutorAbsent(origin.directory);
+        await assertRetainedExecutorAbsent(origin.directory, initialSource(origin.source));
         await assertIndependentClosure(freeze(structuredClone(origin.readerInputs)));
         await monitor?.assertOriginal();
         await evidence.assertOriginal();
@@ -294,10 +391,10 @@ async function loadOrigin(input: GcpAppliedSourceCleanupResumeInput, signal?: Ab
 
 /** Preserve the issued successful apply proof before a destroy plan replaces
  * its checkpoint. Credential bytes, failed flags and public journals are not created. */
-export async function persistGcpAppliedSourceCleanupOrigin(
+async function persistSuccessfulGcpCleanupOrigin(
   input: Omit<GcpAppliedSourceCleanupResumeInput, 'reference' | 'reviewReference'> & {
-    readonly source: GcpSourceCampaignInputs;
-    readonly origin: GcpAppliedSourceTeardownOrigin;
+    readonly source: Source;
+    readonly origin: GcpAppliedSourceTeardownOrigin | InitialGcpCleanupOrigin;
     readonly receipt: PlanReceipt;
     readonly readerInputs: Readonly<Record<string, OriginalInputBinding>>;
   },
@@ -311,17 +408,17 @@ export async function persistGcpAppliedSourceCleanupOrigin(
     contextHash = publicTerraformContextHash(intent, environment.XCSH_API_URL);
   const assertIndependentClosure = input.assertIndependentClosure.bind(input);
   const store = await storeFor(intent, input.executionDirectory);
-  const proof = await readGcpAppliedSourceTeardownOrigin(input.origin, intent);
+  const readProof = () =>
+    initialSource(source)
+      ? readInitialGcpCleanupOrigin(input.origin as InitialGcpCleanupOrigin, intent)
+      : readGcpAppliedSourceTeardownOrigin(input.origin as GcpAppliedSourceTeardownOrigin, intent);
+  const proof = await readProof();
   if (proof.contextHash !== contextHash || proof.original.receiptFingerprint !== fingerprint(receipt))
     throw new Error('Original applied cleanup publisher context or receipt differs');
-  const evidence = await openGcpSourceCampaignEvidence({ intent, source });
+  const evidence = await openAuthority(intent, input.executionDirectory, source, receipt, proof);
   let current: Awaited<ReturnType<typeof currentSnapshot>> | undefined;
   let monitor: Awaited<ReturnType<typeof monitorOriginalInputs>> | undefined;
   try {
-    assertSuccessfulGcpSourceTerminal(evidence.terminal);
-    await evidence.assertReceipt(receipt);
-    if (proof.original.originSha256 !== evidence.sourceHash.slice(7))
-      throw new Error('Original issued source evidence differs');
     const scopeInputs = Object.fromEntries(
       await Promise.all(
         scopeNames.map(async (name) => [
@@ -344,13 +441,13 @@ export async function persistGcpAppliedSourceCleanupOrigin(
       current.candidate.resources.length !== publicTerraformAddresses(intent).length
     )
       throw new Error('Original successful applied checkpoint and complete state required');
-    monitor = await monitorOriginalInputs(mergeInputs(source, scopeInputs, readerInputs));
+    monitor = await monitorOriginalInputs(mergeInputs(evidence.inputs, scopeInputs, readerInputs));
     const guard = async () => {
       signal?.throwIfAborted();
       await monitor?.assertOriginal();
       await current?.monitor.assertOriginal();
-      await readGcpAppliedSourceTeardownOrigin(input.origin, intent);
-      await assertRetainedExecutorAbsent(input.executionDirectory);
+      await readProof();
+      await assertRetainedExecutorAbsent(input.executionDirectory, initialSource(source));
       await assertIndependentClosure(freeze(structuredClone(readerInputs)));
       await monitor?.assertOriginal();
       await current?.monitor.assertOriginal();
@@ -378,7 +475,7 @@ export async function persistGcpAppliedSourceCleanupOrigin(
     );
     const origin: Origin = {
       schemaVersion: 1,
-      kind: 'gcp-applied-source-cleanup-origin',
+      kind: initialSource(source) ? 'initial-gcp-applied-cleanup-origin' : 'gcp-applied-source-cleanup-origin',
       intent,
       directory: input.executionDirectory,
       contextHash,
@@ -405,7 +502,7 @@ export async function persistGcpAppliedSourceCleanupOrigin(
     evidence.close();
   }
 }
-function assertReview(origin: Origin, review: PublicTerraformCleanupReview, before: Candidate) {
+function assertReview(origin: Origin, review: CleanupReview, before: Candidate) {
   const { planHash, ...body } = review;
   assertDelete(
     origin,
@@ -413,12 +510,19 @@ function assertReview(origin: Origin, review: PublicTerraformCleanupReview, befo
     before.resources.map((row) => row.address),
   );
   if (
-    review.schemaVersion !== 3 ||
+    (initialSource(origin.source)
+      ? review.schemaVersion !== 1 ||
+        !('kind' in review) ||
+        review.kind !== 'initial-gcp-qualification-cleanup-review' ||
+        review.executionAuthorized !== false ||
+        review.publicationQualified !== false
+      : review.schemaVersion !== 3) ||
     review.operation !== 'teardown' ||
     review.engine !== 'terraform' ||
     review.intentFingerprint !== fingerprint(origin.intent) ||
     review.ownershipHash !== fingerprint(origin.proof.owned) ||
-    fingerprint(review.originalAuthorization) !== fingerprint(origin.proof.original) ||
+    fingerprint('original' in review ? review.original : review.originalAuthorization) !==
+      fingerprint(origin.proof.original) ||
     fingerprint(review.state) !== fingerprint(before.state) ||
     fingerprint(body) !== planHash ||
     fingerprint(review.remaining.slice().sort()) !== fingerprint(before.resources.map((row) => row.address).sort())
@@ -427,7 +531,7 @@ function assertReview(origin: Origin, review: PublicTerraformCleanupReview, befo
   assertCandidate(origin, before);
 }
 export async function persistGcpAppliedSourceCleanupReview(
-  input: GcpAppliedSourceCleanupResumeInput & { readonly review: PublicTerraformCleanupReview },
+  input: GcpAppliedSourceCleanupResumeInput & { readonly review: CleanupReview },
   signal?: AbortSignal,
 ) {
   const source = await loadOrigin(input, signal);
@@ -483,10 +587,7 @@ export async function persistGcpAppliedSourceCleanupReview(
 
 /** Validate a fresh original subset without running Terraform, rewriting its
  * checkpoint or granting action authority. The caller issues the opaque origin. */
-export async function inspectGcpAppliedSourceCleanupResume(
-  input: GcpAppliedSourceCleanupResumeInput,
-  signal?: AbortSignal,
-) {
+async function inspectSuccessfulGcpCleanupResume(input: GcpAppliedSourceCleanupResumeInput, signal?: AbortSignal) {
   const source = await loadOrigin(input, signal);
   let current: Awaited<ReturnType<typeof currentSnapshot>> | undefined;
   let reviewMonitor: Awaited<ReturnType<typeof monitorOriginalInputs>> | undefined;
@@ -611,4 +712,48 @@ export async function inspectGcpAppliedSourceCleanupResume(
       }
     }
   }
+}
+
+type PersistInput = Parameters<typeof persistSuccessfulGcpCleanupOrigin>[0];
+/** Public entry points preserve their distinct authority types while sharing
+ * state snapshots, reviewed deletion and readonly recovery checks. */
+export async function persistGcpAppliedSourceCleanupOrigin(
+  input: PersistInput & { source: GcpSourceCampaignInputs; origin: GcpAppliedSourceTeardownOrigin },
+  signal?: AbortSignal,
+) {
+  const result = await persistSuccessfulGcpCleanupOrigin(input, signal);
+  if (result.original.kind !== 'applied-source-qualification')
+    throw new Error('Original worker cleanup authority required');
+  return Object.freeze({ ...result, original: result.original });
+}
+export async function persistInitialGcpAppliedCleanupOrigin(
+  input: PersistInput & { source: InitialSource; origin: InitialGcpCleanupOrigin },
+  signal?: AbortSignal,
+) {
+  const result = await persistSuccessfulGcpCleanupOrigin(input, signal);
+  if (result.original.kind !== 'initial-gcp-qualification-cleanup')
+    throw new Error('Original initial cleanup authority required');
+  return Object.freeze({ ...result, original: result.original });
+}
+export async function inspectGcpAppliedSourceCleanupResume(
+  input: GcpAppliedSourceCleanupResumeInput,
+  signal?: AbortSignal,
+) {
+  const result = await inspectSuccessfulGcpCleanupResume(input, signal);
+  if ('storageDirectory' in result.proof) {
+    result.close();
+    throw new Error('Original worker cleanup authority required');
+  }
+  return Object.freeze({ ...result, proof: result.proof });
+}
+export async function inspectInitialGcpAppliedCleanupResume(
+  input: GcpAppliedSourceCleanupResumeInput,
+  signal?: AbortSignal,
+) {
+  const result = await inspectSuccessfulGcpCleanupResume(input, signal);
+  if (!('storageDirectory' in result.proof)) {
+    result.close();
+    throw new Error('Original initial cleanup authority required');
+  }
+  return Object.freeze({ ...result, proof: result.proof });
 }

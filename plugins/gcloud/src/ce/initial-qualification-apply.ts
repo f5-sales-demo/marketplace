@@ -22,7 +22,7 @@ export const INITIAL_GCP_AUTHORIZATION = 'immutable-gcp-initial-authorization.js
 
 /** Read the original immutable review; metadata never substitutes for current runner checks. */
 export async function readInitialGcpQualificationReview(
-  runtime: InitialGcpQualificationRuntime,
+  runtime: Pick<InitialGcpQualificationRuntime, 'store'>,
   intent: GcpCeIntent,
   record: CeImmutableRecord,
   approvedPlanHash: string,

@@ -7349,10 +7349,13 @@ async function checkoutGcpBootstrap(store, owner, now = Date.now()) {
   });
 }
 
+// plugins/gcloud/src/ce/initial-qualification-cleanup-origin.ts
+var _issued2 = new WeakMap();
+
 // plugins/gcloud/src/ce/applied-source-teardown-origin.ts
-var issued2 = new WeakMap();
+var issued3 = new WeakMap();
 async function readGcpAppliedSourceTeardownOrigin2(value, intent) {
-  const original = issued2.get(value);
+  const original = issued3.get(value);
   if (!original || original.intent !== fingerprint(intent))
     throw new Error('Source-issued original applied teardown capability required');
   await original.assertOriginal();
@@ -7423,11 +7426,11 @@ function publicTerraformCloudScope(intent) {
 }
 
 // plugins/terraform/src/original-gcp-inventory-scope.ts
-var issued3 = new WeakMap();
+var issued4 = new WeakMap();
 var pending = new WeakMap();
 var refuse = () => new Error('Original owning GCP inventory scope required');
 function record(packet) {
-  const value = packet && typeof packet === 'object' ? issued3.get(packet) : undefined;
+  const value = packet && typeof packet === 'object' ? issued4.get(packet) : undefined;
   if (!value) throw refuse();
   return value;
 }
@@ -7616,7 +7619,7 @@ function prepareOriginalGcpInventoryScope2(context, store) {
       await context.assertWithinDeadline();
     };
     const packet = Object.freeze({ schemaVersion: 1, kind: 'original-gcp-inventory-scope' });
-    issued3.set(packet, {
+    issued4.set(packet, {
       context,
       view: Object.freeze({
         planSha256: source.receipt.planSha256,
@@ -9718,13 +9721,13 @@ import {
 import { dirname as dirname8, join as join13, join as join14, join as join15 } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 
-var issued4 = new WeakMap();
+var issued5 = new WeakMap();
 var ports = new WeakMap();
 var collections = new WeakMap();
 var collectionOpenings = new WeakSet();
 var hash9 = (bytes) => createHash16('sha256').update(bytes).digest('hex');
 function bindOriginalAccessReaderCapture(port, recorder) {
-  const source = issued4.get(recorder);
+  const source = issued5.get(recorder);
   if (!source || ports.has(port)) throw new Error('Original access recorder and unclaimed source port required');
   ports.set(port, source);
 }
@@ -9889,7 +9892,7 @@ async function openOriginalAccessReaderCapture(input) {
       terminal = true;
     },
   });
-  issued4.set(recorder, {
+  issued5.set(recorder, {
     callback,
     family: declaration.family,
     role: declaration.role,
@@ -20001,7 +20004,7 @@ var object13 = (value) => {
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('Original creation object required');
   return value;
 };
-var issued5 = new WeakMap();
+var issued6 = new WeakMap();
 var contexts = new WeakMap();
 var providerProfiles = new WeakMap();
 var callbacks2 = new WeakMap();
@@ -20150,7 +20153,7 @@ async function joinCreationBody(input, final) {
   contexts.set(evidence, context);
   if (final) callbacks2.set(evidence, final.callback);
   providerProfiles.set(evidence, original.providerProfile);
-  issued5.set(evidence, async () => {
+  issued6.set(evidence, async () => {
     await verify();
     return body;
   });
@@ -20162,7 +20165,7 @@ async function assertOriginalXcshCreationBodyCallback(evidence, callback) {
   await readOriginalXcshCreationBody2(evidence);
 }
 async function readOriginalXcshCreationBody2(evidence) {
-  const read = issued5.get(evidence);
+  const read = issued6.get(evidence);
   if (!read) throw new Error('Original creation body evidence required');
   return read();
 }
@@ -20187,7 +20190,7 @@ function originalPreapplyBootstrapVersion(profile) {
   if (!isOriginalCreationScopeProfile(profile)) throw new Error('Original qualified preapply profile required');
   return Object.freeze({ schemaVersion: 8, xcshProviderVersion: '15.17.13' });
 }
-var issued6 = new WeakMap();
+var issued7 = new WeakMap();
 var contextChecks = new WeakMap();
 var callbackChecks = new WeakMap();
 var siteAccessReads = new WeakMap();
@@ -20278,7 +20281,7 @@ async function collectOriginalGcpPreapplyBootstrap2(input) {
     await assertOriginalXcshCreationBodyCallback(token, callback);
   });
   let refused = false;
-  issued6.set(value, async () => {
+  issued7.set(value, async () => {
     if (refused) throw new Error('Original preapply bootstrap evidence retired');
     try {
       const current = await verify();
@@ -20341,7 +20344,7 @@ async function collectOriginalGcpPreapplyBootstrap2(input) {
   return value;
 }
 async function readOriginalGcpPreapplyBootstrapJwt2(value) {
-  const read = issued6.get(value);
+  const read = issued7.get(value);
   if (!read) throw new Error('Original preapply bootstrap candidate required');
   return read();
 }

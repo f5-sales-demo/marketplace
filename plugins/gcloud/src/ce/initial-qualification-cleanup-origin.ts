@@ -1,5 +1,9 @@
 import { join } from 'node:path';
 import type { CeImmutableRecord } from '../../../platform/src/ce/deployment-store';
+import {
+  type GcpAppliedSourceCleanupResumeInput,
+  inspectInitialGcpAppliedCleanupResume,
+} from './applied-source-cleanup-durable';
 import { type GcpCaptureCleanupResumeInput, resumeGcpCaptureCleanupOrigin } from './capture-cleanup-durable';
 import { fingerprint } from './discovery';
 import { INITIAL_GCP_AUTHORIZATION, readInitialGcpQualificationReview } from './initial-qualification-apply';
@@ -46,7 +50,9 @@ function freeze<T>(value: T): T {
   }
   return value;
 }
-async function authority(input: InitialAuthorityInput) {
+export async function readInitialGcpCleanupAuthority(
+  input: Omit<InitialAuthorityInput, 'runtime'> & { runtime: Pick<InitialGcpQualificationRuntime, 'store'> },
+) {
   const { runtime, intent } = input;
   const record = structuredClone(input.review);
   const review = await readInitialGcpQualificationReview(runtime, intent, record, input.approvedPlanHash);
@@ -79,6 +85,7 @@ async function authority(input: InitialAuthorityInput) {
     throw new Error('Original initial cleanup consumed authorization differs');
   return { record, review, authorizationRecord };
 }
+const authority = readInitialGcpCleanupAuthority;
 function lifetime(
   runtime: InitialGcpQualificationRuntime,
   intent: GcpCeIntent,
@@ -184,7 +191,7 @@ function issue(
 /** Join submitted initial authority to independently observed original state
  * after original execution and reader closure. Health/public receipts are not substituted. */
 export async function openInitialGcpCleanupOrigin(
-  input: InitialAuthorityInput & { assertIndependentClosure(): Promise<void> },
+  input: InitialAuthorityInput & { assertIndependentClosure(): Promise<void>; successful?: boolean },
   signal?: AbortSignal,
 ): Promise<InitialGcpCleanupOrigin> {
   const intent = structuredClone(input.intent),
@@ -209,8 +216,14 @@ export async function openInitialGcpCleanupOrigin(
       !['applying', 'applied'].includes(checkpoint.state)
     )
       throw new Error('Original submitted initial apply checkpoint required');
+    if (input.successful) {
+      if (checkpoint.state !== 'applied' || !runtime.session.assertApplied)
+        throw new Error('Original successful initial attestation required');
+      await runtime.session.assertApplied(source.review.savedPlan);
+    }
     const before = await readState();
     const owned = await inspectPublicTerraformOwnership(runtime, intent, source.review.savedPlan, signal);
+    if (input.successful && !owned.complete) throw new Error('Complete successful initial ownership required');
     const after = await readState();
     if (fingerprint(before) !== fingerprint(after) || fingerprint(owned.state) !== fingerprint(after))
       throw new Error('Original initial cleanup owning state changed');
@@ -267,6 +280,50 @@ export async function resumeInitialGcpCleanupOrigin(
       absent: resumed.absent,
       close: origin.close,
     });
+  } catch (error) {
+    life.close();
+    throw error;
+  }
+}
+
+/** Successful initial provenance is restored from applied snapshots and its own
+ * consumed review, without entering failed-capture or historical worker paths. */
+export async function resumeInitialGcpAppliedCleanupOrigin(
+  input: InitialAuthorityInput & { source: GcpAppliedSourceCleanupResumeInput },
+  signal?: AbortSignal,
+) {
+  const intent = structuredClone(input.intent),
+    runtime = input.runtime;
+  if (
+    fingerprint(input.source.intent) !== fingerprint(intent) ||
+    input.source.executionDirectory !== join(runtime.store.directory, intent.deploymentName)
+  )
+    throw new Error('Original initial successful cleanup source scope differs');
+  const source = await authority({ ...input, intent });
+  const resumed = await inspectInitialGcpAppliedCleanupResume(
+    {
+      ...input.source,
+      intent,
+      environment: runtime.environment,
+      api: runtime.api,
+      observePlatform: runtime.observePlatform,
+    },
+    signal,
+  );
+  const life = lifetime(runtime, intent, source, resumed.assertOriginal, resumed.close, signal);
+  try {
+    if (
+      resumed.proof.original.kind !== 'initial-gcp-qualification-cleanup' ||
+      fingerprint(resumed.createReceipt) !== fingerprint(source.review.savedPlan) ||
+      resumed.proof.original.reviewSourceSha256 !== source.record.binding.sha256 ||
+      resumed.proof.original.authorizationSourceSha256 !== source.authorizationRecord.binding.sha256 ||
+      !('storageDirectory' in resumed.proof) ||
+      resumed.proof.storageDirectory !== runtime.store.directory
+    )
+      throw new Error('Original successful initial authority and archived applied proof differ');
+    await life.guard();
+    const origin = issue(runtime, intent, source, resumed.proof.owned, life);
+    return Object.freeze({ origin, mode: resumed.mode, close: origin.close });
   } catch (error) {
     life.close();
     throw error;

@@ -228,4 +228,8 @@ export {
 export { readGcpCaptureCleanupStateCandidate } from './ce/capture-cleanup-state';
 export { openGcpCapturedCleanupRuntime } from './ce/captured-cleanup-runtime';
 export { openGcpCapturedTeardownOrigin, readGcpCapturedTeardownOrigin } from './ce/captured-teardown-origin';
+export {
+  openInitialGcpAppliedCleanupRuntime,
+  resumeInitialGcpAppliedCleanupRuntime,
+} from './ce/initial-qualification-applied-cleanup';
 export { readPublicTerraformCleanupOwnership } from './ce/terraform-public-teardown';
