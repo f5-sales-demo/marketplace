@@ -1,7 +1,7 @@
 /** Source qualification: real native transports and domain storage over synthetic GCP/XC responses. */
-import { expect, test } from 'bun:test';
+import { afterEach, expect, test } from 'bun:test';
 import { createHash } from 'node:crypto';
-import { mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createInstalledCleanupExecutor } from '../../../terraform/src/installed-cleanup-executor';
@@ -13,10 +13,15 @@ import { gcpCleanupAdmissionFixture } from './capture-cleanup-admission.test';
 
 const python = process.env.CE_TEST_PYTHON ?? Bun.which('python3') ?? '';
 const hash = (value: Uint8Array) => createHash('sha256').update(value).digest('hex');
+const roots: string[] = [];
+afterEach(async () => {
+  for (const root of roots.splice(0)) await rm(root, { recursive: true, force: true });
+});
 test('native cleanup transports compose with original twenty-one-resource admission, durable origin and two non-submitting resumes', async () => {
   const f = await gcpCleanupAdmissionFixture();
   Object.assign(f.inspection.environment, { XCSH_API_URL: 'https://tenant.example.test' });
   const root = await mkdtemp(join(tmpdir(), 'gcp-cleanup-composed-'));
+  roots.push(root);
   const cliDiagnostics = join(root, 'cli'),
     terraformDiagnostics = join(root, 'terraform');
   await mkdir(cliDiagnostics, { mode: 0o700 });

@@ -100,7 +100,10 @@ export function createGcpCeTools(
       'gcp_ce_access_prepare',
       'Prepare one original campaign-only CE and observer SSH key set before Terraform HA planning. Requires explicit Terraform engine, deployment, Platform context and one SSH source IPv4 /32. Returns public keys only; submits no cloud resources.',
     ],
-    ['gcp_project_identity', 'Read explicit GCP project identity. Does not change the active project or authenticate.'],
+    [
+      'gcp_project_identity',
+      'Describe an explicit Google Cloud (GCP/GCloud) project via gcloud projects describe: project ID, project number and lifecycle state. Does not change the active project or authenticate.',
+    ],
     [
       'gcp_compute_discover',
       'Discover exact F5 images and licenses, billing, APIs, machines and quotas for an explicit project/region. Unknown prerequisites remain explicit.',

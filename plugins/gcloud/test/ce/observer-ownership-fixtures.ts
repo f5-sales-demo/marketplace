@@ -7,6 +7,7 @@ import {
   publicTerraformSelections,
 } from '../../src/ce/terraform-public-ownership';
 import type { GcpTerraformTeardownRuntime } from '../../src/ce/terraform-teardown';
+import type { GcpCeIntent } from '../../src/ce/types';
 import { intent } from './fixtures';
 
 function key(byte: number) {
@@ -14,9 +15,9 @@ function key(byte: number) {
 }
 
 export { key as observerOwnershipKey };
-export function observerOwnershipFixture() {
-  const i = intent();
-  i.project = 'example-project';
+export function observerOwnershipFixture(input?: GcpCeIntent) {
+  const i = input ? structuredClone(input) : intent();
+  if (!input) i.project = 'example-project';
   i.engine = 'terraform';
   i.routing.destinationCidrs = [];
   i.schemaVersion = 2;

@@ -26,7 +26,10 @@ If the current tuple lacks a verified runtime, guest capture or operation
 mapping, report that concrete blocker and keep the selected engine. A fresh plan
 must not downgrade to an archived tuple to pass an unavailable gate.
 
-1. Use `gcp_project_identity` to verify the explicit target.
+1. Use `gcp_project_identity` to describe and verify the explicit Google Cloud
+   project, project number and lifecycle state (`gcloud projects describe`).
+   This registered tool supplies project-description capability; use its exact
+   name when discovery requires clarification.
 2. Use `gcp_compute_discover` with the explicit region. Pin the exact F5 image ID,
    selfLink and licenses. Unknown IAM, organization policy, capacity, NIC limits,
    quotas or legal acceptance cannot become a passing prerequisite.

@@ -252,7 +252,8 @@ export function createGcpCaptureCleanupCli(options: GcpCaptureCleanupCliOptions)
           );
           await guard(false);
           signal?.throwIfAborted();
-          if (final.reason || final.captureClosed !== true) throw new Error('Original cleanup observation incomplete');
+          if (final.reason || final.captureClosed !== true)
+            throw new Error(`Original cleanup observation incomplete: ${final.reason ?? 'capture-not-closed'}`);
           const stderr = await readCleanupStderr(capture.stderrPath);
           await guard(false);
           signal?.throwIfAborted();

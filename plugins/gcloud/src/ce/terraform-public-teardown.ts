@@ -28,6 +28,12 @@ import {
 import { assertGcpTerraformOwnedTransition, type GcpTerraformTeardownRuntime } from './terraform-teardown';
 import type { GcpCeIntent } from './types';
 
+export {
+  assertFinalDestroy as assertGcpFinalDestroy,
+  projectDestroy as projectGcpTerraformDestroy,
+  stableState as readStableGcpTerraformState,
+};
+
 /** Observes every configured identity, including objects absent from a partial owning subset. */
 export async function verifyPublicTerraformLiveOwnership(
   runtime: GcpTerraformOwnershipObserverRuntime,

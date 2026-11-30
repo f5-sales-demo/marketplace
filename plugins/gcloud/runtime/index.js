@@ -8833,6 +8833,9 @@ async function collectGcpDeploymentPrerequisites(platform, intent, sources, sign
     )
       throw new Error('Qualified Terraform single-node BYOL profile required');
   }
+  return collectGcpDeploymentFacts(intent, sources, boundary, signal, resume);
+}
+async function collectGcpDeploymentFacts(intent, sources, boundary, signal, resume = false) {
   const policy = await sources.policy();
   assertGcpTeardownPolicyFresh(policy);
   const discovery = await sources.discovery(intent, signal);
@@ -16910,7 +16913,10 @@ function createGcpCeTools(
       'gcp_ce_access_prepare',
       'Prepare one original campaign-only CE and observer SSH key set before Terraform HA planning. Requires explicit Terraform engine, deployment, Platform context and one SSH source IPv4 /32. Returns public keys only; submits no cloud resources.',
     ],
-    ['gcp_project_identity', 'Read explicit GCP project identity. Does not change the active project or authenticate.'],
+    [
+      'gcp_project_identity',
+      'Describe an explicit Google Cloud (GCP/GCloud) project via gcloud projects describe: project ID, project number and lifecycle state. Does not change the active project or authenticate.',
+    ],
     [
       'gcp_compute_discover',
       'Discover exact F5 images and licenses, billing, APIs, machines and quotas for an explicit project/region. Unknown prerequisites remain explicit.',
@@ -18483,7 +18489,8 @@ function createGcpCaptureCleanupCli(options) {
           );
           await guard(false);
           signal?.throwIfAborted();
-          if (final.reason || final.captureClosed !== true) throw new Error('Original cleanup observation incomplete');
+          if (final.reason || final.captureClosed !== true)
+            throw new Error(`Original cleanup observation incomplete: ${final.reason ?? 'capture-not-closed'}`);
           const stderr = await readCleanupStderr(capture.stderrPath);
           await guard(false);
           signal?.throwIfAborted();

@@ -1,6 +1,6 @@
-import { expect, test } from 'bun:test';
+import { afterEach, expect, test } from 'bun:test';
 import { createHash } from 'node:crypto';
-import { chmod, mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { readCleanupObservationConcurrency } from '../../src/ce/bounded-cleanup-observations';
@@ -9,12 +9,17 @@ import { observerOwnershipFixture } from './observer-ownership-fixtures';
 
 const python = process.env.CE_TEST_PYTHON ?? Bun.which('python3') ?? '';
 const hash = (value: Uint8Array) => createHash('sha256').update(value).digest('hex');
-// Retain native child diagnostics on every outcome; these are source fixtures.
+const roots: string[] = [];
+afterEach(async () => {
+  for (const root of roots.splice(0)) await rm(root, { recursive: true, force: true });
+});
+// Native children are awaited before releasing these synthetic source fixtures.
 async function fixture(
   body = "print(json.dumps({'args':sys.argv[1:],'project':os.environ['CLOUDSDK_CORE_PROJECT'],'account':os.environ['CLOUDSDK_CORE_ACCOUNT'],'configuration':os.environ['CLOUDSDK_ACTIVE_CONFIG_NAME']}))",
 ) {
   const { i: intent } = observerOwnershipFixture();
   const root = await mkdtemp(join(tmpdir(), 'gcp-cleanup-cli-'));
+  roots.push(root);
   const directory = join(root, 'original');
   const diagnosticsDirectory = join(root, 'observations');
   await mkdir(directory, { mode: 0o700 });

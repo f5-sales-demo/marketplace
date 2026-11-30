@@ -101,6 +101,17 @@ export async function collectGcpDeploymentPrerequisites(
     )
       throw new Error('Qualified Terraform single-node BYOL profile required');
   }
+  return collectGcpDeploymentFacts(intent, sources, boundary, signal, resume);
+}
+
+/** Shared fact collection never grants execution; owning consumers enforce their operation scope. */
+export async function collectGcpDeploymentFacts(
+  intent: GcpCeIntent,
+  sources: GcpDeploymentSources,
+  boundary: GcpCeContractBoundary,
+  signal?: AbortSignal,
+  resume = false,
+) {
   const policy = await sources.policy();
   assertGcpTeardownPolicyFresh(policy);
   const discovery = await sources.discovery(intent, signal);
