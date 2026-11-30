@@ -10,9 +10,9 @@ import {
   jsonArgs,
   renderError,
   s3Args,
-} from './runtime-tcqfeg0q.js';
+} from './runtime-30f0rzjf.js';
 
-// src/presentation/ce.ts
+// plugins/aws/src/presentation/ce.ts
 var record = (value) => (value !== null && typeof value === 'object' && !Array.isArray(value) ? value : {});
 var fields = (values, title) => ({
   kind: 'fields',
@@ -101,7 +101,7 @@ function ceSummary(name, details) {
   return;
 }
 
-// src/presentation/command.ts
+// plugins/aws/src/presentation/command.ts
 function toolArgv(name, args) {
   const strings = (value) => Array.isArray(value) && value.every((v) => typeof v === 'string');
   if (name === 'aws_sts_whoami')
@@ -127,7 +127,7 @@ function toolArgv(name, args) {
   return;
 }
 
-// src/presentation.ts
+// plugins/aws/src/presentation.ts
 var record2 = (value) => (value !== null && typeof value === 'object' && !Array.isArray(value) ? value : {});
 var texts = (result) => result.content.filter((b) => b.type === 'text').map((b) => b.text ?? '');
 var literal = (text, title) => ({ kind: 'code', title, text });
@@ -270,7 +270,7 @@ function presentTool(tool, p) {
   });
 }
 
-// src/index.ts
+// plugins/aws/src/index.ts
 function sanitizeHintField(value, maxLen = 200) {
   if (typeof value !== 'string') return '';
   return value.replace(/[^\x20-\x7E]/g, '').slice(0, maxLen);
@@ -410,22 +410,22 @@ var factory = async (pi) => {
     awsAvailable = Bun.spawnSync([checker, 'aws']).exitCode === 0;
   } catch {}
   if (awsAvailable && typeof pi.registerTool === 'function') {
-    const { createAwsStsWhoamiTool } = await import('./runtime-w98q3fjf.js');
-    const { createAwsS3LsTool } = await import('./runtime-6160vfx1.js');
-    const { createAwsEc2DescribeInstancesTool } = await import('./runtime-tpmd3p2g.js');
-    const { createAwsExecTool } = await import('./runtime-241x8ccm.js');
-    const { createAwsHelpTool } = await import('./runtime-eet6zx6w.js');
-    const { createAwsComputeDiscoverTool } = await import('./runtime-3xmpg61w.js');
-    const { createAwsCePlanTool } = await import('./runtime-0kep0vkx.js');
-    const { createAwsCeApplyTool } = await import('./runtime-0wjfvckc.js');
-    const { createAwsCeInventoryTool } = await import('./runtime-3877caxd.js');
-    const { createAwsCeTeardownTool } = await import('./runtime-w6sdzzh7.js');
-    const { createAwsCeUpgradeTool } = await import('./runtime-325n2tj3.js');
-    const { createAwsCeFailoverTool } = await import('./runtime-6zzs19zq.js');
-    const { createAwsCePowerTool } = await import('./runtime-p1cza0t0.js');
-    const { createAwsCeStatusTool } = await import('./runtime-z2z3q504.js');
-    const { createAwsCeDiagnoseTool } = await import('./runtime-n2wn3y9v.js');
-    const { createAwsCloudInitAnalyzeTool } = await import('./runtime-vc8d8bjt.js');
+    const { createAwsStsWhoamiTool } = await import('./runtime-1wjxzz78.js');
+    const { createAwsS3LsTool } = await import('./runtime-fcs0sdvn.js');
+    const { createAwsEc2DescribeInstancesTool } = await import('./runtime-4wnzm49b.js');
+    const { createAwsExecTool } = await import('./runtime-fhnm51pm.js');
+    const { createAwsHelpTool } = await import('./runtime-0109hfw5.js');
+    const { createAwsComputeDiscoverTool } = await import('./runtime-42e79mgh.js');
+    const { createAwsCePlanTool } = await import('./runtime-mmc4rmrq.js');
+    const { createAwsCeApplyTool } = await import('./runtime-1rc7hep8.js');
+    const { createAwsCeInventoryTool } = await import('./runtime-gm4wbzpx.js');
+    const { createAwsCeTeardownTool } = await import('./runtime-pce7czdh.js');
+    const { createAwsCeUpgradeTool } = await import('./runtime-qe8x63mq.js');
+    const { createAwsCeFailoverTool } = await import('./runtime-j93h8t9m.js');
+    const { createAwsCePowerTool } = await import('./runtime-m8w77t83.js');
+    const { createAwsCeStatusTool } = await import('./runtime-bm5ze2cj.js');
+    const { createAwsCeDiagnoseTool } = await import('./runtime-cxfggx0a.js');
+    const { createAwsCloudInitAnalyzeTool } = await import('./runtime-qrxkamh7.js');
     pi.registerTool(presentTool2(withErrorType(createAwsStsWhoamiTool(pi))));
     pi.registerTool(presentTool2(withErrorType(createAwsS3LsTool(pi))));
     pi.registerTool(presentTool2(withErrorType(createAwsEc2DescribeInstancesTool(pi))));

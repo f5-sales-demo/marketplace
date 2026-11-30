@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { lstat, readdir, readFile, realpath, unlink } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { CeDeploymentStore } from '../../../platform/src/ce/deployment-store';
+import { verifyCeStoredSiteBinding } from '../../../platform/src/ce/service';
 import { type BootstrapCheckoutBinding, retireBootstrapToken } from '../../../platform/src/ce/token-store';
 import { verifyRetainedCleanup } from '../../../terraform/src/independent-cleanup';
 import { verifyAwsCePlan } from './artifacts';
@@ -477,12 +478,8 @@ async function inventory(
         ({ binding }) => value.siteName === binding.siteName && binding.nodes.includes(String(value.node)),
       );
       const site = siteBindings(base).find(({ binding }) => name === `site-binding-${binding.siteName}.json`);
-      if (
-        !(
-          (binding && value.tokenName === name.slice(0, -5) && typeof value.jwt === 'string') ||
-          (site && value.schemaVersion === 1 && canonicalSha256(value.binding) === canonicalSha256(site.binding))
-        )
-      )
+      const storedSite = site ? verifyCeStoredSiteBinding(value, site.binding) : undefined;
+      if (!((binding && value.tokenName === name.slice(0, -5) && typeof value.jwt === 'string') || storedSite))
         throw Error('Unqualified parent artifact blocks retirement');
     }
     await add(name, preserve.has(name));

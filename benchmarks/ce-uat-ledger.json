@@ -15,12 +15,12 @@
     },
     "runtimePeer": "25.2.6",
     "testedRuntimeVersions": ["25.2.6"],
-    "revision": 327,
+    "revision": 328,
     "versions": {
-      "platform": "7.0.0-uat.327",
-      "aws": "3.0.0-uat.327",
-      "azure": "5.0.0-uat.327",
-      "terraform": "3.0.0-uat.327"
+      "platform": "7.0.0-uat.328",
+      "aws": "3.0.0-uat.328",
+      "azure": "5.0.0-uat.328",
+      "terraform": "3.0.0-uat.328"
     },
     "sourceCommit": null,
     "deliverable": false,
@@ -1528,12 +1528,12 @@
       "sourceTestedRuntimeVersions": ["23.10.19"]
     },
     "previousCurrentCohortSnapshot": {
-      "revision": 289,
-      "sourceCommit": "9969fc78a78d1c8557e099af36c2cec979c200f9",
+      "revision": 327,
+      "sourceCommit": "e38a2933d1ad977bc6ff09f0dac0bced01ae04ed",
       "path": "benchmarks/ce-uat-ledger.json",
-      "gitBlob": "fedf656ce00347b3b032ca9b9fe401c697531b6d"
+      "gitBlob": "501b1e2402fe0d8d57590a42f853f50c081b1e65"
     },
-    "sourceTestedRuntimeVersions": ["23.10.19"]
+    "sourceTestedRuntimeVersions": ["25.2.6"]
   },
   "requiredClouds": ["aws", "azure"],
   "requiredEngines": ["native", "terraform"],

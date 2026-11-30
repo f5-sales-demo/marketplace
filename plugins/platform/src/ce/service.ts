@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { readdir, readFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
+import { isDeepStrictEqual } from 'node:util';
 import { CeDeploymentStore, type CeStorageOptions } from './deployment-store';
 import { type ExpectedCeInterface, parseGeneratedInterfaceUid } from './interface-evidence';
 import { retireRegistrationApprovalReservations } from './registration-approval-retirement';
@@ -39,6 +40,72 @@ export interface CeStoredSiteBinding {
   siteUid: string;
   binding: SiteBinding;
   expectedInterfaces: ExpectedCeInterface[];
+}
+/** Qualify the current stored binding before consuming or retiring its bytes. */
+export function verifyCeStoredSiteBinding(value: unknown, expected: SiteBinding): CeStoredSiteBinding {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) throw Error('Stored site binding is malformed');
+  const record = value as CeStoredSiteBinding;
+  if (
+    JSON.stringify(Object.keys(record).sort()) !==
+      JSON.stringify([
+        'binding',
+        'contractFingerprint',
+        'expectedInterfaces',
+        'schemaVersion',
+        'siteUid',
+        'tenantOrigin',
+      ]) ||
+    record.schemaVersion !== 2 ||
+    !isDeepStrictEqual(record.binding, expected) ||
+    typeof record.siteUid !== 'string' ||
+    !record.siteUid ||
+    typeof record.contractFingerprint !== 'string' ||
+    !/^sha256:[a-f0-9]{64}$/.test(record.contractFingerprint) ||
+    !Array.isArray(record.expectedInterfaces)
+  )
+    throw Error('Stored site binding is malformed or foreign');
+  let origin: URL;
+  try {
+    origin = new URL(record.tenantOrigin);
+  } catch {
+    throw Error('Stored site binding origin is malformed');
+  }
+  if (origin.protocol !== 'https:' || origin.origin !== record.tenantOrigin || origin.username || origin.password)
+    throw Error('Stored site binding origin is malformed');
+  const identities = new Set<string>(),
+    uids = new Set<string>(),
+    names = new Set<string>();
+  for (const row of record.expectedInterfaces) {
+    if (
+      !row ||
+      typeof row !== 'object' ||
+      !expected.nodes.includes(row.node) ||
+      !['slo', 'sli', 'data'].includes(row.role) ||
+      typeof row.mac !== 'string' ||
+      !/^(?:[a-f0-9]{2}:){5}[a-f0-9]{2}$/i.test(row.mac) ||
+      (row.device !== undefined &&
+        (typeof row.device !== 'string' || !/^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,127}$/.test(row.device)))
+    )
+      throw Error('Stored interface binding is malformed or foreign');
+    const identity = `${row.node}/${row.role}/${row.mac.toLowerCase()}`;
+    if (identities.has(identity)) throw Error('Duplicate stored interface binding');
+    identities.add(identity);
+    if (row.interfaceUid !== undefined) {
+      parseGeneratedInterfaceUid(row.interfaceUid);
+      if (uids.has(row.interfaceUid.toLowerCase())) throw Error('Duplicate stored interface UID');
+      uids.add(row.interfaceUid.toLowerCase());
+    }
+    if (row.interfaceName !== undefined) {
+      if (
+        typeof row.interfaceName !== 'string' ||
+        !/^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,127}$/.test(row.interfaceName) ||
+        names.has(row.interfaceName)
+      )
+        throw Error('Malformed or duplicate stored interface name');
+      names.add(row.interfaceName);
+    }
+  }
+  return record;
 }
 export interface CePlatformService {
   providerEnvironment?(contextName?: string): Promise<Record<string, string>>;
@@ -171,6 +238,7 @@ export function createCePlatformService(
           !Array.isArray(record.expectedInterfaces)
         )
           throw new Error('Stored site binding is malformed');
+        verifyCeStoredSiteBinding(record, record.binding);
         if (record.tenantOrigin === origin) records.push(record);
       }
       if (records.length !== 1) throw new Error('Site binding is missing or ambiguous');

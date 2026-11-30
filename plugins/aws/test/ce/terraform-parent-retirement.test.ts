@@ -236,12 +236,12 @@ test('parent retirement removes exact site/node-bound bootstrap staging and reti
     jwt: 'PRIVATE_SYNTHETIC_JWT',
   });
   await f.store.write(`site-binding-${binding.siteName}.json`, {
-    schemaVersion: 1,
+    schemaVersion: 2,
     binding,
     siteUid: 'synthetic-retired-site',
     expectedInterfaces: [],
     tenantOrigin: 'https://synthetic.example',
-    contractFingerprint: 'synthetic',
+    contractFingerprint: 'sha256:' + 'a'.repeat(64),
   });
   const result = await retireAwsTerraformParentArtifacts(f.base, f.teardown, 'b'.repeat(64), f.store);
   expect(result.status).toBe('deployment-artifacts-retired');
