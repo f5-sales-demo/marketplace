@@ -134,11 +134,12 @@ test('retired appendix roundtrips all historical cells and stays out of active t
   expect(parseRetiredTasks(text)).toEqual(retired);
 });
 
-test('repeated invalidation coalesces only its warning and preserves every fingerprint and receipt', () => {
+test('repeated invalidation retains the latest prior fingerprint and preserves failure notes and receipts', () => {
   const previous = seedTasks(inventory, links);
   const notice = 'Evidence invalidated by source/runtime/scope change; next action: requalify this gate.';
   const originalNotes = 'Recorded failure; next action: resolve vendor dependency';
   const history = ['a'.repeat(64), 'b'.repeat(64)];
+  previous[4].input = 'c'.repeat(64);
   previous[4].status = 'BLOCKED';
   previous[4].evidence = 'scenario=retained; outcome=failed';
   previous[4].receipt = 'private:failed-receipt';
@@ -146,7 +147,8 @@ test('repeated invalidation coalesces only its warning and preserves every finge
   const unchanged = reconcileTasks(previous, previous);
   expect(unchanged[4].status).toBe('BLOCKED');
   expect(unchanged[4].blocker.split(notice)).toHaveLength(2);
-  for (const fingerprint of history) expect(unchanged[4].blocker).toContain(`Prior input=${fingerprint}.`);
+  expect(unchanged[4].blocker).toContain(`Prior input=${history[0]}.`);
+  expect(unchanged[4].blocker).not.toContain(`Prior input=${history[1]}.`);
   expect(unchanged[4].blocker).toContain(originalNotes);
   expect(unchanged[4].evidence).toBe(previous[4].evidence);
   expect(unchanged[4].receipt).toBe(previous[4].receipt);
@@ -159,7 +161,7 @@ test('repeated invalidation coalesces only its warning and preserves every finge
   expect(reopened[4].status).toBe('TODO');
   expect(reopened[4].blocker.split(notice)).toHaveLength(2);
   expect(reopened[4].blocker).toContain(`Prior input=${previous[4].input}.`);
-  for (const fingerprint of history) expect(reopened[4].blocker).toContain(`Prior input=${fingerprint}.`);
+  for (const fingerprint of history) expect(reopened[4].blocker).not.toContain(`Prior input=${fingerprint}.`);
   expect(reopened[4].blocker).toContain(originalNotes);
   expect(reopened[4].receipt).toBe(previous[4].receipt);
 });
@@ -336,4 +338,25 @@ test('selected plugin runtime metadata rejects unresolved versions and unknown p
       expect(presentationFingerprintErrors(root).join()).toMatch(/runtime|plugin/i);
     }
   });
+});
+
+test('hundreds of retries retain bounded metadata without losing evidence or literal notes', () => {
+  let tasks = seedTasks(inventory, links);
+  tasks[4].input = '0'.repeat(64);
+  tasks[4].evidence = 'scenario=original; outcome=failed; false=false; zero=0';
+  tasks[4].receipt = 'private:original-failure';
+  const notes = `Vendor dependency; next action: qualify control\nLiteral note: Prior input=${'f'.repeat(64)}.`;
+  tasks[4].blocker = notes;
+  for (let i = 1; i <= 300; i++) {
+    const expected = structuredClone(tasks);
+    expected[4].input = i.toString(16).padStart(64, '0');
+    tasks = reconcileTasks(expected, tasks);
+    expect(tasks[4].status).toBe('TODO');
+    expect(tasks[4].evidence).toBe('scenario=original; outcome=failed; false=false; zero=0');
+    expect(tasks[4].receipt).toBe('private:original-failure');
+    expect(tasks[4].blocker).toContain(notes);
+    expect(Buffer.byteLength(tasks[4].blocker)).toBeLessThan(400);
+    expect(tasks[4].blocker).toContain(`Prior input=${(i - 1).toString(16).padStart(64, '0')}.`);
+  }
+  expect(reconcileTasks(tasks, tasks)).toEqual(tasks);
 });

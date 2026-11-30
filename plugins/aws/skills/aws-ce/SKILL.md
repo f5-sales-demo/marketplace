@@ -114,6 +114,18 @@ execution observes recorded identities and retires private staging without blind
 replaying mutations. Advanced admission uses the registered retirement contract;
 HA requires its separately qualified lifecycle contracts.
 
+### Terraform preflight rejection
+
+When the original Terraform apply was rejected before authorization, workflow, or
+workspace creation, `aws_ce_teardown` uses a distinct preflight contract. It
+verifies the private rejection against the exact original plan and requires fresh,
+complete cloud owner inventories and platform absence at preparation and apply.
+Unexpected artifacts, active lifecycle work, unavailable evidence, and changed
+ownership block this path. It opens no Terraform workspace and reports current workspace absence, with a
+final Terraform plan marked not applicable. This receipt does not establish a historical empty state. Supporting key custody
+requires its independent retirement evidence; original failure evidence remains
+retained until its review is complete.
+
 ### Interrupted Terraform admission retirement
 
 `aws_ce_teardown` selects a separate pending-admission contract when the owning

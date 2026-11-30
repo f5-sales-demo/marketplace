@@ -2,11 +2,13 @@ import { readdir } from 'node:fs/promises';
 import type { CeDeploymentStore } from '../../../platform/src/ce/deployment-store';
 import type { VerifiedIngressContract } from '../../../platform/src/ce/ingress-contract';
 import type { CeRuntime } from '../../../platform/src/ce/runtime';
+import type { AwsExecApi } from '../aws/exec';
 import { verifyAwsCePlan } from './artifacts';
 import { canonicalSha256 } from './canonical';
 import type { AwsNativeRoutingCheckpoint } from './native-routing-checkpoint';
 import { type AwsFoundationTeardownPlan, prepareAwsFoundationTeardown } from './terraform-foundation-teardown';
 import { type AwsPendingTeardownPlan, prepareAwsPendingTeardown } from './terraform-pending-teardown';
+import { type AwsPreflightTeardownPlan, prepareAwsPreflightTeardown } from './terraform-preflight-teardown';
 import { type AwsTerraformTeardownPlan, compileAwsTerraformTeardown } from './terraform-teardown';
 import { siteBindings } from './topology';
 import type { AwsCePlan } from './types';
@@ -314,7 +316,9 @@ async function retiringPlan(
   contract: VerifiedIngressContract,
   storage: CeDeploymentStore,
   signal?: AbortSignal,
-): Promise<AwsTerraformTeardownPlan | AwsFoundationTeardownPlan | AwsPendingTeardownPlan | undefined> {
+): Promise<
+  AwsTerraformTeardownPlan | AwsFoundationTeardownPlan | AwsPendingTeardownPlan | AwsPreflightTeardownPlan | undefined
+> {
   await storage.verify();
   const raw = await optional(storage, 'aws-terraform-lifecycle-retirement.json');
   if (raw === undefined) return;
@@ -325,6 +329,7 @@ async function retiringPlan(
     'aws-ce-terraform-teardown': 'aws-ce-teardown-',
     'aws-ce-terraform-foundation-teardown': 'aws-ce-foundation-teardown-',
     'aws-ce-terraform-pending-teardown': 'aws-ce-pending-teardown-',
+    'aws-ce-terraform-preflight-teardown': 'aws-ce-preflight-teardown-',
   };
   if (
     typeof marker.kind !== 'string' ||
@@ -365,7 +370,11 @@ async function retiringPlan(
   )
     throw new Error('Original immutable Terraform retirement plan differs');
   signal?.throwIfAborted();
-  return stored as unknown as AwsTerraformTeardownPlan | AwsFoundationTeardownPlan | AwsPendingTeardownPlan;
+  return stored as unknown as
+    | AwsTerraformTeardownPlan
+    | AwsFoundationTeardownPlan
+    | AwsPendingTeardownPlan
+    | AwsPreflightTeardownPlan;
 }
 
 export async function prepareAwsTerraformTeardown(
@@ -375,11 +384,20 @@ export async function prepareAwsTerraformTeardown(
   storage: CeDeploymentStore,
   signal?: AbortSignal,
   initialInstanceReader?: (signal?: AbortSignal) => Promise<Record<string, string>>,
+  preflightApi?: AwsExecApi,
 ) {
   if (input.engine !== 'terraform') throw new Error('Terraform teardown preparation requires Terraform ownership');
   const existing = await retiringPlan(input, runtime, contract, storage, signal);
-  if (existing) return existing;
+  if (existing && existing.kind !== 'aws-ce-terraform-preflight-teardown') return existing;
   const workflow = await optional(storage, 'terraform-workflow.json');
+  if (
+    existing?.kind === 'aws-ce-terraform-preflight-teardown' ||
+    (workflow === undefined &&
+      (await readdir(storage.directory)).some((name) => name.startsWith('observation-rejection-')))
+  ) {
+    if (!preflightApi) throw new Error('Preflight teardown requires authenticated current cloud inventory');
+    return prepareAwsPreflightTeardown(input, runtime, contract, storage, preflightApi, signal);
+  }
   const admission = await optional(storage, 'terraform-admission.json');
   const f5State = admission === undefined ? await optional(storage, 'terraform-f5-resources.json') : undefined;
   if (

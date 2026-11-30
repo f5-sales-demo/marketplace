@@ -258,7 +258,21 @@ export function validateTasks(tasks, inventory, links, retired = []) {
 const INVALIDATION_NOTICE = 'Evidence invalidated by source/runtime/scope change; next action: requalify this gate.';
 function coalesceInvalidationNotice(blocker) {
   if (!blocker.includes(INVALIDATION_NOTICE)) return blocker;
-  return `${INVALIDATION_NOTICE} ${blocker.replaceAll(INVALIDATION_NOTICE, '').trim()}`.trim();
+  let latest;
+  // Superseded input chains are regeneration metadata, not failure receipts.
+  // Strip only leading generated chains; preserve literal hashes in notes.
+  const notes = blocker
+    .replaceAll(INVALIDATION_NOTICE, '')
+    .split('\n')
+    .map((line) => {
+      const prefix = line.match(/^(?:\s*Prior input=[a-f0-9]{64}\.\s*)+/);
+      if (!prefix) return line.trim();
+      latest ??= prefix[0].match(/Prior input=([a-f0-9]{64})\./)[1];
+      return line.slice(prefix[0].length).trim();
+    })
+    .filter(Boolean)
+    .join('\n');
+  return `${INVALIDATION_NOTICE}${latest ? ` Prior input=${latest}.` : ''}${notes ? ` ${notes}` : ''}`;
 }
 export function reconcileTasks(expected, previous, { retirements = {}, retired = [] } = {}) {
   const old = new Map(previous.map((t) => [t.id, t]));

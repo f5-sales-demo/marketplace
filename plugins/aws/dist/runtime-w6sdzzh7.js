@@ -1473,7 +1473,7 @@ async function runAwsNativePendingTeardown(
 
 // src/ce/terraform-teardown-plan.ts
 // src/ce/terraform-foundation-teardown.ts
-import { readdir as readdir7, readdir as readdir8 } from 'node:fs/promises';
+import { readdir as readdir7, readdir as readdir9 } from 'node:fs/promises';
 
 // src/ce/terraform-absence.ts
 var object3 = (value) => {
@@ -6528,8 +6528,367 @@ async function runAwsFoundationTeardown(base, plan, authorized, runtime, contrac
   };
 }
 
-// src/ce/terraform-teardown-plan.ts
+// src/ce/terraform-preflight-teardown.ts
+import { readdir as readdir8 } from 'node:fs/promises';
+
+// src/ce/terraform-preflight-absence.ts
 var object11 = (value) => {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) throw Error('Malformed preflight absence evidence');
+  return value;
+};
+async function collectAwsTerraformPreflightAbsence(base, raw, signal) {
+  const plan = structuredClone(base);
+  verifyAwsCePlan(plan);
+  if (plan.engine !== 'terraform' || plan.intent.operation !== 'deploy')
+    throw Error('Preflight absence requires a Terraform deployment plan');
+  const binding = {
+    schemaVersion: 1,
+    source: 'authenticated-preflight-owner-inventories',
+    owner: siteBindings(plan)[0].binding.owner,
+    sourcePlanSha256: plan.planSha256,
+    startedAt: new Date().toISOString(),
+  };
+  const api = scopedAwsApi(raw, plan.intent.awsProfile, signal);
+  const sources = [];
+  const request = async (service, operation, args) => {
+    signal?.throwIfAborted();
+    const response = await api.exec('aws', [
+      service,
+      operation,
+      '--cli-input-json',
+      JSON.stringify(args),
+      '--region',
+      plan.region,
+      '--output',
+      'json',
+      '--no-paginate',
+    ]);
+    signal?.throwIfAborted();
+    if (response.exitCode !== 0) throw Error('Preflight absence query unavailable');
+    const value = object11(JSON.parse(response.stdout));
+    sources.push(`${service}:${operation}`);
+    return value;
+  };
+  const pages = async (service, operation, field, tokenField, args) => {
+    const rows = [],
+      tokens = new Set();
+    let token;
+    for (let page = 0; page < 100; page++) {
+      const value = await request(service, operation, { ...args, ...(token ? { [tokenField]: token } : {}) });
+      if (
+        ['NextToken', 'PaginationToken', 'NextMarker', 'nextToken', 'Marker'].some(
+          (key) => key !== tokenField && value[key] !== undefined,
+        )
+      )
+        throw Error('Unsupported preflight pagination');
+      if (!Array.isArray(value[field])) throw Error('Missing preflight absence collection');
+      rows.push(...value[field].map(object11));
+      if (rows.length > 1e4) throw Error('Preflight inventory exceeds bound');
+      const next = value[tokenField];
+      if (next === undefined || next === null || (tokenField === 'PaginationToken' && next === '')) return rows;
+      if (typeof next !== 'string' || !next || next.length > 4096 || tokens.has(next))
+        throw Error('Incomplete preflight absence pagination');
+      tokens.add(next);
+      token = next;
+    }
+    throw Error('Incomplete preflight absence pagination');
+  };
+  try {
+    const identity = await request('sts', 'get-caller-identity', {});
+    if (
+      identity.Account !== plan.accountId ||
+      typeof identity.Arn !== 'string' ||
+      !identity.Arn.startsWith(`arn:${plan.partition}:`) ||
+      identity.Arn.split(':')[4] !== plan.accountId
+    )
+      throw Error('Preflight absence authenticated identity differs');
+    const tags = await pages('ec2', 'describe-tags', 'Tags', 'NextToken', {
+      Filters: [
+        { Name: 'key', Values: ['xcsh-deployment-id'] },
+        { Name: 'value', Values: [plan.deploymentName] },
+      ],
+    });
+    const seen = new Set();
+    for (const row of tags) {
+      if (
+        row.Key !== 'xcsh-deployment-id' ||
+        row.Value !== plan.deploymentName ||
+        typeof row.ResourceId !== 'string' ||
+        !row.ResourceId ||
+        seen.has(row.ResourceId)
+      )
+        throw Error('Substituted or duplicate preflight owner tag');
+      seen.add(row.ResourceId);
+    }
+    const mappings = await pages(
+      'resourcegroupstaggingapi',
+      'get-resources',
+      'ResourceTagMappingList',
+      'PaginationToken',
+      { TagFilters: [{ Key: 'xcsh-deployment-id', Values: [plan.deploymentName] }] },
+    );
+    const arns = new Set();
+    for (const row of mappings) {
+      if (
+        typeof row.ResourceARN !== 'string' ||
+        arns.has(row.ResourceARN) ||
+        !row.ResourceARN.startsWith(`arn:${plan.partition}:`) ||
+        row.ResourceARN.split(':')[3] !== plan.region ||
+        row.ResourceARN.split(':')[4] !== plan.accountId ||
+        !Array.isArray(row.Tags)
+      )
+        throw Error('Foreign or duplicate preflight tagged resource');
+      arns.add(row.ResourceARN);
+      const values = row.Tags.map(object11);
+      if (
+        values.some((tag) => typeof tag.Key !== 'string' || typeof tag.Value !== 'string') ||
+        new Set(values.map((tag) => tag.Key)).size !== values.length ||
+        values.filter((tag) => tag.Key === 'xcsh-deployment-id' && tag.Value === plan.deploymentName).length !== 1
+      )
+        throw Error('Malformed preflight ownership tags');
+    }
+    return {
+      ...binding,
+      status: tags.length || mappings.length ? 'pending' : 'absent',
+      sources,
+      observedAt: new Date().toISOString(),
+    };
+  } catch (error) {
+    signal?.throwIfAborted();
+    return {
+      ...binding,
+      status: 'unknown',
+      sources,
+      observedAt: new Date().toISOString(),
+      reason: error instanceof Error ? error.name : 'invalid-evidence',
+    };
+  }
+}
+
+// src/ce/terraform-preflight-teardown.ts
+var receiptName = 'aws-terraform-preflight-teardown-receipt.json';
+var object12 = (value) => {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) throw Error('Malformed preflight teardown evidence');
+  return value;
+};
+function compile3(base, runtime, contract, rejections) {
+  const draft = {
+    schemaVersion: 1,
+    kind: 'aws-ce-terraform-preflight-teardown',
+    engine: 'terraform',
+    sourcePlanSha256: base.planSha256,
+    rejections,
+    terraformWorkspace: 'absent',
+    drain: {
+      schemaVersion: 1,
+      owner: siteBindings(base)[0].binding.owner,
+      sourcePlanSha256: base.planSha256,
+      siteContractFingerprint: runtime.contract.fingerprint,
+      ingressContractFingerprint: contract.fingerprint,
+      sites: [],
+      listeners: [],
+      origins: [],
+    },
+    retirement: [],
+  };
+  const planSha256 = canonicalSha256(draft);
+  return { ...draft, planId: `aws-ce-preflight-teardown-${planSha256.slice(0, 24)}`, planSha256 };
+}
+async function hasAwsPreflightRejection(store) {
+  await store.verify();
+  try {
+    await store.read('terraform-workflow.json');
+    return false;
+  } catch (error) {
+    if (error.code !== 'ENOENT') throw error;
+  }
+  return (await readdir8(store.directory)).some((name) => name.startsWith('observation-rejection-'));
+}
+async function qualify(base, runtime, contract, store, signal) {
+  signal?.throwIfAborted();
+  verifyAwsCePlan(base);
+  if (
+    base.engine !== 'terraform' ||
+    base.intent.operation !== 'deploy' ||
+    runtime.engine !== 'terraform' ||
+    !runtime.contract.fingerprint ||
+    !contract.fingerprint ||
+    canonicalSha256(store.owner) !== canonicalSha256(siteBindings(base)[0].binding.owner)
+  )
+    throw Error('Preflight teardown engine, owner or contracts differ');
+  await store.verify();
+  const entries = await readdir8(store.directory, { withFileTypes: true });
+  const names = entries.map((entry) => entry.name).sort();
+  const rejections = [];
+  for (const name of names.filter((name) => name.startsWith('observation-rejection-'))) {
+    const value = object12(await store.read(name));
+    qualifyAwsTerraformRevalidationCapture(base, name, value);
+    const diagnostic = object12(value.diagnostic);
+    if (
+      diagnostic.currentFingerprint === diagnostic.expectedFingerprint ||
+      diagnostic.currentFingerprint === null ||
+      Date.parse(String(value.capturedAt)) > Date.now()
+    )
+      throw Error('Preflight rejection does not prove a rejected observation');
+    rejections.push({ name, sha256: canonicalSha256(value) });
+  }
+  if (!rejections.length || rejections.length > 100) throw Error('Original preflight rejection provenance unavailable');
+  const plan = compile3(base, runtime, contract, rejections);
+  const allowed = new Set([
+    'owner.json',
+    ...rejections.map((row) => row.name),
+    `${plan.planId}.json`,
+    `${plan.planId}-authorization.json`,
+    'aws-terraform-lifecycle-retirement.json',
+    receiptName,
+  ]);
+  for (const entry of entries) {
+    if (entry.name === '.aws-terraform-lifecycle-lock' && entry.isDirectory()) continue;
+    if (!allowed.has(entry.name) || !entry.isFile())
+      throw Error('Workflow, workspace or unexplained artifact blocks preflight teardown');
+    const value = await store.read(entry.name);
+    if (entry.name === `${plan.planId}.json` && canonicalSha256(value) !== canonicalSha256(plan))
+      throw Error('Persisted preflight teardown plan differs');
+    if (
+      entry.name === `${plan.planId}-authorization.json` &&
+      canonicalSha256(value) !==
+        canonicalSha256({
+          schemaVersion: 1,
+          engine: 'terraform',
+          sourcePlanSha256: base.planSha256,
+          teardownPlanSha256: plan.planSha256,
+          mutations: true,
+        })
+    )
+      throw Error('Preflight teardown authorization differs');
+    if (
+      entry.name === 'aws-terraform-lifecycle-retirement.json' &&
+      canonicalSha256(value) !==
+        canonicalSha256({
+          schemaVersion: 1,
+          engine: 'terraform',
+          status: 'retiring',
+          owner: store.owner,
+          sourcePlanSha256: base.planSha256,
+          teardownPlanSha256: plan.planSha256,
+          kind: plan.kind,
+        })
+    )
+      throw Error('Preflight retirement belongs to another teardown');
+    if (entry.name === receiptName) {
+      const receipt = object12(value);
+      if (
+        receipt.status !== 'preflight-rejection-cleanup-verified' ||
+        receipt.sourcePlanSha256 !== base.planSha256 ||
+        receipt.planSha256 !== plan.planSha256 ||
+        receipt.terraformWorkspace !== 'absent' ||
+        canonicalSha256(receipt.owner) !== canonicalSha256(store.owner)
+      )
+        throw Error('Preflight cleanup receipt differs');
+    }
+  }
+  signal?.throwIfAborted();
+  return plan;
+}
+async function fresh2(base, runtime, contract, store, api, signal) {
+  const start = Date.now();
+  const results = await Promise.allSettled([
+    Promise.resolve().then(() =>
+      runtime.unregisteredAbsence(
+        siteBindings(base).map((row) => row.binding),
+        ['default'],
+        contract,
+        signal,
+      ),
+    ),
+    Promise.resolve().then(() => collectAwsTerraformPreflightAbsence(base, api, signal)),
+  ]);
+  const failures = results.filter((result) => result.status === 'rejected');
+  if (failures.length)
+    throw new AggregateError(
+      failures.map((result) => result.reason),
+      'Preflight absence unavailable',
+    );
+  const platform = results[0].value;
+  const cloud = results[1].value;
+  signal?.throwIfAborted();
+  for (const row of [platform, cloud]) {
+    const began = Date.parse(row.startedAt),
+      at = Date.parse(row.observedAt);
+    if (
+      row.status !== 'absent' ||
+      canonicalSha256(row.owner) !== canonicalSha256(store.owner) ||
+      !Number.isFinite(began) ||
+      !Number.isFinite(at) ||
+      began < start ||
+      at < began ||
+      at > Date.now() ||
+      Date.now() - began > 60000 ||
+      !Array.isArray(row.sources) ||
+      !row.sources.length
+    )
+      throw Error('Current complete preflight absence unavailable');
+  }
+  if (
+    platform.siteContractFingerprint !== runtime.contract.fingerprint ||
+    platform.ingressContractFingerprint !== contract.fingerprint ||
+    cloud.sourcePlanSha256 !== base.planSha256
+  )
+    throw Error('Preflight absence contract or source differs');
+  return { platform, cloud };
+}
+async function prepareAwsPreflightTeardown(base, runtime, contract, store, api, signal) {
+  return withAwsTerraformLifecycle(store, signal, async () => {
+    const plan = await qualify(base, runtime, contract, store, signal);
+    await fresh2(base, runtime, contract, store, api, signal);
+    if (canonicalSha256(await qualify(base, runtime, contract, store, signal)) !== canonicalSha256(plan))
+      throw Error('Preflight provenance changed during absence collection');
+    await store.write(`${plan.planId}.json`, plan, signal);
+    return plan;
+  });
+}
+async function runAwsPreflightTeardown(base, input, authorized, runtime, contract, store, api, signal) {
+  base = structuredClone(base);
+  const plan = structuredClone(input);
+  return withAwsTerraformLifecycle(store, signal, async () => {
+    const validate = async () => {
+      const expected = await qualify(base, runtime, contract, store, signal);
+      if (
+        authorized !== plan.planSha256 ||
+        canonicalSha256(expected) !== canonicalSha256(plan) ||
+        canonicalSha256(await store.read(`${plan.planId}.json`)) !== canonicalSha256(plan)
+      )
+        throw Error('Preflight teardown immutable plan or authorization differs');
+      await store.read(`${plan.planId}-authorization.json`);
+    };
+    await validate();
+    await fresh2(base, runtime, contract, store, api, signal);
+    await validate();
+    await beginAwsTerraformRetirement(base, plan, store);
+    const observations = await fresh2(base, runtime, contract, store, api, signal);
+    await validate();
+    const receipt = {
+      schemaVersion: 1,
+      status: 'preflight-rejection-cleanup-verified',
+      owner: store.owner,
+      sourcePlanSha256: base.planSha256,
+      planSha256: plan.planSha256,
+      terraformWorkspace: 'absent',
+      terraformState: 'not-applicable',
+      finalTerraformPlan: 'not-applicable',
+      cloudInventory: 'absent',
+      supportingInfrastructure: 'unverified',
+      originalFailureEvidenceRetained: true,
+      observations,
+      observedAt: new Date().toISOString(),
+    };
+    await store.write(receiptName, receipt, signal);
+    return receipt;
+  });
+}
+
+// src/ce/terraform-teardown-plan.ts
+var object13 = (value) => {
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('Malformed teardown source record');
   return value;
 };
@@ -6570,7 +6929,7 @@ async function collectAwsTeardownMaterial(input, runtime, contract, storage, sig
   const ingressFile = (file) => /^ingress-plan-[a-f0-9]{24}\.json$/.test(file);
   const files = async () => {
     await storage.verify();
-    const entries = await readdir8(storage.directory, { withFileTypes: true });
+    const entries = await readdir9(storage.directory, { withFileTypes: true });
     return entries
       .filter((entry) => ingressFile(entry.name) || tokenMatches(entry.name).length)
       .map((entry) => {
@@ -6582,11 +6941,11 @@ async function collectAwsTeardownMaterial(input, runtime, contract, storage, sig
   const before = await files(),
     namespaces = new Set(['default']);
   for (const file of before.filter(ingressFile)) {
-    const value = object11(await storage.read(file));
-    const namespace = object11(object11(value.request).metadata).namespace;
+    const value = object13(await storage.read(file));
+    const namespace = object13(object13(value.request).metadata).namespace;
     if (!safeName(namespace)) throw new Error('Stored listener namespace is invalid');
     namespaces.add(namespace);
-    const originNamespace = object11(object11(object11(value.material).intent).originPool).namespace;
+    const originNamespace = object13(object13(object13(value.material).intent).originPool).namespace;
     if (!safeName(originNamespace)) throw new Error('Stored origin namespace is invalid');
     namespaces.add(originNamespace);
   }
@@ -6690,7 +7049,7 @@ async function collectAwsTeardownMaterial(input, runtime, contract, storage, sig
     if (saved === undefined) {
       if (routing.length) throw new Error('Live routing exists without an owning checkpoint');
     } else {
-      const checkpoint = object11(saved);
+      const checkpoint = object13(saved);
       let values;
       if (base.engine === 'terraform') {
         if (
@@ -6700,7 +7059,7 @@ async function collectAwsTeardownMaterial(input, runtime, contract, storage, sig
           checkpoint.planSha256 !== base.planSha256
         )
           throw new Error('Routing checkpoint source differs');
-        values = object11(checkpoint.resolvedValues);
+        values = object13(checkpoint.resolvedValues);
       } else {
         const native = checkpoint;
         const version = Number(checkpoint.schemaVersion);
@@ -6738,7 +7097,7 @@ async function collectAwsTeardownMaterial(input, runtime, contract, storage, sig
     const matches = tokenMatches(file);
     if (!matches.length) continue;
     if (matches.length !== 1) throw new Error('Ambiguous historical enrollment filename');
-    const record = object11(await storage.read(file));
+    const record = object13(await storage.read(file));
     const { tokenName, siteName, node } = record;
     if (
       !safeName(tokenName) ||
@@ -6813,12 +7172,13 @@ async function retiringPlan(base, runtime, contract, storage, signal) {
   const raw = await optional9(storage, 'aws-terraform-lifecycle-retirement.json');
   if (raw === undefined) return;
   verifyAwsCePlan(base);
-  const marker = object11(raw),
+  const marker = object13(raw),
     owner = siteBindings(base)[0].binding.owner;
   const prefixes = {
     'aws-ce-terraform-teardown': 'aws-ce-teardown-',
     'aws-ce-terraform-foundation-teardown': 'aws-ce-foundation-teardown-',
     'aws-ce-terraform-pending-teardown': 'aws-ce-pending-teardown-',
+    'aws-ce-terraform-preflight-teardown': 'aws-ce-preflight-teardown-',
   };
   if (
     typeof marker.kind !== 'string' ||
@@ -6840,9 +7200,9 @@ async function retiringPlan(base, runtime, contract, storage, signal) {
   )
     throw new Error('Existing Terraform retirement binding differs');
   const id = prefixes[marker.kind] + marker.teardownPlanSha256.slice(0, 24);
-  const stored = object11(await storage.read(`${id}.json`));
+  const stored = object13(await storage.read(`${id}.json`));
   const { planId, planSha256, ...draft } = stored;
-  const drain = object11(stored.drain);
+  const drain = object13(stored.drain);
   if (
     planId !== id ||
     planSha256 !== marker.teardownPlanSha256 ||
@@ -6861,24 +7221,40 @@ async function retiringPlan(base, runtime, contract, storage, signal) {
   signal?.throwIfAborted();
   return stored;
 }
-async function prepareAwsTerraformTeardown(input, runtime, contract, storage, signal, initialInstanceReader) {
+async function prepareAwsTerraformTeardown(
+  input,
+  runtime,
+  contract,
+  storage,
+  signal,
+  initialInstanceReader,
+  preflightApi,
+) {
   if (input.engine !== 'terraform') throw new Error('Terraform teardown preparation requires Terraform ownership');
   const existing = await retiringPlan(input, runtime, contract, storage, signal);
-  if (existing) return existing;
+  if (existing && existing.kind !== 'aws-ce-terraform-preflight-teardown') return existing;
   const workflow = await optional9(storage, 'terraform-workflow.json');
+  if (
+    existing?.kind === 'aws-ce-terraform-preflight-teardown' ||
+    (workflow === undefined &&
+      (await readdir9(storage.directory)).some((name) => name.startsWith('observation-rejection-')))
+  ) {
+    if (!preflightApi) throw new Error('Preflight teardown requires authenticated current cloud inventory');
+    return prepareAwsPreflightTeardown(input, runtime, contract, storage, preflightApi, signal);
+  }
   const admission = await optional9(storage, 'terraform-admission.json');
   const f5State = admission === undefined ? await optional9(storage, 'terraform-f5-resources.json') : undefined;
   if (
     workflow !== undefined &&
     admission === undefined &&
     f5State !== undefined &&
-    ['network-pending', 'registration-pending'].includes(String(object11(workflow).stage))
+    ['network-pending', 'registration-pending'].includes(String(object13(workflow).stage))
   )
     return prepareAwsPendingTeardown(input, runtime, contract, storage, signal, initialInstanceReader);
   if (
     workflow !== undefined &&
     admission === undefined &&
-    ['network-pending', 'registration-pending'].includes(String(object11(workflow).stage))
+    ['network-pending', 'registration-pending'].includes(String(object13(workflow).stage))
   )
     return prepareAwsFoundationTeardown(input, runtime, contract, storage, signal);
   const registered = async () => {
@@ -6890,14 +7266,14 @@ async function prepareAwsTerraformTeardown(input, runtime, contract, storage, si
   if (
     workflow !== undefined &&
     admission !== undefined &&
-    ['network-pending', 'registration-pending'].includes(String(object11(workflow).stage)) &&
-    Array.isArray(object11(admission).admittedSites)
+    ['network-pending', 'registration-pending'].includes(String(object13(workflow).stage)) &&
+    Array.isArray(object13(admission).admittedSites)
   ) {
-    if (object11(admission).admittedSites.length === 0)
+    if (object13(admission).admittedSites.length === 0)
       return prepareAwsPendingTeardown(input, runtime, contract, storage, signal, initialInstanceReader);
     if (
       initialInstanceReader ||
-      !(await readdir8(storage.directory)).some((file) => file.startsWith('terraform-registration-'))
+      !(await readdir9(storage.directory)).some((file) => file.startsWith('terraform-registration-'))
     ) {
       try {
         return await registered();
@@ -7272,7 +7648,7 @@ async function runAwsNativeTeardown(
 }
 
 // src/ce/terraform-initial-registration-bindings.ts
-var object12 = (value) => {
+var object14 = (value) => {
   if (!value || typeof value !== 'object' || Array.isArray(value))
     throw new Error('Malformed original instance retirement evidence');
   return value;
@@ -7316,7 +7692,7 @@ async function readAwsInitialRegistrationRetirementBindings(plan, session, rawAp
     env,
     signal,
   );
-  const instance = object12(fields['aws_instance.node_1']);
+  const instance = object14(fields['aws_instance.node_1']);
   if (
     Object.keys(fields).length !== 1 ||
     typeof instance.id !== 'string' ||
@@ -7338,7 +7714,7 @@ async function readAwsInitialRegistrationRetirementBindings(plan, session, rawAp
     if (result.exitCode !== 0) throw new Error('Original instance cloud ownership read is unavailable');
     let value;
     try {
-      value = object12(JSON.parse(result.stdout));
+      value = object14(JSON.parse(result.stdout));
     } catch {
       throw new Error('Original instance cloud read returned malformed JSON');
     }
@@ -7350,14 +7726,14 @@ async function readAwsInitialRegistrationRetirementBindings(plan, session, rawAp
   const result = await run('ec2', 'describe-instances', ['--instance-ids', instance.id]);
   if (!Array.isArray(result.Reservations) || result.Reservations.length !== 1)
     throw new Error('Original instance reservation is ambiguous');
-  const reservation = object12(result.Reservations[0]);
+  const reservation = object14(result.Reservations[0]);
   if (
     reservation.OwnerId !== plan.intent.accountId ||
     !Array.isArray(reservation.Instances) ||
     reservation.Instances.length !== 1
   )
     throw new Error('Original instance reservation ownership differs');
-  const live = object12(reservation.Instances[0]);
+  const live = object14(reservation.Instances[0]);
   if (live.InstanceId !== instance.id) throw new Error('Original cloud instance was substituted');
   const tags = awsTerraformMetadataProjection(plan, 'aws_instance.node_1', live.Tags);
   if (tags.find((tag) => tag.Key === 'ves-io-site-name')?.Value !== sites[0].name)
@@ -7372,6 +7748,7 @@ var defaults = {
   contract: (signal) => VerifiedIngressContract.release(fetch, signal),
   prepare: prepareAwsTerraformTeardown,
   run: runAwsTerraformTeardown,
+  runPreflight: runAwsPreflightTeardown,
   prepareNative: prepareAwsNativeTeardown,
   runNative: runAwsNativeTeardown,
   applyNative: executeAwsCeApply,
@@ -7420,7 +7797,11 @@ function createAwsCeTeardownTool(pi, makeApi = makeExecApi, dependencies = defau
         const runtime = await platform.runtime(plan.engine, plan.intent.platformContext);
         const contract = await dependencies.contract(signal);
         if (params.operation === 'prepare') {
-          if (plan.engine === 'terraform' && plan.intent.vpc.mode === 'brownfield')
+          if (
+            plan.engine === 'terraform' &&
+            plan.intent.vpc.mode === 'brownfield' &&
+            !(await hasAwsPreflightRejection(storage))
+          )
             await prepareAwsTerraformBrownfieldBinding(plan, storage, makeApi(ctx.cwd), signal);
           const cloud =
             plan.engine === 'native'
@@ -7436,22 +7817,30 @@ function createAwsCeTeardownTool(pi, makeApi = makeExecApi, dependencies = defau
             throw new Error('Terraform teardown does not accept a separate native cloud plan');
           const teardown =
             plan.engine === 'terraform'
-              ? await dependencies.prepare(plan, runtime, contract, storage, signal, async (readSignal) => {
-                  const service = await dependencies.terraform(pi, readSignal);
-                  const placement =
-                    plan.intent.vpc.mode === 'brownfield'
-                      ? await loadAwsTerraformBrownfieldBinding(plan, storage, makeApi(ctx.cwd), readSignal)
-                      : undefined;
-                  const deployment = await awsTerraformFoundationDeployment(plan, {}, placement);
-                  const session = await service.open(owner, deployment, 'current');
-                  return readAwsInitialRegistrationRetirementBindings(
-                    plan,
-                    session,
-                    makeApi(ctx.cwd),
-                    process.env,
-                    readSignal,
-                  );
-                })
+              ? await dependencies.prepare(
+                  plan,
+                  runtime,
+                  contract,
+                  storage,
+                  signal,
+                  async (readSignal) => {
+                    const service = await dependencies.terraform(pi, readSignal);
+                    const placement =
+                      plan.intent.vpc.mode === 'brownfield'
+                        ? await loadAwsTerraformBrownfieldBinding(plan, storage, makeApi(ctx.cwd), readSignal)
+                        : undefined;
+                    const deployment = await awsTerraformFoundationDeployment(plan, {}, placement);
+                    const session = await service.open(owner, deployment, 'current');
+                    return readAwsInitialRegistrationRetirementBindings(
+                      plan,
+                      session,
+                      makeApi(ctx.cwd),
+                      process.env,
+                      readSignal,
+                    );
+                  },
+                  makeApi(ctx.cwd),
+                )
               : await dependencies.prepareNative(plan, cloud, runtime, contract, storage, signal, (readSignal) =>
                   readAwsNativeInitialCreation(plan, ctx.sessionManager, makeApi(ctx.cwd), readSignal),
                 );
@@ -7534,31 +7923,42 @@ ${teardown.retirement.length} site(s)`,
         }
         const result =
           plan.engine === 'terraform'
-            ? await dependencies.run(
-                plan,
-                teardown,
-                params.teardownPlanSha256,
-                runtime,
-                contract,
-                await (await dependencies.terraform(pi, signal)).open(
-                  owner,
-                  await awsTerraformFoundationDeployment(
-                    plan,
-                    {},
-                    plan.intent.vpc.mode === 'brownfield'
-                      ? await loadAwsTerraformBrownfieldBinding(plan, storage, makeApi(ctx.cwd), signal)
-                      : undefined,
+            ? teardown.kind === 'aws-ce-terraform-preflight-teardown'
+              ? await (dependencies.runPreflight ?? runAwsPreflightTeardown)(
+                  plan,
+                  teardown,
+                  params.teardownPlanSha256,
+                  runtime,
+                  contract,
+                  storage,
+                  makeApi(ctx.cwd),
+                  signal,
+                )
+              : await dependencies.run(
+                  plan,
+                  teardown,
+                  params.teardownPlanSha256,
+                  runtime,
+                  contract,
+                  await (await dependencies.terraform(pi, signal)).open(
+                    owner,
+                    await awsTerraformFoundationDeployment(
+                      plan,
+                      {},
+                      plan.intent.vpc.mode === 'brownfield'
+                        ? await loadAwsTerraformBrownfieldBinding(plan, storage, makeApi(ctx.cwd), signal)
+                        : undefined,
+                    ),
+                    'recover-initialization',
+                    process.env,
+                    signal,
                   ),
-                  'recover-initialization',
+                  storage,
+                  makeApi(ctx.cwd),
                   process.env,
                   signal,
-                ),
-                storage,
-                makeApi(ctx.cwd),
-                process.env,
-                signal,
-                await dependencies.terraform(pi, signal),
-              )
+                  await dependencies.terraform(pi, signal),
+                )
             : await dependencies.runNative(
                 plan,
                 (await loadAwsPlan(ctx.sessionManager, teardown.cloudPlanId, teardown.cloudPlanSha256)).plan,

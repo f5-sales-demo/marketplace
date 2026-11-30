@@ -419,7 +419,7 @@ var factory = async (pi) => {
     const { createAwsCePlanTool } = await import('./runtime-0kep0vkx.js');
     const { createAwsCeApplyTool } = await import('./runtime-0wjfvckc.js');
     const { createAwsCeInventoryTool } = await import('./runtime-3877caxd.js');
-    const { createAwsCeTeardownTool } = await import('./runtime-amm06pv1.js');
+    const { createAwsCeTeardownTool } = await import('./runtime-w6sdzzh7.js');
     const { createAwsCeUpgradeTool } = await import('./runtime-325n2tj3.js');
     const { createAwsCeFailoverTool } = await import('./runtime-6zzs19zq.js');
     const { createAwsCePowerTool } = await import('./runtime-p1cza0t0.js');

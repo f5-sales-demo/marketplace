@@ -23,6 +23,11 @@ import { awsTerraformFoundationDeployment } from '../ce/terraform-foundation';
 import type { AwsFoundationTeardownPlan } from '../ce/terraform-foundation-teardown';
 import { readAwsInitialRegistrationRetirementBindings } from '../ce/terraform-initial-registration-bindings';
 import type { AwsPendingTeardownPlan } from '../ce/terraform-pending-teardown';
+import {
+  type AwsPreflightTeardownPlan,
+  hasAwsPreflightRejection,
+  runAwsPreflightTeardown,
+} from '../ce/terraform-preflight-teardown';
 import { type AwsTerraformTeardownPlan, runAwsTerraformTeardown } from '../ce/terraform-teardown';
 import { prepareAwsTerraformTeardown } from '../ce/terraform-teardown-plan';
 import { makeExecApi } from './shared';
@@ -33,6 +38,7 @@ interface Dependencies {
   contract(signal?: AbortSignal): Promise<VerifiedIngressContract>;
   prepare: typeof prepareAwsTerraformTeardown;
   run: typeof runAwsTerraformTeardown;
+  runPreflight?: typeof runAwsPreflightTeardown;
   prepareNative: typeof prepareAwsNativeTeardown;
   runNative: typeof runAwsNativeTeardown;
   applyNative: typeof executeAwsCeApply;
@@ -44,6 +50,7 @@ const defaults: Dependencies = {
   contract: (signal) => VerifiedIngressContract.release(fetch, signal),
   prepare: prepareAwsTerraformTeardown,
   run: runAwsTerraformTeardown,
+  runPreflight: runAwsPreflightTeardown,
   prepareNative: prepareAwsNativeTeardown,
   runNative: runAwsNativeTeardown,
   applyNative: executeAwsCeApply,
@@ -112,7 +119,11 @@ export function createAwsCeTeardownTool(
         const runtime = await platform.runtime(plan.engine, plan.intent.platformContext);
         const contract = await dependencies.contract(signal);
         if (params.operation === 'prepare') {
-          if (plan.engine === 'terraform' && plan.intent.vpc.mode === 'brownfield')
+          if (
+            plan.engine === 'terraform' &&
+            plan.intent.vpc.mode === 'brownfield' &&
+            !(await hasAwsPreflightRejection(storage))
+          )
             await prepareAwsTerraformBrownfieldBinding(plan, storage, makeApi(ctx.cwd), signal);
           const cloud =
             plan.engine === 'native'
@@ -128,22 +139,30 @@ export function createAwsCeTeardownTool(
             throw new Error('Terraform teardown does not accept a separate native cloud plan');
           const teardown =
             plan.engine === 'terraform'
-              ? await dependencies.prepare(plan, runtime, contract, storage, signal, async (readSignal) => {
-                  const service = await dependencies.terraform(pi, readSignal);
-                  const placement =
-                    plan.intent.vpc.mode === 'brownfield'
-                      ? await loadAwsTerraformBrownfieldBinding(plan, storage, makeApi(ctx.cwd), readSignal)
-                      : undefined;
-                  const deployment = await awsTerraformFoundationDeployment(plan, {}, placement);
-                  const session = await service.open(owner, deployment, 'current');
-                  return readAwsInitialRegistrationRetirementBindings(
-                    plan,
-                    session,
-                    makeApi(ctx.cwd),
-                    process.env,
-                    readSignal,
-                  );
-                })
+              ? await dependencies.prepare(
+                  plan,
+                  runtime,
+                  contract,
+                  storage,
+                  signal,
+                  async (readSignal) => {
+                    const service = await dependencies.terraform(pi, readSignal);
+                    const placement =
+                      plan.intent.vpc.mode === 'brownfield'
+                        ? await loadAwsTerraformBrownfieldBinding(plan, storage, makeApi(ctx.cwd), readSignal)
+                        : undefined;
+                    const deployment = await awsTerraformFoundationDeployment(plan, {}, placement);
+                    const session = await service.open(owner, deployment, 'current');
+                    return readAwsInitialRegistrationRetirementBindings(
+                      plan,
+                      session,
+                      makeApi(ctx.cwd),
+                      process.env,
+                      readSignal,
+                    );
+                  },
+                  makeApi(ctx.cwd),
+                )
               : await dependencies.prepareNative(
                   plan,
                   cloud as never,
@@ -191,6 +210,7 @@ export function createAwsCeTeardownTool(
           | AwsTerraformTeardownPlan
           | AwsFoundationTeardownPlan
           | AwsPendingTeardownPlan
+          | AwsPreflightTeardownPlan
           | AwsNativeTeardownPlan
           | AwsNativeReservationTeardownPlan
           | AwsNativeFoundationTeardownPlan
@@ -233,31 +253,42 @@ export function createAwsCeTeardownTool(
         }
         const result =
           plan.engine === 'terraform'
-            ? await dependencies.run(
-                plan,
-                teardown as AwsTerraformTeardownPlan | AwsFoundationTeardownPlan | AwsPendingTeardownPlan,
-                params.teardownPlanSha256,
-                runtime,
-                contract,
-                await (await dependencies.terraform(pi, signal)).open(
-                  owner,
-                  await awsTerraformFoundationDeployment(
-                    plan,
-                    {},
-                    plan.intent.vpc.mode === 'brownfield'
-                      ? await loadAwsTerraformBrownfieldBinding(plan, storage, makeApi(ctx.cwd), signal)
-                      : undefined,
+            ? teardown.kind === 'aws-ce-terraform-preflight-teardown'
+              ? await (dependencies.runPreflight ?? runAwsPreflightTeardown)(
+                  plan,
+                  teardown,
+                  params.teardownPlanSha256,
+                  runtime,
+                  contract,
+                  storage,
+                  makeApi(ctx.cwd),
+                  signal,
+                )
+              : await dependencies.run(
+                  plan,
+                  teardown as AwsTerraformTeardownPlan | AwsFoundationTeardownPlan | AwsPendingTeardownPlan,
+                  params.teardownPlanSha256,
+                  runtime,
+                  contract,
+                  await (await dependencies.terraform(pi, signal)).open(
+                    owner,
+                    await awsTerraformFoundationDeployment(
+                      plan,
+                      {},
+                      plan.intent.vpc.mode === 'brownfield'
+                        ? await loadAwsTerraformBrownfieldBinding(plan, storage, makeApi(ctx.cwd), signal)
+                        : undefined,
+                    ),
+                    'recover-initialization',
+                    process.env,
+                    signal,
                   ),
-                  'recover-initialization',
+                  storage,
+                  makeApi(ctx.cwd),
                   process.env,
                   signal,
-                ),
-                storage,
-                makeApi(ctx.cwd),
-                process.env,
-                signal,
-                await dependencies.terraform(pi, signal),
-              )
+                  await dependencies.terraform(pi, signal),
+                )
             : await dependencies.runNative(
                 plan,
                 (
