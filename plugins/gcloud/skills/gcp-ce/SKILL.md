@@ -17,6 +17,15 @@ context. Never switch the ambient gcloud project to execute a deployment.
 Read [provider contract](references/provider-contract.md) before planning and
 [acceptance](references/acceptance.md) before reporting qualification.
 
+For the initial three-node Terraform qualification, use `gcp_ce_plan` with
+`engine=terraform`, `operation=deploy` and
+`qualification=initial-terraform-ha`. Supply the exact schema-v2 CE/observer
+intent, project, region, deployment name and F5 context. It reviews 21 resources
+in `northamerica-northeast1` and preserves its own immutable approval.
+Initial apply and teardown currently report their unfinished original capture
+and cleanup admission. The initial review requires that admission before it can
+be submitted; it does not grant a public deployment or health qualification.
+
 For fresh deployments, resolve the latest Terraform CLI, Google provider and XC
 provider releases from their official catalogs. Verify the exact downloaded
 artifacts, provider lock and current supported GCP mappings before planning.

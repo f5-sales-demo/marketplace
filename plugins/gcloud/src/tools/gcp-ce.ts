@@ -13,6 +13,7 @@ import { collectCurrentGcpCorporateFunding } from '../ce/corporate-funding';
 import { applyGcpDeploymentReview, createGcpDeploymentSources, planGcpDeploymentReview } from '../ce/deployment-review';
 import { applyGcpDeploymentTeardown, planGcpDeploymentTeardown } from '../ce/deployment-teardown';
 import { discoverGcp } from '../ce/discovery';
+import { createInitialGcpQualificationPlanner } from '../ce/initial-qualification-planner';
 import { GCP_CE_REQUIRED_INTENT_FIELDS, inspectGcpCeIntentInput } from '../ce/intent-input';
 import { applyGcpMarketplaceAcceptance, planGcpMarketplaceAcceptance } from '../ce/marketplace-agreement';
 import {
@@ -93,6 +94,7 @@ export function createGcpCeTools(
   funding = collectCurrentGcpCorporateFunding,
   publicTerraformRuntime: typeof openPublicTerraformRuntime = async (platform, api, intent, signal) =>
     openPublicTerraformRuntime(platform, api, intent, signal, await requestGcpTerraformService(pi.events, signal)),
+  initialPlanner?: ReturnType<typeof createInitialGcpQualificationPlanner>,
 ) {
   const { Type } = pi.typebox;
   const definitions = [
@@ -118,7 +120,7 @@ export function createGcpCeTools(
     ],
     [
       'gcp_ce_plan',
-      'Review a single-node BYOL deployment through the selected native or qualified Terraform engine when operation=deploy, or exact owning-engine teardown when operation=teardown. Collects prerequisites server-side. Terraform requires the packaged creation-identity provider. Without an operation, returns non-executable readiness.',
+      'Review a single-node BYOL deployment or owning-engine teardown. Explicit initial-terraform-ha qualification reviews the exact three-node Terraform scope and 21 resources. Initial execution requires original capture and cleanup admission. Collects prerequisites server-side; without an operation, returns readiness.',
     ],
     [
       'gcp_ce_apply',
@@ -180,6 +182,11 @@ export function createGcpCeTools(
           },
         ),
       ),
+      qualification: Type.Optional(
+        Type.Literal('initial-terraform-ha', {
+          description: 'Request the exact three-node Terraform initial qualification review with separate approval.',
+        }),
+      ),
       approvedPlanHash: Type.Optional(
         Type.String({
           description: 'Exact SHA-256 of the saved deployment, teardown or agreement plan approved for execution',
@@ -211,6 +218,7 @@ export function createGcpCeTools(
         engine?: GcpCeEngine;
         intent?: GcpCeIntent;
         operation?: GcpCeOperation;
+        qualification?: 'initial-terraform-ha';
         approvedPlanHash?: string;
         agreement?: string;
         agreementDocument?: string;
@@ -246,6 +254,8 @@ export function createGcpCeTools(
           );
         }
         if (signal?.aborted) throw new Error('Operation cancelled');
+        if (params.qualification !== undefined && params.qualification !== 'initial-terraform-ha')
+          throw new Error('Invalid initial qualification selector');
         if (params.operation && !GCP_CE_OPERATIONS.includes(params.operation))
           throw new Error('Invalid lifecycle operation');
         const requestedOperation =
@@ -329,6 +339,65 @@ export function createGcpCeTools(
               true,
             );
           }
+        }
+        if (params.qualification === 'initial-terraform-ha') {
+          if (tool !== 'gcp_ce_plan' || params.operation !== 'deploy' || params.approvedPlanHash !== undefined)
+            return result(
+              tool,
+              {
+                availability: 'unavailable',
+                reason: 'initial_qualification_execution_unavailable',
+                engine: requestedEngine,
+                mutationAttempted: false,
+                required: [
+                  'installed original initial apply and cleanup admission',
+                  'reviewed original 21-resource plan',
+                ],
+              },
+              true,
+            );
+          if (!params.intent || !params.region || !params.deploymentName || !params.platformContext)
+            throw new Error('Original initial request scope required');
+          let selectedPlatform: Promise<CePlatformService> | undefined;
+          let selectedApi: GcloudExecApi | undefined;
+          const initialPlatform = () => (selectedPlatform ??= getPlatform());
+          const initialApi = () => (selectedApi ??= makeApi(ctx.cwd));
+          const planner =
+            initialPlanner ??
+            createInitialGcpQualificationPlanner({
+              sources: async () => createGcpDeploymentSources(await initialPlatform(), initialApi()),
+              runtime: async (intent, initialSignal) => {
+                const installed = await requestGcpTerraformService(pi.events, initialSignal);
+                if (!installed.bindGcpCaptureAccess) throw new GcpTerraformSetupRequired();
+                return openPublicTerraformRuntime(
+                  await initialPlatform(),
+                  initialApi(),
+                  intent,
+                  initialSignal,
+                  installed,
+                );
+              },
+            });
+          const reviewed = await planner(
+            {
+              project: params.project,
+              region: params.region,
+              deploymentName: params.deploymentName,
+              platformContext: params.platformContext,
+              engine: params.engine,
+              intent: params.intent,
+            },
+            signal,
+          );
+          return result(tool, {
+            qualification: 'initial-terraform-ha',
+            availability: 'initial-review-required',
+            engine: 'terraform',
+            plan: reviewed.review,
+            reviewSourceSha256: reviewed.record.binding.sha256,
+            executionSubmitted: false,
+            publicationQualified: false,
+          });
         }
         const api = makeApi(ctx.cwd);
         if (tool === 'gcp_ce_access_prepare') {

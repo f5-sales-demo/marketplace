@@ -1,10 +1,12 @@
 import { createHash } from 'node:crypto';
-import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';
 
 /** A normal rebuild can remove tracked chunks before a developer stages deletions. */
 export function existingSourcePaths(root, candidates) {
-  return [...new Set(candidates)].filter((path) => path !== '' && existsSync(join(root, path))).sort();
+  return [...new Set(candidates)]
+    .filter((path) => path !== '' && existsSync(join(root, path)) && statSync(join(root, path)).isFile())
+    .sort();
 }
 
 export const surfaceGates = {
