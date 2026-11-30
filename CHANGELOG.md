@@ -35,7 +35,7 @@ and this project adheres to
   verified window with joint FIFO acquisition and completed-boundary timestamps;
   superseded window versions and boolean policies are refused. The current
   diagnostic cohort remains available. Live qualification remains open (#1559).
-- **`platform`** v6.3.50 shares one immutable API v12.5.4 / contract 7.4.0
+- **`platform`** v6.3.51 shares one immutable API v12.5.4 / contract 7.4.0
   publication identity across CE consumers. Current metadata GETs use scoped
   credentials; asset downloads remain anonymous. Superseded releases receive
   no automatic credentials, and the current GCP operational hold remains (#1559).

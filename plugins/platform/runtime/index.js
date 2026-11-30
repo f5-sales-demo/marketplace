@@ -1145,8 +1145,8 @@ var init_observer_scope = __esm(() => {
   init_site_access();
   _GCP_TERRAFORM_OBSERVER_IMAGE = Object.freeze({
     project: 'ubuntu-os-cloud',
-    name: 'ubuntu-2404-noble-amd64-v20261021',
-    id: '4996011480491275419',
+    name: 'ubuntu-2404-noble-amd64-v20261125',
+    id: '2951996004148525749',
   });
 });
 
@@ -1839,12 +1839,12 @@ var _GCP_OBSERVER_IMAGE_PIN;
 var init_gcp_observer_image_pin = __esm(() => {
   _GCP_OBSERVER_IMAGE_PIN = Object.freeze({
     project: 'ubuntu-os-cloud',
-    name: 'ubuntu-2404-noble-amd64-v20261021',
-    id: '4996011480491275419',
+    name: 'ubuntu-2404-noble-amd64-v20261125',
+    id: '2951996004148525749',
     architecture: 'X86_64',
     status: 'READY',
     selfLink:
-      'https://www.googleapis.com/compute/v1/projects/ubuntu-os-cloud/global/images/ubuntu-2404-noble-amd64-v20261021',
+      'https://www.googleapis.com/compute/v1/projects/ubuntu-os-cloud/global/images/ubuntu-2404-noble-amd64-v20261125',
   });
 });
 
