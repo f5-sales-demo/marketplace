@@ -1,7 +1,7 @@
 /** Source qualification: real original files/storage/runner guards; synthetic GCP/XC observations. */
 import { expect, spyOn, test } from 'bun:test';
 import { createHash } from 'node:crypto';
-import { readFile, rename, writeFile } from 'node:fs/promises';
+import { readFile, rename, unlink, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { CeDeploymentStore } from '../../../platform/src/ce/deployment-store';
 import { readOwnedInstalledInput } from '../../../terraform/src/installed-runtime';
@@ -43,7 +43,7 @@ async function fixture(subset: 'all' | 'empty' = 'all') {
   };
   const persisted = await persistGcpCaptureCleanupOrigin({ ...common, inspection: f.inspection, readerInputs });
   const args = () => ({ ...common, reference: persisted.reference });
-  const review = async (ageMs = 0) => {
+  const review = async (ageMs = 0, initial = false) => {
     const stateBytes = await readFile(join(f.directory, 'terraform.tfstate'));
     const planBytes = Buffer.from('reviewed-source-destroy');
     const receipt = {
@@ -78,12 +78,122 @@ async function fixture(subset: 'all' | 'empty' = 'all') {
       },
       createdAt: new Date(Date.now() - ageMs).toISOString(),
     };
-    const reviewed = { ...body, planHash: fingerprint(body) } as unknown as PublicTerraformCleanupReview;
+    const initialBody = {
+      schemaVersion: 1,
+      kind: 'initial-gcp-qualification-cleanup-review',
+      operation: body.operation,
+      engine: body.engine,
+      intentFingerprint: body.intentFingerprint,
+      ownershipHash: body.ownershipHash,
+      state: body.state,
+      savedPlan: body.savedPlan,
+      remaining: body.remaining,
+      projectionHash: body.projectionHash,
+      original: {
+        ...body.originalAuthorization,
+        schemaVersion: 1,
+        kind: 'initial-gcp-qualification-cleanup',
+        reviewSourceSha256: 'a'.repeat(64),
+        authorizationSourceSha256: 'b'.repeat(64),
+      },
+      policyReceipt: {
+        identity: 'f5xc-ce-automation-policy/v2',
+        url: 'https://example.test/policy',
+        observedAt: new Date().toISOString(),
+        normalizedSha256: fingerprint('policy'),
+      },
+      createdAt: body.createdAt,
+      executionAuthorized: false,
+      publicationQualified: false,
+    };
+    const selected = initial ? initialBody : body;
+    const reviewed = { ...selected, planHash: fingerprint(selected) } as unknown as PublicTerraformCleanupReview;
     const recorded = await persistGcpCaptureCleanupReview({ ...args(), review: reviewed });
     return { recorded, reviewed, receipt };
   };
   return { ...f, common, persisted, args, review };
 }
+
+test('distinct initial cleanup review resumes without changing its schema or synthesizing public authorization', async () => {
+  const f = await fixture();
+  const { recorded, reviewed } = await f.review(0, true);
+  expect('originalAuthorization' in reviewed).toBe(false);
+  const first = await resumeGcpCaptureCleanupOrigin({ ...f.args(), reviewReference: recorded.reference });
+  expect(first.mode).toBe('planned-destroy');
+  expect(first.executionAuthorized).toBe(false);
+  first.close();
+  const second = await resumeGcpCaptureCleanupOrigin({ ...f.args(), reviewReference: recorded.reference });
+  second.close();
+  expect(f.commands).toHaveLength(2);
+  expect(await Bun.file(join(dirname(f.directory), 'gcp-tf-public-deployment.json')).exists()).toBe(false);
+});
+
+test('unchanged completed cleanup resumes reuse one original effect proof', async () => {
+  const f = await fixture();
+  const { recorded, receipt } = await f.review();
+  f.state.resources = [];
+  f.state.serial++;
+  for (const address of f.addresses) f.fields[address] = null;
+  f.live.clear();
+  await f.refreshState();
+  await writeFile(join(f.directory, 'plan-receipt.json'), JSON.stringify({ state: 'applied', receipt }), {
+    mode: 0o600,
+  });
+  const first = await resumeGcpCaptureCleanupOrigin({ ...f.args(), reviewReference: recorded.reference });
+  const original = first.recovery.verification?.checkpoint;
+  first.close();
+  const second = await resumeGcpCaptureCleanupOrigin({ ...f.args(), reviewReference: recorded.reference });
+  expect(second.recovery.verification?.checkpoint).toEqual(original);
+  second.close();
+});
+
+test('completed cleanup recovers an interrupted effect reference without replacing its original file', async () => {
+  const f = await fixture();
+  const { recorded, receipt } = await f.review();
+  f.state.resources = [];
+  f.state.serial++;
+  for (const address of f.addresses) f.fields[address] = null;
+  f.live.clear();
+  await f.refreshState();
+  await writeFile(join(f.directory, 'plan-receipt.json'), JSON.stringify({ state: 'applied', receipt }), {
+    mode: 0o600,
+  });
+  const first = await resumeGcpCaptureCleanupOrigin({ ...f.args(), reviewReference: recorded.reference });
+  const original = first.recovery.verification?.checkpoint;
+  if (!original) throw new Error('Original completed effect required');
+  first.close();
+  const id = original.path.split('/').at(-1)?.replace('immutable-effects-', '').replace('.json', '');
+  await unlink(join(dirname(original.path), `cleanup-effects-source-${id}.json`));
+  const resumed = await resumeGcpCaptureCleanupOrigin({ ...f.args(), reviewReference: recorded.reference });
+  expect(resumed.recovery.verification?.checkpoint).toEqual(original);
+  resumed.close();
+});
+
+for (const change of ['missing', 'replacement'] as const)
+  test(`completed cleanup refuses an original effect ${change} without recreating it`, async () => {
+    const f = await fixture();
+    const { recorded, receipt } = await f.review();
+    f.state.resources = [];
+    f.state.serial++;
+    for (const address of f.addresses) f.fields[address] = null;
+    f.live.clear();
+    await f.refreshState();
+    await writeFile(join(f.directory, 'plan-receipt.json'), JSON.stringify({ state: 'applied', receipt }), {
+      mode: 0o600,
+    });
+    const first = await resumeGcpCaptureCleanupOrigin({ ...f.args(), reviewReference: recorded.reference });
+    const original = first.recovery.verification?.checkpoint;
+    if (!original) throw new Error('Original completed effect required');
+    first.close();
+    if (change === 'missing') await unlink(original.path);
+    else {
+      const bytes = await readFile(original.path);
+      await rename(original.path, `${original.path}.original`);
+      await writeFile(original.path, bytes, { mode: 0o400 });
+    }
+    await expect(resumeGcpCaptureCleanupOrigin({ ...f.args(), reviewReference: recorded.reference })).rejects.toThrow();
+    if (change === 'missing') expect(await Bun.file(original.path).exists()).toBe(false);
+  });
 
 test('durable original GCP admission resumes through new storage and source instances without any Terraform submission', async () => {
   const f = await fixture(),

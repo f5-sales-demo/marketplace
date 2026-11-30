@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { join } from 'node:path';
-import type { CeDeploymentStore } from '../../../platform/src/ce/deployment-store';
+import type { CeDeploymentStore, CeImmutableRecord } from '../../../platform/src/ce/deployment-store';
 import { acquireProcessLock } from '../../../platform/src/ce/process-lock';
 import { fundingBinding, type GcpDeploymentSources } from './deployment-review';
 import { fingerprint } from './discovery';
@@ -19,11 +19,25 @@ import type { GcpTerraformInputs } from './terraform-session';
 import { assertGcpTerraformOwnedTransition, type GcpTerraformTeardownRuntime } from './terraform-teardown';
 import type { GcpCeIntent } from './types';
 
-export type InitialGcpQualificationRuntime = GcpTerraformTeardownRuntime & { store: CeDeploymentStore };
+export type InitialGcpQualificationRuntime = GcpTerraformTeardownRuntime & {
+  store: CeDeploymentStore;
+  /** Compiled captured-cleanup provenance; public intent arguments cannot supply this capability. */
+  initialCleanupPersistence?: {
+    readonly reference: CeImmutableRecord;
+    persistReview(record: CeImmutableRecord, approvedPlanHash: string): Promise<CeImmutableRecord>;
+  };
+  /** Compiled cleanup-only reader over monitored original configuration bytes.
+   * It permits partial-outcome inspection without executing the stale runner. */
+  readonly readCleanupConfigurationSha256?: () => Promise<string>;
+};
 const bytesHash = (value: string) => createHash('sha256').update(value).digest('hex');
 
 /** The actual stored inputs and original runner configuration, never conversational receipts. */
-export async function readInitialGcpQualificationBinding(runtime: InitialGcpQualificationRuntime, intent: GcpCeIntent) {
+export async function readInitialGcpQualificationBinding(
+  runtime: InitialGcpQualificationRuntime,
+  intent: GcpCeIntent,
+  readCleanupConfiguration?: () => Promise<string>,
+) {
   const scope = assertInitialGcpQualificationScope(intent);
   await runtime.store.verify();
   const owner = runtime.store.owner;
@@ -84,7 +98,9 @@ export async function readInitialGcpQualificationBinding(runtime: InitialGcpQual
   )
     throw new Error('Original initial qualification configuration differs');
   if (!runtime.session.readConfigurationSha256) throw new Error('Original configuration inspection required');
-  const configurationSha256 = await runtime.session.readConfigurationSha256();
+  const configurationSha256 = await (
+    readCleanupConfiguration ?? runtime.session.readConfigurationSha256.bind(runtime.session)
+  )();
   if (configurationSha256 !== bytesHash(JSON.stringify(translated.configuration)))
     throw new Error('Original initial qualification configuration bytes differ');
   const platformContextHash = await assertPublicTerraformContext(runtime, intent);

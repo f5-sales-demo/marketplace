@@ -6235,9 +6235,72 @@ var init_terraform_context = __esm(() => {
 });
 
 // plugins/gcloud/src/ce/capture-cleanup-durable.ts
-import { randomUUID as randomUUID5 } from 'node:crypto';
 import { basename as basename3, isAbsolute as isAbsolute8, join as join6, resolve as resolve6 } from 'node:path';
 
+function cleanupReviewOriginal(review) {
+  if ('kind' in review) {
+    if (
+      review.kind !== 'initial-gcp-qualification-cleanup-review' ||
+      review.schemaVersion !== 1 ||
+      review.executionAuthorized !== false ||
+      review.publicationQualified !== false ||
+      review.original.schemaVersion !== 1 ||
+      review.original.kind !== 'initial-gcp-qualification-cleanup' ||
+      !/^[a-f0-9]{64}$/.test(review.original.reviewSourceSha256) ||
+      !/^[a-f0-9]{64}$/.test(review.original.authorizationSourceSha256)
+    )
+      throw new Error('Original initial cleanup review schema and provenance required');
+    return review.original;
+  }
+  return review.originalAuthorization;
+}
+async function retainCleanupEffect(store, origin, reviewReference, receipt, stateIdentity, absent) {
+  const id = fingerprint({ origin, reviewReference, receipt, stateIdentity, absent }).slice(7);
+  const name = `immutable-effects-${id}.json`;
+  const referenceName = `cleanup-effects-source-${id}.json`;
+  const expected = {
+    schemaVersion: 1,
+    state: 'applied',
+    receipt,
+    executionObserved: false,
+    kind: 'independent-owned-cleanup-effects',
+    stateIdentity,
+    absent,
+  };
+  const verify = async (reference) => {
+    if (reference.name !== name) throw new Error('Original cleanup effect reference differs');
+    const record = decodeEvidenceObject(await store.readImmutableBytes(reference));
+    const { observedAt, ...body } = record;
+    if (
+      fingerprint(body) !== fingerprint(expected) ||
+      typeof observedAt !== 'string' ||
+      !Number.isFinite(Date.parse(observedAt)) ||
+      Date.parse(observedAt) > Date.now() + 5000
+    )
+      throw new Error('Original cleanup effect content differs');
+    return reference;
+  };
+  let savedReference;
+  try {
+    savedReference = await store.read(referenceName);
+  } catch (error) {
+    if (error.code !== 'ENOENT') throw error;
+  }
+  if (savedReference !== undefined) return verify(savedReference);
+  let reference;
+  try {
+    const file = await owned(join6(store.directory, name));
+    reference = await verify({ schemaVersion: 1, kind: 'ce-immutable-file', name, binding: file.binding });
+  } catch (error) {
+    if (error.code !== 'ENOENT') throw error;
+    reference = await store.writeImmutableBytes(
+      name,
+      Buffer.from(JSON.stringify({ ...expected, observedAt: new Date().toISOString() })),
+    );
+  }
+  await store.write(referenceName, reference);
+  return reference;
+}
 function mergeInputs(...sets) {
   const paths = new Map();
   for (const set of sets)
@@ -6458,6 +6521,7 @@ async function persistGcpCaptureCleanupReview(input, signal) {
   try {
     current = await currentSnapshot(source.origin);
     const { planHash, ...body } = input.review;
+    const originalAuthorization = cleanupReviewOriginal(input.review);
     assertDelete(
       source.origin,
       input.review.savedPlan,
@@ -6469,8 +6533,8 @@ async function persistGcpCaptureCleanupReview(input, signal) {
       input.review.intentFingerprint !== fingerprint(input.intent) ||
       input.review.ownershipHash !== fingerprint(source.origin.ownership) ||
       fingerprint(body) !== planHash ||
-      input.review.originalAuthorization.receiptFingerprint !== fingerprint(source.origin.receipt) ||
-      input.review.originalAuthorization.intentFingerprint !== fingerprint(input.intent) ||
+      originalAuthorization.receiptFingerprint !== fingerprint(source.origin.receipt) ||
+      originalAuthorization.intentFingerprint !== fingerprint(input.intent) ||
       fingerprint(input.review.state) !== fingerprint(current.candidate.state) ||
       current.journal.state !== 'planned' ||
       fingerprint(current.journal.receipt) !== fingerprint(input.review.savedPlan) ||
@@ -6536,6 +6600,7 @@ async function resumeGcpCaptureCleanupOrigin(input, signal) {
     if (input.reviewReference) {
       review = decodeEvidenceObject(await source.store.readImmutableBytes(input.reviewReference));
       const { planHash, ...body } = review.review;
+      const originalAuthorization = cleanupReviewOriginal(review.review);
       const before = readGcpCaptureCleanupStateCandidate({
         intent: input.intent,
         createReceipt: source.origin.receipt,
@@ -6549,6 +6614,8 @@ async function resumeGcpCaptureCleanupOrigin(input, signal) {
         review.kind !== 'gcp-capture-cleanup-review' ||
         fingerprint(review.origin) !== fingerprint(input.reference) ||
         fingerprint(body) !== planHash ||
+        originalAuthorization.receiptFingerprint !== fingerprint(source.origin.receipt) ||
+        originalAuthorization.intentFingerprint !== fingerprint(input.intent) ||
         fingerprint(before) !== fingerprint(review.candidate) ||
         review.planSnapshot.binding.sha256 !== review.review.savedPlan.planSha256 ||
         checkpoint.state !== 'planned' ||
@@ -6635,20 +6702,14 @@ async function resumeGcpCaptureCleanupOrigin(input, signal) {
       if (!currentReceipt.noChanges && fingerprint(currentReceipt) !== fingerprint(review.review.savedPlan))
         throw new Error('Completed cleanup applying receipt differs');
       if (currentReceipt.noChanges) assertDelete(source.origin, currentReceipt, []);
-      const effect = await source.store.writeImmutableBytes(
-        `immutable-effects-${randomUUID5()}.json`,
-        Buffer.from(
-          JSON.stringify({
-            schemaVersion: 1,
-            state: 'applied',
-            receipt: review.review.savedPlan,
-            executionObserved: false,
-            kind: 'independent-owned-cleanup-effects',
-            observedAt: new Date().toISOString(),
-            stateIdentity: candidate.state,
-            absent,
-          }),
-        ),
+      if (!input.reviewReference) throw new Error('Original completed cleanup review reference required');
+      const effect = await retainCleanupEffect(
+        source.store,
+        input.reference,
+        input.reviewReference,
+        review.review.savedPlan,
+        candidate.state,
+        absent,
       );
       recovery = {
         ...recovery,
@@ -10168,7 +10229,7 @@ var init_terraform_public_teardown = __esm(() => {
 });
 
 // plugins/gcloud/src/ce/capture-cleanup-admission.ts
-import { randomUUID as randomUUID6 } from 'node:crypto';
+import { randomUUID as randomUUID5 } from 'node:crypto';
 import { constants as constants5 } from 'node:fs';
 import { lstat as lstat10, mkdir as mkdir5, open as open5, realpath as realpath8 } from 'node:fs/promises';
 import { join as join15 } from 'node:path';
@@ -10194,7 +10255,7 @@ async function preserveEmptyOriginalProof(inspection) {
     return metadata;
   };
   await ownedDirectory(base);
-  const directory = join15(base, randomUUID6());
+  const directory = join15(base, randomUUID5());
   await mkdir5(directory, { mode: 448 });
   const original = await ownedDirectory(directory);
   const descriptor = await open5(directory, constants5.O_RDONLY | constants5.O_DIRECTORY | constants5.O_NOFOLLOW);
@@ -13109,7 +13170,7 @@ function assertPinnedExecutableMetadata(original, invokerUid) {
 }
 
 // plugins/terraform/src/signal-free-executor.ts
-import { createHash as createHash15, randomUUID as randomUUID7 } from 'node:crypto';
+import { createHash as createHash15, randomUUID as randomUUID6 } from 'node:crypto';
 import { constants as constants6, watch as watch3 } from 'node:fs';
 import {
   lstat as lstat12,
@@ -13183,7 +13244,7 @@ async function retainOriginalUnspawnedInvocation(input) {
     (await realpath9(cwd)) !== cwd
   )
     throw new Error('Original unspawned execution directory required');
-  const directory = join18(cwd, 'executor-unspawned', randomUUID7());
+  const directory = join18(cwd, 'executor-unspawned', randomUUID6());
   await mkdir6(directory, { recursive: true, mode: 448 });
   const path = join18(directory, 'source.private.json');
   const file = await open6(path, 'wx', 256);
@@ -13343,7 +13404,7 @@ function originalExecutor(input, reserve) {
       python.close();
       throw error;
     }
-    const root = join18(cwd, 'executor-diagnostics', randomUUID7());
+    const root = join18(cwd, 'executor-diagnostics', randomUUID6());
     await mkdir6(root, { recursive: true, mode: 448 });
     const script = join18(root, 'gate.py');
     const bootstrap = join18(root, 'bootstrap.json');
@@ -18224,7 +18285,7 @@ init_evidence_json();
 init_installed_runtime();
 init_linux_clock();
 
-import { randomUUID as randomUUID9 } from 'node:crypto';
+import { randomUUID as randomUUID8 } from 'node:crypto';
 import { constants as constants8 } from 'node:fs';
 import {
   lstat as lstat14,
@@ -18440,7 +18501,7 @@ function createGcpCaptureCleanupCli(options) {
         active++;
         try {
           await guard(false);
-          const commandDirectory = join22(diagnosticsDirectory, randomUUID9());
+          const commandDirectory = join22(diagnosticsDirectory, randomUUID8());
           await mkdir8(commandDirectory, { mode: 448 });
           let capture;
           const execute = signalFreeTerraformExecutor({

@@ -1,4 +1,3 @@
-import { randomUUID } from 'node:crypto';
 import { basename, isAbsolute, join, resolve } from 'node:path';
 import { CeDeploymentStore, type CeImmutableRecord } from '../../../platform/src/ce/deployment-store';
 import { acquireProcessLock, assertExecutorProcessGroupAbsent } from '../../../platform/src/ce/process-lock';
@@ -14,12 +13,14 @@ import {
 } from './capture-cleanup-admission';
 import { readGcpCaptureCleanupStateCandidate } from './capture-cleanup-state';
 import { fingerprint } from './discovery';
+import type { InitialGcpQualificationCleanupReview } from './initial-qualification-cleanup';
 import { publicTerraformContextHash } from './terraform-context';
 import type { GcpTerraformOwnershipObserverRuntime, PublicTerraformOwnership } from './terraform-public-ownership';
 import { type PublicTerraformCleanupReview, verifyPublicTerraformLiveOwnership } from './terraform-public-teardown';
 import type { GcpCeIntent } from './types';
 
 type StateCandidate = ReturnType<typeof readGcpCaptureCleanupStateCandidate>;
+export type GcpCaptureCleanupReview = PublicTerraformCleanupReview | InitialGcpQualificationCleanupReview;
 interface Origin {
   schemaVersion: 1;
   kind: 'gcp-capture-cleanup-origin';
@@ -39,7 +40,7 @@ interface Review {
   schemaVersion: 1;
   kind: 'gcp-capture-cleanup-review';
   origin: CeImmutableRecord;
-  review: PublicTerraformCleanupReview;
+  review: GcpCaptureCleanupReview;
   candidate: StateCandidate;
   stateSnapshot: CeImmutableRecord;
   planSnapshot: CeImmutableRecord;
@@ -71,6 +72,84 @@ const scopeNames = [
   'lock:lifetime.json',
   'lock:capture-unresolved.json',
 ] as const;
+
+/** Initial qualification is a distinct reviewed cleanup operation. Reading
+ * its authority does not manufacture a public deployment journal or qualify HA. */
+function cleanupReviewOriginal(review: GcpCaptureCleanupReview) {
+  if ('kind' in review) {
+    if (
+      review.kind !== 'initial-gcp-qualification-cleanup-review' ||
+      review.schemaVersion !== 1 ||
+      review.executionAuthorized !== false ||
+      review.publicationQualified !== false ||
+      review.original.schemaVersion !== 1 ||
+      review.original.kind !== 'initial-gcp-qualification-cleanup' ||
+      !/^[a-f0-9]{64}$/.test(review.original.reviewSourceSha256) ||
+      !/^[a-f0-9]{64}$/.test(review.original.authorizationSourceSha256)
+    )
+      throw new Error('Original initial cleanup review schema and provenance required');
+    return review.original;
+  }
+  return review.originalAuthorization;
+}
+
+/** Repeated final inspections reuse the first immutable effect. Interrupted
+ * reference publication recovers only a canonical file after independent
+ * current state/absence verification; this record grants no apply authority. */
+async function retainCleanupEffect(
+  store: CeDeploymentStore,
+  origin: CeImmutableRecord,
+  reviewReference: CeImmutableRecord,
+  receipt: PlanReceipt,
+  stateIdentity: StateCandidate['state'],
+  absent: string[],
+) {
+  const id = fingerprint({ origin, reviewReference, receipt, stateIdentity, absent }).slice(7);
+  const name = `immutable-effects-${id}.json`;
+  const referenceName = `cleanup-effects-source-${id}.json`;
+  const expected = {
+    schemaVersion: 1,
+    state: 'applied',
+    receipt,
+    executionObserved: false,
+    kind: 'independent-owned-cleanup-effects',
+    stateIdentity,
+    absent,
+  };
+  const verify = async (reference: CeImmutableRecord) => {
+    if (reference.name !== name) throw new Error('Original cleanup effect reference differs');
+    const record = decodeEvidenceObject(await store.readImmutableBytes(reference));
+    const { observedAt, ...body } = record;
+    if (
+      fingerprint(body) !== fingerprint(expected) ||
+      typeof observedAt !== 'string' ||
+      !Number.isFinite(Date.parse(observedAt)) ||
+      Date.parse(observedAt) > Date.now() + 5000
+    )
+      throw new Error('Original cleanup effect content differs');
+    return reference;
+  };
+  let savedReference: CeImmutableRecord | undefined;
+  try {
+    savedReference = (await store.read(referenceName)) as CeImmutableRecord;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+  }
+  if (savedReference !== undefined) return verify(savedReference);
+  let reference: CeImmutableRecord;
+  try {
+    const file = await readOwnedInstalledInput(join(store.directory, name));
+    reference = await verify({ schemaVersion: 1, kind: 'ce-immutable-file', name, binding: file.binding });
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+    reference = await store.writeImmutableBytes(
+      name,
+      Buffer.from(JSON.stringify({ ...expected, observedAt: new Date().toISOString() })),
+    );
+  }
+  await store.write(referenceName, reference);
+  return reference;
+}
 function mergeInputs(...sets: Readonly<Record<string, OriginalInputBinding>>[]) {
   const paths = new Map<string, OriginalInputBinding>();
   for (const set of sets)
@@ -302,7 +381,7 @@ export async function persistGcpCaptureCleanupOrigin(
 
 /** Retain the reviewed current destroy and its original pre-action state. */
 export async function persistGcpCaptureCleanupReview(
-  input: GcpCaptureCleanupResumeInput & { readonly review: PublicTerraformCleanupReview },
+  input: GcpCaptureCleanupResumeInput & { readonly review: GcpCaptureCleanupReview },
   signal?: AbortSignal,
 ) {
   const source = await loadOrigin(input);
@@ -310,6 +389,7 @@ export async function persistGcpCaptureCleanupReview(
   try {
     current = await currentSnapshot(source.origin);
     const { planHash, ...body } = input.review;
+    const originalAuthorization = cleanupReviewOriginal(input.review);
     assertDelete(
       source.origin,
       input.review.savedPlan,
@@ -321,8 +401,8 @@ export async function persistGcpCaptureCleanupReview(
       input.review.intentFingerprint !== fingerprint(input.intent) ||
       input.review.ownershipHash !== fingerprint(source.origin.ownership) ||
       fingerprint(body) !== planHash ||
-      input.review.originalAuthorization.receiptFingerprint !== fingerprint(source.origin.receipt) ||
-      input.review.originalAuthorization.intentFingerprint !== fingerprint(input.intent) ||
+      originalAuthorization.receiptFingerprint !== fingerprint(source.origin.receipt) ||
+      originalAuthorization.intentFingerprint !== fingerprint(input.intent) ||
       fingerprint(input.review.state) !== fingerprint(current.candidate.state) ||
       current.journal.state !== 'planned' ||
       fingerprint(current.journal.receipt) !== fingerprint(input.review.savedPlan) ||
@@ -402,6 +482,7 @@ export async function resumeGcpCaptureCleanupOrigin(input: GcpCaptureCleanupResu
     if (input.reviewReference) {
       review = decodeEvidenceObject(await source.store.readImmutableBytes(input.reviewReference)) as unknown as Review;
       const { planHash, ...body } = review.review;
+      const originalAuthorization = cleanupReviewOriginal(review.review);
       const before = readGcpCaptureCleanupStateCandidate({
         intent: input.intent,
         createReceipt: source.origin.receipt,
@@ -415,6 +496,8 @@ export async function resumeGcpCaptureCleanupOrigin(input: GcpCaptureCleanupResu
         review.kind !== 'gcp-capture-cleanup-review' ||
         fingerprint(review.origin) !== fingerprint(input.reference) ||
         fingerprint(body) !== planHash ||
+        originalAuthorization.receiptFingerprint !== fingerprint(source.origin.receipt) ||
+        originalAuthorization.intentFingerprint !== fingerprint(input.intent) ||
         fingerprint(before) !== fingerprint(review.candidate) ||
         review.planSnapshot.binding.sha256 !== review.review.savedPlan.planSha256 ||
         checkpoint.state !== 'planned' ||
@@ -501,20 +584,14 @@ export async function resumeGcpCaptureCleanupOrigin(input: GcpCaptureCleanupResu
       if (!currentReceipt.noChanges && fingerprint(currentReceipt) !== fingerprint(review.review.savedPlan))
         throw new Error('Completed cleanup applying receipt differs');
       if (currentReceipt.noChanges) assertDelete(source.origin, currentReceipt, []);
-      const effect = await source.store.writeImmutableBytes(
-        `immutable-effects-${randomUUID()}.json`,
-        Buffer.from(
-          JSON.stringify({
-            schemaVersion: 1,
-            state: 'applied',
-            receipt: review.review.savedPlan,
-            executionObserved: false,
-            kind: 'independent-owned-cleanup-effects',
-            observedAt: new Date().toISOString(),
-            stateIdentity: candidate.state,
-            absent,
-          }),
-        ),
+      if (!input.reviewReference) throw new Error('Original completed cleanup review reference required');
+      const effect = await retainCleanupEffect(
+        source.store,
+        input.reference,
+        input.reviewReference,
+        review.review.savedPlan,
+        candidate.state,
+        absent,
       );
       recovery = {
         ...recovery,

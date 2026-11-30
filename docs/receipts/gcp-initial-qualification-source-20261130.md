@@ -25,7 +25,21 @@ Resolving the virtualenv interpreter symlink to its bare base loses its
 `psutil` dependency; native fixture runs must select the prepared regular
 interpreter through `CE_TEST_PYTHON`. Fixture scratch is released after closure.
 
-Initial execution tools remain unregistered. Complete current full suites,
-durable recovery across process restarts, supported installed tools, ordinary
+Durable failed-capture cleanup now reopens its original shared runner in a fresh
+Bun process. Initial reviews retain their schema and authority; an interrupted
+destroy requires a new review of its surviving subset. Completed inspections
+reuse one original effect record, including reference-publication recovery.
+Missing or replaced original effects remain refusals. Another 157 neighboring
+regressions with 995 assertions and current GCloud typechecking passed.
+
+The committed precursor passed all 2,482 shared plugin tests and 16,659
+assertions. Actual project-scoped installation and ordinary Ubuntu runtime
+verified generic typed project discovery, native-default and explicit-Terraform
+readiness refusals, authentication refusal and unsupported failover refusal.
+The earlier child-worktree scope mismatch used user plugins; its transcript is
+preserved separately and does not qualify current installed bytes.
+
+Initial execution tools remain unregistered. Successful-apply recovery,
+supported installed initial tools, ordinary
 Ubuntu runtime, live campaigns, review, CI, publication and installed smoke
 remain required. No live deployment or publication qualification is claimed.

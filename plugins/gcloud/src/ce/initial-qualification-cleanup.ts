@@ -92,12 +92,16 @@ export async function planInitialGcpQualificationCleanup(
       `immutable-gcp-initial-cleanup-review-${review.planHash.slice(7)}.json`,
       Buffer.from(JSON.stringify(review)),
     );
-    return { review, record };
+    const captureReviewReference = await runtime.initialCleanupPersistence?.persistReview(record, review.planHash);
+    return { review, record, ...(captureReviewReference ? { captureReviewReference } : {}) };
   } finally {
     await release();
   }
 }
-type Review = Awaited<ReturnType<typeof planInitialGcpQualificationCleanup>>['review'];
+export type InitialGcpQualificationCleanupReview = Awaited<
+  ReturnType<typeof planInitialGcpQualificationCleanup>
+>['review'];
+type Review = InitialGcpQualificationCleanupReview;
 interface Journal {
   planHash: string;
   phase: 'submitting' | 'applied' | 'absent';

@@ -4,43 +4,60 @@ import type { CeImmutableRecord } from '../../../platform/src/ce/deployment-stor
 import type { CePlatformService } from '../../../platform/src/ce/service';
 import { decodeEvidenceObject } from '../../../terraform/src/evidence-json';
 import { readOwnedInstalledInput } from '../../../terraform/src/installed-runtime';
-import { monitorOriginalInputs } from '../../../terraform/src/original-input-monitor';
+import { monitorOriginalInputs, type OriginalInputBinding } from '../../../terraform/src/original-input-monitor';
 import type { CaptureCleanupInspection, Deployment, Executor } from '../../../terraform/src/runner';
 import { createCeTerraformService } from '../../../terraform/src/service';
 import { withFinalCheck } from '../../../terraform/src/session-lifetime';
 import type { GcloudExecApi } from '../gcloud/exec';
 import { openGcpCaptureCleanupAdmission } from './capture-cleanup-admission';
+import {
+  type GcpCaptureCleanupResumeInput,
+  persistGcpCaptureCleanupOrigin,
+  persistGcpCaptureCleanupReview,
+  resumeGcpCaptureCleanupOrigin,
+} from './capture-cleanup-durable';
 import { fingerprint } from './discovery';
+import type { InitialGcpQualificationCleanupReview } from './initial-qualification-cleanup';
 import {
   type InitialGcpCleanupOrigin,
   openInitialGcpCleanupOrigin,
   readInitialGcpCleanupOrigin,
+  resumeInitialGcpCleanupOrigin,
 } from './initial-qualification-cleanup-origin';
 import type { InitialGcpQualificationRuntime } from './initial-qualification-plan';
 import { publicTerraformContextHash } from './terraform-context';
 import type { GcpCeIntent } from './types';
 
-/** Compose immutable initial authority with the existing capture-independent
- * runner and normal Platform observations. Inputs are compiled capabilities;
- * tool arguments cannot supply transports, ownership verdicts or callbacks. */
-export async function openInitialGcpCapturedCleanupRuntime(
-  input: {
-    readonly intent: GcpCeIntent;
-    readonly platform: CePlatformService;
-    readonly review: CeImmutableRecord;
-    readonly approvedPlanHash: string;
-    readonly inspection: CaptureCleanupInspection;
-    readonly api: GcloudExecApi;
-    readonly execute: Executor;
-  },
-  signal?: AbortSignal,
-) {
+interface InitialCleanupBase {
+  readonly intent: GcpCeIntent;
+  readonly platform: CePlatformService;
+  readonly review: CeImmutableRecord;
+  readonly approvedPlanHash: string;
+  readonly api: GcloudExecApi;
+  readonly execute: Executor;
+}
+interface InitialCapturedOpen extends InitialCleanupBase {
+  readonly inspection: CaptureCleanupInspection;
+  readonly readerInputs: Readonly<Record<string, OriginalInputBinding>>;
+}
+interface InitialCapturedResume extends InitialCleanupBase {
+  readonly executionDirectory: string;
+  readonly reference: CeImmutableRecord;
+  readonly reviewReference?: CeImmutableRecord;
+  assertIndependentClosure(readerInputs: Readonly<Record<string, OriginalInputBinding>>): Promise<void>;
+}
+
+/** Normal Platform observations and the shared cleanup runner compose only
+ * source-bound inputs. Original captures, locks and public holds are preserved. */
+async function compose(input: InitialCapturedOpen | InitialCapturedResume, signal?: AbortSignal) {
   const intent = structuredClone(input.intent),
     review = structuredClone(input.review);
+  const original = 'inspection' in input;
   const platform = input.platform,
-    inspection = input.inspection,
     execute = input.execute,
     api = input.api;
+  const directory = original ? input.inspection.directory : input.executionDirectory;
+  const assertClosure = original ? input.inspection.assertIndependentClosure.bind(input.inspection) : undefined;
   const owner = {
     provider: 'gcp' as const,
     engine: 'terraform' as const,
@@ -52,13 +69,14 @@ export async function openInitialGcpCapturedCleanupRuntime(
     intent.engine !== 'terraform' ||
     intent.schemaVersion !== 2 ||
     typeof execute !== 'function' ||
-    typeof inspection?.assertIndependentClosure !== 'function'
+    (original
+      ? typeof assertClosure !== 'function' || !Object.keys(input.readerInputs).length
+      : typeof input.assertIndependentClosure !== 'function')
   )
-    throw new Error('Original initial captured cleanup scope and compiled executor required');
-  await inspection.assertIndependentClosure();
+    throw new Error('Original initial captured cleanup scope, readers and compiled executor required');
+  await assertClosure?.();
   if (!platform.gcpObservations) throw new Error('Normal Platform cleanup observations required');
-  const store = await platform.storage(owner),
-    directory = inspection.directory;
+  const store = await platform.storage(owner);
   const checkStore = async () => {
     const current = await platform.storage(owner);
     if (
@@ -81,8 +99,8 @@ export async function openInitialGcpCapturedCleanupRuntime(
   const environment = { ...(await readEnvironment()) };
   const contextHash = publicTerraformContextHash(intent, environment.XCSH_API_URL);
   if (
-    contextHash !== publicTerraformContextHash(intent, inspection.environment.XCSH_API_URL) ||
-    !environment.XCSH_API_TOKEN
+    !environment.XCSH_API_TOKEN ||
+    (original && contextHash !== publicTerraformContextHash(intent, input.inspection.environment.XCSH_API_URL))
   )
     throw new Error('Original initial captured cleanup context differs');
   const paths = [
@@ -99,10 +117,12 @@ export async function openInitialGcpCapturedCleanupRuntime(
   let retired = false,
     refusal: unknown;
   let admission: Awaited<ReturnType<typeof openGcpCaptureCleanupAdmission>> | undefined;
+  let recovered: Awaited<ReturnType<typeof resumeGcpCaptureCleanupOrigin>> | undefined;
   let origin: InitialGcpCleanupOrigin | undefined;
   const close = () => {
     retired = true;
     origin?.close();
+    recovered?.close();
     admission?.close();
     monitor.close();
   };
@@ -113,8 +133,9 @@ export async function openInitialGcpCapturedCleanupRuntime(
       signal?.throwIfAborted();
       await checkStore();
       await monitor.assertOriginal();
-      await inspection.assertIndependentClosure();
+      await assertClosure?.();
       await admission?.recovery.assertIndependentClosure();
+      await recovered?.recovery.assertIndependentClosure();
       const selected = await readEnvironment();
       if (publicTerraformContextHash(intent, selected.XCSH_API_URL) !== contextHash || !selected.XCSH_API_TOKEN)
         throw new Error('Original initial cleanup selected context changed');
@@ -150,10 +171,64 @@ export async function openInitialGcpCapturedCleanupRuntime(
       await guard();
       return withFinalCheck(() => teardown(...args), guard, 'Original initial Platform cleanup observation changed');
     };
-    admission = await openGcpCaptureCleanupAdmission({ intent, inspection, api, observePlatform }, signal);
+    let reference: CeImmutableRecord;
+    let source: GcpCaptureCleanupResumeInput;
+    if (original) {
+      const readerInputs = structuredClone(input.readerInputs);
+      const assertReaders: GcpCaptureCleanupResumeInput['assertIndependentClosure'] = async (current) => {
+        if (fingerprint(current) !== fingerprint(readerInputs))
+          throw new Error('Original initial reader bindings differ');
+        await guard();
+        await input.inspection.assertIndependentClosure();
+        await guard();
+      };
+      admission = await openGcpCaptureCleanupAdmission(
+        { intent, inspection: input.inspection, api, observePlatform },
+        signal,
+      );
+      const persisted = await persistGcpCaptureCleanupOrigin(
+        {
+          intent,
+          executionDirectory: directory,
+          environment,
+          api,
+          observePlatform,
+          assertIndependentClosure: assertReaders,
+          inspection: input.inspection,
+          readerInputs,
+        },
+        signal,
+      );
+      reference = persisted.reference;
+      source = {
+        intent,
+        executionDirectory: directory,
+        environment,
+        api,
+        observePlatform,
+        reference,
+        assertIndependentClosure: assertReaders,
+      };
+      await store.write('gcp-initial-captured-source-reference.json', reference);
+    } else {
+      reference = structuredClone(input.reference);
+      source = {
+        intent,
+        executionDirectory: directory,
+        environment,
+        api,
+        observePlatform,
+        reference,
+        ...(input.reviewReference ? { reviewReference: structuredClone(input.reviewReference) } : {}),
+        assertIndependentClosure: input.assertIndependentClosure.bind(input),
+      };
+      recovered = await resumeGcpCaptureCleanupOrigin(source, signal);
+    }
     await guard();
+    const recovery = admission?.recovery ?? recovered?.recovery;
+    if (!recovery) throw new Error('Original initial captured cleanup recovery missing');
     const service = createCeTerraformService(async () => platform, {
-      captureCleanup: { ...admission.recovery, assertIndependentClosure: guard },
+      captureCleanup: { ...recovery, assertIndependentClosure: guard },
       assertApplyReady: guard,
       execute: async (invocation) => {
         await guard();
@@ -178,21 +253,66 @@ export async function openInitialGcpCapturedCleanupRuntime(
       },
     });
     const session = await service.open(owner, deployment, true);
-    const runtime: InitialGcpQualificationRuntime = { store, session, api, observePlatform, environment };
-    origin = await openInitialGcpCleanupOrigin(
-      { runtime, intent, review, approvedPlanHash: input.approvedPlanHash, assertIndependentClosure: guard },
-      signal,
-    );
+    const runtime: InitialGcpQualificationRuntime = {
+      store,
+      session,
+      api,
+      observePlatform,
+      environment,
+      readCleanupConfigurationSha256: async () => {
+        await guard();
+        const bytes = (await readOwnedInstalledInput(paths[1])).bytes;
+        await guard();
+        return hash(bytes);
+      },
+    };
+    if (original) {
+      origin = await openInitialGcpCleanupOrigin(
+        { runtime, intent, review, approvedPlanHash: input.approvedPlanHash, assertIndependentClosure: guard },
+        signal,
+      );
+    } else {
+      const issued = await resumeInitialGcpCleanupOrigin(
+        { runtime, intent, review, approvedPlanHash: input.approvedPlanHash, source },
+        signal,
+      );
+      origin = issued.origin;
+      if (issued.mode !== recovered?.mode) throw new Error('Original initial resumed cleanup mode changed');
+    }
     const proof = await readInitialGcpCleanupOrigin(origin, intent);
-    if (
-      fingerprint(proof.owned) !== fingerprint(admission.ownership) ||
-      fingerprint(proof.review.savedPlan) !== fingerprint(inspection.receipt)
-    )
+    const owned = admission?.ownership ?? recovered?.ownership;
+    const receipt = original ? input.inspection.receipt : recovered?.createReceipt;
+    if (fingerprint(proof.owned) !== fingerprint(owned) || fingerprint(proof.review.savedPlan) !== fingerprint(receipt))
       throw new Error('Original initial immutable authority and captured ownership differ');
+    runtime.initialCleanupPersistence = Object.freeze({
+      reference,
+      persistReview: async (record: CeImmutableRecord, planHash: string) => {
+        await guard();
+        const current = decodeEvidenceObject(
+          await store.readImmutableBytes(record),
+        ) as unknown as InitialGcpQualificationCleanupReview;
+        if (
+          current.kind !== 'initial-gcp-qualification-cleanup-review' ||
+          current.planHash !== planHash ||
+          fingerprint(current.original) !== fingerprint(proof.original)
+        )
+          throw new Error('Original initial immutable cleanup review differs');
+        const retained = await persistGcpCaptureCleanupReview({ ...source, review: current }, signal);
+        await store.write(`gcp-initial-captured-review-${planHash.slice(7)}.json`, retained.reference);
+        await guard();
+        return retained.reference;
+      },
+    });
     await guard();
-    return Object.freeze({ runtime, origin, close });
+    return Object.freeze({ runtime, origin, reference, mode: recovered?.mode ?? 'original', close });
   } catch (error) {
     close();
     throw error;
   }
+}
+export function openInitialGcpCapturedCleanupRuntime(input: InitialCapturedOpen, signal?: AbortSignal) {
+  return compose(input, signal);
+}
+export function resumeInitialGcpCapturedCleanupRuntime(input: InitialCapturedResume, signal?: AbortSignal) {
+  return compose(input, signal);
 }
