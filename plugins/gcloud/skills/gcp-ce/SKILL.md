@@ -33,7 +33,10 @@ For cleanup, keep the original deployment intent and select
 `gcp_ce_apply` or `gcp_ce_teardown` with `operation=teardown` and that cleanup
 `approvedPlanHash`. Include `engine=terraform` and
 `qualification=initial-terraform-ha` on every request. Recovery inspects
-original submissions without replay; partial cleanup requires a fresh review
+original submissions without replay. Missing original intent or scope returns
+`initial_request_scope_required` with the fields needed before service or
+cloud selection; recover those retained inputs instead of inventing them. Partial
+cleanup requires a fresh review
 of surviving resources. When the original installed producer proves its native
 executor was never invoked, independently closed readers and immutable create
 inputs permit cleanup with absent state. Review the actual empty destroy plan

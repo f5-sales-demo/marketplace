@@ -156,3 +156,30 @@ test('default initial planner requests normal Platformv2 and Terraformv1 and rep
   expect(f.seen.cloud).toBe(0);
   expect(f.seen.apply).toBe(0);
 });
+
+for (const toolName of ['gcp_ce_apply', 'gcp_ce_teardown'] as const) {
+  for (const missing of ['intent', 'region', 'deploymentName', 'platformContext'] as const) {
+    test(`initial cleanup ${toolName} reports missing original ${missing} before service or cloud selection`, async () => {
+      const f = await fixture();
+      const result = await f
+        .tool(toolName)
+        .execute('id', { ...f.request, operation: 'teardown', [missing]: undefined } as never, undefined, undefined, {
+          cwd: f.root,
+        });
+      expect(result.isError).toBe(true);
+      expect(result.details).toMatchObject({
+        reason: 'initial_request_scope_required',
+        engine: 'terraform',
+        cloudReadAttempted: false,
+        mutationAttempted: false,
+      });
+      expect(result.details.requiredFields).toEqual([missing]);
+      expect(result.details.required).toContain(
+        'Provide the retained original initial deployment intent and matching scope',
+      );
+      expect(f.selected()).toBe(0);
+      expect(f.seen.cloud).toBe(0);
+      expect(f.seen.apply).toBe(0);
+    });
+  }
+}

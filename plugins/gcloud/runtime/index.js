@@ -21598,8 +21598,25 @@ function createGcpCeTools(
           }
         }
         if (params.qualification === 'initial-terraform-ha') {
-          if (!params.intent || !params.region || !params.deploymentName || !params.platformContext)
-            throw new Error('Original initial request scope required');
+          const requiredFields = ['intent', 'region', 'deploymentName', 'platformContext'].filter(
+            (field) => !params[field],
+          );
+          if (requiredFields.length)
+            return result(
+              tool,
+              {
+                schemaVersion: 2,
+                availability: 'unavailable',
+                reason: 'initial_request_scope_required',
+                engine: requestedEngine,
+                requiredFields,
+                required: ['Provide the retained original initial deployment intent and matching scope'],
+                cloudReadAttempted: false,
+                mutationAttempted: false,
+              },
+              true,
+            );
+          if (!params.intent) throw new Error('Original initial request intent required');
           if (params.engine !== 'terraform' || params.intent.engine !== 'terraform')
             throw new Error('Initial qualification requires explicitly selecting Terraform');
           assertInitialGcpQualificationScope(params.intent);
