@@ -5,6 +5,34 @@ Issue: <https://github.com/f5-sales-demo/marketplace/issues/1559>. Delivery: dra
 
 This continuation starts from candidate `66d48b9314cf6c6224078122e298b54821706920` and fetched main `687541f9`. The candidate has been reconciled in a fresh issue worktree. Full issue acceptance remains incomplete. Historical successes are attributed to their original receipts; they do not qualify this changed candidate.
 
+## Startup output verification repair on December 1 UTC
+
+A controlled source reproduction exercised the complete eight-stage collector
+with the original 52-file input monitor and managed context-directory checks.
+Collectors completed at 14.2 seconds, but the final full input check exceeded
+the unchanged 15-second startup bound. The original native gate retained
+submitted false, exit 73 and physical group closure.
+
+Output prefix reads had repeatedly invoked whole-collector verification.
+Terraform 2.4.236 separates their primitive original input-identity guard from
+collector verification. Full checks before command release, ongoing collector
+verification, final byte checks and the original operation/reserve budgets remain
+required. GCloud 1.7.140 and Platform 6.3.74 carry the rebuilt runtime.
+
+The changed source probe completed collector startup in 11.6 seconds and passed
+the full release check for a disposable local actor. Its later collector failure
+after that actor exited remains recorded. Offline HTTP and the local actor
+establish source startup behavior only; they do not establish installed cloud,
+guest, health or traffic acceptance.
+
+Validation: three focused tests / 46 assertions, 87 shared tests / 591 assertions
+and 109 integrated startup tests / 748 assertions; three typechecks passed.
+Independent verification closed all 15 probe process groups before removing
+approximately 3.9 GB of disposable software and duplicate fixtures. Minimal
+native phases and original failures remain in private canonical receipts.
+Fresh installed HA qualification and every remaining first-release gate remain
+open. PR #1698 remains draft.
+
 ## Initial unreleased cleanup acceptance on December 1 UTC
 
 Source `beb106af` (GCloud 1.7.138, Platform 6.3.72 and Terraform 2.4.234)

@@ -120,6 +120,10 @@ export interface SignalFreeExecutionPolicy {
   assertOriginal(): Promise<void>;
   /** Compiled polling guard over the same admitted inputs. Full release checks stay mandatory. */
   assertOriginalIdentity?(): Promise<void>;
+  /** Primitive admitted-input identity guard for output reads. These reads can
+   * occur inside collector verification and must not reenter that verification.
+   * Full release/final checks and ongoing collector checks remain mandatory. */
+  assertOutputIdentity?(): Promise<void>;
   /** Full byte check independent of the expired operation clock; required with identity polling. */
   assertFinalInputs?(): Promise<void>;
   /** Start trusted readers against the verified gated identity before command release.
@@ -818,6 +822,10 @@ function originalExecutor(
     policy.originalDeadlineMs !== policy.originalStartMs + 7_200_000 ||
     typeof policy.assertOriginal !== 'function' ||
     (policy.assertOriginalIdentity !== undefined && typeof policy.assertOriginalIdentity !== 'function') ||
+    (policy.assertOutputIdentity !== undefined &&
+      (typeof policy.assertOutputIdentity !== 'function' ||
+        !policy.assertOriginalIdentity ||
+        !policy.assertFinalInputs)) ||
     (policy.assertFinalInputs !== undefined && typeof policy.assertFinalInputs !== 'function') ||
     (policy.assertOriginalIdentity !== undefined) !== (policy.assertFinalInputs !== undefined) ||
     (beforeRelease !== undefined && typeof beforeRelease !== 'function') ||
@@ -1204,6 +1212,10 @@ function originalExecutor(
                       await generatedInputs?.assertOriginal();
                       if (reserve) await assertFinalReaderReserve(reserve);
                       await policy.assertFinalInputs();
+                      if (reserve) await assertFinalReaderReserve(reserve);
+                    } else if (policy.assertOutputIdentity) {
+                      await generatedInputs?.assertOriginalIdentity();
+                      await policy.assertOutputIdentity();
                       if (reserve) await assertFinalReaderReserve(reserve);
                     } else if (policy.assertOriginalIdentity) {
                       await assertOriginalIdentity();

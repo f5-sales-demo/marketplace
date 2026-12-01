@@ -728,6 +728,13 @@ export function createInstalledRuntimeResolver(
                 await capture.readClosedReaderGroupInputs();
               } else await capture?.assertOriginal();
             },
+            // Output reads are performed by the collectors themselves. Bind
+            // them to the same original files and prepared scope without
+            // recursively verifying every collector at each prefix read.
+            assertOutputIdentity: async () => {
+              await inputChecks.assertCaptureWithinDeadline();
+              if (preparedCreationScope) await assertPreparedCreationScope(preparedCreationScope);
+            },
             assertFinalInputs: assertInputs,
             beforeRelease: async (admission) => {
               const currentGroup = join(directory, 'google-runtime-groups', randomUUID());
