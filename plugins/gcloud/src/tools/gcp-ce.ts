@@ -1020,6 +1020,7 @@ export function createGcpCeTools(
               stage: error.stage,
               engine: 'terraform',
               required: [...INITIAL_GCP_PLAN_GUIDANCE[error.stage]],
+              ...(error.failureEvidence ? { privateFailureSha256: error.failureEvidence.binding.sha256 } : {}),
               executionSubmitted: false,
               mutationAttempted: false,
             },

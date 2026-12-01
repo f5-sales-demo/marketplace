@@ -1,6 +1,12 @@
 import { withTerraformSession } from '../../../terraform/src/session-lifetime';
 import type { GcpDeploymentSources } from './deployment-review';
-import { initialGcpPlanSources, initialGcpPlanStage } from './initial-plan-diagnostics';
+import { fingerprint } from './discovery';
+import {
+  InitialGcpPlanUnavailable,
+  initialGcpPlanSources,
+  initialGcpPlanStage,
+  retainInitialGcpPlanFailure,
+} from './initial-plan-diagnostics';
 import { assertInitialGcpQualificationScope } from './initial-qualification';
 import { type InitialGcpQualificationRuntime, planInitialGcpQualification } from './initial-qualification-plan';
 import type { GcpCeEngine, GcpCeIntent } from './types';
@@ -49,28 +55,42 @@ export function createInitialGcpQualificationPlanner(services: InitialPlanServic
       () => runtimeFor(structuredClone(intent), signal),
       signal,
     );
-    return initialGcpPlanStage(
-      'session-final-check',
-      () =>
-        withTerraformSession(runtime.session, async () => {
-          signal?.throwIfAborted();
-          const reviewed = await initialGcpPlanStage(
-            'initial-review',
-            () => planInitialGcpQualification(runtime, intent, initialGcpPlanSources(sources), signal),
-            signal,
-          );
-          await initialGcpPlanStage(
-            'review-reference',
-            () =>
-              runtime.store.write(
-                `gcp-initial-review-source-${reviewed.review.planHash.slice(7)}.json`,
-                reviewed.record,
-              ),
-            signal,
-          );
-          return reviewed;
-        }),
-      signal,
-    );
+    try {
+      return await initialGcpPlanStage(
+        'session-final-check',
+        () =>
+          withTerraformSession(runtime.session, async () => {
+            signal?.throwIfAborted();
+            const reviewed = await initialGcpPlanStage(
+              'initial-review',
+              () => planInitialGcpQualification(runtime, intent, initialGcpPlanSources(sources), signal),
+              signal,
+            );
+            await initialGcpPlanStage(
+              'review-reference',
+              () =>
+                runtime.store.write(
+                  `gcp-initial-review-source-${reviewed.review.planHash.slice(7)}.json`,
+                  reviewed.record,
+                ),
+              signal,
+            );
+            return reviewed;
+          }),
+        signal,
+      );
+    } catch (error) {
+      let record: Awaited<ReturnType<typeof retainInitialGcpPlanFailure>>;
+      try {
+        record = await retainInitialGcpPlanFailure(runtime.store, error, fingerprint(intent));
+      } catch (persistence) {
+        throw new AggregateError(
+          [error, persistence],
+          'Original initial plan failure and private evidence persistence failed',
+        );
+      }
+      if (error instanceof InitialGcpPlanUnavailable) error.failureEvidence = record;
+      throw error;
+    }
   };
 }

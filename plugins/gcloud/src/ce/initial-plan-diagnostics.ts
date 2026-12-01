@@ -1,3 +1,5 @@
+import { randomUUID } from 'node:crypto';
+import type { CeDeploymentStore, CeImmutableRecord } from '../../../platform/src/ce/deployment-store';
 import { GcloudExecError } from '../gcloud/exec';
 import type { GcpDeploymentSources } from './deployment-review';
 import { GcpTerraformSetupRequired } from './runtime-prerequisites';
@@ -29,6 +31,7 @@ export const INITIAL_GCP_PLAN_GUIDANCE = {
 export type InitialGcpPlanStage = keyof typeof INITIAL_GCP_PLAN_GUIDANCE;
 export class InitialGcpPlanUnavailable extends Error {
   readonly code = 'initial_plan_prerequisite_unavailable';
+  failureEvidence?: CeImmutableRecord;
   constructor(
     readonly stage: InitialGcpPlanStage,
     original: unknown,
@@ -74,4 +77,63 @@ export function initialGcpPlanSources(sources: GcpDeploymentSources): GcpDeploym
     funding: (intent, signal) => initialGcpPlanStage('funding', () => funding(intent, signal), signal),
     byol: (intent, receipt, signal) => initialGcpPlanStage('byol', () => byol(intent, receipt, signal), signal),
   };
+}
+
+/** Minimal private failure evidence; no source snapshot or execution grant. */
+export async function retainInitialGcpPlanFailure(
+  store: Pick<CeDeploymentStore, 'owner' | 'writeImmutableBytes'>,
+  error: unknown,
+  intentFingerprint: string,
+) {
+  const seen = new Set<unknown>();
+  let remaining = 12;
+  let truncated = false;
+  const describe = (value: unknown, depth = 0): unknown => {
+    if (depth > 5 || remaining-- <= 0) {
+      truncated = true;
+      return { omitted: true };
+    }
+    if (seen.has(value)) return { repeated: true };
+    if (value && typeof value === 'object') seen.add(value);
+    if (!(value instanceof Error)) {
+      if ((typeof value === 'string' && value.length > 4096) || (value !== null && typeof value === 'object'))
+        truncated = true;
+      return { type: typeof value, ...(typeof value === 'string' ? { message: value.slice(0, 4096) } : {}) };
+    }
+    if (
+      value.message.length > 4096 ||
+      value.name.length > 256 ||
+      (value instanceof AggregateError && value.errors.length > 8)
+    )
+      truncated = true;
+    const detail = value as Error & { code?: unknown; status?: unknown };
+    return {
+      name: value.name.slice(0, 256),
+      message: value.message.slice(0, 4096),
+      ...(typeof detail.code === 'string' && /^[A-Za-z0-9_:-]{1,128}$/.test(detail.code) ? { code: detail.code } : {}),
+      ...(Number.isInteger(detail.status) && Number(detail.status) >= 100 && Number(detail.status) <= 599
+        ? { status: detail.status }
+        : {}),
+      ...(value.cause !== undefined ? { cause: describe(value.cause, depth + 1) } : {}),
+      ...(value instanceof AggregateError
+        ? { errors: value.errors.slice(0, 8).map((item) => describe(item, depth + 1)) }
+        : {}),
+    };
+  };
+  const cause = describe(error);
+  const evidence = {
+    schemaVersion: 1,
+    kind: 'original-initial-plan-failure',
+    owner: structuredClone(store.owner),
+    intentFingerprint,
+    observedAt: new Date().toISOString(),
+    cause,
+    truncated,
+    executionAuthorized: false,
+    releaseCondition:
+      'Retain minimum original failure until diagnosis/repair and related source/live/release acceptance; release when those receipts supersede it',
+  };
+  const bytes = Buffer.from(JSON.stringify(evidence));
+  if (bytes.length > 65536) throw new Error('Initial private failure exceeds its evidence bound');
+  return store.writeImmutableBytes(`immutable-initial-plan-failure-${randomUUID()}.json`, bytes);
 }

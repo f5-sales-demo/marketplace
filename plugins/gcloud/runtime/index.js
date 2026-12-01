@@ -14586,6 +14586,8 @@ var init_runtime_prerequisites = __esm(() => {
 });
 
 // plugins/gcloud/src/ce/initial-plan-diagnostics.ts
+import { randomUUID as randomUUID8 } from 'node:crypto';
+
 async function initialGcpPlanStage(stage, run, signal) {
   try {
     return await run();
@@ -14616,6 +14618,59 @@ function initialGcpPlanSources(sources) {
     funding: (intent, signal) => initialGcpPlanStage('funding', () => funding(intent, signal), signal),
     byol: (intent, receipt, signal) => initialGcpPlanStage('byol', () => byol(intent, receipt, signal), signal),
   };
+}
+async function retainInitialGcpPlanFailure(store, error, intentFingerprint) {
+  const seen = new Set();
+  let remaining = 12;
+  let truncated = false;
+  const describe = (value, depth = 0) => {
+    if (depth > 5 || remaining-- <= 0) {
+      truncated = true;
+      return { omitted: true };
+    }
+    if (seen.has(value)) return { repeated: true };
+    if (value && typeof value === 'object') seen.add(value);
+    if (!(value instanceof Error)) {
+      if ((typeof value === 'string' && value.length > 4096) || (value !== null && typeof value === 'object'))
+        truncated = true;
+      return { type: typeof value, ...(typeof value === 'string' ? { message: value.slice(0, 4096) } : {}) };
+    }
+    if (
+      value.message.length > 4096 ||
+      value.name.length > 256 ||
+      (value instanceof AggregateError && value.errors.length > 8)
+    )
+      truncated = true;
+    const detail = value;
+    return {
+      name: value.name.slice(0, 256),
+      message: value.message.slice(0, 4096),
+      ...(typeof detail.code === 'string' && /^[A-Za-z0-9_:-]{1,128}$/.test(detail.code) ? { code: detail.code } : {}),
+      ...(Number.isInteger(detail.status) && Number(detail.status) >= 100 && Number(detail.status) <= 599
+        ? { status: detail.status }
+        : {}),
+      ...(value.cause !== undefined ? { cause: describe(value.cause, depth + 1) } : {}),
+      ...(value instanceof AggregateError
+        ? { errors: value.errors.slice(0, 8).map((item) => describe(item, depth + 1)) }
+        : {}),
+    };
+  };
+  const cause = describe(error);
+  const evidence = {
+    schemaVersion: 1,
+    kind: 'original-initial-plan-failure',
+    owner: structuredClone(store.owner),
+    intentFingerprint,
+    observedAt: new Date().toISOString(),
+    cause,
+    truncated,
+    executionAuthorized: false,
+    releaseCondition:
+      'Retain minimum original failure until diagnosis/repair and related source/live/release acceptance; release when those receipts supersede it',
+  };
+  const bytes = Buffer.from(JSON.stringify(evidence));
+  if (bytes.length > 65536) throw new Error('Initial private failure exceeds its evidence bound');
+  return store.writeImmutableBytes(`immutable-initial-plan-failure-${randomUUID8()}.json`, bytes);
 }
 var INITIAL_GCP_PLAN_GUIDANCE, InitialGcpPlanUnavailable;
 var init_initial_plan_diagnostics = __esm(() => {
@@ -14650,6 +14705,7 @@ var init_initial_plan_diagnostics = __esm(() => {
   InitialGcpPlanUnavailable = class InitialGcpPlanUnavailable extends Error {
     stage;
     code = 'initial_plan_prerequisite_unavailable';
+    failureEvidence;
     constructor(stage, original) {
       super(`initial_plan_prerequisite_unavailable:${stage}`, { cause: original });
       this.stage = stage;
@@ -19678,32 +19734,47 @@ function createInitialGcpQualificationPlanner(services) {
       () => runtimeFor(structuredClone(intent), signal),
       signal,
     );
-    return initialGcpPlanStage(
-      'session-final-check',
-      () =>
-        withTerraformSession(runtime.session, async () => {
-          signal?.throwIfAborted();
-          const reviewed = await initialGcpPlanStage(
-            'initial-review',
-            () => planInitialGcpQualification(runtime, intent, initialGcpPlanSources(sources), signal),
-            signal,
-          );
-          await initialGcpPlanStage(
-            'review-reference',
-            () =>
-              runtime.store.write(
-                `gcp-initial-review-source-${reviewed.review.planHash.slice(7)}.json`,
-                reviewed.record,
-              ),
-            signal,
-          );
-          return reviewed;
-        }),
-      signal,
-    );
+    try {
+      return await initialGcpPlanStage(
+        'session-final-check',
+        () =>
+          withTerraformSession(runtime.session, async () => {
+            signal?.throwIfAborted();
+            const reviewed = await initialGcpPlanStage(
+              'initial-review',
+              () => planInitialGcpQualification(runtime, intent, initialGcpPlanSources(sources), signal),
+              signal,
+            );
+            await initialGcpPlanStage(
+              'review-reference',
+              () =>
+                runtime.store.write(
+                  `gcp-initial-review-source-${reviewed.review.planHash.slice(7)}.json`,
+                  reviewed.record,
+                ),
+              signal,
+            );
+            return reviewed;
+          }),
+        signal,
+      );
+    } catch (error) {
+      let record;
+      try {
+        record = await retainInitialGcpPlanFailure(runtime.store, error, fingerprint(intent));
+      } catch (persistence) {
+        throw new AggregateError(
+          [error, persistence],
+          'Original initial plan failure and private evidence persistence failed',
+        );
+      }
+      if (error instanceof InitialGcpPlanUnavailable) error.failureEvidence = record;
+      throw error;
+    }
   };
 }
 var init_initial_qualification_planner = __esm(() => {
+  init_discovery();
   init_initial_plan_diagnostics();
   init_initial_qualification();
   init_initial_qualification_plan();
@@ -22901,6 +22972,7 @@ function createGcpCeTools(
               stage: error.stage,
               engine: 'terraform',
               required: [...INITIAL_GCP_PLAN_GUIDANCE[error.stage]],
+              ...(error.failureEvidence ? { privateFailureSha256: error.failureEvidence.binding.sha256 } : {}),
               executionSubmitted: false,
               mutationAttempted: false,
             },
@@ -23565,7 +23637,7 @@ init_evidence_json();
 init_installed_runtime();
 init_linux_clock();
 
-import { randomUUID as randomUUID9 } from 'node:crypto';
+import { randomUUID as randomUUID10 } from 'node:crypto';
 import { constants as constants8 } from 'node:fs';
 import {
   lstat as lstat18,
@@ -23781,7 +23853,7 @@ function createGcpCaptureCleanupCli(options) {
         active++;
         try {
           await guard(false);
-          const commandDirectory = join32(diagnosticsDirectory, randomUUID9());
+          const commandDirectory = join32(diagnosticsDirectory, randomUUID10());
           await mkdir8(commandDirectory, { mode: 448 });
           let capture;
           const execute = signalFreeTerraformExecutor({

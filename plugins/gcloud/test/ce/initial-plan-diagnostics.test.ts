@@ -171,3 +171,101 @@ test('an unknown diagnostic stage cannot escape tool refusal or expose private f
   expect(JSON.stringify(result)).not.toContain('private-stage-canary');
   expect(f.seen.apply).toBe(0);
 });
+
+test('initial plan failure retains bounded private cause evidence in its original owning store', async () => {
+  const { readdir } = await import('node:fs/promises');
+  const f = await initialQualificationPlanFixture();
+  const original = new Error('private-prerequisite-evidence-canary');
+  const planner = createInitialGcpQualificationPlanner({
+    sources: async () => ({
+      ...f.sources,
+      policy: async () => {
+        throw original;
+      },
+    }),
+    runtime: async () => f.runtime as never,
+  });
+  let failure: unknown;
+  try {
+    await planner({
+      project: f.i.project,
+      region: f.i.region,
+      deploymentName: f.i.deploymentName,
+      platformContext: f.i.platformContext,
+      engine: 'terraform',
+      intent: f.i,
+    });
+  } catch (error) {
+    failure = error;
+  }
+  expect(failure).toBeInstanceOf(InitialGcpPlanUnavailable);
+  const record = (failure as InitialGcpPlanUnavailable & { failureEvidence?: unknown }).failureEvidence;
+  expect(record).toBeDefined();
+  const privateEvidence = JSON.parse((await f.store.readImmutableBytes(record as never)).toString());
+  expect(privateEvidence.kind).toBe('original-initial-plan-failure');
+  expect(privateEvidence.owner).toEqual(f.store.owner);
+  expect(JSON.stringify(privateEvidence)).toContain('private-prerequisite-evidence-canary');
+  expect(privateEvidence.executionAuthorized).toBe(false);
+  expect(privateEvidence.releaseCondition).toBeString();
+  expect(String(failure)).not.toContain('private-prerequisite-evidence-canary');
+  expect(
+    (await readdir(f.store.directory)).filter((name) => name.startsWith('immutable-initial-plan-failure-')),
+  ).toHaveLength(1);
+  expect(f.seen.apply).toBe(0);
+});
+
+test('private failure retention marks every bounded omission explicitly', async () => {
+  const { retainInitialGcpPlanFailure } = await import('../../src/ce/initial-plan-diagnostics');
+  const f = await initialQualificationPlanFixture();
+  for (const original of [
+    'x'.repeat(5000),
+    new AggregateError(
+      Array.from({ length: 9 }, () => new Error('bounded-child')),
+      'many failures',
+    ),
+  ]) {
+    const record = await retainInitialGcpPlanFailure(f.store, original, `sha256:${'a'.repeat(64)}`);
+    const bytes = await f.store.readImmutableBytes(record);
+    const evidence = JSON.parse(bytes.toString());
+    expect(bytes.length).toBeLessThanOrEqual(65536);
+    expect(evidence.truncated).toBe(true);
+    expect(evidence.executionAuthorized).toBe(false);
+  }
+});
+test('private failure persistence refusal preserves original and storage failures without success', async () => {
+  const f = await initialQualificationPlanFixture(),
+    original = new Error('original-failure-canary'),
+    storage = new Error('private-storage-canary');
+  Object.assign(f.store, {
+    writeImmutableBytes: async () => {
+      throw storage;
+    },
+  });
+  const planner = createInitialGcpQualificationPlanner({
+    sources: async () => ({
+      ...f.sources,
+      policy: async () => {
+        throw original;
+      },
+    }),
+    runtime: async () => f.runtime as never,
+  });
+  let failure: unknown;
+  try {
+    await planner({
+      project: f.i.project,
+      region: f.i.region,
+      deploymentName: f.i.deploymentName,
+      platformContext: f.i.platformContext,
+      engine: 'terraform',
+      intent: f.i,
+    });
+  } catch (error) {
+    failure = error;
+  }
+  expect(failure).toBeInstanceOf(AggregateError);
+  expect(((failure as AggregateError).errors[0] as Error).cause).toBe(original);
+  expect((failure as AggregateError).errors[1]).toBe(storage);
+  expect(String(failure)).not.toContain('canary');
+  expect(f.seen.apply).toBe(0);
+});
