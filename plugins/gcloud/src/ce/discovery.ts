@@ -23,7 +23,7 @@ export function selectF5Images(rows: GcpCeImage[]): GcpCeImage[] {
   return rows
     .flatMap((image) => {
       try {
-        image = { ...image, architecture: image.architecture ?? 'X86_64' };
+        // Unspecified publisher metadata does not establish x86 image identity.
         validateImage(image);
         return [
           {

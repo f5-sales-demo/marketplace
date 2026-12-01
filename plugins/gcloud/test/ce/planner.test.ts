@@ -157,6 +157,14 @@ describe('GCP readiness boundary', () => {
     };
     expect(selectF5Images([current, image])).toHaveLength(2);
   });
+
+  it('does not infer x86 identity from missing, null or unspecified publisher architecture', () => {
+    for (const architecture of [undefined, null, 'ARCHITECTURE_UNSPECIFIED', 'ARM64']) {
+      expect(Reflect.apply(selectF5Images, undefined, [[{ ...image, architecture }]])).toEqual([]);
+    }
+    expect(selectF5Images([image])).toEqual([image]);
+  });
+
   it('rejects standard OS images, mutable alias identities and missing license', () => {
     expect(
       selectF5Images([

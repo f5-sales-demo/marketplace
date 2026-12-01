@@ -21,20 +21,25 @@ and this project adheres to
 - **`salesforce`** v3.0.0 discovers reviewed private org configuration, reuses valid authentication, pins verified user/org scope and reports generic owner-or-team pipeline with separate currencies and product values. Requires xcsh 25.1.0 (#1941).
   Breaking change: embedded organization aliases, custom-field/product assumptions and inferred renewal/quota rules are removed; optional business mappings require confirmation.
 
-- **`gcloud`** v1.7.120 connects explicit initial Terraform HA
+- **`gcloud`** v1.7.121 connects explicit initial Terraform HA
   tools to reviewed apply and typed cleanup. Original submissions and completed
   cleanup reopen without replay; closed incomplete creates retain their actual
   checkpoint and never manufacture capture-failure markers (#1559).
   Missing initial deployment or cleanup approval now reports its exact
   prerequisite before service selection or cloud reads; installed skill
   guidance describes the separate reviewed apply and cleanup requests.
+  Current observer plans pin the independently verified November 30 Ubuntu image.
+  Discovery and preflight require explicit publisher architecture instead of
+  inferring x86 identity from missing metadata; license observations remain separate.
 
-- **`terraform`** v2.4.218 verifies preserved closed incomplete
+- **`terraform`** v2.4.219 verifies preserved closed incomplete
   create origins for installed cleanup, retaining original reader, identity
   and reviewed-plan bindings (#1559).
+  Observer capture requires the current Ubuntu image name and numeric identity
+  verified by independent named and family reads.
 
-- **`platform`** v6.3.56 refreshes the shared closed-create
-  cleanup and original-authority verification bundle (#1559).
+- **`platform`** v6.3.57 refreshes the shared GCP image verification, closed-create
+  cleanup and original-authority bundle (#1559).
 
 - **`terraform`** v2.4.199 registers installed GCP capture through the shared
   runner and ships complete runtime chunks within the existing artifact limit.

@@ -52,7 +52,10 @@ must not downgrade to an archived tuple to pass an unavailable gate.
    This registered tool supplies project-description capability; use its exact
    name when discovery requires clarification.
 2. Use `gcp_compute_discover` with the explicit region. Pin the exact F5 image ID,
-   selfLink and licenses. Unknown IAM, organization policy, capacity, NIC limits,
+   selfLink, licenses and explicitly returned `X86_64` architecture. Missing, null
+   or `ARCHITECTURE_UNSPECIFIED` architecture does not qualify as x86; resolve
+   supported publisher evidence before deployment. Unknown IAM, organization
+   policy, capacity, NIC limits,
    quotas or legal acceptance cannot become a passing prerequisite.
    Use `gcp_marketplace_agreement` with the pinned schema-v1 intent. For the
    qualified BYOL image, it reviews the exact Google Marketplace and F5 Platform
@@ -117,7 +120,7 @@ must not downgrade to an archived tuple to pass an unavailable gate.
    blocks. Copy those blocks unchanged into a schema-v2 intent before planning.
    The original observer configuration contains 18 CE resources plus its VM, disk
    and narrow SSH firewall: 21 resources total. Its Ubuntu image is pinned to
-   `ubuntu-2404-noble-amd64-v20261125`, numeric ID `2951996004148525749`; it has no
+   `ubuntu-2404-noble-amd64-v20261130`, numeric ID `5875593733027677216`; it has no
    cloud service account. CE cloud-init remains token-only; the admin public key
    uses the documented Site setting. Never request private keys from the user or
    return them to the model. Existing keys remain bound to the original owner,

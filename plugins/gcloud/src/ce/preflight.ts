@@ -162,8 +162,9 @@ export async function collectGcpLaunchPreflight(intent: GcpCeIntent, port: GcpPr
     const raw = await read('exact-image', () =>
       port.query(intent.image.selfLink.replace('https://www.googleapis.com', ''), undefined, signal),
     );
-    const result: Record<string, unknown> = { ...raw, architecture: raw.architecture ?? 'X86_64' };
+    const result: Record<string, unknown> = { ...raw };
     if (
+      result.architecture === 'X86_64' &&
       ['id', 'name', 'selfLink', 'status', 'architecture', 'licenses'].every(
         (key) => fingerprint(result[key]) === fingerprint(intent.image[key as keyof typeof intent.image]),
       )

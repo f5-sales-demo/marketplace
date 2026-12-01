@@ -200,18 +200,25 @@ it('rejects unsupported topology before issuing any query', async () => {
   expect(f.reads).toHaveLength(0);
 });
 
-it('normalizes omitted default x86 architecture without accepting a changed image identity', async () => {
+it('does not verify an image whose publisher architecture is missing, null, unspecified or different', async () => {
+  for (const architecture of [undefined, null, 'ARCHITECTURE_UNSPECIFIED', 'ARM64']) {
+    const f = fixture();
+    const query = f.port.query;
+    f.port.query = async (path) => {
+      const result = await query(path);
+      if (path.includes('/images/')) {
+        const { architecture: _architecture, ...image } = result as typeof f.i.image;
+        return { ...image, ...(architecture === undefined ? {} : { architecture }) };
+      }
+      return result;
+    };
+    const observed = await collectGcpLaunchPreflight(f.i, f.port);
+    expect(observed.checks.image).toBe('unavailable');
+    expect(observed.checks.licenseUseFee).toBe('none');
+  }
   const f = fixture();
-  const query = f.port.query;
-  f.port.query = async (path) => {
-    const result = await query(path);
-    if (path.includes('/images/')) {
-      const { architecture: _architecture, ...image } = result as typeof f.i.image;
-      return image;
-    }
-    return result;
-  };
   expect((await collectGcpLaunchPreflight(f.i, f.port)).checks.image).toBe('verified');
+  const query = f.port.query;
   f.port.query = async (path) => (path.includes('/images/') ? { ...f.i.image, id: '456' } : query(path));
   expect((await collectGcpLaunchPreflight(f.i, f.port)).checks.image).toBe('unavailable');
 });

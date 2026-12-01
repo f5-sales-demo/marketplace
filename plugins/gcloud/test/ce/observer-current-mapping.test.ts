@@ -68,7 +68,7 @@ for (const artifact of [GCP_OBSERVER_TERRAFORM_ARTIFACTS]) {
     expect(plan.configuration.resource.google_compute_disk.ce_test_observer.lifecycle).toEqual({
       precondition: [
         {
-          condition: `\${data.google_compute_image.ce_test_observer.image_id == "2951996004148525749" && data.google_compute_image.ce_test_observer.status == "READY"}`,
+          condition: `\${data.google_compute_image.ce_test_observer.image_id == "5875593733027677216" && data.google_compute_image.ce_test_observer.status == "READY"}`,
           error_message: 'Original pinned Ubuntu observer image identity required',
         },
       ],
