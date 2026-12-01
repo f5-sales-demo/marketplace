@@ -132,6 +132,10 @@ must not downgrade to an archived tuple to pass an unavailable gate.
    `platformContext` and one canonical `sshSourceCidr` IPv4 `/32`. Omit
    `operation`, `qualification`, `intent` and `approvedPlanHash` from this
    preparation request; add returned public blocks before qualification planning.
+   Initial planning failures report the original service/runtime, prerequisite,
+   input, absence, saved-plan, review persistence or session-final-check stage
+   with fixed recovery guidance. Preserve original failures and unresolved
+   closure before another review; diagnostics grant no execution authority.
    Installed prerequisite failures report their runtime, SSH clients, Platform
    service, storage or key stage with fixed recovery guidance. The installed
    Terraform service generates two distinct campaign-only Ed25519 keys in private

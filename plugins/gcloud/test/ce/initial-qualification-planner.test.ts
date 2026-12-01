@@ -1,6 +1,7 @@
 /** Source tests use real Platform storage and synthetic backend facts; live SDK qualification remains separate. */
 import { expect, test } from 'bun:test';
 import { fingerprint } from '../../src/ce/discovery';
+import { InitialGcpPlanUnavailable } from '../../src/ce/initial-plan-diagnostics';
 import { createInitialGcpQualificationPlanner } from '../../src/ce/initial-qualification-planner';
 import { initialQualificationPlanFixture } from './initial-qualification-plan-fixtures';
 
@@ -99,7 +100,17 @@ test('initial planning retains a server capability failure without choosing a di
       return f.runtime as never;
     },
   });
-  await expect(plan(f.request)).rejects.toThrow('Installed original Terraform capability unavailable');
+  let failure: unknown;
+  try {
+    await plan(f.request);
+  } catch (error) {
+    failure = error;
+  }
+  expect(failure).toBeInstanceOf(InitialGcpPlanUnavailable);
+  expect((failure as InitialGcpPlanUnavailable).stage).toBe('platform-sources');
+  expect((failure as Error).cause).toBeInstanceOf(Error);
+  expect(String((failure as Error).cause)).toContain('Installed original Terraform capability unavailable');
+  expect(String(failure)).not.toContain('Installed original Terraform capability unavailable');
   expect(opened).toBe(0);
   expect(f.seen.cloud).toBe(0);
   expect(f.seen.apply).toBe(0);
@@ -146,7 +157,16 @@ test('a failed original runtime closure cannot report apparent initial review su
       throw new Error('Original source closure failed');
     },
   });
-  await expect(f.plan(f.request)).rejects.toThrow('Original source closure failed');
+  let failure: unknown;
+  try {
+    await f.plan(f.request);
+  } catch (error) {
+    failure = error;
+  }
+  expect(failure).toBeInstanceOf(InitialGcpPlanUnavailable);
+  expect((failure as InitialGcpPlanUnavailable).stage).toBe('session-final-check');
+  expect(String((failure as Error).cause)).toContain('Original source closure failed');
+  expect(String(failure)).not.toContain('Original source closure failed');
   expect(closed).toBe(1);
   expect(f.seen.apply).toBe(0);
 });

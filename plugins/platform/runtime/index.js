@@ -3758,11 +3758,44 @@ var init_initial_qualification = __esm(() => {
   init_validation();
 });
 
+// plugins/terraform/src/installed-cleanup-service.ts
+var init_installed_cleanup_service = __esm(() => {
+  init_discovery();
+  init_closed_gcp_create_readers();
+  init_closed_gcp_create_recovery();
+  init_durable_gcp_create_source();
+  init_google_adc_session();
+  init_service();
+  init_unsubmitted_gcp_create();
+});
+
+// plugins/terraform/src/service.ts
+var init_service = __esm(() => {
+  init_closed_gcp_create_readers();
+  init_google_adc_session();
+  init_installed_cleanup_service();
+  init_runner();
+  init_unsubmitted_gcp_create();
+});
+
+// plugins/gcloud/src/ce/runtime-prerequisites.ts
+var init_runtime_prerequisites = __esm(() => {
+  init_service();
+});
+
+// plugins/gcloud/src/ce/initial-plan-diagnostics.ts
+var init_initial_plan_diagnostics = __esm(() => {
+  init_exec();
+  init_runtime_prerequisites();
+  init_site_access();
+});
+
 // plugins/gcloud/src/ce/initial-qualification-plan.ts
 var init_initial_qualification_plan = __esm(() => {
   init_process_lock();
   init_deployment_review();
   init_discovery();
+  init_initial_plan_diagnostics();
   init_initial_qualification();
   init_observer_plan();
   init_planner();

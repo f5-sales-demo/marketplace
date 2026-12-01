@@ -14,6 +14,7 @@ import { collectCurrentGcpCorporateFunding } from '../ce/corporate-funding';
 import { applyGcpDeploymentReview, createGcpDeploymentSources, planGcpDeploymentReview } from '../ce/deployment-review';
 import { applyGcpDeploymentTeardown, planGcpDeploymentTeardown } from '../ce/deployment-teardown';
 import { discoverGcp } from '../ce/discovery';
+import { INITIAL_GCP_PLAN_GUIDANCE, InitialGcpPlanUnavailable } from '../ce/initial-plan-diagnostics';
 import { assertInitialGcpQualificationScope } from '../ce/initial-qualification';
 import { createInitialGcpQualificationPlanner } from '../ce/initial-qualification-planner';
 import {
@@ -1003,6 +1004,27 @@ export function createGcpCeTools(
         );
       } catch (error) {
         signal?.throwIfAborted();
+        if (
+          tool === 'gcp_ce_plan' &&
+          params.qualification === 'initial-terraform-ha' &&
+          !mutationAttempted &&
+          error instanceof InitialGcpPlanUnavailable &&
+          Object.hasOwn(INITIAL_GCP_PLAN_GUIDANCE, error.stage)
+        )
+          return result(
+            tool,
+            {
+              schemaVersion: 2,
+              availability: 'unavailable',
+              reason: error.code,
+              stage: error.stage,
+              engine: 'terraform',
+              required: [...INITIAL_GCP_PLAN_GUIDANCE[error.stage]],
+              executionSubmitted: false,
+              mutationAttempted: false,
+            },
+            true,
+          );
         if (!mutationAttempted && error instanceof GcpSiteAccessMappingUnavailable)
           return result(
             tool,

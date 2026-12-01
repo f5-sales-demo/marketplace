@@ -1,5 +1,6 @@
 import { withTerraformSession } from '../../../terraform/src/session-lifetime';
 import type { GcpDeploymentSources } from './deployment-review';
+import { initialGcpPlanSources, initialGcpPlanStage } from './initial-plan-diagnostics';
 import { assertInitialGcpQualificationScope } from './initial-qualification';
 import { type InitialGcpQualificationRuntime, planInitialGcpQualification } from './initial-qualification-plan';
 import type { GcpCeEngine, GcpCeIntent } from './types';
@@ -37,14 +38,39 @@ export function createInitialGcpQualificationPlanner(services: InitialPlanServic
       request.platformContext !== intent.platformContext
     )
       throw new Error('Initial qualification request and original owning scope differ');
-    const sources = await sourcesFor(structuredClone(intent), signal);
+    const sources = await initialGcpPlanStage(
+      'platform-sources',
+      () => sourcesFor(structuredClone(intent), signal),
+      signal,
+    );
     signal?.throwIfAborted();
-    const runtime = await runtimeFor(structuredClone(intent), signal);
-    return withTerraformSession(runtime.session, async () => {
-      signal?.throwIfAborted();
-      const reviewed = await planInitialGcpQualification(runtime, intent, sources, signal);
-      await runtime.store.write(`gcp-initial-review-source-${reviewed.review.planHash.slice(7)}.json`, reviewed.record);
-      return reviewed;
-    });
+    const runtime = await initialGcpPlanStage(
+      'terraform-runtime',
+      () => runtimeFor(structuredClone(intent), signal),
+      signal,
+    );
+    return initialGcpPlanStage(
+      'session-final-check',
+      () =>
+        withTerraformSession(runtime.session, async () => {
+          signal?.throwIfAborted();
+          const reviewed = await initialGcpPlanStage(
+            'initial-review',
+            () => planInitialGcpQualification(runtime, intent, initialGcpPlanSources(sources), signal),
+            signal,
+          );
+          await initialGcpPlanStage(
+            'review-reference',
+            () =>
+              runtime.store.write(
+                `gcp-initial-review-source-${reviewed.review.planHash.slice(7)}.json`,
+                reviewed.record,
+              ),
+            signal,
+          );
+          return reviewed;
+        }),
+      signal,
+    );
   };
 }

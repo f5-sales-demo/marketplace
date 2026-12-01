@@ -4,6 +4,7 @@ import type { CeDeploymentStore, CeImmutableRecord } from '../../../platform/src
 import { acquireProcessLock } from '../../../platform/src/ce/process-lock';
 import { fundingBinding, type GcpDeploymentSources } from './deployment-review';
 import { fingerprint } from './discovery';
+import { initialGcpPlanStage } from './initial-plan-diagnostics';
 import {
   assertInitialGcpQualificationScope,
   collectInitialGcpQualificationPrerequisites,
@@ -134,8 +135,16 @@ export async function planInitialGcpQualification(
         if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
       }
     }
-    const current = await collectInitialGcpQualificationPrerequisites(intent, sources, signal);
-    const binding = await readInitialGcpQualificationBinding(runtime, intent);
+    const current = await initialGcpPlanStage(
+      'prerequisites',
+      () => collectInitialGcpQualificationPrerequisites(intent, sources, signal),
+      signal,
+    );
+    const binding = await initialGcpPlanStage(
+      'original-inputs',
+      () => readInitialGcpQualificationBinding(runtime, intent),
+      signal,
+    );
     const empty: PublicTerraformOwnership = {
       schemaVersion: 3,
       intentFingerprint: fingerprint(intent),
@@ -147,11 +156,19 @@ export async function planInitialGcpQualification(
       platform: {},
       complete: false,
     };
-    const absent = await verifyPublicTerraformLiveOwnership(runtime, intent, empty, signal);
+    const absent = await initialGcpPlanStage(
+      'initial-absences',
+      () => verifyPublicTerraformLiveOwnership(runtime, intent, empty, signal),
+      signal,
+    );
     if (fingerprint(absent.sort()) !== fingerprint(scope.inventory.all))
       throw new Error('Complete independent21-resource initial absence inventory required');
     const observedAt = new Date().toISOString();
-    const savedPlan = await runtime.session.plan(runtime.environment, signal);
+    const savedPlan = await initialGcpPlanStage(
+      'saved-plan',
+      () => runtime.session.plan(runtime.environment, signal),
+      signal,
+    );
     if (savedPlan.schemaVersion !== 1) throw new Error('Current saved-plan schema required');
     if (Date.now() - Date.parse(observedAt) > 300000) throw new Error('Initial absence evidence is stale');
     assertGcpTerraformOwnedTransition(intent, savedPlan, 'deploy', scope.inventory.all);
@@ -194,9 +211,14 @@ export async function planInitialGcpQualification(
       publicationQualified: false as const,
     };
     const review = { ...body, planHash: fingerprint(body) };
-    const record = await runtime.store.writeImmutableBytes(
-      `immutable-gcp-initial-review-${review.planHash.slice(7)}.json`,
-      Buffer.from(JSON.stringify(review)),
+    const record = await initialGcpPlanStage(
+      'immutable-review',
+      () =>
+        runtime.store.writeImmutableBytes(
+          `immutable-gcp-initial-review-${review.planHash.slice(7)}.json`,
+          Buffer.from(JSON.stringify(review)),
+        ),
+      signal,
     );
     return { review, record };
   } finally {
