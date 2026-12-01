@@ -69,3 +69,26 @@ test('initial execution refuses omitted engine, foreign scope and missing review
   expect(f.calls).toHaveLength(0);
   expect(f.seen.apply).toBe(0);
 });
+
+test('missing initial deployment or cleanup approval reports an actionable refusal before service selection', async () => {
+  const f = await fixture();
+  for (const [tool, operation] of [
+    ['gcp_ce_apply', 'deploy'],
+    ['gcp_ce_apply', 'teardown'],
+    ['gcp_ce_teardown', 'teardown'],
+  ] as const) {
+    for (const approvedPlanHash of [undefined, 'bad-approval-do-not-echo']) {
+      const result = await f.invoke(tool, { ...f.request, operation, approvedPlanHash });
+      expect(result.isError).toBe(true);
+      expect(result.details.reason).toBe('initial_plan_approval_required');
+      expect(result.details.required).toContain('approvedPlanHash from the exact reviewed initial plan');
+      expect(result.details.engine).toBe('terraform');
+      expect(result.details.cloudReadAttempted).toBe(false);
+      expect(result.details.mutationAttempted).toBe(false);
+      expect(JSON.stringify(result)).not.toContain('bad-approval-do-not-echo');
+    }
+  }
+  expect(f.calls).toHaveLength(0);
+  expect(f.seen.apply).toBe(0);
+  expect(f.seen.cloud).toBe(0);
+});

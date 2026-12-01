@@ -373,7 +373,24 @@ export function createGcpCeTools(
                     : undefined;
             if (!phase) throw new Error('Unsupported initial qualification tool operation');
             if (phase !== 'cleanup-plan' && !/^sha256:[a-f0-9]{64}$/.test(params.approvedPlanHash ?? ''))
-              throw new Error('Exact reviewed initial plan approval required');
+              return result(
+                tool,
+                {
+                  schemaVersion: 2,
+                  availability: 'unavailable',
+                  reason: 'initial_plan_approval_required',
+                  engine: 'terraform',
+                  required: [
+                    'approvedPlanHash from the exact reviewed initial plan',
+                    phase === 'apply'
+                      ? 'Review deployment with gcp_ce_plan operation=deploy qualification=initial-terraform-ha'
+                      : 'Review cleanup with gcp_ce_plan operation=teardown qualification=initial-terraform-ha',
+                  ],
+                  cloudReadAttempted: false,
+                  mutationAttempted: false,
+                },
+                true,
+              );
             let selected: Promise<CePlatformService> | undefined, selectedApi: GcloudExecApi | undefined;
             const platform = () => (selected ??= getPlatform()),
               api = () => (selectedApi ??= makeApi(ctx.cwd));

@@ -21,10 +21,13 @@ and this project adheres to
 - **`salesforce`** v3.0.0 discovers reviewed private org configuration, reuses valid authentication, pins verified user/org scope and reports generic owner-or-team pipeline with separate currencies and product values. Requires xcsh 25.1.0 (#1941).
   Breaking change: embedded organization aliases, custom-field/product assumptions and inferred renewal/quota rules are removed; optional business mappings require confirmation.
 
-- **`gcloud`** v1.7.119 connects explicit initial Terraform HA
+- **`gcloud`** v1.7.120 connects explicit initial Terraform HA
   tools to reviewed apply and typed cleanup. Original submissions and completed
   cleanup reopen without replay; closed incomplete creates retain their actual
   checkpoint and never manufacture capture-failure markers (#1559).
+  Missing initial deployment or cleanup approval now reports its exact
+  prerequisite before service selection or cloud reads; installed skill
+  guidance describes the separate reviewed apply and cleanup requests.
 
 - **`terraform`** v2.4.218 verifies preserved closed incomplete
   create origins for installed cleanup, retaining original reader, identity

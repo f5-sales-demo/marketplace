@@ -22,9 +22,21 @@ For the initial three-node Terraform qualification, use `gcp_ce_plan` with
 `qualification=initial-terraform-ha`. Supply the exact schema-v2 CE/observer
 intent, project, region, deployment name and F5 context. It reviews 21 resources
 in `northamerica-northeast1` and preserves its own immutable approval.
-Initial apply and teardown currently report their unfinished original capture
-and cleanup admission. The initial review requires that admission before it can
-be submitted; it does not grant a public deployment or health qualification.
+After reviewing the saved deployment plan, use `gcp_ce_apply` with
+`operation=deploy`, the same scope and intent, and its exact `approvedPlanHash`.
+Missing or malformed approval returns `initial_plan_approval_required` before
+service selection or cloud reads. The original installed capture, provider,
+reader and reviewed-plan bindings remain required before submission.
+
+For cleanup, keep the original deployment intent and select
+`gcp_ce_plan operation=teardown`; review its separate delete-only plan, then use
+`gcp_ce_apply` or `gcp_ce_teardown` with `operation=teardown` and that cleanup
+`approvedPlanHash`. Include `engine=terraform` and
+`qualification=initial-terraform-ha` on every request. Recovery inspects
+original submissions without replay; partial cleanup requires a fresh review
+of surviving resources. Missing original state or reader evidence remains an
+explicit unavailable gate. This initial workflow does not establish public HA,
+health, routing, traffic or publication qualification.
 
 For fresh deployments, resolve the latest Terraform CLI, Google provider and XC
 provider releases from their official catalogs. Verify the exact downloaded
