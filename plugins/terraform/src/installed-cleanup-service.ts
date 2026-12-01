@@ -1,3 +1,4 @@
+import { lstat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fingerprint } from '../../gcloud/src/ce/discovery';
 import type { CeImmutableRecord } from '../../platform/src/ce/deployment-store';
@@ -5,7 +6,11 @@ import type { CeOwner } from '../../platform/src/ce/runtime';
 import type { CePlatformService } from '../../platform/src/ce/service';
 import { readClosedGcpCreateReaderReference } from './closed-gcp-create-readers';
 import { recoverClosedGcpCreateReaders } from './closed-gcp-create-recovery';
-import { type InstalledGcpCleanupOrigin, openDurableGcpCreateSource } from './durable-gcp-create-source';
+import {
+  durableUnsubmittedGcpCreateSource,
+  type InstalledGcpCleanupOrigin,
+  openDurableGcpCreateSource,
+} from './durable-gcp-create-source';
 import { type GoogleAdcLease, openGoogleAdcSession } from './google-adc-session';
 import type { CaptureCleanupRecovery, Deployment, Executor, PlanReceipt } from './runner';
 import {
@@ -15,8 +20,16 @@ import {
   type TerraformSession,
 } from './service';
 import { withFinalCheck } from './session-lifetime';
+import {
+  recoverUnsubmittedGcpCreateSource,
+  type UnsubmittedGcpCreateSource,
+  unsubmittedGcpCreateReferenceName,
+} from './unsubmitted-gcp-create';
 
 export interface InstalledGcpCleanupExecution {
+  readonly unsubmittedReference?: CeImmutableRecord;
+  readAbsentState?(): Promise<{ presence: 'absent'; directoryIdentitySha256: string; observedAt: string }>;
+
   readonly executionAuthorized: false;
   readonly readerReference: CeImmutableRecord;
   readonly execute: Executor;
@@ -54,16 +67,35 @@ export async function openInstalledGcpCleanupExecution(input: {
     throw new Error('Original GCP creation owner required for installed cleanup');
   const store = await platform.storage(owner),
     directory = store.directory;
-  const durable = input.original
-    ? await openDurableGcpCreateSource({
-        store,
-        owner,
-        deployment,
-        receipt,
-        original: input.original,
-        platform,
-      })
-    : undefined;
+  let unsubmitted: UnsubmittedGcpCreateSource | undefined;
+  let hasUnsubmitted = true;
+  try {
+    await lstat(join(directory, unsubmittedGcpCreateReferenceName(receipt)));
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') hasUnsubmitted = false;
+    else throw error;
+  }
+  if (hasUnsubmitted) {
+    unsubmitted = await recoverUnsubmittedGcpCreateSource({
+      store,
+      owner,
+      deployment,
+      receipt,
+      ...(input.original ? { expectedReference: input.original.reference } : {}),
+    });
+  }
+  const durable = unsubmitted
+    ? durableUnsubmittedGcpCreateSource(unsubmitted, owner, deployment, receipt, join(directory, owner.deploymentId))
+    : input.original
+      ? await openDurableGcpCreateSource({
+          store,
+          owner,
+          deployment,
+          receipt,
+          original: input.original,
+          platform,
+        })
+      : undefined;
   let source: Awaited<ReturnType<typeof recoverClosedGcpCreateReaders>>;
   try {
     source = await recoverClosedGcpCreateReaders({
@@ -170,12 +202,29 @@ export async function openInstalledGcpCleanupExecution(input: {
     });
   return Object.freeze({
     executionAuthorized: false as const,
+    ...(unsubmitted
+      ? {
+          unsubmittedReference: unsubmitted.reference,
+          readAbsentState: async () => {
+            await guard();
+            const parent = unsubmitted.originalInputs['deployment.json'].expectedParentIdentity;
+            if (!parent) throw new Error('Original no-state directory identity missing');
+            return {
+              presence: 'absent' as const,
+              directoryIdentitySha256: fingerprint(parent),
+              observedAt: new Date().toISOString(),
+            };
+          },
+        }
+      : {}),
     readerReference,
     execute: guardedExecute,
     openSession: async (recovery?: CaptureCleanupRecovery) => {
       if (retiring) throw new Error('Original installed cleanup session retired');
       await guard();
+      if (unsubmitted && recovery) throw new Error('No-state verification cannot adopt a captured state recovery');
       const service = createCeTerraformService(async () => platform, {
+        ...(unsubmitted ? { unsubmittedGcpCreate: unsubmitted } : {}),
         execute: guardedExecute,
         planSource: 'gcp-resource-plan-v1',
         assertApplyReady: guard,

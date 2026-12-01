@@ -11,6 +11,8 @@ import type { Deployment, PlanReceipt } from './runner';
 export interface ClosedGcpCreateReaders {
   assertIndependentClosure(): Promise<void>;
   readReference(): Promise<CeImmutableRecord>;
+  /** Original installed producer proof; missing state alone grants no statement. */
+  readUnsubmittedReference?(): Promise<CeImmutableRecord>;
 }
 const hash = (bytes: string | Uint8Array) => createHash('sha256').update(bytes).digest('hex');
 function freeze<T>(value: T): T {

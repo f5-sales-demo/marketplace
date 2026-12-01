@@ -3,6 +3,27 @@
 // plugins/terraform/src/gcp-bootstrap-evidence.ts
 import { createHash } from 'node:crypto';
 import {
+  assertInstalledGcpSshClientSetup,
+  collectInstalledCeInsertWitnesses2,
+  collectInstalledObserverInsertWitnesses2,
+  collectInstalledOriginalBootstrapReaderSources2,
+  collectInstalledOriginalCeAudit2,
+  collectInstalledOriginalGuestReaderClosures2,
+  collectInstalledOriginalGuestRound2,
+  collectInstalledOriginalObserverAudit2,
+  createInstalledGcpCaptureFactory2,
+  joinOriginalGcpBootstrapVm2,
+  joinOriginalGcpInsertAuditEvidence2,
+  openInstalledApplyTraceStage2,
+  openInstalledBootstrapCapture2,
+  openInstalledDeleteCapture2,
+  openInstalledFinalGuestWorker2,
+  openInstalledGcpGuestBinding2,
+  openInstalledGuestWorker2,
+  openInstalledVmCapture2,
+  scheduleInstalledBeforeGuestRound2,
+} from './chunk-gee73bxh.js';
+import {
   acknowledgeOriginalApplyGroupClosure2,
   assertInstalledRuntime2,
   assertOriginalApplyGcpInventoryCallback2,
@@ -21,6 +42,7 @@ import {
   assertOriginalQualifiedGcpObserverClientsContext2,
   assertOriginalReaderGroupClosure2,
   assertOriginalReaderGroupInputs2,
+  assertUnsubmittedGcpCreateSource,
   bindOriginalGcpCampaignAccess,
   bindOriginalGcpObserverFinalImage2,
   bindOriginalQualifiedGcpCeObserverScanContext2,
@@ -52,6 +74,7 @@ import {
   createInstalledCleanupExecutor2,
   createInstalledRuntimeResolver,
   decodeEvidenceObject,
+  durableUnsubmittedGcpCreateSource,
   fingerprint,
   GoogleHttpRpcTraceParser2,
   handoffOriginalEarlyGcpVmEvidence2,
@@ -122,33 +145,15 @@ import {
   readOriginalTerraformApplyHookSource2,
   readOriginalXcshCreationBody2,
   readOriginalXcshCreationBodyProviderProfile2,
+  readUnsubmittedGcpCreateReference,
   recoverClosedGcpCreateReaders,
+  recoverUnsubmittedGcpCreateSource,
   resolveInstalledGcpVersionProfile,
   TerraformApplyHookParser2,
   TerraformRunner,
+  unsubmittedGcpCreateReferenceName,
   withFinalCheck,
-} from './chunk-4vrm0fvq.js';
-import {
-  assertInstalledGcpSshClientSetup,
-  collectInstalledCeInsertWitnesses2,
-  collectInstalledObserverInsertWitnesses2,
-  collectInstalledOriginalBootstrapReaderSources2,
-  collectInstalledOriginalCeAudit2,
-  collectInstalledOriginalGuestReaderClosures2,
-  collectInstalledOriginalGuestRound2,
-  collectInstalledOriginalObserverAudit2,
-  createInstalledGcpCaptureFactory2,
-  joinOriginalGcpBootstrapVm2,
-  joinOriginalGcpInsertAuditEvidence2,
-  openInstalledApplyTraceStage2,
-  openInstalledBootstrapCapture2,
-  openInstalledDeleteCapture2,
-  openInstalledFinalGuestWorker2,
-  openInstalledGcpGuestBinding2,
-  openInstalledGuestWorker2,
-  openInstalledVmCapture2,
-  scheduleInstalledBeforeGuestRound2,
-} from './chunk-ydvy17pt.js';
+} from './chunk-r41w1tp5.js';
 
 var hash = (value) => createHash('sha256').update(value).digest('hex');
 var sha256 = /^[a-f0-9]{64}$/;
@@ -302,8 +307,9 @@ async function readOriginalGcpTerraformBootstrapJwt(value) {
   return source.platform.readJwt(source.bootstrap);
 }
 
-// plugins/terraform/src/service.ts
 // plugins/terraform/src/installed-cleanup-service.ts
+import { lstat } from 'node:fs/promises';
+// plugins/terraform/src/service.ts
 import { join, join as join2 } from 'node:path';
 
 async function openInstalledGcpCleanupExecution(input) {
@@ -324,16 +330,35 @@ async function openInstalledGcpCleanupExecution(input) {
     throw new Error('Original GCP creation owner required for installed cleanup');
   const store = await platform.storage(owner),
     directory = store.directory;
-  const durable = input.original
-    ? await openDurableGcpCreateSource({
-        store,
-        owner,
-        deployment,
-        receipt,
-        original: input.original,
-        platform,
-      })
-    : undefined;
+  let unsubmitted;
+  let hasUnsubmitted = true;
+  try {
+    await lstat(join(directory, unsubmittedGcpCreateReferenceName(receipt)));
+  } catch (error) {
+    if (error.code === 'ENOENT') hasUnsubmitted = false;
+    else throw error;
+  }
+  if (hasUnsubmitted) {
+    unsubmitted = await recoverUnsubmittedGcpCreateSource({
+      store,
+      owner,
+      deployment,
+      receipt,
+      ...(input.original ? { expectedReference: input.original.reference } : {}),
+    });
+  }
+  const durable = unsubmitted
+    ? durableUnsubmittedGcpCreateSource(unsubmitted, owner, deployment, receipt, join(directory, owner.deploymentId))
+    : input.original
+      ? await openDurableGcpCreateSource({
+          store,
+          owner,
+          deployment,
+          receipt,
+          original: input.original,
+          platform,
+        })
+      : undefined;
   let source;
   try {
     source = await recoverClosedGcpCreateReaders({
@@ -440,12 +465,29 @@ async function openInstalledGcpCleanupExecution(input) {
     });
   return Object.freeze({
     executionAuthorized: false,
+    ...(unsubmitted
+      ? {
+          unsubmittedReference: unsubmitted.reference,
+          readAbsentState: async () => {
+            await guard();
+            const parent = unsubmitted.originalInputs['deployment.json'].expectedParentIdentity;
+            if (!parent) throw new Error('Original no-state directory identity missing');
+            return {
+              presence: 'absent',
+              directoryIdentitySha256: fingerprint(parent),
+              observedAt: new Date().toISOString(),
+            };
+          },
+        }
+      : {}),
     readerReference,
     execute: guardedExecute,
     openSession: async (recovery) => {
       if (retiring) throw new Error('Original installed cleanup session retired');
       await guard();
+      if (unsubmitted && recovery) throw new Error('No-state verification cannot adopt a captured state recovery');
       const service = createCeTerraformService(async () => platform, {
+        ...(unsubmitted ? { unsubmittedGcpCreate: unsubmitted } : {}),
         execute: guardedExecute,
         planSource: 'gcp-resource-plan-v1',
         assertApplyReady: guard,
@@ -534,6 +576,17 @@ function assertCaptureCleanupSession(cleanup, owner, deployment, resume) {
 }
 function freezeRuntime(options) {
   const execute = options.execute;
+  const unsubmittedGcpCreate = options.unsubmittedGcpCreate;
+  if (unsubmittedGcpCreate) {
+    assertUnsubmittedGcpCreateSource(
+      unsubmittedGcpCreate,
+      unsubmittedGcpCreate.owner,
+      unsubmittedGcpCreate.deployment,
+      unsubmittedGcpCreate.createReceipt,
+    );
+    if (!execute || options.captureCleanup)
+      throw new Error('No-submission verification requires its own qualified read-only executor');
+  }
   const captureCleanup = snapshotCaptureCleanup(options.captureCleanup, execute);
   const planSource = options.planSource;
   if (planSource !== undefined && (planSource !== 'gcp-resource-plan-v1' || !execute))
@@ -550,10 +603,25 @@ function freezeRuntime(options) {
         options.closedGcpCreateReaders,
       ),
       readReference: options.closedGcpCreateReaders.readReference.bind(options.closedGcpCreateReaders),
+      ...(options.closedGcpCreateReaders.readUnsubmittedReference
+        ? {
+            readUnsubmittedReference: options.closedGcpCreateReaders.readUnsubmittedReference.bind(
+              options.closedGcpCreateReaders,
+            ),
+          }
+        : {}),
     });
   if (closedGcpCreateReaders && (!googleAdc || !execute))
     throw new Error('Original closed GCP reader capability requires its owning installed runtime');
-  return Object.freeze({ execute, googleAdc, assertApplyReady, planSource, captureCleanup, closedGcpCreateReaders });
+  return Object.freeze({
+    execute,
+    googleAdc,
+    assertApplyReady,
+    planSource,
+    captureCleanup,
+    closedGcpCreateReaders,
+    unsubmittedGcpCreate,
+  });
 }
 function createCeTerraformService(platform, options = {}) {
   const defaults = freezeRuntime(options);
@@ -610,19 +678,30 @@ function createCeTerraformService(platform, options = {}) {
       const directory = deployment.stage
         ? join2(store.directory, 'terraform-stages', deployment.stage)
         : store.directory;
-      const { execute, googleAdc, assertApplyReady, planSource, captureCleanup, closedGcpCreateReaders } =
-        resolveRuntime
-          ? freezeRuntime(
-              await resolveRuntime({
-                owner: structuredClone(owner),
-                deployment: structuredClone(deployment),
-                directory,
-                resume,
-                platform: shared,
-              }),
-            )
-          : defaults;
+      const {
+        execute,
+        googleAdc,
+        assertApplyReady,
+        planSource,
+        captureCleanup,
+        closedGcpCreateReaders,
+        unsubmittedGcpCreate,
+      } = resolveRuntime
+        ? freezeRuntime(
+            await resolveRuntime({
+              owner: structuredClone(owner),
+              deployment: structuredClone(deployment),
+              directory,
+              resume,
+              platform: shared,
+            }),
+          )
+        : defaults;
       assertCaptureCleanupSession(captureCleanup, owner, deployment, resume);
+      if (unsubmittedGcpCreate) {
+        if (!resume || owner.provider !== 'gcp') throw new Error('Original no-submission GCP resume required');
+        assertUnsubmittedGcpCreateSource(unsubmittedGcpCreate, owner, deployment, unsubmittedGcpCreate.createReceipt);
+      }
       let adcSession;
       let originalLease;
       if (closedGcpCreateReaders && (owner.provider !== 'gcp' || deployment.stage !== undefined))
@@ -678,7 +757,7 @@ function createCeTerraformService(platform, options = {}) {
                 );
               })
           : execute;
-      const runner = new TerraformRunner(directory, guardedExecute, captureCleanup, planSource);
+      const runner = new TerraformRunner(directory, guardedExecute, captureCleanup, planSource, unsubmittedGcpCreate);
       if (resume) await runner.resume(deployment.deploymentId, deployment, resume === 'current' ? 'current' : 'exact');
       else await runner.prepare(deployment);
       const checkOwner = async () => {
@@ -701,6 +780,25 @@ function createCeTerraformService(platform, options = {}) {
                 });
                 await checkOwner();
                 return readClosedGcpCreateReaderReference({
+                  store,
+                  owner,
+                  deployment,
+                  receipt,
+                  capture: closedGcpCreateReaders,
+                });
+              },
+            }
+          : {}),
+        ...(closedGcpCreateReaders?.readUnsubmittedReference
+          ? {
+              readUnsubmittedGcpCreateReference: async (receipt) => {
+                if (!closureRequested || inFlight)
+                  throw new Error('Original installed GCP runtime retirement required');
+                await disposal?.catch(() => {
+                  return;
+                });
+                await checkOwner();
+                return readUnsubmittedGcpCreateReference({
                   store,
                   owner,
                   deployment,

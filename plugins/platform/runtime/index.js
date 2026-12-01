@@ -2069,467 +2069,13 @@ var init_failure = __esm(() => {
 var init_installed_capture_context = __esm(() => {
   init_runner();
 });
-
-// plugins/terraform/src/runner.ts
-import { createHash as createHash11, randomUUID as randomUUID4 } from 'node:crypto';
-import {
-  chmod as chmod2,
-  lstat as lstat4,
-  mkdir as mkdir3,
-  readFile as readFile3,
-  realpath as realpath3,
-  rename as rename3,
-  writeFile as writeFile3,
-} from 'node:fs/promises';
-import { join as join5 } from 'node:path';
-
-async function privateDirectory(path) {
-  await mkdir3(path, { recursive: true, mode: 448 });
-  const stat = await lstat4(path);
-  if (
-    !stat.isDirectory() ||
-    stat.isSymbolicLink() ||
-    stat.uid !== process.getuid?.() ||
-    (await realpath3(path)) !== path
-  )
-    throw new Error('Terraform storage ownership is invalid');
-  await chmod2(path, 448);
-}
-async function privateRead(path) {
-  const stat = await lstat4(path);
-  if (
-    !stat.isFile() ||
-    stat.isSymbolicLink() ||
-    stat.nlink !== 1 ||
-    stat.uid !== process.getuid?.() ||
-    (stat.mode & 63) !== 0
-  )
-    throw new Error('Terraform artifact ownership is invalid');
-  return readFile3(path);
-}
-async function persist(path, value) {
-  const temporary = `${path}.new`;
-  await writeFile3(temporary, JSON.stringify(value), { mode: 384, flag: 'wx' });
-  await rename3(temporary, path);
-}
-async function startTerraformGate(child, acquire, timeoutMs = 15000, killAfterMs = 5000, transition = async () => {}) {
-  let stopped = false;
-  let failed = false;
-  let release;
-  let releasing;
-  const releaseOnce = () => (releasing ??= release?.());
-  let timer;
-  const startup = (async () => {
-    await transition('identity-pending');
-    release = await acquire();
-    if (failed) {
-      if (stopped) await releaseOnce();
-      throw new Error('Terraform executor gate startup deadline exceeded');
-    }
-    await transition('identity-persisted');
-    if (failed) throw new Error('Terraform executor gate startup deadline exceeded');
-    child.stdin.write(`go
-`);
-    await child.stdin.flush();
-    await child.stdin.end();
-    await transition('gate-released');
-    return release;
-  })();
-  try {
-    return await Promise.race([
-      startup,
-      new Promise((_, reject) => {
-        timer = setTimeout(() => reject(new Error('Terraform executor gate startup deadline exceeded')), timeoutMs);
-      }),
-    ]);
-  } catch (error) {
-    failed = true;
-    try {
-      child.kill('SIGKILL');
-    } catch {}
-    let exitTimer;
-    try {
-      await Promise.race([
-        child.exited,
-        new Promise((_, reject) => {
-          exitTimer = setTimeout(
-            () => reject(new Error('Terraform executor stop unresolved; recovery remains blocked')),
-            killAfterMs,
-          );
-        }),
-      ]);
-      stopped = true;
-      if (release) await releaseOnce();
-      await transition('startup-failed-child-exited');
-    } finally {
-      if (exitTimer) clearTimeout(exitTimer);
-    }
-    throw error;
-  } finally {
-    if (timer) clearTimeout(timer);
-  }
-}
-function terraformExecutor(
-  limits = {
-    timeoutMs: 900000,
-    applyTimeoutMs: 3600000,
-    maxOutputBytes: 64 * 1024 * 1024,
-    killAfterMs: 5000,
-    startupTimeoutMs: 15000,
-  },
-  retainFailure = false,
-) {
-  return async ({ cwd, args, env, signal }) => {
-    signal?.throwIfAborted();
-    const child = Bun.spawn(
-      [
-        '/bin/sh',
-        '-c',
-        'umask 077; IFS= read -r gate && test "$gate" = go && exec "$@"',
-        'ce-terraform',
-        'terraform',
-        ...args,
-      ],
-      {
-        cwd,
-        env,
-        stdin: 'pipe',
-        stdout: 'pipe',
-        stderr: 'pipe',
-      },
-    );
-    const invocationId = randomUUID4();
-    const transition = async (phase) => {
-      if (!retainFailure) return;
-      const directory = join5(cwd, 'executor-diagnostics');
-      await privateDirectory(directory);
-      const claim = await privateRead(join5(cwd, '.terraform-executor-lock', 'claim.json')).then(
-        (bytes) => JSON.parse(bytes.toString('utf8')),
-        () => {
-          return;
-        },
-      );
-      const executable = Bun.which('terraform', { cwd, PATH: env.PATH });
-      await persist(join5(directory, `${invocationId}-${phase}.json`), {
-        schemaVersion: 1,
-        invocationId,
-        phase,
-        observedAt: new Date().toISOString(),
-        pid: child.pid,
-        operation: args[0],
-        launcher: '/bin/sh',
-        executable,
-        executableSha256: executable ? digest2(await readFile3(executable)) : undefined,
-        executorIdentity: claim?.pid === child.pid ? claim : undefined,
-      });
-    };
-    const releaseExecutor = await startTerraformGate(
-      child,
-      () => acquireProcessLock(join5(cwd, '.terraform-executor-lock'), child.pid),
-      limits.startupTimeoutMs ?? 15000,
-      limits.killAfterMs,
-      transition,
-    );
-    let failure;
-    let escalation;
-    const stop = (reason) => {
-      if (failure) return;
-      failure = reason;
-      child.kill('SIGTERM');
-      escalation = setTimeout(() => child.kill('SIGKILL'), limits.killAfterMs);
-    };
-    const abort = () => stop('Terraform operation cancelled');
-    signal?.addEventListener('abort', abort, { once: true });
-    if (signal?.aborted) abort();
-    const timeoutMs = args[0] === 'apply' ? limits.applyTimeoutMs : limits.timeoutMs;
-    const timer = setTimeout(() => stop('Terraform operation deadline exceeded'), timeoutMs);
-    const categories = new Set();
-    const collect = async (stream, retain, classify = false) => {
-      const reader = stream.getReader();
-      const chunks = [];
-      let size = 0;
-      let tail = '';
-      try {
-        while (true) {
-          const { value, done } = await reader.read();
-          if (done) break;
-          size += value.byteLength;
-          if (size > limits.maxOutputBytes) stop('Terraform response exceeded size limit');
-          if (retain && !failure) chunks.push(value);
-          if (classify && !failure) {
-            const text = tail + Buffer.from(value).toString('utf8');
-            for (const category of terraformFailureCategories(text)) categories.add(category);
-            tail = text.slice(-512);
-          }
-        }
-      } finally {
-        reader.releaseLock();
-      }
-      return retain && !failure ? Buffer.concat(chunks).toString('utf8') : '';
-    };
-    try {
-      const [stdout, stderr, code] = await Promise.all([
-        collect(child.stdout, true),
-        collect(child.stderr, retainFailure, true),
-        child.exited,
-      ]);
-      if (failure) throw new Error(failure);
-      if (code !== 0 && args[0] === 'validate') {
-        try {
-          const diagnostics = JSON.parse(stdout).diagnostics;
-          if (Array.isArray(diagnostics)) {
-            for (const item of diagnostics)
-              if (item?.severity === 'error' && typeof item.summary === 'string')
-                for (const category of terraformFailureCategories(`Error: ${item.summary}`)) categories.add(category);
-          }
-        } catch {}
-      }
-      const failureCategory = categories.size === 1 ? [...categories][0] : 'unknown';
-      if (code !== 0 && retainFailure) {
-        await privateDirectory(cwd);
-        const directory = join5(cwd, 'failure-diagnostics');
-        await privateDirectory(directory);
-        await persist(join5(directory, `${randomUUID4()}.json`), {
-          schemaVersion: 1,
-          observedAt: new Date().toISOString(),
-          operation: args[0],
-          exitCode: code,
-          category: failureCategory,
-          stdout,
-          stderr,
-        });
-      }
-      return code === 0 ? { code, stdout } : { code, stdout: '', failureCategory };
-    } catch {
-      stop('Terraform process failed');
-      await child.exited;
-      throw new Error(failure ?? 'Terraform process failed');
-    } finally {
-      clearTimeout(timer);
-      if (escalation) clearTimeout(escalation);
-      signal?.removeEventListener('abort', abort);
-      await releaseExecutor?.();
-    }
-  };
-}
-var _originalPlanSources,
-  _originalPlanProjections,
-  digest2 = (value) => createHash11('sha256').update(value).digest('hex'),
-  _executeTerraform;
-var init_runner = __esm(() => {
-  init_process_lock();
-  init_failure();
+// plugins/terraform/src/installed-reader-input-retention.ts
+var init_installed_reader_input_retention = __esm(() => {
+  init_discovery();
+  init_evidence_json();
   init_installed_capture_context();
-  init_original_input_monitor();
-  _originalPlanSources = new WeakMap();
-  _originalPlanProjections = new WeakMap();
-  _executeTerraform = terraformExecutor(undefined, true);
-});
-
-// plugins/gcloud/src/ce/source-campaign-evidence.ts
-var init_source_campaign_evidence = __esm(() => {
-  init_evidence_json();
   init_installed_runtime();
   init_original_input_monitor();
-  init_discovery();
-  init_observer_scope();
-  init_terraform_public_ownership();
-});
-
-// plugins/gcloud/src/ce/terraform-context.ts
-var init_terraform_context = __esm(() => {
-  init_discovery();
-});
-
-// plugins/gcloud/src/ce/captured-teardown-origin.ts
-var _issued2;
-var init_captured_teardown_origin = __esm(() => {
-  init_capture_cleanup_durable();
-  init_discovery();
-  init_source_campaign_evidence();
-  init_terraform_context();
-  _issued2 = new WeakMap();
-});
-
-// plugins/gcloud/skills/gcp-ce/references/byol-vm-contract.json
-var init_byol_vm_contract = () => {};
-
-// plugins/gcloud/src/ce/corporate-funding.ts
-var init_corporate_funding = __esm(() => {
-  init_discovery();
-  init_validation();
-});
-
-// plugins/gcloud/src/ce/byol-terms.ts
-var init_byol_terms = __esm(() => {
-  init_byol_vm_contract();
-  init_contract();
-  init_corporate_funding();
-  init_discovery();
-  init_validation();
-});
-
-// plugins/gcloud/src/ce/native-operation.ts
-var init_native_operation = __esm(() => {
-  init_discovery();
-  init_ownership();
-});
-
-// plugins/gcloud/src/ce/native-create-driver.ts
-var init_native_create_driver = __esm(() => {
-  init_compute_plan();
-  init_discovery();
-  init_native_operation();
-  init_ownership();
-});
-// plugins/gcloud/src/ce/bootstrap-checkout.ts
-var init_bootstrap_checkout = () => {};
-
-// plugins/gcloud/src/ce/bootstrap-issue.ts
-var init_bootstrap_issue = __esm(() => {
-  init_bootstrap_checkout();
-  init_discovery();
-});
-
-// plugins/gcloud/src/ce/native-create.ts
-var init_native_create = __esm(() => {
-  init_compute_plan();
-  init_discovery();
-  init_ownership();
-});
-
-// plugins/gcloud/src/ce/preflight-port.ts
-var init_preflight_port = __esm(() => {
-  init_validation();
-});
-
-// plugins/gcloud/src/ce/qualification-gates.ts
-var init_qualification_gates = __esm(() => {
-  init_discovery();
-});
-
-// plugins/gcloud/src/ce/native-deploy.ts
-var init_native_deploy = __esm(() => {
-  init_process_lock();
-  init_bootstrap_checkout();
-  init_bootstrap_issue();
-  init_byol_terms();
-  init_compute_plan();
-  init_contract();
-  init_corporate_funding();
-  init_discovery();
-  init_native_create();
-  init_native_create_driver();
-  init_preflight_port();
-  init_qualification_gates();
-});
-
-// plugins/gcloud/src/ce/planner.ts
-var init_planner = __esm(() => {
-  init_contract();
-  init_corporate_funding();
-  init_discovery();
-  init_types();
-  init_validation();
-});
-
-// plugins/gcloud/src/ce/policy.ts
-var init_policy = () => {};
-
-// plugins/gcloud/src/ce/preflight.ts
-var init_preflight = __esm(() => {
-  init_discovery();
-  init_validation();
-});
-
-// plugins/gcloud/src/ce/deployment-review.ts
-var init_deployment_review = __esm(() => {
-  init_process_lock();
-  init_byol_terms();
-  init_compute_plan();
-  init_contract();
-  init_corporate_funding();
-  init_deployment_teardown();
-  init_discovery();
-  init_native_create_driver();
-  init_native_deploy();
-  init_planner();
-  init_policy();
-  init_preflight();
-  init_preflight_port();
-  init_site_access();
-  init_terraform_ha_profile();
-});
-
-// plugins/gcloud/src/ce/terraform-admission.ts
-var init_terraform_admission = __esm(() => {
-  init_discovery();
-});
-
-// plugins/gcloud/src/ce/terraform-teardown.ts
-var init_terraform_teardown = __esm(() => {
-  init_process_lock();
-  init_deployment_teardown();
-  init_discovery();
-  init_ownership();
-  init_terraform_admission();
-});
-
-// plugins/gcloud/src/ce/terraform-public.ts
-var init_terraform_public = __esm(() => {
-  init_process_lock();
-  init_deployment_review();
-  init_deployment_teardown();
-  init_discovery();
-  init_ownership();
-  init_terraform_context();
-  init_terraform_ha_profile();
-  init_terraform_public_ownership();
-  init_terraform_public_teardown();
-  init_terraform_teardown();
-});
-
-// plugins/gcloud/src/ce/terraform-public-teardown.ts
-var init_terraform_public_teardown = __esm(() => {
-  init_process_lock();
-  init_applied_source_teardown_origin();
-  init_bounded_cleanup_observations();
-  init_captured_teardown_origin();
-  init_deployment_teardown();
-  init_discovery();
-  init_terraform_context();
-  init_terraform_public();
-  init_terraform_public_ownership();
-  init_terraform_teardown();
-});
-
-// plugins/gcloud/src/ce/capture-cleanup-admission.ts
-var init_capture_cleanup_admission = __esm(() => {
-  init_process_lock();
-  init_evidence_json();
-  init_installed_runtime();
-  init_linux_clock();
-  init_original_input_monitor();
-  init_runner();
-  init_bounded_cleanup_observations();
-  init_capture_cleanup_state();
-  init_discovery();
-  init_terraform_public_ownership();
-  init_terraform_public_teardown();
-});
-
-// plugins/gcloud/src/ce/capture-cleanup-durable.ts
-var init_capture_cleanup_durable = __esm(() => {
-  init_deployment_store();
-  init_process_lock();
-  init_evidence_json();
-  init_installed_runtime();
-  init_original_input_monitor();
-  init_capture_cleanup_admission();
-  init_capture_cleanup_state();
-  init_discovery();
-  init_terraform_context();
-  init_terraform_public_teardown();
 });
 
 // plugins/gcloud/src/ce/terraform-public-artifacts.ts
@@ -2604,81 +2150,6 @@ var init_observer_plan = __esm(() => {
   init_terraform_public_artifacts();
   init_validation();
   init_observer_scope();
-});
-
-// plugins/gcloud/src/ce/initial-qualification.ts
-var init_initial_qualification = __esm(() => {
-  init_contract();
-  init_deployment_review();
-  init_discovery();
-  init_observer_plan();
-  init_terraform_public_artifacts();
-  init_validation();
-});
-
-// plugins/gcloud/src/ce/initial-qualification-plan.ts
-var init_initial_qualification_plan = __esm(() => {
-  init_process_lock();
-  init_deployment_review();
-  init_discovery();
-  init_initial_qualification();
-  init_observer_plan();
-  init_planner();
-  init_request_reason();
-  init_terraform_context();
-  init_terraform_public_artifacts();
-  init_terraform_public_ownership();
-  init_terraform_public_teardown();
-  init_terraform_teardown();
-});
-
-// plugins/gcloud/src/ce/initial-qualification-apply.ts
-var init_initial_qualification_apply = __esm(() => {
-  init_process_lock();
-  init_deployment_review();
-  init_discovery();
-  init_initial_qualification();
-  init_initial_qualification_plan();
-  init_terraform_public_teardown();
-  init_terraform_teardown();
-});
-
-// plugins/gcloud/src/ce/initial-qualification-cleanup-origin.ts
-var _issued3;
-var init_initial_qualification_cleanup_origin = __esm(() => {
-  init_applied_source_cleanup_durable();
-  init_capture_cleanup_durable();
-  init_discovery();
-  init_initial_qualification_apply();
-  init_initial_qualification_plan();
-  init_terraform_context();
-  init_terraform_public_ownership();
-  init_terraform_public_teardown();
-  _issued3 = new WeakMap();
-});
-
-// plugins/terraform/src/installed-reader-input-retention.ts
-var init_installed_reader_input_retention = __esm(() => {
-  init_discovery();
-  init_evidence_json();
-  init_installed_capture_context();
-  init_installed_runtime();
-  init_original_input_monitor();
-});
-
-// plugins/terraform/src/durable-gcp-create-source.ts
-var _issued4;
-var init_durable_gcp_create_source = __esm(() => {
-  init_capture_cleanup_state();
-  init_discovery();
-  init_initial_qualification_cleanup_origin();
-  init_terraform_context();
-  init_deployment_store();
-  init_evidence_json();
-  init_installed_reader_input_retention();
-  init_installed_runtime();
-  init_original_input_monitor();
-  _issued4 = new WeakMap();
 });
 // plugins/terraform/src/gcp-insert-audit-query.ts
 var init_gcp_insert_audit_query = () => {};
@@ -2799,7 +2270,7 @@ var init_gcp_observer_image = __esm(() => {
 });
 
 // plugins/terraform/src/original-gcp-inventory-scope.ts
-var _issued5, _pending;
+var _issued2, _pending;
 var init_original_gcp_inventory_scope = __esm(() => {
   init_discovery();
   init_observer_scope();
@@ -2809,7 +2280,7 @@ var init_original_gcp_inventory_scope = __esm(() => {
   init_installed_runtime();
   init_original_input_monitor();
   init_runner();
-  _issued5 = new WeakMap();
+  _issued2 = new WeakMap();
   _pending = new WeakMap();
 });
 
@@ -2950,7 +2421,7 @@ var init_gcp_capture_source_pins = () => {};
 var init_gcp_observer_client_abi_pins = () => {};
 
 // plugins/terraform/src/original-access-reader-source.ts
-var _issued6, _ports, _collections, _collectionOpenings;
+var _issued3, _ports, _collections, _collectionOpenings;
 var init_original_access_reader_source = __esm(() => {
   init_installed_apply_controller();
   init_installed_runtime();
@@ -2958,7 +2429,7 @@ var init_original_access_reader_source = __esm(() => {
   init_original_reader_group_closure();
   init_reader_final_reserve();
   init_signal_free_executor();
-  _issued6 = new WeakMap();
+  _issued3 = new WeakMap();
   _ports = new WeakMap();
   _collections = new WeakMap();
   _collectionOpenings = new WeakSet();
@@ -3342,7 +2813,7 @@ var init_installed_xcsh_creation_reader = __esm(() => {
 });
 
 // plugins/terraform/src/xcsh-creation-body.ts
-var _issued7, _contexts, _providerProfiles, _callbacks2;
+var _issued4, _contexts, _providerProfiles, _callbacks2;
 var init_xcsh_creation_body = __esm(() => {
   init_security();
   init_installed_apply_controller();
@@ -3350,14 +2821,14 @@ var init_xcsh_creation_body = __esm(() => {
   init_installed_xcsh_creation_reader();
   init_linux_clock();
   init_prepared_creation_scope();
-  _issued7 = new WeakMap();
+  _issued4 = new WeakMap();
   _contexts = new WeakMap();
   _providerProfiles = new WeakMap();
   _callbacks2 = new WeakMap();
 });
 
 // plugins/terraform/src/gcp-preapply-bootstrap.ts
-var _issued8, _contextChecks, _callbackChecks, _siteAccessReads;
+var _issued5, _contextChecks, _callbackChecks, _siteAccessReads;
 var init_gcp_preapply_bootstrap = __esm(() => {
   init_discovery();
   init_site_access();
@@ -3365,11 +2836,13 @@ var init_gcp_preapply_bootstrap = __esm(() => {
   init_installed_version_profile();
   init_original_input_monitor();
   init_xcsh_creation_body();
-  _issued8 = new WeakMap();
+  _issued5 = new WeakMap();
   _contextChecks = new WeakMap();
   _callbackChecks = new WeakMap();
   _siteAccessReads = new WeakMap();
 });
+// plugins/gcloud/src/ce/bootstrap-checkout.ts
+var init_bootstrap_checkout = () => {};
 
 // plugins/terraform/src/gcp-preapply-checkout.ts
 var init_gcp_preapply_checkout = __esm(() => {
@@ -3465,6 +2938,558 @@ var init_original_reader_group_closure = __esm(() => {
   init_signal_free_executor();
 });
 
+// plugins/terraform/src/unsubmitted-gcp-create.ts
+var originalFiles, _staticFiles, _recoveredUnsubmitted;
+var init_unsubmitted_gcp_create = __esm(() => {
+  init_discovery();
+  init_process_lock();
+  init_closed_gcp_create_readers();
+  init_evidence_json();
+  init_installed_reader_input_retention();
+  init_installed_runtime();
+  init_original_input_monitor();
+  init_original_reader_group_closure();
+  init_runner();
+  originalFiles = [
+    'deployment.json',
+    'main.tf.json',
+    '.terraform.lock.hcl',
+    'deployment.tfrc',
+    'saved.tfplan',
+    'plan-receipt.json',
+  ];
+  _staticFiles = originalFiles.slice(0, 4);
+  _recoveredUnsubmitted = new WeakMap();
+});
+
+// plugins/terraform/src/runner.ts
+import { createHash as createHash11, randomUUID as randomUUID4 } from 'node:crypto';
+import {
+  chmod as chmod2,
+  lstat as lstat4,
+  mkdir as mkdir3,
+  readFile as readFile3,
+  realpath as realpath3,
+  rename as rename3,
+  writeFile as writeFile3,
+} from 'node:fs/promises';
+import { join as join5 } from 'node:path';
+
+async function privateDirectory(path) {
+  await mkdir3(path, { recursive: true, mode: 448 });
+  const stat = await lstat4(path);
+  if (
+    !stat.isDirectory() ||
+    stat.isSymbolicLink() ||
+    stat.uid !== process.getuid?.() ||
+    (await realpath3(path)) !== path
+  )
+    throw new Error('Terraform storage ownership is invalid');
+  await chmod2(path, 448);
+}
+async function privateRead(path) {
+  const stat = await lstat4(path);
+  if (
+    !stat.isFile() ||
+    stat.isSymbolicLink() ||
+    stat.nlink !== 1 ||
+    stat.uid !== process.getuid?.() ||
+    (stat.mode & 63) !== 0
+  )
+    throw new Error('Terraform artifact ownership is invalid');
+  return readFile3(path);
+}
+async function persist(path, value) {
+  const temporary = `${path}.new`;
+  await writeFile3(temporary, JSON.stringify(value), { mode: 384, flag: 'wx' });
+  await rename3(temporary, path);
+}
+async function startTerraformGate(child, acquire, timeoutMs = 15000, killAfterMs = 5000, transition = async () => {}) {
+  let stopped = false;
+  let failed = false;
+  let release;
+  let releasing;
+  const releaseOnce = () => (releasing ??= release?.());
+  let timer;
+  const startup = (async () => {
+    await transition('identity-pending');
+    release = await acquire();
+    if (failed) {
+      if (stopped) await releaseOnce();
+      throw new Error('Terraform executor gate startup deadline exceeded');
+    }
+    await transition('identity-persisted');
+    if (failed) throw new Error('Terraform executor gate startup deadline exceeded');
+    child.stdin.write(`go
+`);
+    await child.stdin.flush();
+    await child.stdin.end();
+    await transition('gate-released');
+    return release;
+  })();
+  try {
+    return await Promise.race([
+      startup,
+      new Promise((_, reject) => {
+        timer = setTimeout(() => reject(new Error('Terraform executor gate startup deadline exceeded')), timeoutMs);
+      }),
+    ]);
+  } catch (error) {
+    failed = true;
+    try {
+      child.kill('SIGKILL');
+    } catch {}
+    let exitTimer;
+    try {
+      await Promise.race([
+        child.exited,
+        new Promise((_, reject) => {
+          exitTimer = setTimeout(
+            () => reject(new Error('Terraform executor stop unresolved; recovery remains blocked')),
+            killAfterMs,
+          );
+        }),
+      ]);
+      stopped = true;
+      if (release) await releaseOnce();
+      await transition('startup-failed-child-exited');
+    } finally {
+      if (exitTimer) clearTimeout(exitTimer);
+    }
+    throw error;
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+function terraformExecutor(
+  limits = {
+    timeoutMs: 900000,
+    applyTimeoutMs: 3600000,
+    maxOutputBytes: 64 * 1024 * 1024,
+    killAfterMs: 5000,
+    startupTimeoutMs: 15000,
+  },
+  retainFailure = false,
+) {
+  return async ({ cwd, args, env, signal }) => {
+    signal?.throwIfAborted();
+    const child = Bun.spawn(
+      [
+        '/bin/sh',
+        '-c',
+        'umask 077; IFS= read -r gate && test "$gate" = go && exec "$@"',
+        'ce-terraform',
+        'terraform',
+        ...args,
+      ],
+      {
+        cwd,
+        env,
+        stdin: 'pipe',
+        stdout: 'pipe',
+        stderr: 'pipe',
+      },
+    );
+    const invocationId = randomUUID4();
+    const transition = async (phase) => {
+      if (!retainFailure) return;
+      const directory = join5(cwd, 'executor-diagnostics');
+      await privateDirectory(directory);
+      const claim = await privateRead(join5(cwd, '.terraform-executor-lock', 'claim.json')).then(
+        (bytes) => JSON.parse(bytes.toString('utf8')),
+        () => {
+          return;
+        },
+      );
+      const executable = Bun.which('terraform', { cwd, PATH: env.PATH });
+      await persist(join5(directory, `${invocationId}-${phase}.json`), {
+        schemaVersion: 1,
+        invocationId,
+        phase,
+        observedAt: new Date().toISOString(),
+        pid: child.pid,
+        operation: args[0],
+        launcher: '/bin/sh',
+        executable,
+        executableSha256: executable ? digest2(await readFile3(executable)) : undefined,
+        executorIdentity: claim?.pid === child.pid ? claim : undefined,
+      });
+    };
+    const releaseExecutor = await startTerraformGate(
+      child,
+      () => acquireProcessLock(join5(cwd, '.terraform-executor-lock'), child.pid),
+      limits.startupTimeoutMs ?? 15000,
+      limits.killAfterMs,
+      transition,
+    );
+    let failure;
+    let escalation;
+    const stop = (reason) => {
+      if (failure) return;
+      failure = reason;
+      child.kill('SIGTERM');
+      escalation = setTimeout(() => child.kill('SIGKILL'), limits.killAfterMs);
+    };
+    const abort = () => stop('Terraform operation cancelled');
+    signal?.addEventListener('abort', abort, { once: true });
+    if (signal?.aborted) abort();
+    const timeoutMs = args[0] === 'apply' ? limits.applyTimeoutMs : limits.timeoutMs;
+    const timer = setTimeout(() => stop('Terraform operation deadline exceeded'), timeoutMs);
+    const categories = new Set();
+    const collect = async (stream, retain, classify = false) => {
+      const reader = stream.getReader();
+      const chunks = [];
+      let size = 0;
+      let tail = '';
+      try {
+        while (true) {
+          const { value, done } = await reader.read();
+          if (done) break;
+          size += value.byteLength;
+          if (size > limits.maxOutputBytes) stop('Terraform response exceeded size limit');
+          if (retain && !failure) chunks.push(value);
+          if (classify && !failure) {
+            const text = tail + Buffer.from(value).toString('utf8');
+            for (const category of terraformFailureCategories(text)) categories.add(category);
+            tail = text.slice(-512);
+          }
+        }
+      } finally {
+        reader.releaseLock();
+      }
+      return retain && !failure ? Buffer.concat(chunks).toString('utf8') : '';
+    };
+    try {
+      const [stdout, stderr, code] = await Promise.all([
+        collect(child.stdout, true),
+        collect(child.stderr, retainFailure, true),
+        child.exited,
+      ]);
+      if (failure) throw new Error(failure);
+      if (code !== 0 && args[0] === 'validate') {
+        try {
+          const diagnostics = JSON.parse(stdout).diagnostics;
+          if (Array.isArray(diagnostics)) {
+            for (const item of diagnostics)
+              if (item?.severity === 'error' && typeof item.summary === 'string')
+                for (const category of terraformFailureCategories(`Error: ${item.summary}`)) categories.add(category);
+          }
+        } catch {}
+      }
+      const failureCategory = categories.size === 1 ? [...categories][0] : 'unknown';
+      if (code !== 0 && retainFailure) {
+        await privateDirectory(cwd);
+        const directory = join5(cwd, 'failure-diagnostics');
+        await privateDirectory(directory);
+        await persist(join5(directory, `${randomUUID4()}.json`), {
+          schemaVersion: 1,
+          observedAt: new Date().toISOString(),
+          operation: args[0],
+          exitCode: code,
+          category: failureCategory,
+          stdout,
+          stderr,
+        });
+      }
+      return code === 0 ? { code, stdout } : { code, stdout: '', failureCategory };
+    } catch {
+      stop('Terraform process failed');
+      await child.exited;
+      throw new Error(failure ?? 'Terraform process failed');
+    } finally {
+      clearTimeout(timer);
+      if (escalation) clearTimeout(escalation);
+      signal?.removeEventListener('abort', abort);
+      await releaseExecutor?.();
+    }
+  };
+}
+var _originalPlanSources,
+  _originalPlanProjections,
+  digest2 = (value) => createHash11('sha256').update(value).digest('hex'),
+  _executeTerraform;
+var init_runner = __esm(() => {
+  init_process_lock();
+  init_failure();
+  init_installed_capture_context();
+  init_original_input_monitor();
+  init_unsubmitted_gcp_create();
+  _originalPlanSources = new WeakMap();
+  _originalPlanProjections = new WeakMap();
+  _executeTerraform = terraformExecutor(undefined, true);
+});
+
+// plugins/gcloud/src/ce/source-campaign-evidence.ts
+var init_source_campaign_evidence = __esm(() => {
+  init_evidence_json();
+  init_installed_runtime();
+  init_original_input_monitor();
+  init_discovery();
+  init_observer_scope();
+  init_terraform_public_ownership();
+});
+
+// plugins/gcloud/src/ce/terraform-context.ts
+var init_terraform_context = __esm(() => {
+  init_discovery();
+});
+
+// plugins/gcloud/src/ce/captured-teardown-origin.ts
+var _issued6;
+var init_captured_teardown_origin = __esm(() => {
+  init_capture_cleanup_durable();
+  init_discovery();
+  init_source_campaign_evidence();
+  init_terraform_context();
+  _issued6 = new WeakMap();
+});
+
+// plugins/gcloud/skills/gcp-ce/references/byol-vm-contract.json
+var init_byol_vm_contract = () => {};
+
+// plugins/gcloud/src/ce/corporate-funding.ts
+var init_corporate_funding = __esm(() => {
+  init_discovery();
+  init_validation();
+});
+
+// plugins/gcloud/src/ce/byol-terms.ts
+var init_byol_terms = __esm(() => {
+  init_byol_vm_contract();
+  init_contract();
+  init_corporate_funding();
+  init_discovery();
+  init_validation();
+});
+
+// plugins/gcloud/src/ce/native-operation.ts
+var init_native_operation = __esm(() => {
+  init_discovery();
+  init_ownership();
+});
+
+// plugins/gcloud/src/ce/native-create-driver.ts
+var init_native_create_driver = __esm(() => {
+  init_compute_plan();
+  init_discovery();
+  init_native_operation();
+  init_ownership();
+});
+
+// plugins/gcloud/src/ce/bootstrap-issue.ts
+var init_bootstrap_issue = __esm(() => {
+  init_bootstrap_checkout();
+  init_discovery();
+});
+
+// plugins/gcloud/src/ce/native-create.ts
+var init_native_create = __esm(() => {
+  init_compute_plan();
+  init_discovery();
+  init_ownership();
+});
+
+// plugins/gcloud/src/ce/preflight-port.ts
+var init_preflight_port = __esm(() => {
+  init_validation();
+});
+
+// plugins/gcloud/src/ce/qualification-gates.ts
+var init_qualification_gates = __esm(() => {
+  init_discovery();
+});
+
+// plugins/gcloud/src/ce/native-deploy.ts
+var init_native_deploy = __esm(() => {
+  init_process_lock();
+  init_bootstrap_checkout();
+  init_bootstrap_issue();
+  init_byol_terms();
+  init_compute_plan();
+  init_contract();
+  init_corporate_funding();
+  init_discovery();
+  init_native_create();
+  init_native_create_driver();
+  init_preflight_port();
+  init_qualification_gates();
+});
+
+// plugins/gcloud/src/ce/planner.ts
+var init_planner = __esm(() => {
+  init_contract();
+  init_corporate_funding();
+  init_discovery();
+  init_types();
+  init_validation();
+});
+
+// plugins/gcloud/src/ce/policy.ts
+var init_policy = () => {};
+
+// plugins/gcloud/src/ce/preflight.ts
+var init_preflight = __esm(() => {
+  init_discovery();
+  init_validation();
+});
+
+// plugins/gcloud/src/ce/deployment-review.ts
+var init_deployment_review = __esm(() => {
+  init_process_lock();
+  init_byol_terms();
+  init_compute_plan();
+  init_contract();
+  init_corporate_funding();
+  init_deployment_teardown();
+  init_discovery();
+  init_native_create_driver();
+  init_native_deploy();
+  init_planner();
+  init_policy();
+  init_preflight();
+  init_preflight_port();
+  init_site_access();
+  init_terraform_ha_profile();
+});
+
+// plugins/gcloud/src/ce/terraform-admission.ts
+var init_terraform_admission = __esm(() => {
+  init_discovery();
+});
+
+// plugins/gcloud/src/ce/terraform-teardown.ts
+var init_terraform_teardown = __esm(() => {
+  init_process_lock();
+  init_deployment_teardown();
+  init_discovery();
+  init_ownership();
+  init_terraform_admission();
+});
+
+// plugins/gcloud/src/ce/terraform-public.ts
+var init_terraform_public = __esm(() => {
+  init_process_lock();
+  init_deployment_review();
+  init_deployment_teardown();
+  init_discovery();
+  init_ownership();
+  init_terraform_context();
+  init_terraform_ha_profile();
+  init_terraform_public_ownership();
+  init_terraform_public_teardown();
+  init_terraform_teardown();
+});
+
+// plugins/gcloud/src/ce/terraform-public-teardown.ts
+var init_terraform_public_teardown = __esm(() => {
+  init_process_lock();
+  init_applied_source_teardown_origin();
+  init_bounded_cleanup_observations();
+  init_captured_teardown_origin();
+  init_deployment_teardown();
+  init_discovery();
+  init_terraform_context();
+  init_terraform_public();
+  init_terraform_public_ownership();
+  init_terraform_teardown();
+});
+
+// plugins/gcloud/src/ce/capture-cleanup-admission.ts
+var init_capture_cleanup_admission = __esm(() => {
+  init_process_lock();
+  init_evidence_json();
+  init_installed_runtime();
+  init_linux_clock();
+  init_original_input_monitor();
+  init_runner();
+  init_bounded_cleanup_observations();
+  init_capture_cleanup_state();
+  init_discovery();
+  init_terraform_public_ownership();
+  init_terraform_public_teardown();
+});
+
+// plugins/gcloud/src/ce/capture-cleanup-durable.ts
+var init_capture_cleanup_durable = __esm(() => {
+  init_deployment_store();
+  init_process_lock();
+  init_evidence_json();
+  init_installed_runtime();
+  init_original_input_monitor();
+  init_capture_cleanup_admission();
+  init_capture_cleanup_state();
+  init_discovery();
+  init_terraform_context();
+  init_terraform_public_teardown();
+});
+
+// plugins/gcloud/src/ce/initial-qualification.ts
+var init_initial_qualification = __esm(() => {
+  init_contract();
+  init_deployment_review();
+  init_discovery();
+  init_observer_plan();
+  init_terraform_public_artifacts();
+  init_validation();
+});
+
+// plugins/gcloud/src/ce/initial-qualification-plan.ts
+var init_initial_qualification_plan = __esm(() => {
+  init_process_lock();
+  init_deployment_review();
+  init_discovery();
+  init_initial_qualification();
+  init_observer_plan();
+  init_planner();
+  init_request_reason();
+  init_terraform_context();
+  init_terraform_public_artifacts();
+  init_terraform_public_ownership();
+  init_terraform_public_teardown();
+  init_terraform_teardown();
+});
+
+// plugins/gcloud/src/ce/initial-qualification-apply.ts
+var init_initial_qualification_apply = __esm(() => {
+  init_process_lock();
+  init_deployment_review();
+  init_discovery();
+  init_initial_qualification();
+  init_initial_qualification_plan();
+  init_terraform_public_teardown();
+  init_terraform_teardown();
+});
+
+// plugins/gcloud/src/ce/initial-qualification-cleanup-origin.ts
+var _issued7;
+var init_initial_qualification_cleanup_origin = __esm(() => {
+  init_applied_source_cleanup_durable();
+  init_capture_cleanup_durable();
+  init_discovery();
+  init_initial_qualification_apply();
+  init_initial_qualification_plan();
+  init_terraform_context();
+  init_terraform_public_ownership();
+  init_terraform_public_teardown();
+  _issued7 = new WeakMap();
+});
+
+// plugins/terraform/src/durable-gcp-create-source.ts
+var _issued8;
+var init_durable_gcp_create_source = __esm(() => {
+  init_capture_cleanup_state();
+  init_discovery();
+  init_initial_qualification_cleanup_origin();
+  init_terraform_context();
+  init_deployment_store();
+  init_evidence_json();
+  init_installed_reader_input_retention();
+  init_installed_runtime();
+  init_original_input_monitor();
+  init_unsubmitted_gcp_create();
+  _issued8 = new WeakMap();
+});
+
 // plugins/terraform/src/closed-gcp-create-recovery.ts
 var _recoveredSources;
 var init_closed_gcp_create_recovery = __esm(() => {
@@ -3540,6 +3565,7 @@ var init_installed_runtime = __esm(() => {
   init_provider_package();
   init_runner();
   init_signal_free_executor();
+  init_unsubmitted_gcp_create();
   _installer = join6(import.meta.dir, '../scripts/install_runtime.py');
   _retainedInspectionMonitors = new Map();
 });

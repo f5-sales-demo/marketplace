@@ -21,7 +21,7 @@ and this project adheres to
 - **`salesforce`** v3.0.0 discovers reviewed private org configuration, reuses valid authentication, pins verified user/org scope and reports generic owner-or-team pipeline with separate currencies and product values. Requires xcsh 25.1.0 (#1941).
   Breaking change: embedded organization aliases, custom-field/product assumptions and inferred renewal/quota rules are removed; optional business mappings require confirmation.
 
-- **`gcloud`** v1.7.121 connects explicit initial Terraform HA
+- **`gcloud`** v1.7.122 connects explicit initial Terraform HA
   tools to reviewed apply and typed cleanup. Original submissions and completed
   cleanup reopen without replay; closed incomplete creates retain their actual
   checkpoint and never manufacture capture-failure markers (#1559).
@@ -32,13 +32,18 @@ and this project adheres to
   Discovery and preflight require explicit publisher architecture instead of
   inferring x86 identity from missing metadata; license observations remain separate.
 
-- **`terraform`** v2.4.219 verifies preserved closed incomplete
+- **`terraform`** v2.4.220 verifies preserved closed incomplete
   create origins for installed cleanup, retaining original reader, identity
   and reviewed-plan bindings (#1559).
   Observer capture requires the current Ubuntu image name and numeric identity
   verified by independent named and family reads.
+  Source-owned no-submission recovery preserves the real applying checkpoint,
+  independently closed reader evidence and immutable create inputs when the
+  native executor was never invoked and state is absent. Its shared runner
+  permits empty destroy verification only; registered 21-resource completion
+  and actual installed/live qualification remain required.
 
-- **`platform`** v6.3.57 refreshes the shared GCP image verification, closed-create
+- **`platform`** v6.3.58 refreshes the shared GCP image verification, closed-create
   cleanup and original-authority bundle (#1559).
 
 - **`terraform`** v2.4.199 registers installed GCP capture through the shared

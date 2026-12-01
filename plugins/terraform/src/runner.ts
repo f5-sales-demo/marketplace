@@ -6,6 +6,7 @@ import { TerraformCommandError, type TerraformFailureCategory, terraformFailureC
 import { freezeAdmittedCaptureInputs } from './installed-capture-context';
 import { monitorOriginalInputs, type OriginalInputBinding } from './original-input-monitor';
 import { hasReviewedDataSources, projectReviewedDataSources } from './reviewed-data-sources';
+import { assertUnsubmittedGcpCreateSource, type UnsubmittedGcpCreateSource } from './unsubmitted-gcp-create';
 
 export interface OriginalTerraformPlanSource {
   readonly schemaVersion: 1;
@@ -887,6 +888,7 @@ export class TerraformRunner {
   #busy = false;
   #planSource: boolean;
   #cleanup?: CaptureCleanupRecovery;
+  #unsubmitted?: UnsubmittedGcpCreateSource;
   #cleanupEmpty = false;
   #cleanupMonitor?: Awaited<ReturnType<typeof monitorOriginalInputs>>;
   #verificationMonitor?: Awaited<ReturnType<typeof monitorOriginalInputs>>;
@@ -895,10 +897,26 @@ export class TerraformRunner {
     readonly execute: Executor = executeTerraform,
     cleanup?: CaptureCleanupRecovery,
     planSource?: 'gcp-resource-plan-v1',
+    unsubmitted?: UnsubmittedGcpCreateSource,
   ) {
     if (planSource !== undefined && (planSource !== 'gcp-resource-plan-v1' || execute === executeTerraform))
       throw new Error('Trusted versioned owning plan source requires its original executor');
     this.#planSource = planSource === 'gcp-resource-plan-v1';
+    if (unsubmitted) {
+      assertUnsubmittedGcpCreateSource(
+        unsubmitted,
+        unsubmitted.owner,
+        unsubmitted.deployment,
+        unsubmitted.createReceipt as PlanReceipt,
+      );
+      if (
+        cleanup ||
+        execute === executeTerraform ||
+        unsubmitted.reference.binding.path !== join(root, unsubmitted.reference.name)
+      )
+        throw new Error('Original no-submission verification requires its own local runner and qualified executor');
+      this.#unsubmitted = unsubmitted;
+    }
     if (!isAbsolute(root) || resolve(root) !== root) throw new Error('Terraform storage must be an absolute path');
     if (cleanup) {
       if (
@@ -977,6 +995,7 @@ export class TerraformRunner {
     }
   }
   async prepare(deployment: Deployment): Promise<void> {
+    if (this.#unsubmitted) throw new Error('No-submission verification requires original resume only');
     if (this.#cleanup) throw new Error('Capture-independent cleanup cannot prepare a new deployment');
     if (deployment.schemaVersion !== 1 || deployment.engine !== 'terraform' || !safeId.test(deployment.deploymentId))
       throw new Error('Terraform deployment identity or owning engine is unsupported');
@@ -1165,6 +1184,13 @@ export class TerraformRunner {
     expected?: Deployment,
     configurationMode: 'exact' | 'current' = 'exact',
   ): Promise<void> {
+    if (
+      this.#unsubmitted &&
+      (deploymentId !== this.#unsubmitted.deployment.deploymentId ||
+        configurationMode !== 'exact' ||
+        (expected && canonical(expected) !== canonical(this.#unsubmitted.deployment)))
+    )
+      throw new Error('Original no-submission deployment and configuration required');
     if (configurationMode === 'current' && !expected) throw new Error('Current configuration resume requires identity');
     if (!safeId.test(deploymentId)) throw new Error('Invalid Terraform deployment identity');
     const directory = join(this.root, deploymentId);
@@ -1352,6 +1378,14 @@ export class TerraformRunner {
     originalPlanSource?: OriginalTerraformPlanSource,
   ): Promise<string> {
     signal?.throwIfAborted();
+    if (this.#unsubmitted) {
+      if (
+        !['version', 'init', 'validate', 'plan', 'show'].includes(args[0]) ||
+        (args[0] === 'plan' && !args.includes('-destroy'))
+      )
+        throw new Error('No-submission verification permits read-only empty destroy commands only');
+      await this.#unsubmitted.assertOriginal();
+    }
     const result = await this.execute({
       cwd: this.#state().directory,
       args,
@@ -1359,6 +1393,7 @@ export class TerraformRunner {
       signal,
       ...(originalPlanSource ? { originalPlanSource } : {}),
     });
+    await this.#unsubmitted?.assertOriginal();
     if (result.code !== 0) throw new TerraformCommandError(args[0], result.code, result.failureCategory);
     return result.stdout;
   }
@@ -1371,7 +1406,8 @@ export class TerraformRunner {
     try {
       release = await acquireProcessLock(lock);
       // A dead runner parent cannot establish that its Terraform executor has stopped.
-      if (this.#cleanup) await this.#verifyCaptureCleanup();
+      if (this.#unsubmitted) await this.#unsubmitted.assertOriginal();
+      else if (this.#cleanup) await this.#verifyCaptureCleanup();
       else {
         const executorStopped = await acquireProcessLock(join(this.#directory, '.terraform-executor-lock'));
         await executorStopped();
@@ -1596,6 +1632,7 @@ export class TerraformRunner {
     destroy = false,
   ): Promise<PlanReceipt> {
     if (this.#cleanup && !destroy) throw new Error('Capture-independent cleanup permits destroy plans only');
+    if (this.#unsubmitted && !destroy) throw new Error('No-submission verification permits empty destroy plans only');
     return this.#exclusive(async () => {
       await this.#verifyInputs();
       await this.#preserveActionSubmission();
@@ -1623,6 +1660,8 @@ export class TerraformRunner {
       );
       const raw = await this.#run(['show', '-json', 'saved.tfplan'], env, signal);
       const { changes, noChanges, actionInvocations } = this.#inspectPlan(decode(raw), action, destroy);
+      if (this.#unsubmitted && (!destroy || !noChanges || changes.length || actionInvocations.length))
+        throw new Error('No-submission verification requires an empty destroy without resource or action changes');
       const manifest = this.#state().manifest;
       const receipt: PlanReceipt = {
         schemaVersion: 1,
@@ -2147,6 +2186,7 @@ export class TerraformRunner {
 
   async apply(receipt: PlanReceipt, env: Record<string, string | undefined>, signal?: AbortSignal): Promise<void> {
     receipt = structuredClone(receipt);
+    if (this.#unsubmitted) throw new Error('No-submission verification is read-only and cannot apply');
     if (this.#cleanup?.verification) throw new Error('Capture cleanup verification cannot submit an apply');
     if (
       this.#cleanup &&

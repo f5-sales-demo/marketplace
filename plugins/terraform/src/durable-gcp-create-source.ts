@@ -14,6 +14,7 @@ import { recoverInstalledCreateReaderReference } from './installed-reader-input-
 import { readOwnedInstalledInput } from './installed-runtime';
 import { monitorOriginalInputs, type OriginalInputBinding } from './original-input-monitor';
 import type { Deployment, PlanReceipt } from './runner';
+import { assertUnsubmittedGcpCreateSource, type UnsubmittedGcpCreateSource } from './unsubmitted-gcp-create';
 
 export interface InstalledGcpCleanupOrigin {
   readonly reference: CeImmutableRecord;
@@ -357,4 +358,29 @@ export async function openDurableGcpCreateSource(input: {
     close();
     throw error;
   }
+}
+
+/** Adapt only a verified no-submission source to the existing original reader recovery. */
+export function durableUnsubmittedGcpCreateSource(
+  source: UnsubmittedGcpCreateSource,
+  owner: CeOwner,
+  deployment: Deployment,
+  receipt: PlanReceipt,
+  directory: string,
+): DurableGcpCreateSource {
+  assertUnsubmittedGcpCreateSource(source, owner, deployment, receipt);
+  if (source.originalInputs['deployment.json'].path !== join(directory, 'deployment.json'))
+    throw new Error('Original no-submission durable directory differs');
+  const durable = Object.freeze({
+    readerReference: source.readerReference,
+    assertOriginal: source.assertOriginal,
+    close: source.close,
+  });
+  issued.set(durable, {
+    owner: fingerprint(owner),
+    deployment: fingerprint(deployment),
+    receipt: fingerprint(receipt),
+    directory,
+  });
+  return durable;
 }

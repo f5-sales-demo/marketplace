@@ -27,9 +27,16 @@ import {
   TerraformRunner,
 } from './runner';
 import { withFinalCheck } from './session-lifetime';
+import {
+  assertUnsubmittedGcpCreateSource,
+  readUnsubmittedGcpCreateReference,
+  type UnsubmittedGcpCreateSource,
+} from './unsubmitted-gcp-create';
 
 export const TERRAFORM_SERVICE_CHANNEL = 'xcsh:ce-terraform:v1:service';
 export interface TerraformSession {
+  /** Original no-submission statement after producer retirement, not applied state or action authority. */
+  readUnsubmittedGcpCreateReference?(receipt: PlanReceipt): Promise<CeImmutableRecord>;
   /** Source-owned original creation reader reference after independent closure; no action authority. */
   readClosedGcpCreateReaderReference?(receipt: PlanReceipt): Promise<CeImmutableRecord>;
   /** Trusted mutation prerequisites; cloud adapters call this before recording submission. Older runtimes retain their path. */
@@ -149,6 +156,8 @@ export interface GoogleAdcPolicy {
   }): Promise<GoogleAdcLease>;
 }
 export interface CeTerraformRuntimeOptions {
+  /** Source-branded empty destroy verification; cannot create state or submit an apply. */
+  readonly unsubmittedGcpCreate?: UnsubmittedGcpCreateSource;
   readonly closedGcpCreateReaders?: ClosedGcpCreateReaders;
   /** Compiled original GCP cleanup admission only; never supplied by tool arguments.
    * The runner preserves original failed claims and reviewed delete-only authority. */
@@ -208,6 +217,17 @@ function assertCaptureCleanupSession(
 
 function freezeRuntime(options: CeTerraformRuntimeOptions): CeTerraformRuntimeOptions {
   const execute = options.execute;
+  const unsubmittedGcpCreate = options.unsubmittedGcpCreate;
+  if (unsubmittedGcpCreate) {
+    assertUnsubmittedGcpCreateSource(
+      unsubmittedGcpCreate,
+      unsubmittedGcpCreate.owner,
+      unsubmittedGcpCreate.deployment,
+      unsubmittedGcpCreate.createReceipt as PlanReceipt,
+    );
+    if (!execute || options.captureCleanup)
+      throw new Error('No-submission verification requires its own qualified read-only executor');
+  }
   const captureCleanup = snapshotCaptureCleanup(options.captureCleanup, execute);
   const planSource = options.planSource;
   if (planSource !== undefined && (planSource !== 'gcp-resource-plan-v1' || !execute))
@@ -224,10 +244,25 @@ function freezeRuntime(options: CeTerraformRuntimeOptions): CeTerraformRuntimeOp
         options.closedGcpCreateReaders,
       ),
       readReference: options.closedGcpCreateReaders.readReference.bind(options.closedGcpCreateReaders),
+      ...(options.closedGcpCreateReaders.readUnsubmittedReference
+        ? {
+            readUnsubmittedReference: options.closedGcpCreateReaders.readUnsubmittedReference.bind(
+              options.closedGcpCreateReaders,
+            ),
+          }
+        : {}),
     });
   if (closedGcpCreateReaders && (!googleAdc || !execute))
     throw new Error('Original closed GCP reader capability requires its owning installed runtime');
-  return Object.freeze({ execute, googleAdc, assertApplyReady, planSource, captureCleanup, closedGcpCreateReaders });
+  return Object.freeze({
+    execute,
+    googleAdc,
+    assertApplyReady,
+    planSource,
+    captureCleanup,
+    closedGcpCreateReaders,
+    unsubmittedGcpCreate,
+  });
 }
 
 /** Cloud adapters translate intent; the runner owns isolated execution and exact saved-plan application. */
@@ -295,19 +330,35 @@ export function createCeTerraformService(
       const directory = deployment.stage
         ? join(store.directory, 'terraform-stages', deployment.stage)
         : store.directory;
-      const { execute, googleAdc, assertApplyReady, planSource, captureCleanup, closedGcpCreateReaders } =
-        resolveRuntime
-          ? freezeRuntime(
-              await resolveRuntime({
-                owner: structuredClone(owner),
-                deployment: structuredClone(deployment),
-                directory,
-                resume,
-                platform: shared,
-              }),
-            )
-          : defaults;
+      const {
+        execute,
+        googleAdc,
+        assertApplyReady,
+        planSource,
+        captureCleanup,
+        closedGcpCreateReaders,
+        unsubmittedGcpCreate,
+      } = resolveRuntime
+        ? freezeRuntime(
+            await resolveRuntime({
+              owner: structuredClone(owner),
+              deployment: structuredClone(deployment),
+              directory,
+              resume,
+              platform: shared,
+            }),
+          )
+        : defaults;
       assertCaptureCleanupSession(captureCleanup, owner, deployment, resume);
+      if (unsubmittedGcpCreate) {
+        if (!resume || owner.provider !== 'gcp') throw new Error('Original no-submission GCP resume required');
+        assertUnsubmittedGcpCreateSource(
+          unsubmittedGcpCreate,
+          owner,
+          deployment,
+          unsubmittedGcpCreate.createReceipt as PlanReceipt,
+        );
+      }
       let adcSession: Promise<Awaited<ReturnType<typeof openGoogleAdcSession>>> | undefined;
       let originalLease: GoogleAdcLease | undefined;
       if (closedGcpCreateReaders && (owner.provider !== 'gcp' || deployment.stage !== undefined))
@@ -363,7 +414,7 @@ export function createCeTerraformService(
                 );
               })
           : execute;
-      const runner = new TerraformRunner(directory, guardedExecute, captureCleanup, planSource);
+      const runner = new TerraformRunner(directory, guardedExecute, captureCleanup, planSource, unsubmittedGcpCreate);
       if (resume) await runner.resume(deployment.deploymentId, deployment, resume === 'current' ? 'current' : 'exact');
       else await runner.prepare(deployment);
       const checkOwner = async () => {
@@ -384,6 +435,23 @@ export function createCeTerraformService(
                 await disposal?.catch(() => undefined);
                 await checkOwner();
                 return readClosedGcpCreateReaderReference({
+                  store,
+                  owner,
+                  deployment,
+                  receipt,
+                  capture: closedGcpCreateReaders,
+                });
+              },
+            }
+          : {}),
+        ...(closedGcpCreateReaders?.readUnsubmittedReference
+          ? {
+              readUnsubmittedGcpCreateReference: async (receipt: PlanReceipt) => {
+                if (!closureRequested || inFlight)
+                  throw new Error('Original installed GCP runtime retirement required');
+                await disposal?.catch(() => undefined);
+                await checkOwner();
+                return readUnsubmittedGcpCreateReference({
                   store,
                   owner,
                   deployment,

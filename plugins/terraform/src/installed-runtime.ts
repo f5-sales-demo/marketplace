@@ -60,6 +60,7 @@ import {
   type SignalFreeExecutionPolicy,
   signalFreeTerraformExecutor,
 } from './signal-free-executor';
+import { createInstalledGcpCreateSubmission } from './unsubmitted-gcp-create';
 
 const hash = (raw: string | Uint8Array) => createHash('sha256').update(raw).digest('hex');
 const installer = join(import.meta.dir, '../scripts/install_runtime.py');
@@ -412,6 +413,10 @@ export function createInstalledRuntimeResolver(
     let preparedCreationScope: PreparedOriginalCreationScope | undefined;
     let originalPlanSource: OriginalTerraformPlanSource | undefined;
     let originalCreateReceipt: PlanReceipt | undefined;
+    const submission =
+      originalCreationQualified && deployment.stage === undefined
+        ? createInstalledGcpCreateSubmission({ store, owner, deployment })
+        : undefined;
     let compileInvocation: ReturnType<typeof createInstalledGcpInvocationCompiler> | undefined;
     let capture: InstalledGcpCapture | undefined;
     let captureClosed = false;
@@ -446,6 +451,7 @@ export function createInstalledRuntimeResolver(
           monitor?.close();
         },
       });
+      await submission?.retireAndRetain(closedGcpCreateReaders);
     };
     const googleAdc: GoogleAdcPolicy = {
       closeFailedAcquisition: close,
@@ -798,6 +804,7 @@ export function createInstalledRuntimeResolver(
       if (cleanupSource && invocation.args[0] === 'plan' && !invocation.args.includes('-destroy'))
         throw new Error('Original installed cleanup admits only destroy planning');
       active++;
+      let trackedCreate = false;
       try {
         await cleanupSource?.assertIndependentClosure();
         if (invocation.args[0] === 'apply') {
@@ -818,21 +825,31 @@ export function createInstalledRuntimeResolver(
               !cleanupSource &&
               originalProjection.receipt.operation === undefined &&
               originalProjection.receipt.changes.every((row) => row.actions.join(',') === 'create')
-            )
+            ) {
               originalCreateReceipt = structuredClone(originalProjection.receipt);
+              if (submission) {
+                await submission.admit(originalProjection);
+                trackedCreate = true;
+              }
+            }
             originalPlanSource = invocation.originalPlanSource;
           }
           if (!prepareCapture) throw new Error('Original installed capture preparation unavailable');
           await prepareCapture();
           if (preparedCreationScope) await assertPreparedCreationScope(preparedCreationScope);
         }
-        return await executor(compileInvocation(invocation));
+        const compiled = compileInvocation(invocation);
+        const originalExecutor = executor;
+        return trackedCreate && submission
+          ? await submission.invokeNative(() => originalExecutor(compiled))
+          : await executor(compiled);
       } finally {
         active--;
       }
     };
     const closedGcpCreateReaders = {
       readReference: retainReaderInputs.readReference,
+      ...(submission ? { readUnsubmittedReference: () => submission.readReference() } : {}),
       assertIndependentClosure: async () => {
         if (!closing || active) throw new Error('Original installed GCP factory and execution must be closed');
         await store.verify();
