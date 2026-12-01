@@ -1662,7 +1662,10 @@ function createGcpPreflightPort(api, project, fetcher = fetch, publisherProfile 
       },
       ...(body ? { body: JSON.stringify(body) } : {}),
     });
-    if (!response.ok || !response.body) throw new Error('GCP preflight source unavailable');
+    if (!response.ok || !response.body) {
+      await response.body?.cancel();
+      throw Object.assign(new Error('GCP preflight source unavailable'), { status: response.status });
+    }
     const reader = response.body.getReader(),
       chunks = [];
     let size = 0;
@@ -11940,6 +11943,32 @@ var GCP_CE_POLICY_URL =
 var init_policy = () => {};
 
 // plugins/gcloud/src/ce/preflight.ts
+function assertGcpLaunchPreflightVerified(preflight, resume = false) {
+  const required = [
+    'iam',
+    ...(resume ? [] : ['quota']),
+    'organizationPolicy',
+    'image',
+    'machineNicLimit',
+    'zone',
+    'licenseUseFee',
+  ];
+  const unavailable = required.filter(
+    (gate) => preflight.checks[gate] !== (gate === 'licenseUseFee' ? 'none' : 'verified'),
+  );
+  if (!unavailable.length) return;
+  const originals = privateFailures.get(preflight);
+  throw new AggregateError(
+    unavailable.map((gate) => {
+      const causes = originals?.get(gate);
+      return new Error(
+        `GCP launch prerequisite unavailable:${gate}`,
+        causes?.length ? { cause: new AggregateError(causes, 'Original failed GCP preflight sources') } : undefined,
+      );
+    }),
+    `Current deployment prerequisites unavailable:${unavailable.join(',')}`,
+  );
+}
 function object5(value) {
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('Malformed preflight source');
   return value;
@@ -11997,21 +12026,37 @@ async function collectGcpLaunchPreflight(intent, port, signal, publisherProfile 
     zoneCapacity: 'not-reserved',
   };
   const receipts = [];
+  const failures = new Map();
   const read = async (source, fn) => {
     signal?.throwIfAborted();
-    const value = await fn();
+    let value;
+    try {
+      value = await fn();
+    } catch (error) {
+      signal?.throwIfAborted();
+      const failure = new Error(`GCP preflight source unavailable:${source}`, { cause: error });
+      if (source === 'image-license') {
+        const causes = failures.get('licenseUseFee') ?? [];
+        causes.push(failure);
+        failures.set('licenseUseFee', causes);
+      }
+      throw failure;
+    }
     signal?.throwIfAborted();
     receipts.push({ source, observedAt: new Date().toISOString(), sha256: fingerprint(value) });
     return object5(value);
   };
-  const attempt = async (fn) => {
+  const attempt = async (gate, fn) => {
     try {
       await fn();
-    } catch {
+    } catch (error) {
       signal?.throwIfAborted();
+      const causes = failures.get(gate) ?? [];
+      causes.push(error);
+      failures.set(gate, causes);
     }
   };
-  await attempt(async () => {
+  await attempt('iam', async () => {
     const result = await read('project-iam', () =>
       port.query(
         `/cloudresourcemanager/v1/projects/${intent.project}:testIamPermissions`,
@@ -12026,7 +12071,7 @@ async function collectGcpLaunchPreflight(intent, port, signal, publisherProfile 
   const machines = new Map();
   const availableZones = new Set();
   for (const zone of zones) {
-    await attempt(async () => {
+    await attempt('machineNicLimit', async () => {
       const machine = await read(`machine-type:${zone}`, () =>
         port.query(`${prefix}/zones/${zone}/machineTypes/${intent.machineType}`, undefined, signal),
       );
@@ -12038,14 +12083,14 @@ async function collectGcpLaunchPreflight(intent, port, signal, publisherProfile 
       )
         machines.set(zone, machine);
     });
-    await attempt(async () => {
+    await attempt('zone', async () => {
       const result = await read(`zone:${zone}`, () => port.query(`${prefix}/zones/${zone}`, undefined, signal));
       if (result.name === zone && result.status === 'UP') availableZones.add(zone);
     });
   }
   if (machines.size === zones.length) checks.machineNicLimit = 'verified';
   if (availableZones.size === zones.length) checks.zone = 'verified';
-  await attempt(async () => {
+  await attempt('quota', async () => {
     const region = await read('regional-quotas', () =>
       port.query(`${prefix}/regions/${intent.region}`, undefined, signal),
     );
@@ -12059,7 +12104,7 @@ async function collectGcpLaunchPreflight(intent, port, signal, publisherProfile 
     )
       checks.quota = 'verified';
   });
-  await attempt(async () => {
+  await attempt('image', async () => {
     const raw = await read('exact-image', () =>
       port.query(intent.image.selfLink.replace('https://www.googleapis.com', ''), undefined, signal),
     );
@@ -12068,7 +12113,7 @@ async function collectGcpLaunchPreflight(intent, port, signal, publisherProfile 
         (key) => fingerprint(raw[key]) === fingerprint(intent.image[key]),
       ) && (raw.architecture ?? null) === (intent.image.architecture ?? null);
     if (identityMatches && intent.image.publisherSupport && port.publisherSupport) {
-      await attempt(async () => {
+      await attempt('image', async () => {
         verifyGcpPublisherImageSupport(intent.image.publisherSupport, intent.image, publisherProfile);
         const support = await port.publisherSupport?.(raw, signal);
         verifyGcpPublisherImageSupport(support, raw, publisherProfile);
@@ -12093,7 +12138,7 @@ async function collectGcpLaunchPreflight(intent, port, signal, publisherProfile 
     if (licenses.every((license) => license.chargesUseFee === false)) checks.licenseUseFee = 'none';
     else if (licenses.some((license) => license.chargesUseFee === true)) checks.licenseUseFee = 'charged';
   });
-  await attempt(async () => {
+  await attempt('organizationPolicy', async () => {
     const values = [];
     for (const constraint of [
       'compute.vmExternalIpAccess',
@@ -12112,7 +12157,7 @@ async function collectGcpLaunchPreflight(intent, port, signal, publisherProfile 
     )
       checks.organizationPolicy = 'verified';
   });
-  return {
+  const result = {
     schemaVersion: 1,
     project: intent.project,
     region: intent.region,
@@ -12121,8 +12166,10 @@ async function collectGcpLaunchPreflight(intent, port, signal, publisherProfile 
     checks,
     receipts,
   };
+  privateFailures.set(result, failures);
+  return result;
 }
-var GCP_CREATE_PERMISSIONS;
+var GCP_CREATE_PERMISSIONS, privateFailures;
 var init_preflight = __esm(() => {
   init_discovery();
   init_publisher_image_support();
@@ -12155,6 +12202,7 @@ var init_preflight = __esm(() => {
     'compute.regions.get',
     'compute.zones.get',
   ];
+  privateFailures = new WeakMap();
 });
 
 // plugins/gcloud/src/ce/deployment-review.ts
@@ -12232,13 +12280,7 @@ async function collectGcpDeploymentFacts(intent, sources, boundary, signal, resu
     !['compute.googleapis.com', 'serviceusage.googleapis.com'].every((api) => discovery.enabledApis.includes(api))
   )
     throw new Error('Deployment billing/APIs unavailable');
-  if (
-    ['iam', ...(resume ? [] : ['quota']), 'organizationPolicy', 'image', 'machineNicLimit', 'zone'].some(
-      (key) => preflight.checks[key] !== 'verified',
-    ) ||
-    preflight.checks.licenseUseFee !== 'none'
-  )
-    throw new Error('Current deployment prerequisites unavailable');
+  assertGcpLaunchPreflightVerified(preflight, resume);
   const byol = await sources.byol(intent, funding, signal);
   if (!/^sha256:[a-f0-9]{64}$/.test(byol.authorizationHash)) throw new Error('Exact BYOL authorization required');
   return { boundary, policy, discovery, preflight, funding, byol };

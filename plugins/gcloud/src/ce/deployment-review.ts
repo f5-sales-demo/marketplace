@@ -16,7 +16,7 @@ import { createGcpNativeCreationDriver } from './native-create-driver';
 import { applyGcpNativeDeployment } from './native-deploy';
 import { planGcpCe } from './planner';
 import { type GcpPolicyReceipt, readGcpCePolicy } from './policy';
-import { collectGcpLaunchPreflight, type GcpLaunchPreflight } from './preflight';
+import { assertGcpLaunchPreflightVerified, collectGcpLaunchPreflight, type GcpLaunchPreflight } from './preflight';
 import { createGcpPreflightPort } from './preflight-port';
 import type { GcpQualificationGates } from './qualification-gates';
 import { assertGcpSiteAccessProfile } from './site-access';
@@ -124,13 +124,7 @@ export async function collectGcpDeploymentFacts(
     !['compute.googleapis.com', 'serviceusage.googleapis.com'].every((api) => discovery.enabledApis.includes(api))
   )
     throw new Error('Deployment billing/APIs unavailable');
-  if (
-    ['iam', ...(resume ? [] : ['quota']), 'organizationPolicy', 'image', 'machineNicLimit', 'zone'].some(
-      (key) => preflight.checks[key as keyof typeof preflight.checks] !== 'verified',
-    ) ||
-    preflight.checks.licenseUseFee !== 'none'
-  )
-    throw new Error('Current deployment prerequisites unavailable');
+  assertGcpLaunchPreflightVerified(preflight, resume);
   const byol = await sources.byol(intent, funding, signal);
   if (!/^sha256:[a-f0-9]{64}$/.test(byol.authorizationHash)) throw new Error('Exact BYOL authorization required');
   return { boundary, policy, discovery, preflight, funding, byol };

@@ -112,3 +112,39 @@ it('bounds responses and honors cancellation that arrives while obtaining the cr
   await expect(port.query('/compute/v1/projects/test-project', undefined, controller.signal)).rejects.toThrow();
   expect(calls).toBe(0);
 });
+
+it('preserves HTTP status without retaining credentials or response bodies in source errors', async () => {
+  for (const status of [401, 403, 429, 503]) {
+    let cancelled = false;
+    const port = createGcpPreflightPort(
+      { exec: async () => ({ stdout: 'PRIVATE_CREDENTIAL', stderr: '', exitCode: 0 }) },
+      'test-project',
+      Object.assign(
+        async () =>
+          new Response(
+            new ReadableStream({
+              start(controller) {
+                controller.enqueue(new TextEncoder().encode('PRIVATE_RESPONSE'));
+              },
+              cancel() {
+                cancelled = true;
+              },
+            }),
+            { status },
+          ),
+        { preconnect: () => {} },
+      ),
+    );
+    let failure: unknown;
+    try {
+      await port.query('/compute/v1/projects/test-project');
+    } catch (error) {
+      failure = error;
+    }
+    expect(failure).toBeInstanceOf(Error);
+    expect((failure as Error & { status?: number }).status).toBe(status);
+    expect((failure as Error).message).toBe('GCP preflight source unavailable');
+    expect(JSON.stringify(failure)).not.toContain('PRIVATE');
+    expect(cancelled).toBe(true);
+  }
+});

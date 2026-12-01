@@ -10,7 +10,7 @@ import {
   planGcpDeploymentReview,
 } from '../../src/ce/deployment-review';
 import { fingerprint } from '../../src/ce/discovery';
-import type { GcpLaunchPreflight } from '../../src/ce/preflight';
+import { collectGcpLaunchPreflight, GCP_CREATE_PERMISSIONS, type GcpLaunchPreflight } from '../../src/ce/preflight';
 import { discovery, intent } from './fixtures';
 
 const directories: string[] = [];
@@ -217,4 +217,79 @@ it('cannot replace the original overall authorization with another review during
     applyGcpDeploymentReview(f.platform, f.api, f.i, second.planHash, f.sources, undefined, undefined, f.execute),
   ).rejects.toThrow('original');
   expect(f.executions()).toBe(1);
+});
+
+it('attributes every unavailable launch prerequisite without admitting a deployment', async () => {
+  const f = await fixture();
+  f.preflight.checks.iam = 'unavailable';
+  f.preflight.checks.image = 'unavailable';
+  f.preflight.checks.licenseUseFee = 'charged';
+  let original: unknown;
+  try {
+    await planGcpDeploymentReview(f.platform, f.api, f.i, f.sources);
+  } catch (error) {
+    original = error;
+  }
+  expect(original).toBeInstanceOf(AggregateError);
+  const failure = original as AggregateError;
+  expect(failure.message).toBe('Current deployment prerequisites unavailable:iam,image,licenseUseFee');
+  expect(failure.errors.map((error: Error) => error.message)).toEqual([
+    'GCP launch prerequisite unavailable:iam',
+    'GCP launch prerequisite unavailable:image',
+    'GCP launch prerequisite unavailable:licenseUseFee',
+  ]);
+  expect(f.executions()).toBe(0);
+  expect(f.files.size).toBe(0);
+});
+
+it('keeps original failed check causes private while durable planning errors retain attribution', async () => {
+  const f = await fixture();
+  const privateCause = Object.assign(new Error('PRIVATE_ORIGINAL_PROVIDER_FAILURE'), { status: 429 });
+  const observed = await collectGcpLaunchPreflight(f.i, {
+    query: async (path) => {
+      if (path.endsWith(':testIamPermissions')) throw privateCause;
+      if (path.includes('/machineTypes/')) return { name: f.i.machineType, guestCpus: 8, memoryMb: 32768 };
+      if (path.includes('/zones/')) return { name: f.i.sites[0].nodes[0].zone, status: 'UP' };
+      if (path.includes('/regions/'))
+        return {
+          quotas: [
+            { metric: 'N2_CPUS', limit: 100, usage: 0 },
+            { metric: 'SSD_TOTAL_GB', limit: 1000, usage: 0 },
+            { metric: 'IN_USE_ADDRESSES', limit: 100, usage: 0 },
+          ],
+        };
+      if (path.includes('/images/')) return f.i.image;
+      if (path.includes('/licenses/')) return { chargesUseFee: false };
+      return { quotas: [{ metric: 'NETWORKS', limit: 100, usage: 0 }], permissions: [...GCP_CREATE_PERMISSIONS] };
+    },
+    policy: async (_project, constraint) => ({
+      spec: {
+        rules: [
+          constraint === 'compute.requireShieldedVm'
+            ? { enforce: false }
+            : constraint === 'compute.disableSerialPortAccess'
+              ? { enforce: true }
+              : { allowAll: true },
+        ],
+      },
+    }),
+  });
+  expect(observed.checks.iam).toBe('unavailable');
+  expect(JSON.stringify(observed)).not.toContain('PRIVATE_ORIGINAL_PROVIDER_FAILURE');
+  expect(JSON.stringify(observed)).not.toContain('429');
+  f.sources.preflight = async () => observed;
+  let original: unknown;
+  try {
+    await planGcpDeploymentReview(f.platform, f.api, f.i, f.sources);
+  } catch (error) {
+    original = error;
+  }
+  expect(original).toBeInstanceOf(AggregateError);
+  const gate = (original as AggregateError).errors[0] as Error;
+  expect(gate.message).toBe('GCP launch prerequisite unavailable:iam');
+  const causes = gate.cause as AggregateError;
+  expect(causes.errors).toHaveLength(1);
+  expect((causes.errors[0] as Error).message).toBe('GCP preflight source unavailable:project-iam');
+  expect((causes.errors[0] as Error).cause).toBe(privateCause);
+  expect(f.executions()).toBe(0);
 });

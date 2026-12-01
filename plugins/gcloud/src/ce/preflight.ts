@@ -42,6 +42,35 @@ export interface GcpPreflightPort {
   publisherSupport?(originalImage: unknown, signal?: AbortSignal): Promise<GcpPublisherImageSupport>;
 }
 type Gate = 'verified' | 'unavailable';
+type RequiredGate = 'iam' | 'quota' | 'organizationPolicy' | 'image' | 'machineNicLimit' | 'zone' | 'licenseUseFee';
+// Original errors belong to the collected object lifetime, never its JSON projection.
+const privateFailures = new WeakMap<object, Map<RequiredGate, unknown[]>>();
+export function assertGcpLaunchPreflightVerified(preflight: GcpLaunchPreflight, resume = false): void {
+  const required: RequiredGate[] = [
+    'iam',
+    ...(resume ? [] : ['quota' as const]),
+    'organizationPolicy',
+    'image',
+    'machineNicLimit',
+    'zone',
+    'licenseUseFee',
+  ];
+  const unavailable = required.filter(
+    (gate) => preflight.checks[gate] !== (gate === 'licenseUseFee' ? 'none' : 'verified'),
+  );
+  if (!unavailable.length) return;
+  const originals = privateFailures.get(preflight);
+  throw new AggregateError(
+    unavailable.map((gate) => {
+      const causes = originals?.get(gate);
+      return new Error(
+        `GCP launch prerequisite unavailable:${gate}`,
+        causes?.length ? { cause: new AggregateError(causes, 'Original failed GCP preflight sources') } : undefined,
+      );
+    }),
+    `Current deployment prerequisites unavailable:${unavailable.join(',')}`,
+  );
+}
 function object(value: unknown): Record<string, unknown> {
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('Malformed preflight source');
   return value as Record<string, unknown>;
@@ -106,21 +135,37 @@ export async function collectGcpLaunchPreflight(
     zoneCapacity: 'not-reserved' as const,
   };
   const receipts: Array<{ source: string; observedAt: string; sha256: string }> = [];
+  const failures = new Map<RequiredGate, unknown[]>();
   const read = async (source: string, fn: () => Promise<unknown>) => {
     signal?.throwIfAborted();
-    const value = await fn();
+    let value: unknown;
+    try {
+      value = await fn();
+    } catch (error) {
+      signal?.throwIfAborted();
+      const failure = new Error(`GCP preflight source unavailable:${source}`, { cause: error });
+      if (source === 'image-license') {
+        const causes = failures.get('licenseUseFee') ?? [];
+        causes.push(failure);
+        failures.set('licenseUseFee', causes);
+      }
+      throw failure;
+    }
     signal?.throwIfAborted();
     receipts.push({ source, observedAt: new Date().toISOString(), sha256: fingerprint(value) });
     return object(value);
   };
-  const attempt = async (fn: () => Promise<void>) => {
+  const attempt = async (gate: RequiredGate, fn: () => Promise<void>) => {
     try {
       await fn();
-    } catch {
+    } catch (error) {
       signal?.throwIfAborted();
+      const causes = failures.get(gate) ?? [];
+      causes.push(error);
+      failures.set(gate, causes);
     }
   };
-  await attempt(async () => {
+  await attempt('iam', async () => {
     const result = await read('project-iam', () =>
       port.query(
         `/cloudresourcemanager/v1/projects/${intent.project}:testIamPermissions`,
@@ -135,7 +180,7 @@ export async function collectGcpLaunchPreflight(
   const machines = new Map<string, Record<string, unknown>>();
   const availableZones = new Set<string>();
   for (const zone of zones) {
-    await attempt(async () => {
+    await attempt('machineNicLimit', async () => {
       const machine = await read(`machine-type:${zone}`, () =>
         port.query(`${prefix}/zones/${zone}/machineTypes/${intent.machineType}`, undefined, signal),
       );
@@ -149,14 +194,14 @@ export async function collectGcpLaunchPreflight(
       )
         machines.set(zone, machine);
     });
-    await attempt(async () => {
+    await attempt('zone', async () => {
       const result = await read(`zone:${zone}`, () => port.query(`${prefix}/zones/${zone}`, undefined, signal));
       if (result.name === zone && result.status === 'UP') availableZones.add(zone);
     });
   }
   if (machines.size === zones.length) checks.machineNicLimit = 'verified';
   if (availableZones.size === zones.length) checks.zone = 'verified';
-  await attempt(async () => {
+  await attempt('quota', async () => {
     const region = await read('regional-quotas', () =>
       port.query(`${prefix}/regions/${intent.region}`, undefined, signal),
     );
@@ -170,7 +215,7 @@ export async function collectGcpLaunchPreflight(
     )
       checks.quota = 'verified';
   });
-  await attempt(async () => {
+  await attempt('image', async () => {
     const raw = await read('exact-image', () =>
       port.query(intent.image.selfLink.replace('https://www.googleapis.com', ''), undefined, signal),
     );
@@ -179,7 +224,7 @@ export async function collectGcpLaunchPreflight(
         (key) => fingerprint(raw[key]) === fingerprint(intent.image[key as keyof typeof intent.image]),
       ) && (raw.architecture ?? null) === (intent.image.architecture ?? null);
     if (identityMatches && intent.image.publisherSupport && port.publisherSupport) {
-      await attempt(async () => {
+      await attempt('image', async () => {
         verifyGcpPublisherImageSupport(intent.image.publisherSupport, intent.image, publisherProfile);
         const support = await port.publisherSupport?.(raw, signal);
         verifyGcpPublisherImageSupport(support, raw, publisherProfile);
@@ -204,7 +249,7 @@ export async function collectGcpLaunchPreflight(
     if (licenses.every((license) => license.chargesUseFee === false)) checks.licenseUseFee = 'none';
     else if (licenses.some((license) => license.chargesUseFee === true)) checks.licenseUseFee = 'charged';
   });
-  await attempt(async () => {
+  await attempt('organizationPolicy', async () => {
     const values = [];
     for (const constraint of [
       'compute.vmExternalIpAccess',
@@ -223,7 +268,7 @@ export async function collectGcpLaunchPreflight(
     )
       checks.organizationPolicy = 'verified';
   });
-  return {
+  const result = {
     schemaVersion: 1,
     project: intent.project,
     region: intent.region,
@@ -232,6 +277,8 @@ export async function collectGcpLaunchPreflight(
     checks,
     receipts,
   };
+  privateFailures.set(result, failures);
+  return result;
 }
 
 export type GcpLaunchPreflight = Awaited<ReturnType<typeof collectGcpLaunchPreflight>>;

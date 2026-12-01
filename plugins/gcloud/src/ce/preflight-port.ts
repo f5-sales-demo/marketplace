@@ -47,7 +47,10 @@ export function createGcpPreflightPort(
       },
       ...(body ? { body: JSON.stringify(body) } : {}),
     });
-    if (!response.ok || !response.body) throw new Error('GCP preflight source unavailable');
+    if (!response.ok || !response.body) {
+      await response.body?.cancel();
+      throw Object.assign(new Error('GCP preflight source unavailable'), { status: response.status });
+    }
     const reader = response.body.getReader(),
       chunks: Uint8Array[] = [];
     let size = 0;

@@ -3653,10 +3653,12 @@ var init_planner = __esm(() => {
 var init_policy = () => {};
 
 // plugins/gcloud/src/ce/preflight.ts
+var _privateFailures;
 var init_preflight = __esm(() => {
   init_discovery();
   init_publisher_image_support();
   init_validation();
+  _privateFailures = new WeakMap();
 });
 
 // plugins/gcloud/src/ce/deployment-review.ts

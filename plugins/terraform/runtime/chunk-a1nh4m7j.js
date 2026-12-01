@@ -22443,6 +22443,9 @@ async function readGcpCapturedTeardownOrigin2(value, intent) {
   return Object.freeze({ original: original.original, owned: original.owned, contextHash: original.contextHash });
 }
 
+// plugins/gcloud/src/ce/preflight.ts
+var _privateFailures = new WeakMap();
+
 // plugins/gcloud/src/ce/terraform-admission.ts
 function admitGcpTerraformTransition(intent, receipt) {
   if (

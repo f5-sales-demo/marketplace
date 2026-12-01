@@ -21,8 +21,10 @@ and this project adheres to
 - **`salesforce`** v3.0.0 discovers reviewed private org configuration, reuses valid authentication, pins verified user/org scope and reports generic owner-or-team pipeline with separate currencies and product values. Requires xcsh 25.1.0 (#1941).
   Breaking change: embedded organization aliases, custom-field/product assumptions and inferred renewal/quota rules are removed; optional business mappings require confirmation.
 
-- **`gcloud`** v1.7.132 connects explicit initial Terraform HA
-  tools to reviewed apply and typed cleanup. Original submissions and completed
+- **`gcloud`** v1.7.133 connects explicit initial Terraform HA
+  tools to reviewed apply and typed cleanup. Unavailable launch checks retain
+  attributed private source failures and HTTP status while public readiness
+  remains free of raw provider errors. Original submissions and completed
   cleanup reopen without replay; closed incomplete creates retain their actual
   checkpoint and never manufacture capture-failure markers (#1559).
   Missing initial deployment or cleanup approval now reports its exact
@@ -48,7 +50,7 @@ and this project adheres to
   Discovery and preflight require explicit publisher architecture instead of
   inferring x86 identity from missing metadata; license observations remain separate.
 
-- **`terraform`** v2.4.228 verifies preserved closed incomplete
+- **`terraform`** v2.4.229 verifies preserved closed incomplete
   create origins for installed cleanup, retaining original reader, identity
   and reviewed-plan bindings (#1559).
   Observer capture requires the current Ubuntu image name and numeric identity
@@ -62,7 +64,7 @@ and this project adheres to
   changed authority, missing approval and stale reviews refuse completion.
   Actual installed/live qualification remains required.
 
-- **`platform`** v6.3.66 refreshes the shared GCP image verification, closed-create
+- **`platform`** v6.3.67 refreshes the shared GCP image verification, closed-create
   cleanup and original-authority bundle (#1559).
   Shared state admission resolves the ordinary home alias to private canonical
   storage, preserves the original route, and continues to refuse explicit aliases.
