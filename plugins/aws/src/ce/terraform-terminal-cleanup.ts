@@ -273,24 +273,29 @@ export async function finalizeAwsTerraformCleanup(
     );
     await fresh();
   }
-  if (stages.includes('f5-resources')) {
-    if (!terraform?.retireF5Stage) throw Error('Owning stage retirement service unavailable');
-    await terraform.retireF5Stage(store.owner, base.planSha256, String(bound.evidenceSha256), env, signal);
-    await fresh();
-  }
   if (!session.retireArtifacts) throw Error('Owning runner retirement unavailable');
-  const result = await session.retireArtifacts(
-    receipt as unknown as PlanReceipt,
-    String(bound.evidenceSha256),
-    env,
-    signal,
-  );
-  if (
-    result.status !== 'runner-artifacts-retired' ||
-    result.evidenceSha256 !== bound.evidenceSha256 ||
-    result.finalPlanSha256 !== receipt.planSha256
-  )
-    throw Error('Terminal runner retirement result differs');
+  const retireArtifacts = session.retireArtifacts.bind(session);
+  const retireF5 = async () => {
+    if (stages.includes('f5-resources')) {
+      if (!terraform?.retireF5Stage) throw Error('Owning stage retirement service unavailable');
+      await terraform.retireF5Stage(store.owner, base.planSha256, String(bound.evidenceSha256), env, signal);
+    }
+  };
+  const retireNetwork = async () => {
+    const result = await retireArtifacts(receipt as unknown as PlanReceipt, String(bound.evidenceSha256), env, signal);
+    if (
+      result.status !== 'runner-artifacts-retired' ||
+      result.evidenceSha256 !== bound.evidenceSha256 ||
+      result.finalPlanSha256 !== receipt.planSha256
+    )
+      throw Error('Terminal runner retirement result differs');
+  };
+  // Distinct owning workspaces retire independently. All started work settles
+  // before errors propagate or a fresh final absence can authorize the parent.
+  const outcomes = await Promise.allSettled([retireF5(), retireNetwork()]);
+  const failures = outcomes.flatMap((outcome) => (outcome.status === 'rejected' ? [outcome.reason] : []));
+  if (failures.length > 1) throw new AggregateError(failures, 'Independent terminal retirements failed');
+  if (failures.length) throw failures[0];
   await fresh();
   return {
     ...(await retireAwsTerraformParentArtifacts(base, teardown, String(bound.evidenceSha256), store, signal)),

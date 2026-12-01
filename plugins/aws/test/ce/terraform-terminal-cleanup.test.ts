@@ -559,3 +559,89 @@ test('an upgrade-shaped directory alone remains unqualified and cannot retire th
   ).rejects.toThrow();
   expect(f.counts().retirements).toBe(0);
 });
+
+test('independent terminal retirements start together and preserve both failures without parent retirement', async () => {
+  const f = await fixture();
+  await mkdir(join(f.store.directory, 'terraform-stages/f5-resources'), { recursive: true, mode: 0o700 });
+  await f.store.write('terraform-f5-resources.json', { schemaVersion: 1, owner: f.store.owner, resources: {} });
+  const f5Entered = observationGate();
+  const rootEntered = observationGate();
+  const releaseF5 = observationGate();
+  const f5Failure = Error('original F5 retirement failure');
+  const rootFailure = Error('original network retirement failure');
+  const terraform = {
+    retireF5Stage: async () => {
+      f5Entered.release();
+      await releaseF5.promise;
+      throw f5Failure;
+    },
+  };
+  f.session.retireArtifacts = async () => {
+    rootEntered.release();
+    throw rootFailure;
+  };
+  const running = finalizeAwsTerraformCleanup(
+    f.base,
+    f.teardown,
+    f.teardown.planSha256,
+    f.runtime as never,
+    f.contract as never,
+    f.session as never,
+    f.store,
+    f.api,
+    {},
+    undefined,
+    terraform as never,
+  );
+  const outcome = running.then(
+    () => undefined,
+    (error) => error,
+  );
+  await f5Entered.promise;
+  const rootStartedBeforeF5Completed = await Promise.race([
+    rootEntered.promise.then(() => true),
+    new Promise<boolean>((resolve) => setTimeout(() => resolve(false), 100)),
+  ]);
+  releaseF5.release();
+  const error = await outcome;
+  expect(rootStartedBeforeF5Completed).toBe(true);
+  expect(error).toBeInstanceOf(AggregateError);
+  expect(error.errors).toContain(f5Failure);
+  expect(error.errors).toContain(rootFailure);
+  expect(await readdir(f.store.directory)).toContain('terraform-admission.json');
+  await expect(f.store.read('aws-terraform-parent-artifact-retirement.json')).rejects.toThrow();
+});
+
+test('one retirement failure waits for already-started work and keeps source journals', async () => {
+  const f = await fixture();
+  await mkdir(join(f.store.directory, 'terraform-stages/f5-resources'), { recursive: true, mode: 0o700 });
+  await f.store.write('terraform-f5-resources.json', { schemaVersion: 1, owner: f.store.owner, resources: {} });
+  let f5Finished = false;
+  const terraform = {
+    retireF5Stage: async () => {
+      await new Promise<void>((resolve) => setTimeout(resolve, 25));
+      f5Finished = true;
+    },
+  };
+  f.session.retireArtifacts = async () => {
+    throw Error('network retirement interrupted');
+  };
+  await expect(
+    finalizeAwsTerraformCleanup(
+      f.base,
+      f.teardown,
+      f.teardown.planSha256,
+      f.runtime as never,
+      f.contract as never,
+      f.session as never,
+      f.store,
+      f.api,
+      {},
+      undefined,
+      terraform as never,
+    ),
+  ).rejects.toThrow('network retirement interrupted');
+  expect(f5Finished).toBe(true);
+  expect(await readdir(f.store.directory)).toContain('terraform-admission.json');
+  await expect(f.store.read('aws-terraform-parent-artifact-retirement.json')).rejects.toThrow();
+});

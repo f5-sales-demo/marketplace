@@ -10,9 +10,9 @@ import {
   helpArgs,
   jsonArgs,
   resourceArgs,
-} from './runtime-09ezkqjt.js';
+} from './runtime-2139fbqg.js';
 
-// src/presentation/ce.ts
+// plugins/azure/src/presentation/ce.ts
 var record = (value) => (value !== null && typeof value === 'object' && !Array.isArray(value) ? value : {});
 var fields = (values, title) => ({
   kind: 'fields',
@@ -155,7 +155,7 @@ function ceSummary(name, details) {
   return;
 }
 
-// src/presentation.ts
+// plugins/azure/src/presentation.ts
 var record2 = (v) => (v !== null && typeof v === 'object' && !Array.isArray(v) ? v : {});
 var fields2 = (values, title) => ({
   kind: 'fields',
@@ -358,7 +358,7 @@ function presentTool(tool, p) {
   });
 }
 
-// src/index.ts
+// plugins/azure/src/index.ts
 function sanitizeHintField(value, maxLen = 200) {
   if (typeof value !== 'string') return '';
   return value.replace(/[^\x20-\x7E]/g, '').slice(0, maxLen);
@@ -466,24 +466,24 @@ var factory = async (pi) => {
     azAvailable = Bun.spawnSync([checker, 'az']).exitCode === 0;
   } catch {}
   if (azAvailable && typeof pi.registerTool === 'function') {
-    const { createAzAccountShowTool } = await import('./runtime-mthhmb1c.js');
-    const { createAzGroupListTool } = await import('./runtime-m15e46wx.js');
-    const { createAzResourceListTool } = await import('./runtime-mz4hjmge.js');
-    const { createAzVmListTool } = await import('./runtime-t6467jyh.js');
-    const { createAzResourceGraphQueryTool } = await import('./runtime-petjhfkf.js');
-    const { createAzActivityLogListTool } = await import('./runtime-kvmp05tw.js');
-    const { createAzureCeInventoryTool } = await import('./runtime-fsaz3je1.js');
-    const { createAzExecTool } = await import('./runtime-4ywdsk93.js');
-    const { createAzHelpTool } = await import('./runtime-v4rczcvd.js');
-    const { createAzureComputeDiscoverTool } = await import('./runtime-jx7ey7as.js');
-    const { createAzureCePlanTool } = await import('./runtime-b01ex6v2.js');
-    const { createAzureCeApplyTool } = await import('./runtime-7jyy3bfk.js');
-    const { createAzureCeStatusTool } = await import('./runtime-y6sk7t7n.js');
-    const { createAzureCeUpgradeTool } = await import('./runtime-dy1zbbzm.js');
-    const { createAzureCeFailoverTool } = await import('./runtime-g36pgb4f.js');
-    const { createAzureCeTeardownTool } = await import('./runtime-51a9hpfn.js');
-    const { createAzureCeDiagnoseTool } = await import('./runtime-fmxjejdr.js');
-    const { createAzureCloudInitAnalyzeTool } = await import('./runtime-0hncp443.js');
+    const { createAzAccountShowTool } = await import('./runtime-214rgxfc.js');
+    const { createAzGroupListTool } = await import('./runtime-zy4c7by7.js');
+    const { createAzResourceListTool } = await import('./runtime-kr0zmem7.js');
+    const { createAzVmListTool } = await import('./runtime-ax6da5zk.js');
+    const { createAzResourceGraphQueryTool } = await import('./runtime-v14wzntm.js');
+    const { createAzActivityLogListTool } = await import('./runtime-krvrx7kc.js');
+    const { createAzureCeInventoryTool } = await import('./runtime-sk240hsn.js');
+    const { createAzExecTool } = await import('./runtime-51swkq60.js');
+    const { createAzHelpTool } = await import('./runtime-s7b82gyx.js');
+    const { createAzureComputeDiscoverTool } = await import('./runtime-sxmc6paq.js');
+    const { createAzureCePlanTool } = await import('./runtime-nd02hzh6.js');
+    const { createAzureCeApplyTool } = await import('./runtime-vr3hj6w4.js');
+    const { createAzureCeStatusTool } = await import('./runtime-e2s9yten.js');
+    const { createAzureCeUpgradeTool } = await import('./runtime-egws7xrj.js');
+    const { createAzureCeFailoverTool } = await import('./runtime-ssedx9sv.js');
+    const { createAzureCeTeardownTool } = await import('./runtime-c366r9kn.js');
+    const { createAzureCeDiagnoseTool } = await import('./runtime-xwst2g69.js');
+    const { createAzureCloudInitAnalyzeTool } = await import('./runtime-t12sx1ap.js');
     pi.registerTool(presentTool2(createAzAccountShowTool(pi)));
     pi.registerTool(presentTool2(createAzGroupListTool(pi)));
     pi.registerTool(presentTool2(createAzResourceListTool(pi)));
