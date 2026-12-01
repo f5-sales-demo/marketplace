@@ -13,7 +13,12 @@ import { collectCurrentGcpCorporateFunding } from '../ce/corporate-funding';
 import { applyGcpDeploymentReview, createGcpDeploymentSources, planGcpDeploymentReview } from '../ce/deployment-review';
 import { applyGcpDeploymentTeardown, planGcpDeploymentTeardown } from '../ce/deployment-teardown';
 import { discoverGcp } from '../ce/discovery';
+import { assertInitialGcpQualificationScope } from '../ce/initial-qualification';
 import { createInitialGcpQualificationPlanner } from '../ce/initial-qualification-planner';
+import {
+  createInitialGcpQualificationWorkflow,
+  InitialGcpWorkflowUnavailable,
+} from '../ce/initial-qualification-workflow';
 import { GCP_CE_REQUIRED_INTENT_FIELDS, inspectGcpCeIntentInput } from '../ce/intent-input';
 import { applyGcpMarketplaceAcceptance, planGcpMarketplaceAcceptance } from '../ce/marketplace-agreement';
 import {
@@ -95,6 +100,7 @@ export function createGcpCeTools(
   publicTerraformRuntime: typeof openPublicTerraformRuntime = async (platform, api, intent, signal) =>
     openPublicTerraformRuntime(platform, api, intent, signal, await requestGcpTerraformService(pi.events, signal)),
   initialPlanner?: ReturnType<typeof createInitialGcpQualificationPlanner>,
+  initialWorkflow?: ReturnType<typeof createInitialGcpQualificationWorkflow>,
 ) {
   const { Type } = pi.typebox;
   const definitions = [
@@ -124,7 +130,7 @@ export function createGcpCeTools(
     ],
     [
       'gcp_ce_apply',
-      'Apply or resume an exact reviewed single-node deployment or owning-engine teardown with operation and approvedPlanHash. Terraform inspects consumed submissions and requires a separate delete-only review for partial cleanup. Cloud creation does not imply registration, health or traffic.',
+      'Apply or resume an exact reviewed deployment or owning-engine teardown with operation and approvedPlanHash. Explicit initial-terraform-ha executes the reviewed three-node scope with original capture and typed cleanup. Terraform inspects consumed submissions and requires a separate delete-only review for partial cleanup. Cloud creation does not imply registration, health or traffic.',
     ],
     [
       'gcp_ce_status',
@@ -138,7 +144,7 @@ export function createGcpCeTools(
     ['gcp_ce_failover', 'Report GCP failover availability; no outage is induced without a qualified reviewed plan.'],
     [
       'gcp_ce_teardown',
-      'Prepare a single-node teardown plan from exact deployment and owning-engine ledgers. Apply only with its approvedPlanHash; labels alone never authorize deletion.',
+      'Prepare an owning-engine teardown plan from exact deployment and identity ledgers; initial-terraform-ha uses the original 21-resource reviewed scope. Apply only with its approvedPlanHash; labels alone never authorize deletion.',
     ],
   ];
   return definitions.map(([tool, description]) => ({
@@ -184,7 +190,8 @@ export function createGcpCeTools(
       ),
       qualification: Type.Optional(
         Type.Literal('initial-terraform-ha', {
-          description: 'Request the exact three-node Terraform initial qualification review with separate approval.',
+          description:
+            'Use the exact three-node Terraform initial qualification for reviewed deployment or typed cleanup with separate approval.',
         }),
       ),
       approvedPlanHash: Type.Optional(
@@ -341,23 +348,85 @@ export function createGcpCeTools(
           }
         }
         if (params.qualification === 'initial-terraform-ha') {
-          if (tool !== 'gcp_ce_plan' || params.operation !== 'deploy' || params.approvedPlanHash !== undefined)
-            return result(
-              tool,
-              {
-                availability: 'unavailable',
-                reason: 'initial_qualification_execution_unavailable',
-                engine: requestedEngine,
-                mutationAttempted: false,
-                required: [
-                  'installed original initial apply and cleanup admission',
-                  'reviewed original 21-resource plan',
-                ],
-              },
-              true,
-            );
           if (!params.intent || !params.region || !params.deploymentName || !params.platformContext)
             throw new Error('Original initial request scope required');
+          if (params.engine !== 'terraform' || params.intent.engine !== 'terraform')
+            throw new Error('Initial qualification requires explicitly selecting Terraform');
+          assertInitialGcpQualificationScope(params.intent);
+          if (
+            params.project !== params.intent.project ||
+            params.region !== params.intent.region ||
+            params.deploymentName !== params.intent.deploymentName ||
+            params.platformContext !== params.intent.platformContext
+          )
+            throw new Error('Original initial request scope differs');
+          const deploymentPlan =
+            tool === 'gcp_ce_plan' && params.operation === 'deploy' && params.approvedPlanHash === undefined;
+          if (!deploymentPlan) {
+            const phase =
+              tool === 'gcp_ce_apply' && params.operation === 'deploy'
+                ? 'apply'
+                : tool === 'gcp_ce_plan' && params.operation === 'teardown' && params.approvedPlanHash === undefined
+                  ? 'cleanup-plan'
+                  : ['gcp_ce_apply', 'gcp_ce_teardown'].includes(tool) && params.operation === 'teardown'
+                    ? 'cleanup-apply'
+                    : undefined;
+            if (!phase) throw new Error('Unsupported initial qualification tool operation');
+            if (phase !== 'cleanup-plan' && !/^sha256:[a-f0-9]{64}$/.test(params.approvedPlanHash ?? ''))
+              throw new Error('Exact reviewed initial plan approval required');
+            let selected: Promise<CePlatformService> | undefined, selectedApi: GcloudExecApi | undefined;
+            const platform = () => (selected ??= getPlatform()),
+              api = () => (selectedApi ??= makeApi(ctx.cwd));
+            const workflow =
+              initialWorkflow ??
+              createInitialGcpQualificationWorkflow({
+                platform,
+                api,
+                terraform: (initialSignal) => requestGcpTerraformService(pi.events, initialSignal),
+                sources: async () => createGcpDeploymentSources(await platform(), api()),
+                runtime: async (intent, initialSignal) =>
+                  openPublicTerraformRuntime(
+                    await platform(),
+                    api(),
+                    intent,
+                    initialSignal,
+                    await requestGcpTerraformService(pi.events, initialSignal),
+                  ),
+                onApplyRequested: () => {
+                  mutationAttempted = true;
+                },
+              });
+            try {
+              const output = await workflow(
+                {
+                  phase,
+                  project: params.project,
+                  region: params.region,
+                  deploymentName: params.deploymentName,
+                  platformContext: params.platformContext,
+                  engine: params.engine,
+                  intent: params.intent,
+                  approvedPlanHash: params.approvedPlanHash,
+                },
+                signal,
+              );
+              return result(tool, { qualification: 'initial-terraform-ha', engine: 'terraform', ...output });
+            } catch (error) {
+              if (error instanceof InitialGcpWorkflowUnavailable)
+                return result(
+                  tool,
+                  {
+                    availability: 'unavailable',
+                    reason: 'initial_qualification_execution_unavailable',
+                    engine: 'terraform',
+                    mutationAttempted,
+                    required: error.required,
+                  },
+                  true,
+                );
+              throw error;
+            }
+          }
           let selectedPlatform: Promise<CePlatformService> | undefined;
           let selectedApi: GcloudExecApi | undefined;
           const initialPlatform = () => (selectedPlatform ??= getPlatform());

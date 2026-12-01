@@ -34,7 +34,7 @@ type Proof =
   | Awaited<ReturnType<typeof readGcpAppliedSourceTeardownOrigin>>
   | Awaited<ReturnType<typeof readInitialGcpCleanupOrigin>>;
 interface InitialSource {
-  kind: 'initial-gcp-applied-authority';
+  kind: 'initial-gcp-applied-authority' | 'initial-gcp-closed-authority';
   review: CeImmutableRecord;
   approvedPlanHash: string;
 }
@@ -42,6 +42,9 @@ type Source = GcpSourceCampaignInputs | InitialSource;
 type CleanupReview = PublicTerraformCleanupReview | InitialGcpQualificationCleanupReview;
 function initialSource(source: Source): source is InitialSource {
   return 'kind' in source;
+}
+function closedSource(source: Source): boolean {
+  return initialSource(source) && source.kind === 'initial-gcp-closed-authority';
 }
 /** Both successful authorities share immutable state/review recovery. Each
  * validates its own schema and originals; no substitute evidence is produced. */
@@ -53,7 +56,10 @@ async function openAuthority(
   proof: Proof,
 ) {
   if (initialSource(source)) {
-    if (source.kind !== 'initial-gcp-applied-authority' || proof.original.kind !== 'initial-gcp-qualification-cleanup')
+    if (
+      !['initial-gcp-applied-authority', 'initial-gcp-closed-authority'].includes(source.kind) ||
+      proof.original.kind !== 'initial-gcp-qualification-cleanup'
+    )
       throw new Error('Original initial successful authority required');
     const store = await CeDeploymentStore.open(join(directory, '..', '..'), {
       provider: 'gcp',
@@ -130,7 +136,10 @@ async function openAuthority(
 const scopeNames = ['deployment.json', 'main.tf.json', '.terraform.lock.hcl', 'deployment.tfrc'] as const;
 interface Origin {
   schemaVersion: 1;
-  kind: 'gcp-applied-source-cleanup-origin' | 'initial-gcp-applied-cleanup-origin';
+  kind:
+    | 'gcp-applied-source-cleanup-origin'
+    | 'initial-gcp-applied-cleanup-origin'
+    | 'initial-gcp-closed-cleanup-origin';
   intent: GcpCeIntent;
   directory: string;
   contextHash: string;
@@ -297,7 +306,11 @@ async function loadOrigin(input: GcpAppliedSourceCleanupResumeInput, signal?: Ab
   if (
     origin.schemaVersion !== 1 ||
     origin.kind !==
-      (initialSource(origin.source) ? 'initial-gcp-applied-cleanup-origin' : 'gcp-applied-source-cleanup-origin') ||
+      (initialSource(origin.source)
+        ? closedSource(origin.source)
+          ? 'initial-gcp-closed-cleanup-origin'
+          : 'initial-gcp-applied-cleanup-origin'
+        : 'gcp-applied-source-cleanup-origin') ||
     origin.directory !== input.executionDirectory ||
     fingerprint(origin.intent) !== fingerprint(intent) ||
     origin.contextHash !== contextHash ||
@@ -322,11 +335,13 @@ async function loadOrigin(input: GcpAppliedSourceCleanupResumeInput, signal?: Ab
   await store.readImmutableBytes(origin.planSnapshot);
   if (
     fingerprint(candidate) !== fingerprint(origin.candidate) ||
-    candidate.resources.length !== publicTerraformAddresses(intent).length ||
+    (!closedSource(origin.source) && candidate.resources.length !== publicTerraformAddresses(intent).length) ||
     origin.planSnapshot.binding.sha256 !== origin.receipt.planSha256 ||
-    checkpoint.state !== 'applied' ||
+    (closedSource(origin.source)
+      ? !['applying', 'applied'].includes(String(checkpoint.state))
+      : checkpoint.state !== 'applied') ||
     fingerprint(checkpoint.receipt) !== fingerprint(origin.receipt) ||
-    !origin.proof.owned.complete ||
+    (!closedSource(origin.source) && !origin.proof.owned.complete) ||
     fingerprint(origin.proof.owned.state) !== fingerprint(candidate.state) ||
     origin.proof.owned.intentFingerprint !== fingerprint(intent) ||
     origin.proof.owned.receiptFingerprint !== fingerprint(origin.receipt) ||
@@ -434,11 +449,13 @@ async function persistSuccessfulGcpCleanupOrigin(
       throw new Error('Original applied configuration hash differs');
     current = await currentSnapshot({ intent, receipt, directory: input.executionDirectory });
     if (
-      current.journal.state !== 'applied' ||
+      (closedSource(source)
+        ? !['applying', 'applied'].includes(String(current.journal.state))
+        : current.journal.state !== 'applied') ||
       fingerprint(current.journal.receipt) !== fingerprint(receipt) ||
       current.plan.binding.sha256 !== receipt.planSha256 ||
       fingerprint(current.candidate.state) !== fingerprint(proof.owned.state) ||
-      current.candidate.resources.length !== publicTerraformAddresses(intent).length
+      (!closedSource(source) && current.candidate.resources.length !== publicTerraformAddresses(intent).length)
     )
       throw new Error('Original successful applied checkpoint and complete state required');
     monitor = await monitorOriginalInputs(mergeInputs(evidence.inputs, scopeInputs, readerInputs));
@@ -475,7 +492,11 @@ async function persistSuccessfulGcpCleanupOrigin(
     );
     const origin: Origin = {
       schemaVersion: 1,
-      kind: initialSource(source) ? 'initial-gcp-applied-cleanup-origin' : 'gcp-applied-source-cleanup-origin',
+      kind: initialSource(source)
+        ? closedSource(source)
+          ? 'initial-gcp-closed-cleanup-origin'
+          : 'initial-gcp-applied-cleanup-origin'
+        : 'gcp-applied-source-cleanup-origin',
       intent,
       directory: input.executionDirectory,
       contextHash,
@@ -634,7 +655,28 @@ async function inspectSuccessfulGcpCleanupResume(input: GcpAppliedSourceCleanupR
       });
     }
     let mode: 'original' | 'planned-destroy' | 'partial-replan-required' | 'completed-readonly';
-    if (!remaining.length) {
+    if (!remaining.length && closedSource(source.origin.source) && source.origin.candidate.resources.length === 0) {
+      if (receipt.operation === undefined) {
+        if (
+          !['applying', 'applied'].includes(String(current.journal.state)) ||
+          fingerprint(receipt) !== fingerprint(source.origin.receipt) ||
+          fingerprint(current.candidate.state) !== fingerprint(source.origin.candidate.state)
+        )
+          throw new Error('Original empty closed create checkpoint differs');
+        mode = 'original';
+      } else {
+        if (
+          review?.candidate.resources.length !== 0 ||
+          !receipt.noChanges ||
+          receipt.operation !== 'destroy' ||
+          current.journal.state !== 'planned' ||
+          fingerprint(receipt) !== fingerprint(review.review.savedPlan) ||
+          fingerprint(current.candidate.state) !== fingerprint(review.candidate.state)
+        )
+          throw new Error('Original reviewed empty closed cleanup state differs');
+        mode = 'planned-destroy';
+      }
+    } else if (!remaining.length) {
       if (
         !review?.candidate.resources.length ||
         current.candidate.state.serial <= review.candidate.state.serial ||
@@ -664,7 +706,9 @@ async function inspectSuccessfulGcpCleanupResume(input: GcpAppliedSourceCleanupR
           : 'partial-replan-required';
     } else {
       if (
-        current.journal.state !== 'applied' ||
+        (closedSource(source.origin.source)
+          ? !['applying', 'applied'].includes(String(current.journal.state))
+          : current.journal.state !== 'applied') ||
         fingerprint(receipt) !== fingerprint(source.origin.receipt) ||
         fingerprint(current.candidate.state) !== fingerprint(source.origin.candidate.state)
       )

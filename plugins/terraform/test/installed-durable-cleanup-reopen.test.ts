@@ -10,7 +10,9 @@ import {
 } from '../../gcloud/src/ce/initial-qualification-applied-cleanup';
 import {
   openInitialGcpCapturedCleanupRuntime,
+  openInitialGcpClosedCleanupRuntime,
   resumeInitialGcpCapturedCleanupRuntime,
+  resumeInitialGcpClosedCleanupRuntime,
 } from '../../gcloud/src/ce/initial-qualification-captured-cleanup';
 import {
   applyInitialGcpQualificationCleanup,
@@ -24,10 +26,11 @@ import { persistOriginalReaderGroupSet } from '../src/original-reader-group-clos
 import { createCeTerraformService } from '../src/service';
 
 const hash = (s: string) => createHash('sha256').update(s).digest('hex');
-async function fixture(successful: boolean) {
+async function fixture(successful: boolean, closedCreate = false) {
   const f = await initialCleanupSourceFixture(successful),
     owner = f.store.owner,
     directory = f.args.inspection.directory;
+  if (closedCreate) await rm(join(f.lock, 'capture-unresolved.json'));
   const readerInputs = await persistOriginalReaderGroupSet({
     store: f.store,
     owner,
@@ -93,7 +96,11 @@ async function fixture(successful: boolean) {
       return { googleAdc: policy, execute: f.args.execute };
     },
   });
-  const open = successful ? openInitialGcpAppliedCleanupRuntime : openInitialGcpCapturedCleanupRuntime;
+  const open = successful
+    ? openInitialGcpAppliedCleanupRuntime
+    : closedCreate
+      ? openInitialGcpClosedCleanupRuntime
+      : openInitialGcpCapturedCleanupRuntime;
   const originalLockBytes = {
     claim: await readFile(join(f.lock, 'claim.json')),
     lifetime: await readFile(join(f.lock, 'lifetime.json')),
@@ -121,10 +128,15 @@ async function fixture(successful: boolean) {
     selections: () => selections,
   };
 }
-for (const successful of [true, false])
-  test(`installed cleanup reopens original ${successful ? 'successful' : 'failed-capture'} create after destroy planning and retains two non-submitting resumes`, async () => {
-    const f = await fixture(successful);
-    const open = successful ? resumeInitialGcpAppliedCleanupRuntime : resumeInitialGcpCapturedCleanupRuntime;
+for (const kind of ['applied', 'captured', 'closed'] as const)
+  test(`installed cleanup reopens original ${kind === 'applied' ? 'successful' : kind === 'closed' ? 'closed interrupted' : 'failed-capture'} create after destroy planning and retains two non-submitting resumes`, async () => {
+    const f = await fixture(kind === 'applied', kind === 'closed');
+    const open =
+      kind === 'applied'
+        ? resumeInitialGcpAppliedCleanupRuntime
+        : kind === 'closed'
+          ? resumeInitialGcpClosedCleanupRuntime
+          : resumeInitialGcpCapturedCleanupRuntime;
     let execution: InstalledGcpCleanupExecution | undefined, opened: Awaited<ReturnType<typeof open>> | undefined;
     try {
       expect(JSON.parse(await readFile(join(f.directory, 'plan-receipt.json'), 'utf8')).receipt.operation).toBe(

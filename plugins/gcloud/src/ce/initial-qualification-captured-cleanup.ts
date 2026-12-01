@@ -57,7 +57,12 @@ interface InitialCapturedResume extends InitialCleanupBase {
 
 /** Normal Platform observations and the shared cleanup runner compose only
  * source-bound inputs. Original captures, locks and public holds are preserved. */
-async function compose(input: InitialCapturedOpen | InitialCapturedResume, signal?: AbortSignal, successful = false) {
+async function compose(
+  input: InitialCapturedOpen | InitialCapturedResume,
+  signal?: AbortSignal,
+  successful = false,
+  closedCreate = false,
+) {
   const intent = structuredClone(input.intent),
     review = structuredClone(input.review);
   const original = 'inspection' in input;
@@ -231,7 +236,7 @@ async function compose(input: InitialCapturedOpen | InitialCapturedResume, signa
             intent,
             review,
             approvedPlanHash: input.approvedPlanHash,
-            successful: true,
+            successful: !closedCreate,
             assertIndependentClosure: guard,
           },
           signal,
@@ -247,12 +252,19 @@ async function compose(input: InitialCapturedOpen | InitialCapturedResume, signa
             readerInputs: readers,
             origin,
             receipt: input.inspection.receipt,
-            source: { kind: 'initial-gcp-applied-authority', review, approvedPlanHash: input.approvedPlanHash },
+            source: {
+              kind: closedCreate ? 'initial-gcp-closed-authority' : 'initial-gcp-applied-authority',
+              review,
+              approvedPlanHash: input.approvedPlanHash,
+            },
           },
           signal,
         );
         reference = persisted.reference;
-        await store.write('gcp-initial-applied-source-reference.json', reference);
+        await store.write(
+          closedCreate ? 'gcp-initial-closed-source-reference.json' : 'gcp-initial-applied-source-reference.json',
+          reference,
+        );
       } else reference = structuredClone(input.reference);
       const appliedSource: GcpAppliedSourceCleanupResumeInput = {
         intent,
@@ -447,4 +459,13 @@ export function openInitialGcpAppliedCleanupRuntime(input: InitialCapturedOpen, 
 }
 export function resumeInitialGcpAppliedCleanupRuntime(input: InitialCapturedResume, signal?: AbortSignal) {
   return compose(input, signal, true);
+}
+
+/** Independently closed interrupted creates use original authority and state,
+ * without manufacturing successful checkpoints or failed-capture flags. */
+export function openInitialGcpClosedCleanupRuntime(input: InitialCapturedOpen, signal?: AbortSignal) {
+  return compose(input, signal, true, true);
+}
+export function resumeInitialGcpClosedCleanupRuntime(input: InitialCapturedResume, signal?: AbortSignal) {
+  return compose(input, signal, true, true);
 }

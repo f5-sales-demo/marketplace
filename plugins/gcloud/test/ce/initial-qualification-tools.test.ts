@@ -72,17 +72,19 @@ test('initial qualification never falls through to public apply or teardown befo
     ['gcp_ce_plan', 'teardown'],
     ['gcp_ce_teardown', 'teardown'],
   ] as const) {
-    const result = await f
-      .tool(name)
-      .execute(
-        'id',
-        { ...f.request, operation, approvedPlanHash: fingerprint('unqualified') } as never,
-        undefined,
-        undefined,
-        { cwd: f.root },
-      );
+    const result = await f.tool(name).execute(
+      'id',
+      {
+        ...f.request,
+        operation,
+        approvedPlanHash: name === 'gcp_ce_plan' ? undefined : fingerprint('unqualified'),
+      } as never,
+      undefined,
+      undefined,
+      { cwd: f.root },
+    );
     expect(result.isError).toBe(true);
-    expect(result.details.reason).toBe('initial_qualification_execution_unavailable');
+    expect(result.details.reason).toBe('terraform_setup_required');
     expect(result.details.mutationAttempted).toBe(false);
   }
   expect(f.selected()).toBe(0);

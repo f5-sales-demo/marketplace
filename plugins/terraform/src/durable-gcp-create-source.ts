@@ -142,9 +142,12 @@ export async function openDurableGcpCreateSource(input: {
   const originStore = await CeDeploymentStore.open(join(directory, family, 'admissions'), owner);
   const origin = decodeEvidenceObject(await originStore.readImmutableBytes(original.reference));
   const applied = family === 'applied-source-cleanup-verification';
+  const closed = origin.kind === 'initial-gcp-closed-cleanup-origin';
   if (
     origin.schemaVersion !== 1 ||
-    origin.kind !== (applied ? 'initial-gcp-applied-cleanup-origin' : 'gcp-capture-cleanup-origin') ||
+    (applied
+      ? !['initial-gcp-applied-cleanup-origin', 'initial-gcp-closed-cleanup-origin'].includes(String(origin.kind))
+      : origin.kind !== 'gcp-capture-cleanup-origin') ||
     origin.directory !== directory ||
     fingerprint(origin.receipt) !== fingerprint(receipt) ||
     fingerprint(origin.readerInputs) !== fingerprint(reader.readerInputs)
@@ -230,14 +233,16 @@ export async function openDurableGcpCreateSource(input: {
     fingerprint(candidate) !== fingerprint(origin.candidate) ||
     planSnapshot.binding.sha256 !== receipt.planSha256 ||
     fingerprint(checkpoint.receipt) !== fingerprint(receipt) ||
-    (applied ? checkpoint.state !== 'applied' : !['applying', 'applied'].includes(String(checkpoint.state))) ||
+    (applied && !closed
+      ? checkpoint.state !== 'applied'
+      : !['applying', 'applied'].includes(String(checkpoint.state))) ||
     !ownership ||
     ownership.intentFingerprint !== fingerprint(intent) ||
     ownership.receiptFingerprint !== fingerprint(receipt) ||
     fingerprint(ownership.state) !== fingerprint(candidate.state) ||
     fingerprint(ownership.addresses.slice().sort()) !==
       fingerprint(candidate.resources.map((row) => row.address).sort()) ||
-    (applied && ownership.complete !== true)
+    (applied && !closed && ownership.complete !== true)
   )
     throw new Error('Original durable GCP create snapshots or ownership differ');
   if (applied) {
@@ -251,7 +256,7 @@ export async function openDurableGcpCreateSource(input: {
       };
     };
     if (
-      source?.kind !== 'initial-gcp-applied-authority' ||
+      source?.kind !== (closed ? 'initial-gcp-closed-authority' : 'initial-gcp-applied-authority') ||
       fingerprint(source.review) !== fingerprint(original.review) ||
       source.approvedPlanHash !== original.approvedPlanHash ||
       proof?.original?.reviewSourceSha256 !== original.review.binding.sha256 ||
