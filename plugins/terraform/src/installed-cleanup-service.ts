@@ -5,9 +5,9 @@ import type { CeImmutableRecord } from '../../platform/src/ce/deployment-store';
 import type { CeOwner } from '../../platform/src/ce/runtime';
 import type { CePlatformService } from '../../platform/src/ce/service';
 import { readClosedGcpCreateReaderReference } from './closed-gcp-create-readers';
-import { recoverClosedGcpCreateReaders } from './closed-gcp-create-recovery';
+import { recoverClosedGcpCreateReaders, recoverOriginalGcpReaderGroups } from './closed-gcp-create-recovery';
 import {
-  durableUnsubmittedGcpCreateSource,
+  durableAbsentGcpCreateSource,
   type InstalledGcpCleanupOrigin,
   openDurableGcpCreateSource,
 } from './durable-gcp-create-source';
@@ -21,6 +21,11 @@ import {
 } from './service';
 import { withFinalCheck } from './session-lifetime';
 import {
+  recoverUnreleasedGcpCreateSource,
+  type UnreleasedGcpCreateSource,
+  unreleasedGcpCreateReferenceName,
+} from './unreleased-gcp-create';
+import {
   recoverUnsubmittedGcpCreateSource,
   type UnsubmittedGcpCreateSource,
   unsubmittedGcpCreateReferenceName,
@@ -28,6 +33,7 @@ import {
 
 export interface InstalledGcpCleanupExecution {
   readonly unsubmittedReference?: CeImmutableRecord;
+  readonly unreleasedReference?: CeImmutableRecord;
   readAbsentState?(): Promise<{ presence: 'absent'; directoryIdentitySha256: string; observedAt: string }>;
 
   readonly executionAuthorized: false;
@@ -84,8 +90,60 @@ export async function openInstalledGcpCleanupExecution(input: {
       ...(input.original ? { expectedReference: input.original.reference } : {}),
     });
   }
-  const durable = unsubmitted
-    ? durableUnsubmittedGcpCreateSource(unsubmitted, owner, deployment, receipt, join(directory, owner.deploymentId))
+  let unreleased: UnreleasedGcpCreateSource | undefined;
+  let hasUnreleased = false,
+    hasState = false,
+    hasFailedLock = false;
+  for (const [path, found] of [
+    [
+      join(directory, unreleasedGcpCreateReferenceName(receipt)),
+      () => {
+        hasUnreleased = true;
+      },
+    ],
+    [
+      join(directory, owner.deploymentId, 'terraform.tfstate'),
+      () => {
+        hasState = true;
+      },
+    ],
+    [
+      join(directory, owner.deploymentId, '.terraform-executor-lock/capture-unresolved.json'),
+      () => {
+        hasFailedLock = true;
+      },
+    ],
+  ] as const) {
+    try {
+      await lstat(path);
+      found();
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+    }
+  }
+  if (unsubmitted && hasUnreleased) {
+    unsubmitted.close();
+    throw new Error('Ambiguous original absent create proof');
+  }
+  if (!unsubmitted && (hasUnreleased || (!hasState && hasFailedLock))) {
+    const groups = await recoverOriginalGcpReaderGroups({ store, owner, deployment, receipt });
+    try {
+      unreleased = await recoverUnreleasedGcpCreateSource({
+        store,
+        owner,
+        deployment,
+        receipt,
+        capture: groups,
+        ...(input.original ? { expectedReference: input.original.reference } : {}),
+      });
+    } catch (error) {
+      groups.close();
+      throw error;
+    }
+  }
+  const absentCreate = unsubmitted ?? unreleased;
+  const durable = absentCreate
+    ? durableAbsentGcpCreateSource(absentCreate, owner, deployment, receipt, join(directory, owner.deploymentId))
     : input.original
       ? await openDurableGcpCreateSource({
           store,
@@ -202,12 +260,14 @@ export async function openInstalledGcpCleanupExecution(input: {
     });
   return Object.freeze({
     executionAuthorized: false as const,
-    ...(unsubmitted
+    ...(absentCreate
       ? {
-          unsubmittedReference: unsubmitted.reference,
+          ...(unreleased
+            ? { unreleasedReference: unreleased.reference }
+            : { unsubmittedReference: absentCreate.reference }),
           readAbsentState: async () => {
             await guard();
-            const parent = unsubmitted.originalInputs['deployment.json'].expectedParentIdentity;
+            const parent = absentCreate.originalInputs['deployment.json'].expectedParentIdentity;
             if (!parent) throw new Error('Original no-state directory identity missing');
             return {
               presence: 'absent' as const,
@@ -222,9 +282,9 @@ export async function openInstalledGcpCleanupExecution(input: {
     openSession: async (recovery?: CaptureCleanupRecovery) => {
       if (retiring) throw new Error('Original installed cleanup session retired');
       await guard();
-      if (unsubmitted && recovery) throw new Error('No-state verification cannot adopt a captured state recovery');
+      if (absentCreate && recovery) throw new Error('No-state verification cannot adopt a captured state recovery');
       const service = createCeTerraformService(async () => platform, {
-        ...(unsubmitted ? { unsubmittedGcpCreate: unsubmitted } : {}),
+        ...(absentCreate ? { unsubmittedGcpCreate: absentCreate } : {}),
         execute: guardedExecute,
         planSource: 'gcp-resource-plan-v1',
         assertApplyReady: guard,

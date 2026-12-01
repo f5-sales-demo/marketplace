@@ -6,7 +6,7 @@ import { TerraformCommandError, type TerraformFailureCategory, terraformFailureC
 import { freezeAdmittedCaptureInputs } from './installed-capture-context';
 import { monitorOriginalInputs, type OriginalInputBinding } from './original-input-monitor';
 import { hasReviewedDataSources, projectReviewedDataSources } from './reviewed-data-sources';
-import { assertUnsubmittedGcpCreateSource, type UnsubmittedGcpCreateSource } from './unsubmitted-gcp-create';
+import { type AbsentGcpCreateSource, assertAbsentGcpCreateSource } from './unreleased-gcp-create';
 
 export interface OriginalTerraformPlanSource {
   readonly schemaVersion: 1;
@@ -888,7 +888,7 @@ export class TerraformRunner {
   #busy = false;
   #planSource: boolean;
   #cleanup?: CaptureCleanupRecovery;
-  #unsubmitted?: UnsubmittedGcpCreateSource;
+  #unsubmitted?: AbsentGcpCreateSource;
   #cleanupEmpty = false;
   #cleanupMonitor?: Awaited<ReturnType<typeof monitorOriginalInputs>>;
   #verificationMonitor?: Awaited<ReturnType<typeof monitorOriginalInputs>>;
@@ -897,13 +897,13 @@ export class TerraformRunner {
     readonly execute: Executor = executeTerraform,
     cleanup?: CaptureCleanupRecovery,
     planSource?: 'gcp-resource-plan-v1',
-    unsubmitted?: UnsubmittedGcpCreateSource,
+    unsubmitted?: AbsentGcpCreateSource,
   ) {
     if (planSource !== undefined && (planSource !== 'gcp-resource-plan-v1' || execute === executeTerraform))
       throw new Error('Trusted versioned owning plan source requires its original executor');
     this.#planSource = planSource === 'gcp-resource-plan-v1';
     if (unsubmitted) {
-      assertUnsubmittedGcpCreateSource(
+      assertAbsentGcpCreateSource(
         unsubmitted,
         unsubmitted.owner,
         unsubmitted.deployment,

@@ -170,7 +170,8 @@ export function createInitialGcpQualificationWorkflow(services: Services) {
         const captured = await optional<CeImmutableRecord>(store, 'gcp-initial-captured-source-reference.json');
         const closed = await optional<CeImmutableRecord>(store, 'gcp-initial-closed-source-reference.json');
         const unsubmitted = await optional<CeImmutableRecord>(store, 'gcp-initial-unsubmitted-source-reference.json');
-        if ([applied, captured, closed, unsubmitted].filter(Boolean).length > 1)
+        const unreleased = await optional<CeImmutableRecord>(store, 'gcp-initial-unreleased-source-reference.json');
+        if ([applied, captured, closed, unsubmitted, unreleased].filter(Boolean).length > 1)
           throw new Error('Ambiguous original initial cleanup source');
         if (!applied && !captured && !closed && !unsubmitted) {
           const path = join(store.directory, intent.deploymentName, 'plan-receipt.json');
@@ -269,9 +270,10 @@ export function createInitialGcpQualificationWorkflow(services: Services) {
     const captured = await optional<CeImmutableRecord>(store, 'gcp-initial-captured-source-reference.json');
     const closed = await optional<CeImmutableRecord>(store, 'gcp-initial-closed-source-reference.json');
     const unsubmitted = await optional<CeImmutableRecord>(store, 'gcp-initial-unsubmitted-source-reference.json');
-    if ([applied, captured, closed, unsubmitted].filter(Boolean).length > 1)
+    const unreleased = await optional<CeImmutableRecord>(store, 'gcp-initial-unreleased-source-reference.json');
+    if ([applied, captured, closed, unsubmitted, unreleased].filter(Boolean).length > 1)
       throw new Error('Ambiguous original initial cleanup source');
-    const originalReference = applied ?? closed ?? captured ?? unsubmitted;
+    const originalReference = applied ?? closed ?? captured ?? unsubmitted ?? unreleased;
     let execution: InstalledGcpCleanupExecution | undefined;
     let opened:
       | Awaited<ReturnType<typeof openInitialGcpAppliedCleanupRuntime>>
@@ -287,13 +289,25 @@ export function createInitialGcpQualificationWorkflow(services: Services) {
             })
           : await openCleanup(owner, deployment, review.savedPlan);
         const originalExecution = execution;
-        if (!stateFile || unsubmitted) {
-          if (applied || captured || closed || !execution.unsubmittedReference || !execution.readAbsentState)
+        if (!stateFile || unsubmitted || unreleased) {
+          if (
+            applied ||
+            captured ||
+            closed ||
+            !(execution.unsubmittedReference || execution.unreleasedReference) ||
+            !execution.readAbsentState ||
+            (execution.unsubmittedReference && execution.unreleasedReference)
+          )
             throw new InitialGcpWorkflowUnavailable([
               'original source-issued no-submission proof and absent-state verification',
             ]);
-          if (!unsubmitted)
-            await store.write('gcp-initial-unsubmitted-source-reference.json', execution.unsubmittedReference);
+          if (!unsubmitted && !unreleased)
+            await store.write(
+              execution.unreleasedReference
+                ? 'gcp-initial-unreleased-source-reference.json'
+                : 'gcp-initial-unsubmitted-source-reference.json',
+              execution.unreleasedReference ?? execution.unsubmittedReference,
+            );
           const sources = await sourcesFor(intent, signal),
             policy = await sources.policy();
           await check();

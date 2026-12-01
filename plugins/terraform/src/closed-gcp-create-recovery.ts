@@ -22,6 +22,12 @@ export interface ClosedGcpCreateRecovery {
   close(): void;
 }
 const recoveredSources = new WeakSet<ClosedGcpCreateRecovery>();
+const originalGroups = new WeakSet<ClosedGcpCreateRecovery>();
+/** Physical source-group admission only; it grants neither a consumed-plan verdict nor execution. */
+export function assertOriginalClosedGcpReaderGroups(value: ClosedGcpCreateRecovery, directory: string) {
+  if (!originalGroups.has(value) || value.executionDirectory !== directory)
+    throw new Error('Original source-issued closed GCP reader groups required');
+}
 /** This attestation belongs to the compiled recovery source, never a caller's flags. */
 export function assertRecoveredClosedGcpCreateSource(value: ClosedGcpCreateRecovery, directory?: string): void {
   if (!recoveredSources.has(value) || (directory !== undefined && value.executionDirectory !== directory))
@@ -30,7 +36,7 @@ export function assertRecoveredClosedGcpCreateSource(value: ClosedGcpCreateRecov
 
 /** Reopen only original closed process/source evidence. This issues no action
  * authority and does not establish capture completeness or guest health. */
-export async function recoverClosedGcpCreateReaders(input: {
+export async function recoverOriginalGcpReaderGroups(input: {
   store: CeDeploymentStore;
   owner: CeOwner;
   deployment: Deployment;
@@ -42,11 +48,6 @@ export async function recoverClosedGcpCreateReaders(input: {
     receipt = structuredClone(input.receipt),
     deployment = structuredClone(input.deployment);
   const directory = join(store.directory, owner.deploymentId);
-  const durable = input.durable;
-  if (durable) {
-    assertDurableGcpCreateSource(durable, owner, deployment, receipt, directory);
-    await durable.assertOriginal();
-  }
   const reference = await recoverInstalledCreateReaderReference({
     store,
     owner,
@@ -89,7 +90,6 @@ export async function recoverClosedGcpCreateReaders(input: {
   const close = () => {
     retired = true;
     monitor.close();
-    durable?.close();
   };
   const assertIndependentClosure = async () => {
     if (retired) throw new Error('Original closed GCP reader recovery retired');
@@ -99,7 +99,7 @@ export async function recoverClosedGcpCreateReaders(input: {
       await store.verify();
       if (fingerprint(store.owner) !== fingerprint(owner)) throw new Error('Original reader recovery owner changed');
       await store.readImmutableBytes(reference);
-      await durable?.assertOriginal();
+
       for (const group of groups) await assertExecutorProcessGroupAbsent(group.directory);
       const parent = join(directory, '.terraform-executor-lock');
       let exists = true;
@@ -122,18 +122,6 @@ export async function recoverClosedGcpCreateReaders(input: {
   };
   try {
     await assertIndependentClosure();
-    if (durable) {
-      if (fingerprint(durable.readerReference) !== fingerprint(reference))
-        throw new Error('Original durable reader reference differs');
-      await durable.assertOriginal();
-    } else
-      await readClosedGcpCreateReaderReference({
-        store,
-        owner,
-        deployment,
-        receipt,
-        capture: { assertIndependentClosure, readReference: async () => reference },
-      });
     const recovered = Object.freeze({
       executionAuthorized: false as const,
       executionDirectory: directory,
@@ -144,10 +132,60 @@ export async function recoverClosedGcpCreateReaders(input: {
       },
       close,
     });
-    recoveredSources.add(recovered);
+    originalGroups.add(recovered);
     return recovered;
   } catch (error) {
     close();
+    throw error;
+  }
+}
+
+/** Join physical closure to the original consumed create or source-branded immutable snapshots. */
+export async function recoverClosedGcpCreateReaders(input: {
+  store: CeDeploymentStore;
+  owner: CeOwner;
+  deployment: Deployment;
+  receipt: PlanReceipt;
+  durable?: DurableGcpCreateSource;
+}): Promise<ClosedGcpCreateRecovery> {
+  const directory = join(input.store.directory, input.owner.deploymentId),
+    durable = input.durable;
+  if (durable) {
+    assertDurableGcpCreateSource(durable, input.owner, input.deployment, input.receipt, directory);
+    await durable.assertOriginal();
+  }
+  const groups = await recoverOriginalGcpReaderGroups(input);
+  try {
+    const reference = await groups.readReference();
+    if (durable) {
+      if (fingerprint(durable.readerReference) !== fingerprint(reference))
+        throw new Error('Original durable reader reference differs');
+      await durable.assertOriginal();
+    } else await readClosedGcpCreateReaderReference({ ...input, capture: groups });
+    const guard = async () => {
+      await groups.assertIndependentClosure();
+      await durable?.assertOriginal();
+      await groups.assertIndependentClosure();
+    };
+    const recovered = Object.freeze({
+      executionAuthorized: false as const,
+      executionDirectory: directory,
+      assertIndependentClosure: guard,
+      readReference: async () => {
+        await guard();
+        return reference;
+      },
+      close: () => {
+        groups.close();
+        durable?.close();
+      },
+    });
+    await guard();
+    recoveredSources.add(recovered);
+    return recovered;
+  } catch (error) {
+    groups.close();
+    durable?.close();
     throw error;
   }
 }

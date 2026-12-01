@@ -32,7 +32,7 @@ interface Input {
 }
 interface EmptyReview {
   schemaVersion: 1;
-  kind: 'initial-gcp-unsubmitted-cleanup-review';
+  kind: 'initial-gcp-unsubmitted-cleanup-review' | 'initial-gcp-unreleased-cleanup-review';
   engine: 'terraform';
   operation: 'teardown';
   intentFingerprint: string;
@@ -72,7 +72,7 @@ function stable(value: { presence: 'absent'; directoryIdentitySha256: string; ob
   if (!Number.isFinite(age) || age < 0 || age > 300000) throw new Error('Original absent state observation is stale');
   return { presence: 'absent' as const, directoryIdentitySha256: value.directoryIdentitySha256 };
 }
-/** A never-invoked create has no state to destroy. Review real empty destroy
+/** A source-proven unreleased create has no state to destroy. Review real empty destroy
  * planning and independent absences; completion never invokes apply. */
 export async function runInitialGcpUnsubmittedCleanup(
   input: Input,
@@ -83,7 +83,14 @@ export async function runInitialGcpUnsubmittedCleanup(
   const scope = assertInitialGcpQualificationScope(intent);
   assertGcpTeardownPolicyFresh(policy);
   const execution = input.execution,
-    reference = execution.unsubmittedReference;
+    reference = execution.unsubmittedReference ?? execution.unreleasedReference;
+  const unreleased = !!execution.unreleasedReference;
+  if (execution.unreleasedReference && execution.unsubmittedReference)
+    throw new Error('Ambiguous absent create source');
+  const namespace = unreleased ? 'unreleased' : 'unsubmitted';
+  const reviewKind = unreleased
+    ? ('initial-gcp-unreleased-cleanup-review' as const)
+    : ('initial-gcp-unsubmitted-cleanup-review' as const);
   const readAbsent = execution.readAbsentState?.bind(execution);
   if (!reference || !readAbsent)
     throw new Error('Original installed no-submission and absent-state capabilities required');
@@ -122,8 +129,10 @@ export async function runInitialGcpUnsubmittedCleanup(
     await execution.assertIndependentClosure();
     const source = JSON.parse((await store.readImmutableBytes(reference)).toString());
     if (
-      source.kind !== 'original-installed-gcp-unsubmitted-create' ||
-      source.nativeExecutorInvoked !== false ||
+      source.kind !==
+        (unreleased ? 'original-installed-gcp-unreleased-create' : 'original-installed-gcp-unsubmitted-create') ||
+      source.nativeExecutorInvoked !== unreleased ||
+      (unreleased && (source.nativeGateReleased !== false || source.captureAcceptanceComplete !== false)) ||
       source.executionDirectory !== join(store.directory, intent.deploymentName) ||
       fingerprint(source.owner) !== fingerprint(owner) ||
       fingerprint(source.createReceipt) !== fingerprint(authority.review.savedPlan)
@@ -176,7 +185,7 @@ export async function runInitialGcpUnsubmittedCleanup(
         await absences();
         const body = {
           schemaVersion: 1 as const,
-          kind: 'initial-gcp-unsubmitted-cleanup-review' as const,
+          kind: reviewKind,
           engine: 'terraform' as const,
           operation: 'teardown' as const,
           intentFingerprint: fingerprint(intent),
@@ -195,7 +204,7 @@ export async function runInitialGcpUnsubmittedCleanup(
         };
         const review = { ...body, planHash: fingerprint(body) };
         const record = await store.writeImmutableBytes(
-          `immutable-gcp-unsubmitted-review-${review.planHash.slice(7)}.json`,
+          `immutable-gcp-${namespace}-review-${review.planHash.slice(7)}.json`,
           Buffer.from(JSON.stringify(review)),
         );
         await store.write(`gcp-initial-cleanup-review-source-${review.planHash.slice(7)}.json`, { record });
@@ -220,7 +229,7 @@ export async function runInitialGcpUnsubmittedCleanup(
         planHash !== hash ||
         fingerprint(body) !== hash ||
         review.schemaVersion !== 1 ||
-        review.kind !== 'initial-gcp-unsubmitted-cleanup-review' ||
+        review.kind !== reviewKind ||
         review.engine !== 'terraform' ||
         review.operation !== 'teardown' ||
         review.executionAuthorized !== false ||
@@ -236,17 +245,17 @@ export async function runInitialGcpUnsubmittedCleanup(
       )
         throw new Error('Exact original no-submission cleanup review differs');
       emptyPlan(authority.review.savedPlan, review.savedPlan);
-      const journalName = `gcp-initial-unsubmitted-cleanup-${suffix}.json`;
+      const journalName = `gcp-initial-${namespace}-cleanup-${suffix}.json`;
       let journal: { planHash: string; finalPlan: PlanReceipt; state: EmptyReview['state'] } | undefined;
       try {
         journal = (await store.read(journalName)) as typeof journal;
       } catch (error) {
         if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
       }
-      const approvalName = `immutable-gcp-unsubmitted-approval-${suffix}.json`;
+      const approvalName = `immutable-gcp-${namespace}-approval-${suffix}.json`;
       const approvalBody = {
         schemaVersion: 1,
-        kind: 'initial-gcp-unsubmitted-cleanup-approval',
+        kind: unreleased ? 'initial-gcp-unreleased-cleanup-approval' : 'initial-gcp-unsubmitted-cleanup-approval',
         planHash: hash,
         reviewSourceSha256: pointer.record.binding.sha256,
         originalSourceSha256: reference.binding.sha256,

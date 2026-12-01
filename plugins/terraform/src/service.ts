@@ -27,11 +27,8 @@ import {
   TerraformRunner,
 } from './runner';
 import { withFinalCheck } from './session-lifetime';
-import {
-  assertUnsubmittedGcpCreateSource,
-  readUnsubmittedGcpCreateReference,
-  type UnsubmittedGcpCreateSource,
-} from './unsubmitted-gcp-create';
+import { type AbsentGcpCreateSource, assertAbsentGcpCreateSource } from './unreleased-gcp-create';
+import { readUnsubmittedGcpCreateReference } from './unsubmitted-gcp-create';
 
 export const TERRAFORM_SERVICE_CHANNEL = 'xcsh:ce-terraform:v1:service';
 export interface TerraformSession {
@@ -157,7 +154,7 @@ export interface GoogleAdcPolicy {
 }
 export interface CeTerraformRuntimeOptions {
   /** Source-branded empty destroy verification; cannot create state or submit an apply. */
-  readonly unsubmittedGcpCreate?: UnsubmittedGcpCreateSource;
+  readonly unsubmittedGcpCreate?: AbsentGcpCreateSource;
   readonly closedGcpCreateReaders?: ClosedGcpCreateReaders;
   /** Compiled original GCP cleanup admission only; never supplied by tool arguments.
    * The runner preserves original failed claims and reviewed delete-only authority. */
@@ -219,7 +216,7 @@ function freezeRuntime(options: CeTerraformRuntimeOptions): CeTerraformRuntimeOp
   const execute = options.execute;
   const unsubmittedGcpCreate = options.unsubmittedGcpCreate;
   if (unsubmittedGcpCreate) {
-    assertUnsubmittedGcpCreateSource(
+    assertAbsentGcpCreateSource(
       unsubmittedGcpCreate,
       unsubmittedGcpCreate.owner,
       unsubmittedGcpCreate.deployment,
@@ -352,7 +349,7 @@ export function createCeTerraformService(
       assertCaptureCleanupSession(captureCleanup, owner, deployment, resume);
       if (unsubmittedGcpCreate) {
         if (!resume || owner.provider !== 'gcp') throw new Error('Original no-submission GCP resume required');
-        assertUnsubmittedGcpCreateSource(
+        assertAbsentGcpCreateSource(
           unsubmittedGcpCreate,
           owner,
           deployment,

@@ -1,9 +1,13 @@
 /** Source integration only: actual runner/producer/services, synthetic cloud/provider effects. */
 import { expect, test } from 'bun:test';
 import { createHash } from 'node:crypto';
-import { readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { assertExecutorProcessGroupAbsent } from '../../../platform/src/ce/process-lock';
 import { createInstalledReaderInputRetention } from '../../../terraform/src/installed-reader-input-retention';
+import { readOwnedInstalledInput } from '../../../terraform/src/installed-runtime';
+import { linuxMonotonicMs } from '../../../terraform/src/linux-clock';
+import type { OriginalInputBinding } from '../../../terraform/src/original-input-monitor';
 import { persistOriginalReaderGroupSet } from '../../../terraform/src/original-reader-group-closure';
 import {
   type Deployment,
@@ -13,6 +17,7 @@ import {
   TerraformRunner,
 } from '../../../terraform/src/runner';
 import { createCeTerraformService } from '../../../terraform/src/service';
+import { signalFreeTerraformExecutor } from '../../../terraform/src/signal-free-executor';
 import { createInstalledGcpCreateSubmission } from '../../../terraform/src/unsubmitted-gcp-create';
 import { fingerprint } from '../../src/ce/discovery';
 import { createInitialGcpQualificationPlanner } from '../../src/ce/initial-qualification-planner';
@@ -23,7 +28,7 @@ import { GCP_OBSERVER_TERRAFORM_ARTIFACTS } from '../../src/ce/terraform-public-
 import { initialQualificationPlanFixture } from './initial-qualification-plan-fixtures';
 
 const hash = (value: string) => createHash('sha256').update(value).digest('hex');
-async function fixture() {
+async function fixture(unreleased = false) {
   const f = await initialQualificationPlanFixture();
   if (!f.i.observer) throw new Error('Original observer required');
   const savedInputs = (await f.store.read('gcp-terraform-session-inputs.json')) as {
@@ -48,6 +53,10 @@ async function fixture() {
     backendIdentity: `local:${f.i.deploymentName}`,
   };
   const producer = createInstalledGcpCreateSubmission({ store: f.store, owner, deployment });
+  const nativeGroup = join(f.store.directory, 'original-unreleased-group');
+  const nativeInputs: Record<string, OriginalInputBinding> = {};
+  const nativeMarker = join(f.root, 'must-not-submit');
+  let nativeCalls = 0;
   let destroyPlanCount = 0;
   let destroyed = false,
     originalReceipt: PlanReceipt | undefined,
@@ -75,6 +84,47 @@ async function fixture() {
       });
       originalReceipt = structuredClone(projection.receipt) as PlanReceipt;
       await producer.admit(projection);
+      if (unreleased) {
+        await mkdir(nativeGroup, { mode: 0o700 });
+        const python = process.env.CE_TEST_PYTHON ?? Bun.which('python3') ?? '';
+        const binding = {
+          path: python,
+          sha256: createHash('sha256')
+            .update(await readFile(python))
+            .digest('hex'),
+        };
+        const script = join(f.root, 'must-not-submit.py');
+        await writeFile(
+          script,
+          `from pathlib import Path\\nPath(${JSON.stringify(nativeMarker)}).write_text('forbidden')\\n`,
+          { mode: 0o400 },
+        );
+        const start = linuxMonotonicMs();
+        const native = signalFreeTerraformExecutor({
+          python: binding,
+          executable: binding,
+          originalStartMs: start,
+          originalDeadlineMs: start + 7200000,
+          assertOriginal: async () => {},
+          beforeRelease: async () => {
+            for (const name of ['claim', 'lifetime']) {
+              const path = join(nativeGroup, `${name}.json`);
+              await writeFile(path, await readFile(join(directory, '.terraform-executor-lock', `${name}.json`)), {
+                mode: 0o400,
+              });
+              nativeInputs[name] = (await readOwnedInstalledInput(path)).binding;
+            }
+            throw new Error('Intentional original startup failure');
+          },
+          finalCapture: async () => {
+            throw new Error('Intentional incomplete original capture');
+          },
+        });
+        await producer.invokeNative(async () => {
+          nativeCalls++;
+          return native({ cwd: directory, args: [script], env: {} });
+        });
+      }
       throw new Error('synthetic failure before native executor');
     }
     return {
@@ -193,7 +243,7 @@ async function fixture() {
     intent: f.i,
   };
   await expect(workflow({ ...request, phase: 'apply', approvedPlanHash: planned.review.planHash })).rejects.toThrow(
-    'before native',
+    unreleased ? undefined : 'before native',
   );
   if (!originalReceipt) throw new Error('Original consumed receipt missing');
   const readerInputs = await persistOriginalReaderGroupSet({
@@ -207,9 +257,10 @@ async function fixture() {
     owner,
     executionDirectory: directory,
     createReceipt: () => originalReceipt,
-    executionGroups: () => [],
+    executionGroups: () => (unreleased ? [{ directory: nativeGroup, inputs: nativeInputs }] : []),
     readInputs: async () => readerInputs,
   });
+  if (unreleased) await assertExecutorProcessGroupAbsent(join(directory, '.terraform-executor-lock'));
   await retention.retain();
   await producer.retireAndRetain({ assertIndependentClosure: async () => {}, readReference: retention.readReference });
   return {
@@ -218,6 +269,8 @@ async function fixture() {
     workflow,
     request,
     commands,
+    nativeCalls: () => nativeCalls,
+    nativeMarker,
     createHash: planned.review.planHash,
     requested: () => requested,
   };
@@ -351,3 +404,37 @@ test('concurrent registered resumes serialize completion without a second create
   expect(done.absentObjects).toBe(21);
   expect(f.commands.filter((args) => args[0] === 'apply')).toHaveLength(1);
 });
+
+test('registered unreleased cleanup completes empty destroy and two resumes while preserving the failed original lock', async () => {
+  const f = await fixture(true);
+  const claim = await readFile(join(f.directory, '.terraform-executor-lock/claim.json'));
+  const failed = await readFile(join(f.directory, '.terraform-executor-lock/capture-unresolved.json'));
+  try {
+    const planned = await f.workflow({ ...f.request, phase: 'cleanup-plan' });
+    const review = planned.plan as { kind: string; planHash: string; savedPlan: PlanReceipt; absent: string[] };
+    expect(review.kind).toBe('initial-gcp-unreleased-cleanup-review');
+    expect(review.savedPlan.operation).toBe('destroy');
+    expect(review.savedPlan.noChanges).toBe(true);
+    expect(review.absent).toHaveLength(21);
+    expect(planned.executionSubmitted).toBe(false);
+    const before = f.requested();
+    for (let n = 0; n < 3; n++) {
+      const done = await f.workflow({ ...f.request, phase: 'cleanup-apply', approvedPlanHash: review.planHash });
+      expect(done.state).toBe('done');
+      expect(done.absentObjects).toBe(21);
+      expect(done.executionSubmitted).toBe(false);
+      expect(await readFile(join(f.directory, '.terraform-executor-lock/claim.json'))).toEqual(claim);
+      expect(await readFile(join(f.directory, '.terraform-executor-lock/capture-unresolved.json'))).toEqual(failed);
+    }
+    expect(f.requested()).toBe(before);
+    expect(f.commands.filter((args) => args[0] === 'apply')).toHaveLength(1);
+    expect(f.nativeCalls()).toBe(1);
+    expect(await Bun.file(f.nativeMarker).exists()).toBe(false);
+    expect(await Bun.file(join(f.directory, 'terraform.tfstate')).exists()).toBe(false);
+    const source = await f.store.read('gcp-initial-unreleased-source-reference.json');
+    expect(source).toBeDefined();
+  } finally {
+    await assertExecutorProcessGroupAbsent(join(f.directory, '.terraform-executor-lock'));
+    await rm(f.root, { recursive: true, force: true });
+  }
+}, 60000);

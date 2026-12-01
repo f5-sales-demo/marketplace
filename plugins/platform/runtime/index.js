@@ -2402,15 +2402,6 @@ var init_failure = __esm(() => {
 var init_installed_capture_context = __esm(() => {
   init_runner();
 });
-// plugins/terraform/src/installed-reader-input-retention.ts
-var init_installed_reader_input_retention = __esm(() => {
-  init_discovery();
-  init_evidence_json();
-  init_installed_capture_context();
-  init_installed_runtime();
-  init_original_input_monitor();
-});
-
 // plugins/gcloud/src/ce/terraform-public-artifacts.ts
 var GCP_PUBLIC_TERRAFORM_ARTIFACTS, GCP_OBSERVER_TERRAFORM_ARTIFACTS, packagedProfiles;
 var init_terraform_public_artifacts = __esm(() => {
@@ -2752,6 +2743,15 @@ var init_gcp_capture_source_pins = () => {};
 
 // plugins/terraform/src/gcp-observer-client-abi-pins.json
 var init_gcp_observer_client_abi_pins = () => {};
+
+// plugins/terraform/src/original-reader-group-closure.ts
+var init_original_reader_group_closure = __esm(() => {
+  init_process_lock();
+  init_evidence_json();
+  init_installed_runtime();
+  init_original_input_monitor();
+  init_signal_free_executor();
+});
 
 // plugins/terraform/src/original-access-reader-source.ts
 var _issued3, _ports, _collections, _collectionOpenings;
@@ -3262,13 +3262,13 @@ var init_signal_free_executor = __esm(() => {
   _unspawnedExecutors = new WeakMap();
 });
 
-// plugins/terraform/src/original-reader-group-closure.ts
-var init_original_reader_group_closure = __esm(() => {
-  init_process_lock();
+// plugins/terraform/src/installed-reader-input-retention.ts
+var init_installed_reader_input_retention = __esm(() => {
+  init_discovery();
   init_evidence_json();
+  init_installed_capture_context();
   init_installed_runtime();
   init_original_input_monitor();
-  init_signal_free_executor();
 });
 
 // plugins/terraform/src/unsubmitted-gcp-create.ts
@@ -3293,6 +3293,28 @@ var init_unsubmitted_gcp_create = __esm(() => {
   ];
   _staticFiles = originalFiles.slice(0, 4);
   _recoveredUnsubmitted = new WeakMap();
+});
+
+// plugins/terraform/src/unreleased-gcp-create.ts
+var files, _staticFiles2, _sources;
+var init_unreleased_gcp_create = __esm(() => {
+  init_discovery();
+  init_closed_gcp_create_recovery();
+  init_evidence_json();
+  init_installed_runtime();
+  init_original_input_monitor();
+  init_signal_free_executor();
+  init_unsubmitted_gcp_create();
+  files = [
+    'deployment.json',
+    'main.tf.json',
+    '.terraform.lock.hcl',
+    'deployment.tfrc',
+    'saved.tfplan',
+    'plan-receipt.json',
+  ];
+  _staticFiles2 = files.slice(0, 4);
+  _sources = new WeakMap();
 });
 
 // plugins/terraform/src/runner.ts
@@ -3546,7 +3568,7 @@ var init_runner = __esm(() => {
   init_failure();
   init_installed_capture_context();
   init_original_input_monitor();
-  init_unsubmitted_gcp_create();
+  init_unreleased_gcp_create();
   _originalPlanSources = new WeakMap();
   _originalPlanProjections = new WeakMap();
   _executeTerraform = terraformExecutor(undefined, true);
@@ -3769,6 +3791,7 @@ var init_installed_cleanup_service = __esm(() => {
   init_durable_gcp_create_source();
   init_google_adc_session();
   init_service();
+  init_unreleased_gcp_create();
   init_unsubmitted_gcp_create();
 });
 
@@ -3778,6 +3801,7 @@ var init_service = __esm(() => {
   init_google_adc_session();
   init_installed_cleanup_service();
   init_runner();
+  init_unreleased_gcp_create();
   init_unsubmitted_gcp_create();
 });
 
@@ -3847,12 +3871,12 @@ var init_durable_gcp_create_source = __esm(() => {
   init_installed_reader_input_retention();
   init_installed_runtime();
   init_original_input_monitor();
-  init_unsubmitted_gcp_create();
+  init_unreleased_gcp_create();
   _issued8 = new WeakMap();
 });
 
 // plugins/terraform/src/closed-gcp-create-recovery.ts
-var _recoveredSources;
+var _recoveredSources, _originalGroups;
 var init_closed_gcp_create_recovery = __esm(() => {
   init_discovery();
   init_process_lock();
@@ -3864,6 +3888,7 @@ var init_closed_gcp_create_recovery = __esm(() => {
   init_original_input_monitor();
   init_original_reader_group_closure();
   _recoveredSources = new WeakSet();
+  _originalGroups = new WeakSet();
 });
 // plugins/terraform/src/installed-cleanup-executor.ts
 var init_installed_cleanup_executor = __esm(() => {
