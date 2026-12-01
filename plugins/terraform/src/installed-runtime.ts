@@ -5,7 +5,7 @@ import { homedir } from 'node:os';
 import { dirname, isAbsolute, join, resolve } from 'node:path';
 import { fingerprint } from '../../gcloud/src/ce/discovery';
 import { assertExecutorProcessGroupAbsent } from '../../platform/src/ce/process-lock';
-import { admitCeStateDirectory } from '../../platform/src/ce/state-directory';
+import { admitCeContextDirectory, admitCeStateDirectory } from '../../platform/src/ce/state-directory';
 import { assertRecoveredClosedGcpCreateSource } from './closed-gcp-create-recovery';
 import captureSources from './gcp-capture-source-pins.json';
 import { authenticateGoogleAdc } from './google-adc-authentication';
@@ -433,6 +433,7 @@ export function createInstalledRuntimeResolver(
       executionGroups: () => groups,
     });
     let originalEnvironment: { XCSH_API_URL: string; XCSH_API_TOKEN: string } | undefined;
+    let contextDirectory: Awaited<ReturnType<typeof admitCeContextDirectory>> | undefined;
     const close = async () => {
       if (active) throw new Error('Original installed executor remains in flight');
       closing = true;
@@ -449,6 +450,7 @@ export function createInstalledRuntimeResolver(
           closePreparedCreationScope(preparedCreationScope);
           providers?.close();
           monitor?.close();
+          contextDirectory?.close();
         },
       });
       await submission?.retireAndRetain(closedGcpCreateReaders);
@@ -481,12 +483,12 @@ export function createInstalledRuntimeResolver(
           !/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,62}$/.test(saved.platformContext)
         )
           throw new Error('Original GCP platform context and ownership differ');
-        const configPath = join(
-          env.XDG_CONFIG_HOME ?? join(homedir(), '.config'),
-          'xcsh/contexts',
-          `${saved.platformContext}.json`,
-        );
-        const context = JSON.parse((await owned(configPath, 65536)).bytes.toString());
+        contextDirectory = await admitCeContextDirectory(env);
+        await contextDirectory.assertOriginal();
+        const configPath = join(contextDirectory.path, `${saved.platformContext}.json`);
+        const contextInput = await owned(configPath, 65536);
+        await contextDirectory.assertOriginal();
+        const context = JSON.parse(contextInput.bytes.toString());
         const url = new URL(context.apiUrl);
         if (
           url.protocol !== 'https:' ||
@@ -504,6 +506,7 @@ export function createInstalledRuntimeResolver(
         const bindings: Record<string, OriginalInputBinding> = {
           ...runtime.bindings,
           terraform: terraformFile.binding,
+          platformContext: contextInput.binding,
         };
         for (const name of [
           'main.tf.json',
@@ -542,7 +545,11 @@ export function createInstalledRuntimeResolver(
         const start = linuxMonotonicMs(),
           deadline = start + 7200000;
         const inputChecks = createInstalledCaptureInputChecks({
-          verifyStore: () => store.verify(),
+          verifyStore: async () => {
+            if (!contextDirectory) throw new Error('Original Platform context route unavailable');
+            await contextDirectory.assertOriginal();
+            await store.verify();
+          },
           monitors: () => {
             if (!monitor) throw new Error('Original installed input monitor unavailable');
             return providers ? [monitor, providers] : [monitor];

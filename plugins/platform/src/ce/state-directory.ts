@@ -22,16 +22,16 @@ async function ownedDirectory(path: string, trustedParent = false) {
     throw refusal();
   return stat;
 }
-async function resolveOwnedState(path: string, allowAliases: boolean): Promise<string> {
+async function resolveOwnedState(path: string, allowAliases: boolean, createMissing: boolean): Promise<string> {
   let canonical: string;
   try {
     canonical = await realpath(path);
     if (!allowAliases && canonical !== path) throw refusal();
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== 'ENOENT' || dirname(path) === path) throw error;
+    if ((error as NodeJS.ErrnoException).code !== 'ENOENT' || dirname(path) === path || !createMissing) throw error;
     // Create one component under its verified canonical owned parent. A raced
     // alias is refused; recursive mkdir must not follow an unreviewed target.
-    const parent = await resolveOwnedState(dirname(path), allowAliases);
+    const parent = await resolveOwnedState(dirname(path), allowAliases, createMissing);
     await ownedDirectory(parent);
     canonical = join(parent, basename(path));
     try {
@@ -46,11 +46,9 @@ async function resolveOwnedState(path: string, allowAliases: boolean): Promise<s
 
 /** Resolve only the ordinary home route, then retain that original route and
  * canonical directory for the whole admission. Explicit paths stay canonical. */
-export async function admitCeStateDirectory(environment: Record<string, string | undefined>, home = homedir()) {
-  const explicit = environment.XDG_STATE_HOME !== undefined;
-  const requested = environment.XDG_STATE_HOME ?? join(home, '.local/state');
+async function admitCeDirectoryRoute(requested: string, allowAliases: boolean, createMissing: boolean) {
   if (!isAbsolute(requested) || resolve(requested) !== requested) throw refusal();
-  const path = await resolveOwnedState(requested, !explicit);
+  const path = await resolveOwnedState(requested, allowAliases, createMissing);
   await ownedDirectory(path);
   await ownedDirectory(dirname(path), true);
   const routes = new Set<string>([path, dirname(path)]);
@@ -123,4 +121,18 @@ export async function admitCeStateDirectory(environment: Record<string, string |
     close();
     throw error;
   }
+}
+
+/** Ordinary state may create owned components; explicit paths stay canonical. */
+export function admitCeStateDirectory(environment: Record<string, string | undefined>, home = homedir()) {
+  const explicit = environment.XDG_STATE_HOME !== undefined;
+  return admitCeDirectoryRoute(environment.XDG_STATE_HOME ?? join(home, '.local/state'), !explicit, true);
+}
+
+/** Existing context routes are read-only. Only the ordinary home route resolves aliases. */
+export async function admitCeContextDirectory(environment: Record<string, string | undefined>, home = homedir()) {
+  const explicit = environment.XDG_CONFIG_HOME !== undefined;
+  const root = environment.XDG_CONFIG_HOME ?? join(home, '.config');
+  if (!isAbsolute(root) || resolve(root) !== root) throw refusal();
+  return admitCeDirectoryRoute(join(root, 'xcsh', 'contexts'), !explicit, false);
 }

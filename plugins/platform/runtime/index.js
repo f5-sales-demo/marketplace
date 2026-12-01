@@ -2061,14 +2061,14 @@ async function ownedDirectory(path, trustedParent = false) {
     throw refusal();
   return stat;
 }
-async function resolveOwnedState(path, allowAliases) {
+async function resolveOwnedState(path, allowAliases, createMissing) {
   let canonical;
   try {
     canonical = await realpath3(path);
     if (!allowAliases && canonical !== path) throw refusal();
   } catch (error) {
-    if (error.code !== 'ENOENT' || dirname3(path) === path) throw error;
-    const parent = await resolveOwnedState(dirname3(path), allowAliases);
+    if (error.code !== 'ENOENT' || dirname3(path) === path || !createMissing) throw error;
+    const parent = await resolveOwnedState(dirname3(path), allowAliases, createMissing);
     await ownedDirectory(parent);
     canonical = join5(parent, basename2(path));
     try {
@@ -2080,11 +2080,9 @@ async function resolveOwnedState(path, allowAliases) {
   await ownedDirectory(canonical);
   return canonical;
 }
-async function admitCeStateDirectory(environment, home = homedir()) {
-  const explicit = environment.XDG_STATE_HOME !== undefined;
-  const requested = environment.XDG_STATE_HOME ?? join5(home, '.local/state');
+async function admitCeDirectoryRoute(requested, allowAliases, createMissing) {
   if (!isAbsolute3(requested) || resolve(requested) !== requested) throw refusal();
-  const path = await resolveOwnedState(requested, !explicit);
+  const path = await resolveOwnedState(requested, allowAliases, createMissing);
   await ownedDirectory(path);
   await ownedDirectory(dirname3(path), true);
   const routes = new Set([path, dirname3(path)]);
@@ -2152,6 +2150,10 @@ async function admitCeStateDirectory(environment, home = homedir()) {
     close();
     throw error;
   }
+}
+function admitCeStateDirectory(environment, home = homedir()) {
+  const explicit = environment.XDG_STATE_HOME !== undefined;
+  return admitCeDirectoryRoute(environment.XDG_STATE_HOME ?? join5(home, '.local/state'), !explicit, true);
 }
 var directoryKeys,
   linkKeys,

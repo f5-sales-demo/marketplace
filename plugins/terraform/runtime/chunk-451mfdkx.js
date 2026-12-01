@@ -938,14 +938,14 @@ async function ownedDirectory(path, trustedParent = false) {
     throw refusal();
   return stat;
 }
-async function resolveOwnedState(path, allowAliases) {
+async function resolveOwnedState(path, allowAliases, createMissing) {
   let canonical;
   try {
     canonical = await realpath(path);
     if (!allowAliases && canonical !== path) throw refusal();
   } catch (error) {
-    if (error.code !== 'ENOENT' || dirname2(path) === path) throw error;
-    const parent = await resolveOwnedState(dirname2(path), allowAliases);
+    if (error.code !== 'ENOENT' || dirname2(path) === path || !createMissing) throw error;
+    const parent = await resolveOwnedState(dirname2(path), allowAliases, createMissing);
     await ownedDirectory(parent);
     canonical = join2(parent, basename2(path));
     try {
@@ -957,11 +957,9 @@ async function resolveOwnedState(path, allowAliases) {
   await ownedDirectory(canonical);
   return canonical;
 }
-async function admitCeStateDirectory(environment, home = homedir()) {
-  const explicit = environment.XDG_STATE_HOME !== undefined;
-  const requested = environment.XDG_STATE_HOME ?? join2(home, '.local/state');
+async function admitCeDirectoryRoute(requested, allowAliases, createMissing) {
   if (!isAbsolute(requested) || resolve(requested) !== requested) throw refusal();
-  const path = await resolveOwnedState(requested, !explicit);
+  const path = await resolveOwnedState(requested, allowAliases, createMissing);
   await ownedDirectory(path);
   await ownedDirectory(dirname2(path), true);
   const routes = new Set([path, dirname2(path)]);
@@ -1029,6 +1027,16 @@ async function admitCeStateDirectory(environment, home = homedir()) {
     close();
     throw error;
   }
+}
+function admitCeStateDirectory(environment, home = homedir()) {
+  const explicit = environment.XDG_STATE_HOME !== undefined;
+  return admitCeDirectoryRoute(environment.XDG_STATE_HOME ?? join2(home, '.local/state'), !explicit, true);
+}
+async function admitCeContextDirectory(environment, home = homedir()) {
+  const explicit = environment.XDG_CONFIG_HOME !== undefined;
+  const root = environment.XDG_CONFIG_HOME ?? join2(home, '.config');
+  if (!isAbsolute(root) || resolve(root) !== root) throw refusal();
+  return admitCeDirectoryRoute(join2(root, 'xcsh', 'contexts'), !explicit, false);
 }
 
 // plugins/terraform/src/closed-gcp-create-readers.ts
@@ -24786,6 +24794,7 @@ function createInstalledRuntimeResolver(environment = process.env, options = {})
       executionGroups: () => groups,
     });
     let originalEnvironment;
+    let contextDirectory;
     const close = async () => {
       if (active) throw new Error('Original installed executor remains in flight');
       closing = true;
@@ -24802,6 +24811,7 @@ function createInstalledRuntimeResolver(environment = process.env, options = {})
           closePreparedCreationScope(preparedCreationScope);
           providers?.close();
           monitor?.close();
+          contextDirectory?.close();
         },
       });
       await submission?.retireAndRetain(closedGcpCreateReaders);
@@ -24830,12 +24840,12 @@ function createInstalledRuntimeResolver(environment = process.env, options = {})
           !/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,62}$/.test(saved.platformContext)
         )
           throw new Error('Original GCP platform context and ownership differ');
-        const configPath = join47(
-          env.XDG_CONFIG_HOME ?? join47(homedir3(), '.config'),
-          'xcsh/contexts',
-          `${saved.platformContext}.json`,
-        );
-        const context = JSON.parse((await owned(configPath, 65536)).bytes.toString());
+        contextDirectory = await admitCeContextDirectory(env);
+        await contextDirectory.assertOriginal();
+        const configPath = join47(contextDirectory.path, `${saved.platformContext}.json`);
+        const contextInput = await owned(configPath, 65536);
+        await contextDirectory.assertOriginal();
+        const context = JSON.parse(contextInput.bytes.toString());
         const url = new URL(context.apiUrl);
         if (
           url.protocol !== 'https:' ||
@@ -24853,6 +24863,7 @@ function createInstalledRuntimeResolver(environment = process.env, options = {})
         const bindings = {
           ...runtime.bindings,
           terraform: terraformFile.binding,
+          platformContext: contextInput.binding,
         };
         for (const name of [
           'main.tf.json',
@@ -24891,7 +24902,11 @@ function createInstalledRuntimeResolver(environment = process.env, options = {})
         const start = linuxMonotonicMs(),
           deadline = start + 7200000;
         const inputChecks = createInstalledCaptureInputChecks({
-          verifyStore: () => store.verify(),
+          verifyStore: async () => {
+            if (!contextDirectory) throw new Error('Original Platform context route unavailable');
+            await contextDirectory.assertOriginal();
+            await store.verify();
+          },
           monitors: () => {
             if (!monitor) throw new Error('Original installed input monitor unavailable');
             return providers ? [monitor, providers] : [monitor];
