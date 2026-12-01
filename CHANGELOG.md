@@ -21,7 +21,7 @@ and this project adheres to
 - **`salesforce`** v3.0.0 discovers reviewed private org configuration, reuses valid authentication, pins verified user/org scope and reports generic owner-or-team pipeline with separate currencies and product values. Requires xcsh 25.1.0 (#1941).
   Breaking change: embedded organization aliases, custom-field/product assumptions and inferred renewal/quota rules are removed; optional business mappings require confirmation.
 
-- **`gcloud`** v1.7.126 connects explicit initial Terraform HA
+- **`gcloud`** v1.7.127 connects explicit initial Terraform HA
   tools to reviewed apply and typed cleanup. Original submissions and completed
   cleanup reopen without replay; closed incomplete creates retain their actual
   checkpoint and never manufacture capture-failure markers (#1559).
@@ -30,6 +30,11 @@ and this project adheres to
   cleanup intent or scope reports the required retained fields without
   selecting services or echoing caller values; installed skill
   guidance describes the separate reviewed apply and cleanup requests.
+  Installed access preparation preserves the exact ordered runtime, SSH,
+  Platform, storage and key checks. Failure stages cross the SDK boundary with
+  static prerequisites, while original private causes and partial state remain
+  retained. Skill guidance specifies the six pre-plan fields separately from
+  the later qualification intent.
   Current publisher support independently binds the exact latest BYOL image,
   its original source identity and F5's current x86_64 artifact guidance.
   Discovery and preflight retain absent reported architecture, recheck current
@@ -43,7 +48,7 @@ and this project adheres to
   Discovery and preflight require explicit publisher architecture instead of
   inferring x86 identity from missing metadata; license observations remain separate.
 
-- **`terraform`** v2.4.222 verifies preserved closed incomplete
+- **`terraform`** v2.4.223 verifies preserved closed incomplete
   create origins for installed cleanup, retaining original reader, identity
   and reviewed-plan bindings (#1559).
   Observer capture requires the current Ubuntu image name and numeric identity
@@ -57,7 +62,7 @@ and this project adheres to
   changed authority, missing approval and stale reviews refuse completion.
   Actual installed/live qualification remains required.
 
-- **`platform`** v6.3.60 refreshes the shared GCP image verification, closed-create
+- **`platform`** v6.3.61 refreshes the shared GCP image verification, closed-create
   cleanup and original-authority bundle (#1559).
 
 - **`terraform`** v2.4.199 registers installed GCP capture through the shared

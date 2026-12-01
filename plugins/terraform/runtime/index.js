@@ -1,7 +1,5 @@
 // @bun
 
-// plugins/terraform/src/gcp-bootstrap-evidence.ts
-import { createHash } from 'node:crypto';
 import {
   assertInstalledGcpSshClientSetup,
   collectInstalledCeInsertWitnesses2,
@@ -154,6 +152,38 @@ import {
   unsubmittedGcpCreateReferenceName,
   withFinalCheck,
 } from './chunk-wgcevr2s.js';
+
+// plugins/terraform/src/installed-access-preparation.ts
+class GcpCapturePreparationUnavailable extends Error {
+  stage;
+  code = 'gcp_capture_access_preparation_unavailable';
+  constructor(stage, original) {
+    super(`gcp_capture_access_preparation_unavailable:${stage}`, { cause: original });
+    this.stage = stage;
+  }
+}
+async function prepareInstalledGcpCaptureAccess(originalOwner, originalRequest, deps) {
+  const owner = structuredClone(originalOwner),
+    request = structuredClone(originalRequest);
+  if (owner.provider !== 'gcp' || owner.engine !== 'terraform') throw new Error('GCP Terraform access scope required');
+  let stage = 'runtime';
+  try {
+    await deps.assertRuntime();
+    stage = 'ssh-clients';
+    await deps.assertSshClients();
+    stage = 'platform-service';
+    const platform = await deps.platform();
+    stage = 'storage';
+    const store = await platform.storage(owner);
+    stage = 'keys';
+    return await deps.prepare(store, request);
+  } catch (error) {
+    throw new GcpCapturePreparationUnavailable(stage, error);
+  }
+}
+
+// plugins/terraform/src/gcp-bootstrap-evidence.ts
+import { createHash } from 'node:crypto';
 
 var hash = (value) => createHash('sha256').update(value).digest('hex');
 var sha256 = /^[a-f0-9]{64}$/;
@@ -971,16 +1001,13 @@ function factory(pi) {
   });
   registerCeTerraformService(pi.events, {
     ...service,
-    prepareGcpCaptureAccess: async (owner, request) => {
-      owner = structuredClone(owner);
-      request = structuredClone(request);
-      if (owner.provider !== 'gcp' || owner.engine !== 'terraform')
-        throw new Error('GCP Terraform access scope required');
-      await assertInstalledRuntime2();
-      await assertInstalledGcpSshClientSetup();
-      const platform = await requestPlatform(pi.events);
-      return prepareOriginalGcpCampaignAccess(await platform.storage(owner), request);
-    },
+    prepareGcpCaptureAccess: (owner, request) =>
+      prepareInstalledGcpCaptureAccess(owner, request, {
+        assertRuntime: assertInstalledRuntime2,
+        assertSshClients: assertInstalledGcpSshClientSetup,
+        platform: () => requestPlatform(pi.events),
+        prepare: prepareOriginalGcpCampaignAccess,
+      }),
     bindGcpCaptureAccess: async (owner, binding) => {
       owner = structuredClone(owner);
       binding = structuredClone(binding);

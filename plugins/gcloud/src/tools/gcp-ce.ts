@@ -1,6 +1,7 @@
 import { join } from 'node:path';
 import { acquireProcessLock } from '../../../platform/src/ce/process-lock';
 import { CE_SERVICE_CHANNEL, type CePlatformService } from '../../../platform/src/ce/service';
+import { GCP_CAPTURE_PREPARATION_STAGES } from '../../../terraform/src/installed-access-preparation';
 import { withTerraformSession } from '../../../terraform/src/session-lifetime';
 import {
   assertGcpByolAuthorization,
@@ -1018,6 +1019,54 @@ export function createGcpCeTools(
             },
             true,
           );
+        const preparationFailure = error as { code?: unknown; stage?: unknown } | null;
+        const wireStage =
+          error instanceof Error
+            ? /^gcp_capture_access_preparation_unavailable:(runtime|ssh-clients|platform-service|storage|keys)$/.exec(
+                error.message,
+              )?.[1]
+            : undefined;
+        const preparationStage =
+          preparationFailure?.code === 'gcp_capture_access_preparation_unavailable'
+            ? preparationFailure.stage
+            : wireStage;
+        if (
+          tool === 'gcp_ce_access_prepare' &&
+          GCP_CAPTURE_PREPARATION_STAGES.includes(preparationStage as (typeof GCP_CAPTURE_PREPARATION_STAGES)[number])
+        ) {
+          const stage = preparationStage as (typeof GCP_CAPTURE_PREPARATION_STAGES)[number];
+          const required =
+            stage === 'runtime' || stage === 'ssh-clients'
+              ? [
+                  'xcsh plugin setup terraform',
+                  stage === 'runtime'
+                    ? 'verified original observer runtime'
+                    : 'verified original SSH client installation',
+                ]
+              : stage === 'platform-service'
+                ? [
+                    'installed and enabled Platform CE service v2',
+                    'xcsh plugin install platform',
+                    'xcsh plugin setup platform',
+                  ]
+                : stage === 'storage'
+                  ? ['owned private deployment storage for the exact original project, region and engine']
+                  : ['original campaign key preparation; preserve partial keys and diagnose without recreation'];
+          return result(
+            tool,
+            {
+              schemaVersion: 2,
+              availability: 'unavailable',
+              reason: 'gcp_capture_access_preparation_unavailable',
+              stage,
+              engine: 'terraform',
+              required,
+              cloudSubmission: false,
+              mutationAttempted: false,
+            },
+            true,
+          );
+        }
         // Preserve typed provider failures with static guidance; raw diagnostics remain private.
         const gcloudErrorType = error instanceof GcloudExecError ? detectErrorType(error) : undefined;
         const gcloudReason =

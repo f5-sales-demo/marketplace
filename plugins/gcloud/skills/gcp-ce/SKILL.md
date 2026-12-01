@@ -129,7 +129,11 @@ must not downgrade to an archived tuple to pass an unavailable gate.
    Do not place this key in CE VM metadata or create guest shell accounts.
    For the original observer capture candidate, first call `gcp_ce_access_prepare`
    with `engine=terraform`, the explicit project, region, deployment name,
-   `platformContext` and one canonical `sshSourceCidr` IPv4 `/32`. The installed
+   `platformContext` and one canonical `sshSourceCidr` IPv4 `/32`. Omit
+   `operation`, `qualification`, `intent` and `approvedPlanHash` from this
+   preparation request; add returned public blocks before qualification planning.
+   Installed prerequisite failures report their runtime, SSH clients, Platform
+   service, storage or key stage with fixed recovery guidance. The installed
    Terraform service generates two distinct campaign-only Ed25519 keys in private
    deployment storage. It returns only the `initialAccess` and `observer` public
    blocks. Copy those blocks unchanged into a schema-v2 intent before planning.

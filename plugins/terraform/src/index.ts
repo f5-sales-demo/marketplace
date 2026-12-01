@@ -1,3 +1,5 @@
+import { prepareInstalledGcpCaptureAccess } from './installed-access-preparation';
+
 // Read-only installed admission uses the same bundled implementation as registered setup.
 
 export { collectOriginalBootstrapPublisherSource } from './bootstrap-grant-publication';
@@ -61,16 +63,13 @@ export default function factory(pi: { events: CeEventBus; setLabel(label: string
   });
   registerCeTerraformService(pi.events, {
     ...service,
-    prepareGcpCaptureAccess: async (owner, request) => {
-      owner = structuredClone(owner);
-      request = structuredClone(request);
-      if (owner.provider !== 'gcp' || owner.engine !== 'terraform')
-        throw new Error('GCP Terraform access scope required');
-      await assertInstalledRuntime();
-      await assertInstalledGcpSshClientSetup();
-      const platform = await requestPlatform(pi.events);
-      return prepareOriginalGcpCampaignAccess(await platform.storage(owner), request);
-    },
+    prepareGcpCaptureAccess: (owner, request) =>
+      prepareInstalledGcpCaptureAccess(owner, request, {
+        assertRuntime: assertInstalledRuntime,
+        assertSshClients: assertInstalledGcpSshClientSetup,
+        platform: () => requestPlatform(pi.events),
+        prepare: prepareOriginalGcpCampaignAccess,
+      }),
     bindGcpCaptureAccess: async (owner, binding) => {
       owner = structuredClone(owner);
       binding = structuredClone(binding);

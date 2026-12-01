@@ -15,7 +15,7 @@ const parameters = {
   platformContext: 'example-context',
   sshSourceCidr: '192.0.2.4/32',
 };
-function fixture(available = true) {
+function fixture(available = true, failure?: unknown) {
   let preparations = 0,
     cloudCalls = 0;
   const pi = {
@@ -42,6 +42,7 @@ function fixture(available = true) {
                     platformContext: parameters.platformContext,
                     sshSourceCidr: parameters.sshSourceCidr,
                   });
+                  if (failure) throw failure;
                   return publicAccess;
                 },
               }
@@ -96,4 +97,37 @@ test('wrong engine, missing scope, approval and absent installed capability refu
   const result = await absent.tool.execute('id', parameters, undefined, undefined, { cwd: '/tmp' });
   expect(result.isError).toBe(true);
   expect(result.details.reason).toBe('terraform_setup_required');
+});
+
+for (const stage of ['runtime', 'ssh-clients', 'platform-service', 'storage', 'keys'] as const) {
+  test(`registered access preparation reports trusted source stage ${stage} with static prerequisites`, async () => {
+    const f = fixture(true, {
+      code: 'gcp_capture_access_preparation_unavailable',
+      stage,
+      cause: new Error('private-source-marker'),
+    });
+    const result = await f.tool.execute('id', parameters, undefined, undefined, { cwd: '/tmp' });
+    expect(result.isError).toBe(true);
+    expect(result.details).toMatchObject({
+      reason: 'gcp_capture_access_preparation_unavailable',
+      stage,
+      engine: 'terraform',
+      cloudSubmission: false,
+      mutationAttempted: false,
+    });
+    expect(result.details.required).toBeArray();
+    expect(JSON.stringify(result)).not.toContain('private-source-marker');
+    expect(f.preparations()).toBe(1);
+    expect(f.cloudCalls()).toBe(0);
+  });
+}
+
+test('registered preparation preserves a known stage when the SDK transports only the static error message', async () => {
+  const f = fixture(true, new Error('gcp_capture_access_preparation_unavailable:storage'));
+  const result = await f.tool.execute('id', parameters, undefined, undefined, { cwd: '/tmp' });
+  expect(result.details).toMatchObject({
+    reason: 'gcp_capture_access_preparation_unavailable',
+    stage: 'storage',
+    cloudSubmission: false,
+  });
 });
