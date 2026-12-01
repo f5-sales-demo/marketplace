@@ -28,7 +28,7 @@ import { GCP_OBSERVER_TERRAFORM_ARTIFACTS } from '../../src/ce/terraform-public-
 import { initialQualificationPlanFixture } from './initial-qualification-plan-fixtures';
 
 const hash = (value: string) => createHash('sha256').update(value).digest('hex');
-async function fixture(unreleased = false) {
+async function fixture(unreleased = false, runtimeFailure?: Error) {
   const f = await initialQualificationPlanFixture();
   if (!f.i.observer) throw new Error('Original observer required');
   const savedInputs = (await f.store.read('gcp-terraform-session-inputs.json')) as {
@@ -221,7 +221,10 @@ async function fixture(unreleased = false) {
     },
   };
   const service = createCeTerraformService(async () => platform as never, {
-    resolveRuntime: async () => ({ execute, googleAdc: policy }),
+    resolveRuntime: async () => {
+      if (runtimeFailure) throw runtimeFailure;
+      return { execute, googleAdc: policy };
+    },
   } as never);
   const terraform = { ...service, bindGcpCaptureAccess: async () => {} };
   const workflow = createInitialGcpQualificationWorkflow({
@@ -433,6 +436,38 @@ test('registered unreleased cleanup completes empty destroy and two resumes whil
     expect(await Bun.file(join(f.directory, 'terraform.tfstate')).exists()).toBe(false);
     const source = await f.store.read('gcp-initial-unreleased-source-reference.json');
     expect(source).toBeDefined();
+  } finally {
+    await assertExecutorProcessGroupAbsent(join(f.directory, '.terraform-executor-lock'));
+    await rm(f.root, { recursive: true, force: true });
+  }
+}, 60000);
+
+test('registered cleanup retains original runtime failure privately without changing the failed create', async () => {
+  const original = new Error('synthetic original cleanup runtime rejection');
+  const f = await fixture(true, original);
+  const failed = await readFile(join(f.directory, '.terraform-executor-lock/capture-unresolved.json'));
+  try {
+    let observed: unknown;
+    try {
+      await f.workflow({ ...f.request, phase: 'cleanup-plan' });
+    } catch (error) {
+      observed = error;
+    }
+    expect(observed).toMatchObject({
+      code: 'initial_cleanup_execution_unavailable',
+      phase: 'cleanup-plan',
+      cause: original,
+    });
+    const evidence = (observed as { failureEvidence: { name: string } }).failureEvidence;
+    expect(evidence.name).toStartWith('immutable-initial-cleanup-failure-');
+    const record = JSON.parse((await f.store.readImmutableBytes(evidence as never)).toString());
+    expect(record.kind).toBe('original-initial-cleanup-failure');
+    expect(record.phase).toBe('cleanup-plan');
+    expect(record.cause.message).toBe(original.message);
+    expect(record.executionAuthorized).toBe(false);
+    expect(await readFile(join(f.directory, '.terraform-executor-lock/capture-unresolved.json'))).toEqual(failed);
+    expect(f.commands.filter((args) => args[0] === 'apply')).toHaveLength(1);
+    expect(f.nativeCalls()).toBe(1);
   } finally {
     await assertExecutorProcessGroupAbsent(join(f.directory, '.terraform-executor-lock'));
     await rm(f.root, { recursive: true, force: true });

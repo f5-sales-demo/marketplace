@@ -2,14 +2,16 @@
 import { expect, test } from 'bun:test';
 import * as typebox from '@sinclair/typebox';
 import { fingerprint } from '../../src/ce/discovery';
+import { InitialGcpCleanupFailure } from '../../src/ce/initial-qualification-workflow';
 import { createGcpCeTools } from '../../src/tools/gcp-ce';
 import { initialQualificationPlanFixture } from './initial-qualification-plan-fixtures';
 
-async function fixture() {
+async function fixture(failure?: Error) {
   const f = await initialQualificationPlanFixture();
   const calls: string[] = [];
   const workflow = async (input: { phase: string }) => {
     calls.push(input.phase);
+    if (failure) throw failure;
     return { state: input.phase, executionSubmitted: input.phase !== 'cleanup-plan', publicationQualified: false };
   };
   const tools = Reflect.apply(createGcpCeTools, undefined, [
@@ -91,4 +93,19 @@ test('missing initial deployment or cleanup approval reports an actionable refus
   expect(f.calls).toHaveLength(0);
   expect(f.seen.apply).toBe(0);
   expect(f.seen.cloud).toBe(0);
+});
+
+test('cleanup runtime failure exposes only fixed guidance and a private digest', async () => {
+  const f = await initialQualificationPlanFixture();
+  const original = new Error('synthetic private runtime detail');
+  const record = await f.store.writeImmutableBytes('immutable-initial-cleanup-failure-example.json', Buffer.from('{}'));
+  const runtime = await fixture(new InitialGcpCleanupFailure('cleanup-plan', original, record));
+  const result = await runtime.invoke('gcp_ce_plan', { ...runtime.request, operation: 'teardown' });
+  expect(result.details.reason).toBe('initial_cleanup_execution_unavailable');
+  expect(result.details.phase).toBe('cleanup-plan');
+  expect(result.details.engine).toBe('terraform');
+  expect(result.details.mutationAttempted).toBe(false);
+  expect(result.details.privateFailureSha256).toBe(record.binding.sha256);
+  expect(JSON.stringify(result)).not.toContain(original.message);
+  expect(JSON.stringify(result)).not.toContain(record.binding.path);
 });

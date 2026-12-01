@@ -11,6 +11,7 @@ import { withFinalCheck, withTerraformSession } from '../../../terraform/src/ses
 import type { GcloudExecApi } from '../gcloud/exec';
 import type { GcpDeploymentSources } from './deployment-review';
 import { fingerprint } from './discovery';
+import { retainInitialGcpPlanFailure } from './initial-plan-diagnostics';
 import { assertInitialGcpQualificationScope } from './initial-qualification';
 import {
   openInitialGcpAppliedCleanupRuntime,
@@ -53,6 +54,16 @@ interface Services {
 export class InitialGcpWorkflowUnavailable extends Error {
   constructor(readonly required: readonly string[]) {
     super('Installed original initial execution or cleanup evidence unavailable');
+  }
+}
+export class InitialGcpCleanupFailure extends Error {
+  readonly code = 'initial_cleanup_execution_unavailable';
+  constructor(
+    readonly phase: 'cleanup-plan' | 'cleanup-apply',
+    original: unknown,
+    readonly failureEvidence: CeImmutableRecord,
+  ) {
+    super(original instanceof Error ? original.message : 'Original initial cleanup failed', { cause: original });
   }
 }
 const hash = (value: Uint8Array | string) => createHash('sha256').update(value).digest('hex');
@@ -279,186 +290,199 @@ export function createInitialGcpQualificationWorkflow(services: Services) {
       | Awaited<ReturnType<typeof openInitialGcpAppliedCleanupRuntime>>
       | Awaited<ReturnType<typeof openInitialGcpCapturedCleanupRuntime>>
       | undefined;
-    return withFinalCheck(
-      async () => {
-        execution = originalReference
-          ? await resumeCleanup(owner, deployment, review.savedPlan, {
-              reference: originalReference,
-              review: reviewRecord,
-              approvedPlanHash: originalHash,
-            })
-          : await openCleanup(owner, deployment, review.savedPlan);
-        const originalExecution = execution;
-        if (!stateFile || unsubmitted || unreleased) {
-          if (
-            applied ||
-            captured ||
-            closed ||
-            !(execution.unsubmittedReference || execution.unreleasedReference) ||
-            !execution.readAbsentState ||
-            (execution.unsubmittedReference && execution.unreleasedReference)
-          )
-            throw new InitialGcpWorkflowUnavailable([
-              'original source-issued no-submission proof and absent-state verification',
-            ]);
-          if (!unsubmitted && !unreleased)
-            await store.write(
-              execution.unreleasedReference
-                ? 'gcp-initial-unreleased-source-reference.json'
-                : 'gcp-initial-unsubmitted-source-reference.json',
-              execution.unreleasedReference ?? execution.unsubmittedReference,
+    try {
+      return await withFinalCheck(
+        async () => {
+          execution = originalReference
+            ? await resumeCleanup(owner, deployment, review.savedPlan, {
+                reference: originalReference,
+                review: reviewRecord,
+                approvedPlanHash: originalHash,
+              })
+            : await openCleanup(owner, deployment, review.savedPlan);
+          const originalExecution = execution;
+          if (!stateFile || unsubmitted || unreleased) {
+            if (
+              applied ||
+              captured ||
+              closed ||
+              !(execution.unsubmittedReference || execution.unreleasedReference) ||
+              !execution.readAbsentState ||
+              (execution.unsubmittedReference && execution.unreleasedReference)
+            )
+              throw new InitialGcpWorkflowUnavailable([
+                'original source-issued no-submission proof and absent-state verification',
+              ]);
+            if (!unsubmitted && !unreleased)
+              await store.write(
+                execution.unreleasedReference
+                  ? 'gcp-initial-unreleased-source-reference.json'
+                  : 'gcp-initial-unsubmitted-source-reference.json',
+                execution.unreleasedReference ?? execution.unsubmittedReference,
+              );
+            const sources = await sourcesFor(intent, signal),
+              policy = await sources.policy();
+            await check();
+            return runInitialGcpUnsubmittedCleanup(
+              {
+                phase: input.phase as 'cleanup-plan' | 'cleanup-apply',
+                intent,
+                platform,
+                api,
+                execution,
+                review: reviewRecord,
+                approvedCreateHash: originalHash,
+                approvedCleanupHash: input.approvedPlanHash,
+                policy,
+              },
+              signal,
             );
+          }
+
+          const selectedExecution = {
+            execute: execution.execute,
+            openSession: async (...args: Parameters<InstalledGcpCleanupExecution['openSession']>) =>
+              bindApply(await originalExecution.openSession(...args), notify),
+          };
+          const common = {
+            intent,
+            platform,
+            review: reviewRecord,
+            approvedPlanHash: originalHash,
+            api,
+            execution: selectedExecution,
+          };
+          let cleanupReview: { record: CeImmutableRecord; captureReviewReference?: CeImmutableRecord } | undefined;
+          if (input.phase === 'cleanup-apply') {
+            cleanupReview = (await store.read(
+              `gcp-initial-cleanup-review-source-${input.approvedPlanHash?.slice(7)}.json`,
+            )) as typeof cleanupReview;
+            if (!cleanupReview?.record) throw new Error('Original reviewed initial cleanup source missing');
+          }
+          if (originalReference) {
+            const resume = applied
+              ? resumeInitialGcpAppliedCleanupRuntime
+              : closed
+                ? resumeInitialGcpClosedCleanupRuntime
+                : resumeInitialGcpCapturedCleanupRuntime;
+            opened = await resume(
+              {
+                ...common,
+                reference: originalReference,
+                executionDirectory: directory,
+                ...(cleanupReview?.captureReviewReference
+                  ? { reviewReference: cleanupReview.captureReviewReference }
+                  : {}),
+                assertIndependentClosure: async () => {
+                  await originalExecution.assertIndependentClosure();
+                },
+              },
+              signal,
+            );
+          } else {
+            const journal = JSON.parse(files['plan-receipt.json'].bytes.toString());
+            if (
+              !['applying', 'applied'].includes(journal.state) ||
+              fingerprint(journal.receipt) !== fingerprint(review.savedPlan)
+            )
+              throw new Error('Original initial create checkpoint required for first cleanup');
+            const record = JSON.parse((await store.readImmutableBytes(execution.readerReference)).toString());
+            if (
+              record.kind !== 'original-installed-reader-inputs' ||
+              fingerprint(record.owner) !== fingerprint(owner) ||
+              fingerprint(record.createReceipt) !== fingerprint(review.savedPlan) ||
+              !record.readerInputs
+            )
+              throw new Error('Original source-issued initial cleanup readers differ');
+            const failure = await readOwnedInstalledInput(
+              join(directory, '.terraform-executor-lock', 'capture-unresolved.json'),
+              65536,
+            ).catch((error) => {
+              if ((error as NodeJS.ErrnoException).code === 'ENOENT') return undefined;
+              throw error;
+            });
+            const successful = journal.state === 'applied' && !failure;
+            const inputs: Record<string, OriginalInputBinding> = Object.fromEntries(
+              Object.entries(files).map(([name, file]) => [name, file.binding]),
+            );
+            if (failure) {
+              for (const name of ['claim.json', 'lifetime.json', 'capture-unresolved.json'])
+                inputs[`lock:${name}`] = (
+                  await readOwnedInstalledInput(join(directory, '.terraform-executor-lock', name), 65536)
+                ).binding;
+            }
+            const observations = await platform.gcpObservations?.(owner, intent.platformContext, signal);
+            if (!observations?.terraformEnvironment)
+              throw new Error('Normal Platform initial cleanup credentials required');
+            const environment = {
+              ...(await observations.terraformEnvironment()),
+              ...(await execution.googleAdcEnvironment()),
+            };
+            const inspection: CaptureCleanupInspection = {
+              directory,
+              inputs,
+              receipt: review.savedPlan,
+              selections: {},
+              environment,
+              execute: execution.execute,
+              assertIndependentClosure: execution.assertIndependentClosure,
+            };
+            const open = successful
+              ? openInitialGcpAppliedCleanupRuntime
+              : failure
+                ? openInitialGcpCapturedCleanupRuntime
+                : openInitialGcpClosedCleanupRuntime;
+            opened = await open({ ...common, inspection, readerInputs: record.readerInputs }, signal);
+          }
           const sources = await sourcesFor(intent, signal),
             policy = await sources.policy();
           await check();
-          return runInitialGcpUnsubmittedCleanup(
-            {
-              phase: input.phase as 'cleanup-plan' | 'cleanup-apply',
+          if (input.phase === 'cleanup-plan') {
+            const planned = await planInitialGcpQualificationCleanup(
+              opened.runtime,
               intent,
-              platform,
-              api,
-              execution,
-              review: reviewRecord,
-              approvedCreateHash: originalHash,
-              approvedCleanupHash: input.approvedPlanHash,
+              opened.origin,
               policy,
-            },
-            signal,
-          );
-        }
-
-        const selectedExecution = {
-          execute: execution.execute,
-          openSession: async (...args: Parameters<InstalledGcpCleanupExecution['openSession']>) =>
-            bindApply(await originalExecution.openSession(...args), notify),
-        };
-        const common = {
-          intent,
-          platform,
-          review: reviewRecord,
-          approvedPlanHash: originalHash,
-          api,
-          execution: selectedExecution,
-        };
-        let cleanupReview: { record: CeImmutableRecord; captureReviewReference?: CeImmutableRecord } | undefined;
-        if (input.phase === 'cleanup-apply') {
-          cleanupReview = (await store.read(
-            `gcp-initial-cleanup-review-source-${input.approvedPlanHash?.slice(7)}.json`,
-          )) as typeof cleanupReview;
-          if (!cleanupReview?.record) throw new Error('Original reviewed initial cleanup source missing');
-        }
-        if (originalReference) {
-          const resume = applied
-            ? resumeInitialGcpAppliedCleanupRuntime
-            : closed
-              ? resumeInitialGcpClosedCleanupRuntime
-              : resumeInitialGcpCapturedCleanupRuntime;
-          opened = await resume(
-            {
-              ...common,
-              reference: originalReference,
-              executionDirectory: directory,
-              ...(cleanupReview?.captureReviewReference
-                ? { reviewReference: cleanupReview.captureReviewReference }
-                : {}),
-              assertIndependentClosure: async () => {
-                await originalExecution.assertIndependentClosure();
-              },
-            },
-            signal,
-          );
-        } else {
-          const journal = JSON.parse(files['plan-receipt.json'].bytes.toString());
-          if (
-            !['applying', 'applied'].includes(journal.state) ||
-            fingerprint(journal.receipt) !== fingerprint(review.savedPlan)
-          )
-            throw new Error('Original initial create checkpoint required for first cleanup');
-          const record = JSON.parse((await store.readImmutableBytes(execution.readerReference)).toString());
-          if (
-            record.kind !== 'original-installed-reader-inputs' ||
-            fingerprint(record.owner) !== fingerprint(owner) ||
-            fingerprint(record.createReceipt) !== fingerprint(review.savedPlan) ||
-            !record.readerInputs
-          )
-            throw new Error('Original source-issued initial cleanup readers differ');
-          const failure = await readOwnedInstalledInput(
-            join(directory, '.terraform-executor-lock', 'capture-unresolved.json'),
-            65536,
-          ).catch((error) => {
-            if ((error as NodeJS.ErrnoException).code === 'ENOENT') return undefined;
-            throw error;
-          });
-          const successful = journal.state === 'applied' && !failure;
-          const inputs: Record<string, OriginalInputBinding> = Object.fromEntries(
-            Object.entries(files).map(([name, file]) => [name, file.binding]),
-          );
-          if (failure) {
-            for (const name of ['claim.json', 'lifetime.json', 'capture-unresolved.json'])
-              inputs[`lock:${name}`] = (
-                await readOwnedInstalledInput(join(directory, '.terraform-executor-lock', name), 65536)
-              ).binding;
+              signal,
+            );
+            await store.write(`gcp-initial-cleanup-review-source-${planned.review.planHash.slice(7)}.json`, {
+              record: planned.record,
+              ...(planned.captureReviewReference ? { captureReviewReference: planned.captureReviewReference } : {}),
+            });
+            return {
+              state: 'initial-cleanup-review-required',
+              plan: planned.review,
+              executionSubmitted: false,
+              publicationQualified: false,
+            };
           }
-          const observations = await platform.gcpObservations?.(owner, intent.platformContext, signal);
-          if (!observations?.terraformEnvironment)
-            throw new Error('Normal Platform initial cleanup credentials required');
-          const environment = {
-            ...(await observations.terraformEnvironment()),
-            ...(await execution.googleAdcEnvironment()),
-          };
-          const inspection: CaptureCleanupInspection = {
-            directory,
-            inputs,
-            receipt: review.savedPlan,
-            selections: {},
-            environment,
-            execute: execution.execute,
-            assertIndependentClosure: execution.assertIndependentClosure,
-          };
-          const open = successful
-            ? openInitialGcpAppliedCleanupRuntime
-            : failure
-              ? openInitialGcpCapturedCleanupRuntime
-              : openInitialGcpClosedCleanupRuntime;
-          opened = await open({ ...common, inspection, readerInputs: record.readerInputs }, signal);
-        }
-        const sources = await sourcesFor(intent, signal),
-          policy = await sources.policy();
-        await check();
-        if (input.phase === 'cleanup-plan') {
-          const planned = await planInitialGcpQualificationCleanup(
+          return await applyInitialGcpQualificationCleanup(
             opened.runtime,
             intent,
             opened.origin,
             policy,
+            (cleanupReview as { record: CeImmutableRecord }).record,
+            input.approvedPlanHash as string,
             signal,
           );
-          await store.write(`gcp-initial-cleanup-review-source-${planned.review.planHash.slice(7)}.json`, {
-            record: planned.record,
-            ...(planned.captureReviewReference ? { captureReviewReference: planned.captureReviewReference } : {}),
-          });
-          return {
-            state: 'initial-cleanup-review-required',
-            plan: planned.review,
-            executionSubmitted: false,
-            publicationQualified: false,
-          };
-        }
-        return await applyInitialGcpQualificationCleanup(
-          opened.runtime,
-          intent,
-          opened.origin,
-          policy,
-          (cleanupReview as { record: CeImmutableRecord }).record,
-          input.approvedPlanHash as string,
-          signal,
-        );
-      },
-      async () => {
-        opened?.close();
-        await execution?.close();
-      },
-      'Original initial workflow and source closure failed',
-    );
+        },
+        async () => {
+          opened?.close();
+          await execution?.close();
+        },
+        'Original initial workflow and source closure failed',
+      );
+    } catch (error) {
+      let evidence: CeImmutableRecord;
+      try {
+        evidence = await retainInitialGcpPlanFailure(store, error, fingerprint(intent), {
+          phase: input.phase as 'cleanup-plan' | 'cleanup-apply',
+        });
+      } catch (persistence) {
+        throw new AggregateError([error, persistence], 'Original cleanup failure and evidence persistence failed');
+      }
+      if (error instanceof InitialGcpWorkflowUnavailable) throw error;
+      throw new InitialGcpCleanupFailure(input.phase as 'cleanup-plan' | 'cleanup-apply', error, evidence);
+    }
   };
 }

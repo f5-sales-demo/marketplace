@@ -19,6 +19,7 @@ import { assertInitialGcpQualificationScope } from '../ce/initial-qualification'
 import { createInitialGcpQualificationPlanner } from '../ce/initial-qualification-planner';
 import {
   createInitialGcpQualificationWorkflow,
+  InitialGcpCleanupFailure,
   InitialGcpWorkflowUnavailable,
 } from '../ce/initial-qualification-workflow';
 import { GCP_CE_REQUIRED_INTENT_FIELDS, inspectGcpCeIntentInput } from '../ce/intent-input';
@@ -448,6 +449,20 @@ export function createGcpCeTools(
               );
               return result(tool, { qualification: 'initial-terraform-ha', engine: 'terraform', ...output });
             } catch (error) {
+              if (error instanceof InitialGcpCleanupFailure)
+                return result(
+                  tool,
+                  {
+                    availability: 'unavailable',
+                    reason: error.code,
+                    phase: error.phase,
+                    engine: 'terraform',
+                    mutationAttempted,
+                    privateFailureSha256: error.failureEvidence.binding.sha256,
+                    required: ['Preserve original authority and diagnose the private cleanup failure before resuming'],
+                  },
+                  true,
+                );
               if (error instanceof InitialGcpWorkflowUnavailable)
                 return result(
                   tool,

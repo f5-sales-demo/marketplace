@@ -84,6 +84,7 @@ export async function retainInitialGcpPlanFailure(
   store: Pick<CeDeploymentStore, 'owner' | 'writeImmutableBytes'>,
   error: unknown,
   intentFingerprint: string,
+  cleanup?: { phase: 'cleanup-plan' | 'cleanup-apply' },
 ) {
   const seen = new Set<unknown>();
   let remaining = 12;
@@ -123,7 +124,8 @@ export async function retainInitialGcpPlanFailure(
   const cause = describe(error);
   const evidence = {
     schemaVersion: 1,
-    kind: 'original-initial-plan-failure',
+    kind: cleanup ? 'original-initial-cleanup-failure' : 'original-initial-plan-failure',
+    ...(cleanup ? { phase: cleanup.phase } : {}),
     owner: structuredClone(store.owner),
     intentFingerprint,
     observedAt: new Date().toISOString(),
@@ -135,5 +137,8 @@ export async function retainInitialGcpPlanFailure(
   };
   const bytes = Buffer.from(JSON.stringify(evidence));
   if (bytes.length > 65536) throw new Error('Initial private failure exceeds its evidence bound');
-  return store.writeImmutableBytes(`immutable-initial-plan-failure-${randomUUID()}.json`, bytes);
+  return store.writeImmutableBytes(
+    `immutable-initial-${cleanup ? 'cleanup' : 'plan'}-failure-${randomUUID()}.json`,
+    bytes,
+  );
 }
