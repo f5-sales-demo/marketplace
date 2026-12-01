@@ -12,14 +12,17 @@ import { publicTerraformContextHash } from '../../src/ce/terraform-context';
 import { GCP_OBSERVER_TERRAFORM_ARTIFACTS } from '../../src/ce/terraform-public-artifacts';
 import { initialQualificationFixture } from './initial-qualification-fixtures';
 
-const roots: string[] = [];
-afterEach(async () => {
-  for (const root of roots.splice(0)) await rm(root, { recursive: true, force: true });
-});
 export async function initialQualificationPlanFixture() {
   const f = initialQualificationFixture();
   const root = await realpath(await mkdtemp(join(tmpdir(), 'initial-gcp-plan-')));
-  roots.push(root);
+  // Register in this invocation's test context. A hook registered when a
+  // shared fixture module first imports belongs only to that importing file.
+  let cleanupPending = true;
+  afterEach(async () => {
+    if (!cleanupPending) return;
+    await rm(root, { recursive: true, force: true });
+    cleanupPending = false;
+  });
   const store = await CeDeploymentStore.open(root, {
     provider: 'gcp',
     engine: 'terraform',
