@@ -5,6 +5,7 @@ import { homedir } from 'node:os';
 import { dirname, isAbsolute, join, resolve } from 'node:path';
 import { fingerprint } from '../../gcloud/src/ce/discovery';
 import { assertExecutorProcessGroupAbsent } from '../../platform/src/ce/process-lock';
+import { admitCeStateDirectory } from '../../platform/src/ce/state-directory';
 import { assertRecoveredClosedGcpCreateSource } from './closed-gcp-create-recovery';
 import captureSources from './gcp-capture-source-pins.json';
 import { authenticateGoogleAdc } from './google-adc-authentication';
@@ -29,7 +30,6 @@ import {
   closeInstalledOriginalRuntimeSources,
   type OriginalInstalledRuntimeGroup,
 } from './installed-runtime-source-closure';
-import { admitInstalledRuntimeState } from './installed-runtime-state';
 import { resolveInstalledTerraformExecutable } from './installed-terraform-executable';
 import { isOriginalCreationScopeProfile, resolveInstalledGcpVersionProfile } from './installed-version-profile';
 import { linuxMonotonicMs } from './linux-clock';
@@ -250,9 +250,9 @@ export async function assertInstalledRuntime(env: Record<string, string | undefi
     const monitor = await monitorOriginalInputs(bindings);
     let inspectionDirectory: string | undefined;
     let inspectionClosed = false;
-    let state: Awaited<ReturnType<typeof admitInstalledRuntimeState>> | undefined;
+    let state: Awaited<ReturnType<typeof admitCeStateDirectory>> | undefined;
     try {
-      const admittedState = await admitInstalledRuntimeState(env);
+      const admittedState = await admitCeStateDirectory(env);
       state = admittedState;
       const assertOriginal = async () => {
         await admittedState.assertOriginal();

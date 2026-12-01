@@ -1974,6 +1974,13 @@ var init_discovery = __esm(() => {
   init_validation();
 });
 
+// plugins/platform/src/ce/state-directory.ts
+var directoryKeys, _linkKeys;
+var init_state_directory = __esm(() => {
+  directoryKeys = ['dev', 'ino', 'uid', 'mode'];
+  _linkKeys = [...directoryKeys, 'nlink', 'size', 'mtimeNs', 'ctimeNs'];
+});
+
 // plugins/terraform/src/original-input-digest.ts
 import { createHash as createHash3 } from 'node:crypto';
 
@@ -17346,13 +17353,6 @@ var init_installed_runtime_source_closure = __esm(() => {
   init_original_input_monitor();
 });
 
-// plugins/terraform/src/installed-runtime-state.ts
-var directoryKeys, _linkKeys;
-var init_installed_runtime_state = __esm(() => {
-  directoryKeys = ['dev', 'ino', 'uid', 'mode'];
-  _linkKeys = [...directoryKeys, 'nlink', 'size', 'mtimeNs', 'ctimeNs'];
-});
-
 // plugins/terraform/src/installed-terraform-executable.ts
 var init_installed_terraform_executable = __esm(() => {
   init_installed_runtime();
@@ -17414,6 +17414,7 @@ var hash8 = (raw) => createHash21('sha256').update(raw).digest('hex'),
 var init_installed_runtime = __esm(() => {
   init_discovery();
   init_process_lock();
+  init_state_directory();
   init_closed_gcp_create_recovery();
   init_gcp_capture_source_pins();
   init_google_adc_authentication();
@@ -17425,7 +17426,6 @@ var init_installed_runtime = __esm(() => {
   init_installed_reader_input_retention();
   init_installed_runtime_pins();
   init_installed_runtime_source_closure();
-  init_installed_runtime_state();
   init_installed_terraform_executable();
   init_installed_version_profile();
   init_linux_clock();
@@ -19007,6 +19007,12 @@ var init_gcloud_help2 = __esm(() => {
   init_shared();
 });
 
+// plugins/platform/src/ce/deployment-store-root.ts
+var init_deployment_store_root = __esm(() => {
+  init_deployment_store();
+  init_state_directory();
+});
+
 // plugins/platform/src/ce/gcp-http-capture.ts
 import { createHash as createHash25 } from 'node:crypto';
 
@@ -19493,7 +19499,7 @@ var CE_SERVICE_CHANNEL = 'xcsh:ce-platform:v2:service';
 var init_service2 = __esm(() => {
   init_contract();
   init_discovery();
-  init_deployment_store();
+  init_deployment_store_root();
   init_gcp_bootstrap_evidence();
   init_gcp_bootstrap_observation();
   init_gcp_http();

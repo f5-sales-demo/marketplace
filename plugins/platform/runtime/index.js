@@ -2033,6 +2033,134 @@ var init_deployment_store = __esm(() => {
 // plugins/terraform/src/evidence-json.ts
 var init_evidence_json = () => {};
 
+// plugins/platform/src/ce/state-directory.ts
+import { watch } from 'node:fs';
+import { lstat as lstat4, mkdir as mkdir3, readlink, realpath as realpath3 } from 'node:fs/promises';
+import { homedir } from 'node:os';
+import {
+  basename as basename2,
+  dirname as dirname3,
+  isAbsolute as isAbsolute3,
+  join as join5,
+  resolve,
+} from 'node:path';
+
+function identity2(stat) {
+  const keys = stat.isSymbolicLink() ? linkKeys : directoryKeys;
+  return Object.freeze(Object.fromEntries(keys.map((key) => [key, stat[key].toString()])));
+}
+async function ownedDirectory(path, trustedParent = false) {
+  const stat = await lstat4(path, { bigint: true });
+  if (
+    !stat.isDirectory() ||
+    stat.isSymbolicLink() ||
+    (stat.uid !== BigInt(process.getuid?.() ?? -1) && !(trustedParent && stat.uid === 0n)) ||
+    (stat.mode & 0o022n) !== 0n ||
+    (await realpath3(path)) !== path
+  )
+    throw refusal();
+  return stat;
+}
+async function resolveOwnedState(path, allowAliases) {
+  let canonical;
+  try {
+    canonical = await realpath3(path);
+    if (!allowAliases && canonical !== path) throw refusal();
+  } catch (error) {
+    if (error.code !== 'ENOENT' || dirname3(path) === path) throw error;
+    const parent = await resolveOwnedState(dirname3(path), allowAliases);
+    await ownedDirectory(parent);
+    canonical = join5(parent, basename2(path));
+    try {
+      await mkdir3(canonical, { mode: 448 });
+    } catch (creation) {
+      if (creation.code !== 'EEXIST') throw creation;
+    }
+  }
+  await ownedDirectory(canonical);
+  return canonical;
+}
+async function admitCeStateDirectory(environment, home = homedir()) {
+  const explicit = environment.XDG_STATE_HOME !== undefined;
+  const requested = environment.XDG_STATE_HOME ?? join5(home, '.local/state');
+  if (!isAbsolute3(requested) || resolve(requested) !== requested) throw refusal();
+  const path = await resolveOwnedState(requested, !explicit);
+  await ownedDirectory(path);
+  await ownedDirectory(dirname3(path), true);
+  const routes = new Set([path, dirname3(path)]);
+  for (let current = requested; current !== dirname3(current); current = dirname3(current)) routes.add(current);
+  const originals = [];
+  for (const route of routes) {
+    const stat = await lstat4(route, { bigint: true });
+    if (!stat.isDirectory() && !stat.isSymbolicLink()) throw refusal();
+    if (stat.isSymbolicLink() && stat.uid !== BigInt(process.getuid?.() ?? -1) && stat.uid !== 0n) throw refusal();
+    originals.push(
+      Object.freeze({
+        path: route,
+        identity: identity2(stat),
+        link: stat.isSymbolicLink() ? await readlink(route) : undefined,
+      }),
+    );
+  }
+  const watchers = [];
+  let refused = false;
+  let closed = false;
+  const close = () => {
+    closed = true;
+    for (const watcher of watchers.splice(0)) watcher.close();
+  };
+  const assertOriginal = async () => {
+    try {
+      if (closed || refused || (await realpath3(requested)) !== path) throw refusal();
+      for (const original of originals) {
+        const stat = await lstat4(original.path, { bigint: true });
+        const current = identity2(stat);
+        if (
+          Object.keys(current).length !== Object.keys(original.identity).length ||
+          Object.entries(original.identity).some(([key, value]) => current[key] !== value) ||
+          (original.link !== undefined && (await readlink(original.path)) !== original.link)
+        )
+          throw refusal();
+      }
+      await ownedDirectory(path);
+      await ownedDirectory(dirname3(path), true);
+      if (closed || refused || (await realpath3(requested)) !== path) throw refusal();
+    } catch {
+      refused = true;
+      throw refusal();
+    }
+  };
+  try {
+    for (const original of originals) {
+      const watched = original.path === path ? path : dirname3(original.path);
+      const watcher = watch(watched, { persistent: false }, (_event, name) => {
+        if (!name || name.toString() === basename2(original.path)) refused = true;
+      });
+      watcher.on('error', () => {
+        refused = true;
+      });
+      watchers.push(watcher);
+    }
+    await assertOriginal();
+    return Object.freeze({
+      path,
+      binding: Object.freeze({ path, requested, originals: Object.freeze(originals) }),
+      assertOriginal,
+      close,
+    });
+  } catch (error) {
+    close();
+    throw error;
+  }
+}
+var directoryKeys,
+  linkKeys,
+  refusal = () => new Error('Original runtime state directory changed or is unavailable');
+var init_state_directory = __esm(() => {
+  directoryKeys = ['dev', 'ino', 'uid', 'mode'];
+  linkKeys = [...directoryKeys, 'nlink', 'size', 'mtimeNs', 'ctimeNs'];
+});
+
 // plugins/terraform/src/original-input-digest.ts
 var init_original_input_digest = () => {};
 
@@ -3170,29 +3298,29 @@ var init_unsubmitted_gcp_create = __esm(() => {
 import { createHash as createHash11, randomUUID as randomUUID4 } from 'node:crypto';
 import {
   chmod as chmod2,
-  lstat as lstat4,
-  mkdir as mkdir3,
+  lstat as lstat5,
+  mkdir as mkdir4,
   readFile as readFile3,
-  realpath as realpath3,
+  realpath as realpath4,
   rename as rename3,
   writeFile as writeFile3,
 } from 'node:fs/promises';
-import { join as join5 } from 'node:path';
+import { join as join6 } from 'node:path';
 
 async function privateDirectory(path) {
-  await mkdir3(path, { recursive: true, mode: 448 });
-  const stat = await lstat4(path);
+  await mkdir4(path, { recursive: true, mode: 448 });
+  const stat = await lstat5(path);
   if (
     !stat.isDirectory() ||
     stat.isSymbolicLink() ||
     stat.uid !== process.getuid?.() ||
-    (await realpath3(path)) !== path
+    (await realpath4(path)) !== path
   )
     throw new Error('Terraform storage ownership is invalid');
   await chmod2(path, 448);
 }
 async function privateRead(path) {
-  const stat = await lstat4(path);
+  const stat = await lstat5(path);
   if (
     !stat.isFile() ||
     stat.isSymbolicLink() ||
@@ -3297,16 +3425,16 @@ function terraformExecutor(
     const invocationId = randomUUID4();
     const transition = async (phase) => {
       if (!retainFailure) return;
-      const directory = join5(cwd, 'executor-diagnostics');
+      const directory = join6(cwd, 'executor-diagnostics');
       await privateDirectory(directory);
-      const claim = await privateRead(join5(cwd, '.terraform-executor-lock', 'claim.json')).then(
+      const claim = await privateRead(join6(cwd, '.terraform-executor-lock', 'claim.json')).then(
         (bytes) => JSON.parse(bytes.toString('utf8')),
         () => {
           return;
         },
       );
       const executable = Bun.which('terraform', { cwd, PATH: env.PATH });
-      await persist(join5(directory, `${invocationId}-${phase}.json`), {
+      await persist(join6(directory, `${invocationId}-${phase}.json`), {
         schemaVersion: 1,
         invocationId,
         phase,
@@ -3321,7 +3449,7 @@ function terraformExecutor(
     };
     const releaseExecutor = await startTerraformGate(
       child,
-      () => acquireProcessLock(join5(cwd, '.terraform-executor-lock'), child.pid),
+      () => acquireProcessLock(join6(cwd, '.terraform-executor-lock'), child.pid),
       limits.startupTimeoutMs ?? 15000,
       limits.killAfterMs,
       transition,
@@ -3383,9 +3511,9 @@ function terraformExecutor(
       const failureCategory = categories.size === 1 ? [...categories][0] : 'unknown';
       if (code !== 0 && retainFailure) {
         await privateDirectory(cwd);
-        const directory = join5(cwd, 'failure-diagnostics');
+        const directory = join6(cwd, 'failure-diagnostics');
         await privateDirectory(directory);
-        await persist(join5(directory, `${randomUUID4()}.json`), {
+        await persist(join6(directory, `${randomUUID4()}.json`), {
           schemaVersion: 1,
           observedAt: new Date().toISOString(),
           operation: args[0],
@@ -3720,13 +3848,6 @@ var init_installed_runtime_source_closure = __esm(() => {
   init_original_input_monitor();
 });
 
-// plugins/terraform/src/installed-runtime-state.ts
-var directoryKeys, _linkKeys;
-var init_installed_runtime_state = __esm(() => {
-  directoryKeys = ['dev', 'ino', 'uid', 'mode'];
-  _linkKeys = [...directoryKeys, 'nlink', 'size', 'mtimeNs', 'ctimeNs'];
-});
-
 // plugins/terraform/src/installed-terraform-executable.ts
 var init_installed_terraform_executable = __esm(() => {
   init_installed_runtime();
@@ -3736,12 +3857,13 @@ var init_installed_terraform_executable = __esm(() => {
 var init_provider_package = () => {};
 
 // plugins/terraform/src/installed-runtime.ts
-import { join as join6 } from 'node:path';
+import { join as join7 } from 'node:path';
 
 var _installer, _retainedInspectionMonitors;
 var init_installed_runtime = __esm(() => {
   init_discovery();
   init_process_lock();
+  init_state_directory();
   init_closed_gcp_create_recovery();
   init_gcp_capture_source_pins();
   init_google_adc_authentication();
@@ -3753,7 +3875,6 @@ var init_installed_runtime = __esm(() => {
   init_installed_reader_input_retention();
   init_installed_runtime_pins();
   init_installed_runtime_source_closure();
-  init_installed_runtime_state();
   init_installed_terraform_executable();
   init_installed_version_profile();
   init_linux_clock();
@@ -3763,7 +3884,7 @@ var init_installed_runtime = __esm(() => {
   init_runner();
   init_signal_free_executor();
   init_unsubmitted_gcp_create();
-  _installer = join6(import.meta.dir, '../scripts/install_runtime.py');
+  _installer = join7(import.meta.dir, '../scripts/install_runtime.py');
   _retainedInspectionMonitors = new Map();
 });
 
@@ -4373,36 +4494,36 @@ var init_f5xc_ce_v2_site = __esm(() => {
 
 // plugins/platform/src/ce/token-store.ts
 import { createHash as createHash21, randomUUID as randomUUID6 } from 'node:crypto';
-import { chmod as chmod3, mkdir as mkdir4, writeFile as writeFile4 } from 'node:fs/promises';
+import { chmod as chmod3, mkdir as mkdir5, writeFile as writeFile4 } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { isAbsolute as isAbsolute5, join as join8, resolve as resolve3, sep } from 'node:path';
+import { isAbsolute as isAbsolute6, join as join10, resolve as resolve4, sep } from 'node:path';
 
 function defaultBootstrapRoot() {
-  return join8(tmpdir(), 'xcsh-f5xc-ce');
+  return join10(tmpdir(), 'xcsh-f5xc-ce');
 }
 function assertWithin(root, target) {
-  const base = resolve3(root);
-  const candidate = resolve3(target);
+  const base = resolve4(root);
+  const candidate = resolve4(target);
   if (candidate !== base && !candidate.startsWith(`${base}${sep}`))
     throw new Error('Bootstrap path escapes the secure root');
 }
 async function storeBootstrapToken(input) {
   const root = input.root ?? defaultBootstrapRoot();
-  if (!isAbsolute5(root)) throw new Error('Bootstrap root must be absolute');
+  if (!isAbsolute6(root)) throw new Error('Bootstrap root must be absolute');
   if (!SAFE_ID.test(input.sessionId)) throw new Error('Invalid session identifier for bootstrap storage');
   if (!input.token || Array.from(input.token).some((character) => [0, 10, 13].includes(character.charCodeAt(0))))
     throw new Error('Bootstrap token is empty or malformed');
   if (!Number.isInteger(input.expiresInSeconds) || input.expiresInSeconds < 1 || input.expiresInSeconds > 900)
     throw new Error('Bootstrap expiry must be between 1 and 900 seconds');
   const id = randomUUID6();
-  const sessionDir = join8(root, input.sessionId);
-  const itemDir = join8(sessionDir, id);
+  const sessionDir = join10(root, input.sessionId);
+  const itemDir = join10(sessionDir, id);
   for (const target of [sessionDir, itemDir]) assertWithin(root, target);
-  await mkdir4(root, { recursive: true, mode: 448 });
+  await mkdir5(root, { recursive: true, mode: 448 });
   await chmod3(root, 448);
-  await mkdir4(sessionDir, { recursive: true, mode: 448 });
+  await mkdir5(sessionDir, { recursive: true, mode: 448 });
   await chmod3(sessionDir, 448);
-  await mkdir4(itemDir, { mode: 448 });
+  await mkdir5(itemDir, { mode: 448 });
   const expiresAt = new Date(Date.now() + input.expiresInSeconds * 1000).toISOString();
   const digest = createHash21('sha256').update(input.token, 'utf8').digest('hex');
   const metadata = {
@@ -4414,8 +4535,8 @@ async function storeBootstrapToken(input) {
     expiresAt,
     consumed: false,
   };
-  await writeFile4(join8(itemDir, 'token'), input.token, { mode: 384, flag: 'wx' });
-  await writeFile4(join8(itemDir, 'metadata.json'), JSON.stringify(metadata), { mode: 384, flag: 'wx' });
+  await writeFile4(join10(itemDir, 'token'), input.token, { mode: 384, flag: 'wx' });
+  await writeFile4(join10(itemDir, 'metadata.json'), JSON.stringify(metadata), { mode: 384, flag: 'wx' });
   return { reference: `f5xc-ce://${input.sessionId}/${id}`, expiresAt };
 }
 var SAFE_ID;
@@ -8377,12 +8498,32 @@ init_driver();
 // plugins/platform/src/ce/service.ts
 init_contract();
 init_discovery();
-init_deployment_store();
 
 import { createHash as createHash19 } from 'node:crypto';
 import { readFile as readFile4 } from 'node:fs/promises';
-import { homedir } from 'node:os';
-import { join as join7 } from 'node:path';
+import { homedir as homedir3 } from 'node:os';
+import { join as join9 } from 'node:path';
+
+// plugins/platform/src/ce/deployment-store-root.ts
+init_deployment_store();
+init_state_directory();
+
+import { homedir as homedir2 } from 'node:os';
+import { join as join8 } from 'node:path';
+
+async function openCeDeploymentStore(environment, owner, home = homedir2()) {
+  if (environment.XCSH_CE_DEPLOYMENTS_DIR !== undefined)
+    return CeDeploymentStore.open(environment.XCSH_CE_DEPLOYMENTS_DIR, owner);
+  const state = await admitCeStateDirectory(environment, home);
+  try {
+    await state.assertOriginal();
+    const store = await CeDeploymentStore.open(join8(state.path, 'xcsh', 'ce-deployments'), owner);
+    await state.assertOriginal();
+    return store;
+  } finally {
+    state.close();
+  }
+}
 
 // plugins/platform/src/ce/gcp-lifecycle.ts
 init_discovery();
@@ -11554,10 +11695,10 @@ var CE_SERVICE_CHANNEL = 'xcsh:ce-platform:v2:service';
 async function context(env, contextName) {
   if (contextName) {
     if (!/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,62}$/.test(contextName)) throw new Error('Invalid F5 context name');
-    const directory = join7(env.XDG_CONFIG_HOME ?? join7(homedir(), '.config'), 'xcsh', 'contexts');
+    const directory = join9(env.XDG_CONFIG_HOME ?? join9(homedir3(), '.config'), 'xcsh', 'contexts');
     let parsed;
     try {
-      parsed = JSON.parse(await readFile4(join7(directory, `${contextName}.json`), 'utf8'));
+      parsed = JSON.parse(await readFile4(join9(directory, `${contextName}.json`), 'utf8'));
     } catch {
       throw new Error('F5 context is unavailable');
     }
@@ -11591,11 +11732,7 @@ function createCePlatformService(env = process.env, loadPublishedContract = () =
       )
         throw new Error('Original Terraform bootstrap observation scope required');
       await assertOriginal();
-      const store = await CeDeploymentStore.open(
-        env.XCSH_CE_DEPLOYMENTS_DIR ??
-          join7(env.XDG_STATE_HOME ?? join7(homedir(), '.local', 'state'), 'xcsh', 'ce-deployments'),
-        owner,
-      );
+      const store = await openCeDeploymentStore(env, owner);
       const saved = await store.read('gcp-terraform-input-identity.json');
       if (
         !saved.intent ||
@@ -11635,11 +11772,7 @@ function createCePlatformService(env = process.env, loadPublishedContract = () =
     async gcpLifecycle(owner, contextName, signal) {
       if (owner.provider !== 'gcp' || owner.engine !== 'native')
         throw new Error('Native GCP lifecycle ownership required');
-      const store = await CeDeploymentStore.open(
-        env.XCSH_CE_DEPLOYMENTS_DIR ??
-          join7(env.XDG_STATE_HOME ?? join7(homedir(), '.local', 'state'), 'xcsh', 'ce-deployments'),
-        owner,
-      );
+      const store = await openCeDeploymentStore(env, owner);
       const saved = await store.read('gcp-deployment-intent.json');
       if (
         !saved.intent ||
@@ -11658,7 +11791,7 @@ function createCePlatformService(env = process.env, loadPublishedContract = () =
         read: (name) => store.read(name),
         write: (name, value) => store.write(name, value),
         exclusive: async (fn) => {
-          const release = await acquireProcessLock(join7(store.directory, '.gcp-lifecycle-lock'));
+          const release = await acquireProcessLock(join9(store.directory, '.gcp-lifecycle-lock'));
           try {
             return await fn();
           } finally {
@@ -11676,11 +11809,7 @@ function createCePlatformService(env = process.env, loadPublishedContract = () =
     async gcpObservations(owner, contextName, signal) {
       const credentials = await context(env, contextName);
       const artifact = await resolveGcpContract(undefined, signal);
-      const store = await CeDeploymentStore.open(
-        env.XCSH_CE_DEPLOYMENTS_DIR ??
-          join7(env.XDG_STATE_HOME ?? join7(homedir(), '.local', 'state'), 'xcsh', 'ce-deployments'),
-        owner,
-      );
+      const store = await openCeDeploymentStore(env, owner);
       return createGcpPlatformObservations(
         store,
         contextName,
@@ -11692,11 +11821,7 @@ function createCePlatformService(env = process.env, loadPublishedContract = () =
       );
     },
     storage(owner) {
-      return CeDeploymentStore.open(
-        env.XCSH_CE_DEPLOYMENTS_DIR ??
-          join7(env.XDG_STATE_HOME ?? join7(homedir(), '.local', 'state'), 'xcsh', 'ce-deployments'),
-        owner,
-      );
+      return openCeDeploymentStore(env, owner);
     },
     async capabilities(contextName) {
       const credentials = await context(env, contextName);

@@ -2,7 +2,7 @@ import { afterEach, expect, test } from 'bun:test';
 import { chmod, mkdir, mkdtemp, realpath, rename, rm, rmdir, symlink, unlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { admitInstalledRuntimeState } from '../src/installed-runtime-state';
+import { admitCeStateDirectory } from '../../platform/src/ce/state-directory';
 
 const roots: string[] = [];
 const monitors: Array<{ close(): void }> = [];
@@ -20,7 +20,7 @@ async function fixture() {
   return { home, target, route };
 }
 async function admit(env: Record<string, string | undefined>, home: string) {
-  const state = await admitInstalledRuntimeState(env, home);
+  const state = await admitCeStateDirectory(env, home);
   monitors.push(state);
   return state;
 }
@@ -55,20 +55,20 @@ test('explicit state aliases and noncanonical paths remain refused', async () =>
   const f = await fixture();
   await symlink(f.target, f.route);
   for (const path of [f.route, '.', '', `${f.target}/..`, `${f.target}/`]) {
-    await expect(admitInstalledRuntimeState({ XDG_STATE_HOME: path }, f.home)).rejects.toThrow();
+    await expect(admitCeStateDirectory({ XDG_STATE_HOME: path }, f.home)).rejects.toThrow();
   }
 });
 test('unsafe default target is refused before inspection directories are written', async () => {
   const f = await fixture();
   await symlink(f.target, f.route);
   await chmod(f.target, 0o777);
-  await expect(admitInstalledRuntimeState({}, f.home)).rejects.toThrow();
+  await expect(admitCeStateDirectory({}, f.home)).rejects.toThrow();
   expect(await Bun.file(join(f.target, 'xcsh/terraform/runtime-inspections')).exists()).toBe(false);
 });
 test('foreign default target is refused without creating an application directory', async () => {
   const f = await fixture();
   await symlink('/usr', f.route);
-  await expect(admitInstalledRuntimeState({}, f.home)).rejects.toThrow();
+  await expect(admitCeStateDirectory({}, f.home)).rejects.toThrow();
 });
 test('retargeted default alias refuses further use and remains refused after restoration', async () => {
   const f = await fixture();

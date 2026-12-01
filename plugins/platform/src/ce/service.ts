@@ -5,7 +5,8 @@ import { join } from 'node:path';
 import { resolveGcpContract } from '../../../gcloud/src/ce/contract';
 import { fingerprint } from '../../../gcloud/src/ce/discovery';
 import type { GcpCeIntent } from '../../../gcloud/src/ce/types';
-import { CeDeploymentStore } from './deployment-store';
+import type { CeDeploymentStore } from './deployment-store';
+import { openCeDeploymentStore } from './deployment-store-root';
 import { type GcpBootstrapEvidenceSource, originalGcpBootstrapSource } from './gcp-bootstrap-evidence';
 import { type GcpBootstrapObservationOpener, openOriginalGcpBootstrapObservation } from './gcp-bootstrap-observation';
 import { createGcpLifecycleHttpPort } from './gcp-http';
@@ -95,11 +96,7 @@ export function createCePlatformService(
       )
         throw new Error('Original Terraform bootstrap observation scope required');
       await assertOriginal();
-      const store = await CeDeploymentStore.open(
-        env.XCSH_CE_DEPLOYMENTS_DIR ??
-          join(env.XDG_STATE_HOME ?? join(homedir(), '.local', 'state'), 'xcsh', 'ce-deployments'),
-        owner,
-      );
+      const store = await openCeDeploymentStore(env, owner);
       const saved = (await store.read('gcp-terraform-input-identity.json')) as {
         intent: { project: string; region: string; deploymentName: string; engine: string; platformContext: string };
         intentFingerprint: string;
@@ -144,11 +141,7 @@ export function createCePlatformService(
     async gcpLifecycle(owner, contextName, signal) {
       if (owner.provider !== 'gcp' || owner.engine !== 'native')
         throw new Error('Native GCP lifecycle ownership required');
-      const store = await CeDeploymentStore.open(
-        env.XCSH_CE_DEPLOYMENTS_DIR ??
-          join(env.XDG_STATE_HOME ?? join(homedir(), '.local', 'state'), 'xcsh', 'ce-deployments'),
-        owner,
-      );
+      const store = await openCeDeploymentStore(env, owner);
       const saved = (await store.read('gcp-deployment-intent.json')) as {
         intent?: GcpCeIntent;
         intentFingerprint?: string;
@@ -189,11 +182,7 @@ export function createCePlatformService(
     async gcpObservations(owner, contextName, signal) {
       const credentials = await context(env, contextName);
       const artifact = await resolveGcpContract(undefined, signal);
-      const store = await CeDeploymentStore.open(
-        env.XCSH_CE_DEPLOYMENTS_DIR ??
-          join(env.XDG_STATE_HOME ?? join(homedir(), '.local', 'state'), 'xcsh', 'ce-deployments'),
-        owner,
-      );
+      const store = await openCeDeploymentStore(env, owner);
       return createGcpPlatformObservations(
         store,
         contextName,
@@ -205,11 +194,7 @@ export function createCePlatformService(
       );
     },
     storage(owner) {
-      return CeDeploymentStore.open(
-        env.XCSH_CE_DEPLOYMENTS_DIR ??
-          join(env.XDG_STATE_HOME ?? join(homedir(), '.local', 'state'), 'xcsh', 'ce-deployments'),
-        owner,
-      );
+      return openCeDeploymentStore(env, owner);
     },
     async capabilities(contextName) {
       const credentials = await context(env, contextName);

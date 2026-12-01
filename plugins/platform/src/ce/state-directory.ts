@@ -45,8 +45,8 @@ async function resolveOwnedState(path: string, allowAliases: boolean): Promise<s
 }
 
 /** Resolve only the ordinary home route, then retain that original route and
- * canonical directory for the whole inspection. Explicit paths stay canonical. */
-export async function admitInstalledRuntimeState(environment: Record<string, string | undefined>, home = homedir()) {
+ * canonical directory for the whole admission. Explicit paths stay canonical. */
+export async function admitCeStateDirectory(environment: Record<string, string | undefined>, home = homedir()) {
   const explicit = environment.XDG_STATE_HOME !== undefined;
   const requested = environment.XDG_STATE_HOME ?? join(home, '.local/state');
   if (!isAbsolute(requested) || resolve(requested) !== requested) throw refusal();
