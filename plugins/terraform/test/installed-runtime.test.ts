@@ -130,3 +130,17 @@ test('first release refuses an unversioned resume before setup or executor selec
     JSON.stringify(f.deployment),
   );
 });
+
+test('installed observer admission preserves the original missing-file cause for private diagnosis', async () => {
+  const f = await fixture();
+  let observed: unknown;
+  try {
+    await assertInstalledRuntime({ XCSH_TERRAFORM_RUNTIME_DIR: join(f.root, 'absent-runtime') });
+  } catch (error) {
+    observed = error;
+  }
+  expect(observed).toMatchObject({ cause: { code: 'ENOENT' } });
+  expect((observed as Error).message).toBe(
+    'Install and set up the Terraform plugin observer runtime before selecting GCP Terraform',
+  );
+});

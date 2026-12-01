@@ -67,8 +67,10 @@ const installer = join(import.meta.dir, '../scripts/install_runtime.py');
 const modeName = 'google-runtime-mode.json';
 const retainedInspectionMonitors = new Map<string, Awaited<ReturnType<typeof monitorOriginalInputs>>>();
 export class InstalledTerraformSetupRequired extends Error {
-  constructor() {
-    super('Install and set up the Terraform plugin observer runtime before selecting GCP Terraform');
+  constructor(original?: unknown) {
+    super('Install and set up the Terraform plugin observer runtime before selecting GCP Terraform', {
+      cause: original,
+    });
   }
 }
 export interface InstalledGcpCapture {
@@ -313,7 +315,7 @@ export async function assertInstalledRuntime(env: Record<string, string | undefi
     }
   } catch (error) {
     if (error instanceof InstalledTerraformSetupRequired) throw error;
-    throw new InstalledTerraformSetupRequired();
+    throw new InstalledTerraformSetupRequired(error);
   }
 }
 export function selectedGoogleAccountSha256(environment: Record<string, string | undefined> = process.env) {

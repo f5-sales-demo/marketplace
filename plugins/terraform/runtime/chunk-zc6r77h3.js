@@ -25038,8 +25038,10 @@ var modeName = 'google-runtime-mode.json';
 var retainedInspectionMonitors = new Map();
 
 class InstalledTerraformSetupRequired extends Error {
-  constructor() {
-    super('Install and set up the Terraform plugin observer runtime before selecting GCP Terraform');
+  constructor(original) {
+    super('Install and set up the Terraform plugin observer runtime before selecting GCP Terraform', {
+      cause: original,
+    });
   }
 }
 
@@ -25267,7 +25269,7 @@ async function assertInstalledRuntime2(env = process.env) {
     }
   } catch (error) {
     if (error instanceof InstalledTerraformSetupRequired) throw error;
-    throw new InstalledTerraformSetupRequired();
+    throw new InstalledTerraformSetupRequired(error);
   }
 }
 function selectedGoogleAccountSha256(environment = process.env) {
