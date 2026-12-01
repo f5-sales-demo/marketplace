@@ -5,6 +5,48 @@ Issue: <https://github.com/f5-sales-demo/marketplace/issues/1559>. Delivery: dra
 
 This continuation starts from candidate `66d48b9314cf6c6224078122e298b54821706920` and fetched main `687541f9`. The candidate has been reconciled in a fresh issue worktree. Full issue acceptance remains incomplete. Historical successes are attributed to their original receipts; they do not qualify this changed candidate.
 
+## Initial unreleased cleanup acceptance on December 1 UTC
+
+Source `beb106af` (GCloud 1.7.138, Platform 6.3.72 and Terraform 2.4.234)
+qualified the original invoked-but-unreleased initial Terraform cleanup through
+ordinary installed Ubuntu tools. A separate source-owned proof retained the
+original reader groups, immutable creation inputs and failed capture markers.
+It neither manufactured state nor replayed the consumed deployment approval.
+
+Independent review verified the exact empty saved destroy plan, original source
+bindings and 21 fresh JSON 404 responses. Registered completion and two later
+resumes each reported 21 absent objects with no apply submission. A final
+independent check verified the empty current destroy plan, stable absent state
+and another 21 fresh absence responses. Original failed creation and earlier
+cleanup markers remain preserved. Unused campaign keys and 36 disposable
+credential/environment copies were retired; three original startup input files
+and referenced provider artifacts remain needed for diagnosis.
+
+A real Terraform 1.17.2 regression established that state locking creates a
+transient state file during empty destroy planning. Source-issued absence
+verification now holds the existing application/source locks, admits only the
+exact read-only command and uses a separate verification executor lock.
+Ordinary stateful planning/application retains Terraform locking. Current
+compiler and source closure checks reject copied authority and preserve earlier
+failed evidence.
+
+Validation: 124 neighboring tests / 813 assertions; final recovery tests
+22 / 176; compiler and closure tests 26 / 230; packaged tests 14 / 92.
+Three typechecks, runtime builds, catalog/dependency/privacy checks and normal
+commit hooks passed. Supported installation verified 980 committed files with
+safe write permissions; doctor returned 71 OK, zero warnings and zero errors.
+Settings and unrelated plugins were preserved. The earlier full candidate
+suite remains attributed separately: 2,692 tests / 17,757 assertions / 382 files.
+
+This accepts the initial cleanup path. The original 15-second startup failure,
+fresh HA deployment and guest/health evidence, every required native/Terraform
+lifecycle/networking profile, CI/review/merge, publication and published
+installation remain open. Isolated pinned Python and owning TypeScript reader
+timing probes became ready in 2.38 and 1.99 seconds; they did not reproduce or
+resolve the complete startup failure. The original record places reader
+invocation late in the parent startup window, and further phase attribution
+remains required. No new cloud campaign was submitted.
+
 The [explicit Terraform prerequisite guidance](gcp-explicit-terraform-prerequisites-20261129.md)
 records fresh ordinary installed Ubuntu project/discovery/refusal acceptance
 and ready statuses on the current SDK/provider tuple. A scoped disable/enable
