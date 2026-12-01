@@ -21,17 +21,17 @@ and this project adheres to
 - **`salesforce`** v3.0.0 discovers reviewed private org configuration, reuses valid authentication, pins verified user/org scope and reports generic owner-or-team pipeline with separate currencies and product values. Requires xcsh 25.1.0 (#1941).
   Breaking change: embedded organization aliases, custom-field/product assumptions and inferred renewal/quota rules are removed; optional business mappings require confirmation.
 
-- **`gcloud`** v1.7.116 adds an explicit initial Terraform qualification
-  selector to the existing plan tool. It binds the exact 21-resource review
-  to server-selected services and immutable source references, preserves
-  original session closure, and refuses initial execution until capture and
-  cleanup integration is complete (#1559).
+- **`gcloud`** v1.7.117 routes initial cleanup through the installed
+  Terraform owning session, preserving reviewed destroy authority, original
+  capture evidence and completed-reopen refusal (#1559).
 
-- **`terraform`** v2.4.214 refreshes the shared successful-initial cleanup
-  bundle used by GCloud original-authority recovery (#1559).
+- **`terraform`** v2.4.215 exposes original-reader recovery and installed
+  destroy-only sessions. Durable reader bindings reject replaced evidence;
+  separate cleanup locks preserve original failed claims and final capture
+  checks retain their original budget (#1559).
 
-- **`platform`** v6.3.53 refreshes the shared successful-initial cleanup
-  bundle used by GCloud original-authority recovery (#1559).
+- **`platform`** v6.3.54 refreshes the shared GCP reader-recovery and
+  installed cleanup bundle (#1559).
 
 - **`terraform`** v2.4.199 registers installed GCP capture through the shared
   runner and ships complete runtime chunks within the existing artifact limit.

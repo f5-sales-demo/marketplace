@@ -1,20 +1,39 @@
-import { expect, test } from 'bun:test';
+import { afterEach, expect, test } from 'bun:test';
 import { createHash } from 'node:crypto';
-import { mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { createGcpCaptureCleanupCli, gcpCaptureCleanupReadCommands } from '../../gcloud/src/ce/capture-cleanup-cli';
 import { observerOwnershipFixture } from '../../gcloud/test/ce/observer-ownership-fixtures';
+import { recoverClosedGcpCreateReaders } from '../src/closed-gcp-create-recovery';
 import { createInstalledCleanupExecutor } from '../src/installed-cleanup-executor';
+import { linuxMonotonicMs } from '../src/linux-clock';
+import { closedReaderGroupFixture } from './closed-reader-group-fixture';
 
 const python = process.env.CE_TEST_PYTHON ?? Bun.which('python3') ?? '';
 const hash = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex');
+const cleanups: Array<() => Promise<void>> = [];
+afterEach(async () => {
+  for (const close of cleanups.splice(0)) await close();
+});
 type Kind = 'gcloud' | 'terraform';
 async function fixture(kind: Kind) {
-  const root = await mkdtemp(join(tmpdir(), 'cleanup-identity-boundaries-'));
-  const directory = join(root, 'original'),
+  const f = await closedReaderGroupFixture();
+  const root = f.root,
+    directory = f.directory,
     diagnosticsDirectory = join(root, 'diagnostics');
-  await mkdir(directory, { mode: 0o700 });
+  cleanups.push(async () => {
+    await rm(root, { recursive: true, force: true });
+  });
+  const source = await recoverClosedGcpCreateReaders({
+    store: f.store,
+    owner: f.owner,
+    deployment: f.deployment,
+    receipt: f.receipt,
+  });
+  cleanups.unshift(async () => {
+    source.close();
+  });
+  const start = linuxMonotonicMs();
   await mkdir(diagnosticsDirectory, { mode: 0o700 });
   const executable = join(root, 'fixture-command');
   await writeFile(
@@ -31,7 +50,11 @@ async function fixture(kind: Kind) {
     fullAfter = 0;
   let refusal: 'none' | 'release' | 'identity' | 'final' = 'none';
   const completed = async () =>
-    (await Array.fromAsync(new Bun.Glob('**/completed').scan({ cwd: diagnosticsDirectory }))).length > 0;
+    (
+      await Array.fromAsync(
+        new Bun.Glob('**/completed').scan({ cwd: kind === 'terraform' ? directory : diagnosticsDirectory }),
+      )
+    ).length > 0;
   const options = {
     directory,
     diagnosticsDirectory,
@@ -55,7 +78,17 @@ async function fixture(kind: Kind) {
   const { i: intent } = observerOwnershipFixture();
   const invoke = (overrides: Partial<typeof options> = {}) => {
     if (kind === 'terraform') {
-      const execute = createInstalledCleanupExecutor({ ...options, ...overrides, terraform: binding });
+      const execute = createInstalledCleanupExecutor({
+        ...options,
+        ...overrides,
+        terraform: binding,
+        originalCreate: source,
+        originalStartMs: start,
+        originalDeadlineMs: start + 7200000,
+        finalCapture: async (capture) => {
+          expect(capture.signalsSent).toBe(false);
+        },
+      });
       return () => execute({ cwd: directory, args: ['version', '-json'], env: { PATH: process.env.PATH } });
     }
     const api = createGcpCaptureCleanupCli({
@@ -72,7 +105,7 @@ async function fixture(kind: Kind) {
   return {
     invoke,
     completed,
-    diagnosticsDirectory,
+    diagnosticsDirectory: kind === 'terraform' ? directory : diagnosticsDirectory,
     counts: () => ({ identityCalls, fullBefore, fullAfter }),
     refuse: (value: typeof refusal) => {
       refusal = value;

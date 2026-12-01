@@ -22,7 +22,7 @@ import {
   openInstalledGuestWorker2,
   openInstalledVmCapture2,
   scheduleInstalledBeforeGuestRound2,
-} from './chunk-bph8m6cs.js';
+} from './chunk-4g6tth89.js';
 import {
   acknowledgeOriginalApplyGroupClosure2,
   assertInstalledRuntime2,
@@ -70,15 +70,16 @@ import {
   collectOriginalSignalFreeUnspawnedExecutions2,
   compileOriginalGcpCeTrustMaterial2,
   compileOriginalGcpObserverTrustMaterial2,
+  createInstalledCleanupExecutor2,
   createInstalledRuntimeResolver,
   decodeEvidenceObject,
+  fingerprint,
   GoogleHttpRpcTraceParser2,
   handoffOriginalEarlyGcpVmEvidence2,
   inspectOriginalGcpInsertBodies2,
   inspectOriginalGcpInventoryScope2,
   joinOriginalGcpVmEvidence2,
   joinOriginalXcshCreationBody2,
-  linuxMonotonicMs,
   monitorOriginalInputs2,
   openGcpCeHostTrustReader2,
   openGcpCeWireKeyReader2,
@@ -104,6 +105,7 @@ import {
   prepareOriginalGcpInventoryScope2,
   publishOriginalGcpBootstrapGrant2,
   readCaptureCleanupAttemptResourceFields2,
+  readClosedGcpCreateReaderReference,
   readOriginalApplyGcpInventory2,
   readOriginalEarlyGcpInsertBodies2,
   readOriginalEarlyGcpInsertIdentity2,
@@ -140,12 +142,12 @@ import {
   readOriginalTerraformApplyHookSource2,
   readOriginalXcshCreationBody2,
   readOriginalXcshCreationBodyProviderProfile2,
+  recoverClosedGcpCreateReaders,
   resolveInstalledGcpVersionProfile,
-  signalFreeTerraformExecutor,
   TerraformApplyHookParser2,
   TerraformRunner,
   withFinalCheck,
-} from './chunk-zdjym11q.js';
+} from './chunk-hqvke0a8.js';
 
 var hash = (value) => createHash('sha256').update(value).digest('hex');
 var sha256 = /^[a-f0-9]{64}$/;
@@ -300,8 +302,185 @@ async function readOriginalGcpTerraformBootstrapJwt(value) {
 }
 
 // plugins/terraform/src/service.ts
-import { join } from 'node:path';
+// plugins/terraform/src/installed-cleanup-service.ts
+import { join, join as join2 } from 'node:path';
 
+async function openInstalledGcpCleanupExecution(input) {
+  const owner = structuredClone(input.owner),
+    deployment = structuredClone(input.deployment),
+    receipt = structuredClone(input.receipt),
+    platform = input.platform;
+  if (
+    owner.provider !== 'gcp' ||
+    owner.engine !== 'terraform' ||
+    deployment.engine !== 'terraform' ||
+    deployment.stage !== undefined ||
+    deployment.deploymentId !== owner.deploymentId ||
+    deployment.scope.cloud !== 'gcp' ||
+    deployment.scope.account !== owner.account ||
+    deployment.scope.region !== owner.region
+  )
+    throw new Error('Original GCP creation owner required for installed cleanup');
+  const store = await platform.storage(owner),
+    directory = store.directory;
+  const source = await recoverClosedGcpCreateReaders({ store, owner, deployment, receipt });
+  let runtime;
+  let readerReference;
+  try {
+    readerReference = await readClosedGcpCreateReaderReference({ store, owner, deployment, receipt, capture: source });
+    runtime = await input.resolveRuntime({
+      owner,
+      deployment,
+      directory,
+      resume: true,
+      platform,
+      cleanupSource: source,
+    });
+    if (!runtime.execute || !runtime.googleAdc)
+      throw new Error('Installed cleanup requires the original compiled executor and Google ADC policy');
+  } catch (error) {
+    source.close();
+    throw error;
+  }
+  const execute = runtime.execute,
+    policy = runtime.googleAdc;
+  if (!execute || !policy) {
+    source.close();
+    throw new Error('Installed cleanup execution policy unavailable');
+  }
+  let adc;
+  let lease;
+  let retiring = false,
+    active = 0,
+    disposal;
+  const guard = async () => {
+    await source.assertIndependentClosure();
+    await store.verify();
+    const current = await platform.storage(owner);
+    if (
+      current.directory !== directory ||
+      fingerprint(current.owner) !== fingerprint(owner) ||
+      fingerprint(store.owner) !== fingerprint(owner)
+    )
+      throw new Error('Original installed cleanup storage changed');
+    await store.readImmutableBytes(readerReference);
+    await source.assertIndependentClosure();
+  };
+  const acquire = () =>
+    (adc ??= (async () => {
+      await guard();
+      lease = await policy.acquire({
+        owner: structuredClone(owner),
+        deployment: structuredClone(deployment),
+        directory,
+        resume: true,
+      });
+      return openGoogleAdcSession(lease, {
+        owner,
+        directory,
+        accountSha256: policy.accountSha256,
+        audienceSha256: policy.audienceSha256,
+        qualificationSha256: policy.qualificationSha256,
+      });
+    })());
+  const withAdc = async (operation) => {
+    if (retiring) throw new Error('Original installed cleanup execution retired');
+    active++;
+    try {
+      await guard();
+      return await operation(await acquire());
+    } finally {
+      active--;
+    }
+  };
+  const guardedExecute = (invocation) =>
+    withAdc(async (session) => {
+      if (invocation.cwd !== join(directory, owner.deploymentId))
+        throw new Error('Original installed cleanup execution directory differs');
+      const environment = { ...invocation.env, ...session.environment() };
+      if (
+        invocation.env.GOOGLE_APPLICATION_CREDENTIALS !== undefined &&
+        invocation.env.GOOGLE_APPLICATION_CREDENTIALS !== environment.GOOGLE_APPLICATION_CREDENTIALS
+      )
+        throw new Error('Original installed cleanup ADC source differs');
+      await session.verify(environment);
+      return withFinalCheck(
+        () => execute({ ...invocation, env: environment }),
+        async () => {
+          await session.verify(environment);
+          await guard();
+        },
+        'Original installed cleanup execution and source verification failed',
+      );
+    });
+  return Object.freeze({
+    executionAuthorized: false,
+    readerReference,
+    execute: guardedExecute,
+    openSession: async (recovery) => {
+      if (retiring) throw new Error('Original installed cleanup session retired');
+      await guard();
+      const service = createCeTerraformService(async () => platform, {
+        execute: guardedExecute,
+        planSource: 'gcp-resource-plan-v1',
+        assertApplyReady: guard,
+        ...(recovery ? { captureCleanup: recovery } : {}),
+      });
+      const session = await service.open(owner, deployment, true);
+      const guarded = Object.fromEntries(
+        Object.entries(session).map(([name, operation]) => [
+          name,
+          typeof operation !== 'function'
+            ? operation
+            : async (...args) => {
+                if (retiring) throw new Error('Original installed cleanup session retired');
+                await guard();
+                if (['plan', 'planAction', 'reviseConfiguration'].includes(name))
+                  throw new Error('Original installed cleanup session permits reviewed destroy only');
+                if (name === 'apply' && args[0]?.operation !== 'destroy')
+                  throw new Error('Original installed cleanup cannot replay create or lifecycle plans');
+                return withFinalCheck(() => operation(...args), guard, 'Original installed cleanup session changed');
+              },
+        ]),
+      );
+      return Object.freeze(guarded);
+    },
+    assertIndependentClosure: guard,
+    googleAdcEnvironment: () =>
+      withAdc(async (session) => {
+        const environment = session.environment();
+        await session.verify(environment);
+        return environment;
+      }),
+    close: () => {
+      retiring = true;
+      if (active) return Promise.reject(new Error('Original installed cleanup invocation remains in flight'));
+      disposal ??= (async () => {
+        await guard();
+        if (adc) {
+          let session;
+          try {
+            session = await adc;
+          } catch (error) {
+            if (lease) await lease.closeAfterExecutorExit();
+            else if (policy.closeFailedAcquisition) await policy.closeFailedAcquisition();
+            else throw error;
+            source.close();
+            return;
+          }
+          await session.close();
+        } else await policy.closeFailedAcquisition?.();
+        source.close();
+      })().catch((error) => {
+        disposal = undefined;
+        throw error;
+      });
+      return disposal;
+    },
+  });
+}
+
+// plugins/terraform/src/service.ts
 var TERRAFORM_SERVICE_CHANNEL = 'xcsh:ce-terraform:v1:service';
 function snapshotCaptureCleanup(input, execute) {
   if (!input) return;
@@ -339,7 +518,17 @@ function freezeRuntime(options) {
     ? Object.freeze({ ...options.googleAdc, acquire: options.googleAdc.acquire })
     : undefined;
   if (googleAdc && !execute) throw new Error('Google ADC policy requires a qualified original-lifetime executor');
-  return Object.freeze({ execute, googleAdc, assertApplyReady, planSource, captureCleanup });
+  const closedGcpCreateReaders =
+    options.closedGcpCreateReaders &&
+    Object.freeze({
+      assertIndependentClosure: options.closedGcpCreateReaders.assertIndependentClosure.bind(
+        options.closedGcpCreateReaders,
+      ),
+      readReference: options.closedGcpCreateReaders.readReference.bind(options.closedGcpCreateReaders),
+    });
+  if (closedGcpCreateReaders && (!googleAdc || !execute))
+    throw new Error('Original closed GCP reader capability requires its owning installed runtime');
+  return Object.freeze({ execute, googleAdc, assertApplyReady, planSource, captureCleanup, closedGcpCreateReaders });
 }
 function createCeTerraformService(platform, options = {}) {
   const defaults = freezeRuntime(options);
@@ -350,10 +539,23 @@ function createCeTerraformService(platform, options = {}) {
       defaults.googleAdc ||
       defaults.assertApplyReady ||
       defaults.planSource ||
-      defaults.captureCleanup)
+      defaults.captureCleanup ||
+      defaults.closedGcpCreateReaders)
   )
     throw new Error('Select one trusted runtime policy source');
   return {
+    ...(resolveRuntime
+      ? {
+          openGcpCleanupExecution: async (owner, deployment, receipt) =>
+            openInstalledGcpCleanupExecution({
+              owner,
+              deployment,
+              receipt,
+              platform: await platform(),
+              resolveRuntime: async (request) => freezeRuntime(await resolveRuntime(request)),
+            }),
+        }
+      : {}),
     async open(owner, deployment, resume) {
       owner = structuredClone(owner);
       deployment = structuredClone(deployment);
@@ -372,22 +574,26 @@ function createCeTerraformService(platform, options = {}) {
       if (deployment.stage !== undefined && !/^[a-z][a-z0-9-]{0,62}$/.test(deployment.stage))
         throw new Error('Invalid Terraform stage identity');
       const directory = deployment.stage
-        ? join(store.directory, 'terraform-stages', deployment.stage)
+        ? join2(store.directory, 'terraform-stages', deployment.stage)
         : store.directory;
-      const { execute, googleAdc, assertApplyReady, planSource, captureCleanup } = resolveRuntime
-        ? freezeRuntime(
-            await resolveRuntime({
-              owner: structuredClone(owner),
-              deployment: structuredClone(deployment),
-              directory,
-              resume,
-              platform: shared,
-            }),
-          )
-        : defaults;
+      const { execute, googleAdc, assertApplyReady, planSource, captureCleanup, closedGcpCreateReaders } =
+        resolveRuntime
+          ? freezeRuntime(
+              await resolveRuntime({
+                owner: structuredClone(owner),
+                deployment: structuredClone(deployment),
+                directory,
+                resume,
+                platform: shared,
+              }),
+            )
+          : defaults;
       assertCaptureCleanupSession(captureCleanup, owner, deployment, resume);
       let adcSession;
       let originalLease;
+      if (closedGcpCreateReaders && (owner.provider !== 'gcp' || deployment.stage !== undefined))
+        throw new Error('Original closed reader capability requires its owning GCP creation scope');
+      let closureRequested = false;
       let retiring = false;
       let inFlight = 0;
       let disposal;
@@ -451,6 +657,25 @@ function createCeTerraformService(platform, options = {}) {
         await assertApplyReady?.();
       };
       return {
+        ...(closedGcpCreateReaders
+          ? {
+              readClosedGcpCreateReaderReference: async (receipt) => {
+                if (!closureRequested || inFlight)
+                  throw new Error('Original installed GCP runtime retirement required');
+                await disposal?.catch(() => {
+                  return;
+                });
+                await checkOwner();
+                return readClosedGcpCreateReaderReference({
+                  store,
+                  owner,
+                  deployment,
+                  receipt,
+                  capture: closedGcpCreateReaders,
+                });
+              },
+            }
+          : {}),
         ...(assertApplyReady || captureCleanup ? { assertApplyReady: checkApplyReady } : {}),
         ...(policy
           ? {
@@ -463,6 +688,7 @@ function createCeTerraformService(platform, options = {}) {
                 }),
               closeGoogleAdc: () => {
                 retiring = true;
+                closureRequested = true;
                 if (inFlight) return Promise.reject(new Error('Original Google ADC invocation is in flight'));
                 if (!disposal)
                   disposal = (async () => {
@@ -605,171 +831,6 @@ function requestPlatform(bus) {
   });
 }
 
-// plugins/terraform/src/installed-cleanup-executor.ts
-import { randomUUID } from 'node:crypto';
-import { lstat, mkdir, realpath, writeFile } from 'node:fs/promises';
-import { isAbsolute, join as join2, resolve } from 'node:path';
-
-// plugins/terraform/src/pending-original-verification.ts
-function sharePendingOriginalVerification(verify, assertAvailable) {
-  if (typeof verify !== 'function' || typeof assertAvailable !== 'function')
-    throw new Error('Original verification and availability guards required');
-  const slots = {};
-  let refused = false;
-  let refusal;
-  const latch = (error) => {
-    if (!refused) {
-      refused = true;
-      refusal = error;
-    }
-    return refusal;
-  };
-  const check = () => {
-    if (refused) throw refusal;
-    try {
-      assertAvailable();
-    } catch (error) {
-      throw latch(error);
-    }
-  };
-  return async (verifyBytes = true) => {
-    if (typeof verifyBytes !== 'boolean') throw new Error('Original verification mode required');
-    check();
-    const mode = verifyBytes ? 'full' : 'identity';
-    let pending = slots[mode];
-    if (!pending) {
-      pending = Promise.resolve()
-        .then(async () => {
-          check();
-          await verify(verifyBytes);
-          check();
-        })
-        .catch((error) => {
-          throw latch(error);
-        });
-      slots[mode] = pending;
-      const current = pending;
-      const clear = () => {
-        if (slots[mode] === current) delete slots[mode];
-      };
-      pending.then(clear, clear);
-    }
-    await pending;
-    check();
-  };
-}
-
-// plugins/terraform/src/installed-cleanup-executor.ts
-function createInstalledCleanupExecutor(options) {
-  const directory = options.directory;
-  const diagnosticsDirectory = options.diagnosticsDirectory;
-  if (
-    !isAbsolute(directory) ||
-    resolve(directory) !== directory ||
-    !isAbsolute(diagnosticsDirectory) ||
-    resolve(diagnosticsDirectory) !== diagnosticsDirectory ||
-    directory === diagnosticsDirectory ||
-    diagnosticsDirectory === join2(directory, '.terraform-executor-lock') ||
-    diagnosticsDirectory.startsWith(`${join2(directory, '.terraform-executor-lock')}/`) ||
-    typeof options.assertInputs !== 'function' ||
-    (options.assertInputIdentity !== undefined && typeof options.assertInputIdentity !== 'function') ||
-    typeof options.assertIndependentClosure !== 'function'
-  )
-    throw new Error('Original cleanup workspace, separate diagnostics and source guards required');
-  const python = Object.freeze({ ...options.python });
-  const terraform = Object.freeze({ ...options.terraform });
-  const assertInputs = options.assertInputs.bind(options);
-  const assertIndependentClosure = options.assertIndependentClosure.bind(options);
-  const assertInputIdentity = options.assertInputIdentity?.bind(options);
-  const start = linuxMonotonicMs(),
-    deadline = start + 7200000;
-  let active = false,
-    retired = false;
-  const inspect = async (path) => {
-    const value = await lstat(path, { bigint: true });
-    if (
-      !value.isDirectory() ||
-      value.isSymbolicLink() ||
-      value.uid !== BigInt(process.getuid?.() ?? -1) ||
-      (value.mode & 0o777n) !== 0o700n ||
-      (await realpath(path)) !== path
-    )
-      throw new Error('Original private cleanup directory required');
-    return value;
-  };
-  const roots = Promise.all([inspect(directory), inspect(diagnosticsDirectory)]);
-  roots.catch(() => {});
-  const verify = async (verifyBytes = true) => {
-    if (retired) throw new Error('Original cleanup executor is retired');
-    const originals = await roots;
-    for (const [index, path] of [directory, diagnosticsDirectory].entries()) {
-      const current = await inspect(path),
-        original = originals[index];
-      if (
-        !original ||
-        current.dev !== original.dev ||
-        current.ino !== original.ino ||
-        current.uid !== original.uid ||
-        current.mode !== original.mode
-      )
-        throw new Error('Original cleanup directory identity changed');
-    }
-    await (verifyBytes ? assertInputs : (assertInputIdentity ?? assertInputs))();
-    await assertIndependentClosure();
-    await (assertInputIdentity ?? assertInputs)();
-  };
-  const guard = sharePendingOriginalVerification(verify, () => {
-    if (retired) throw new Error('Original cleanup executor is retired');
-  });
-  return async (invocation) => {
-    if (active || retired) throw new Error('Original cleanup executor remains active or retired');
-    if (
-      invocation.cwd !== directory ||
-      !['version', 'init', 'validate', 'plan', 'show', 'output', 'apply'].includes(invocation.args[0]) ||
-      invocation.args.some((arg) => arg.startsWith('-chdir') || arg.startsWith('-state=') || arg === '-auto-approve') ||
-      (invocation.args[0] === 'apply' && invocation.args.at(-1) !== 'saved.tfplan')
-    )
-      throw new Error('Cleanup invocation escaped its original runner workspace');
-    invocation.signal?.throwIfAborted();
-    if (linuxMonotonicMs() >= deadline) throw new Error('Original cleanup operation budget exhausted');
-    active = true;
-    try {
-      await guard(false);
-      const commandDirectory = join2(diagnosticsDirectory, randomUUID());
-      await mkdir(commandDirectory, { mode: 448 });
-      const execute = signalFreeTerraformExecutor({
-        python,
-        executable: terraform,
-        originalStartMs: start,
-        originalDeadlineMs: deadline,
-        ...(invocation.args[0] === 'apply' ? {} : { timeoutMs: 60000 }),
-        assertOriginal: guard,
-        ...(assertInputIdentity
-          ? { assertOriginalIdentity: () => guard(false), assertFinalInputs: () => guard() }
-          : {}),
-        finalCapture: async (capture) => {
-          await writeFile(join2(commandDirectory, 'cleanup-final.private.json'), JSON.stringify(capture), {
-            flag: 'wx',
-            mode: 256,
-          });
-        },
-      });
-      const result = await execute({
-        ...invocation,
-        cwd: commandDirectory,
-        args: [`-chdir=${directory}`, ...invocation.args],
-      });
-      await guard(false);
-      return result;
-    } catch (error) {
-      retired = true;
-      throw error;
-    } finally {
-      active = false;
-    }
-  };
-}
-
 // plugins/terraform/src/index.ts
 function factory(pi) {
   pi.setLabel('Terraform CE lifecycle execution');
@@ -859,7 +920,7 @@ export {
   collectOriginalSignalFreeUnspawnedExecutions2 as collectOriginalSignalFreeUnspawnedExecutions,
   compileOriginalGcpCeTrustMaterial2 as compileOriginalGcpCeTrustMaterial,
   compileOriginalGcpObserverTrustMaterial2 as compileOriginalGcpObserverTrustMaterial,
-  createInstalledCleanupExecutor,
+  createInstalledCleanupExecutor2 as createInstalledCleanupExecutor,
   factory as default,
   GoogleHttpRpcTraceParser2 as GoogleHttpRpcTraceParser,
   handoffOriginalEarlyGcpVmEvidence2 as handoffOriginalEarlyGcpVmEvidence,

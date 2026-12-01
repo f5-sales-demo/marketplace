@@ -3,10 +3,11 @@ import { dirname, join } from 'node:path';
 import type { CeImmutableRecord } from '../../../platform/src/ce/deployment-store';
 import type { CePlatformService } from '../../../platform/src/ce/service';
 import { decodeEvidenceObject } from '../../../terraform/src/evidence-json';
+import type { InstalledGcpCleanupExecution } from '../../../terraform/src/installed-cleanup-service';
 import { readOwnedInstalledInput } from '../../../terraform/src/installed-runtime';
 import { monitorOriginalInputs, type OriginalInputBinding } from '../../../terraform/src/original-input-monitor';
-import type { CaptureCleanupInspection, Deployment, Executor, PlanReceipt } from '../../../terraform/src/runner';
-import { createCeTerraformService, type TerraformSession } from '../../../terraform/src/service';
+import type { CaptureCleanupInspection, PlanReceipt } from '../../../terraform/src/runner';
+import type { TerraformSession } from '../../../terraform/src/service';
 import { withFinalCheck } from '../../../terraform/src/session-lifetime';
 import type { GcloudExecApi } from '../gcloud/exec';
 import {
@@ -41,7 +42,7 @@ interface InitialCleanupBase {
   readonly review: CeImmutableRecord;
   readonly approvedPlanHash: string;
   readonly api: GcloudExecApi;
-  readonly execute: Executor;
+  readonly execution: Pick<InstalledGcpCleanupExecution, 'execute' | 'openSession'>;
 }
 interface InitialCapturedOpen extends InitialCleanupBase {
   readonly inspection: CaptureCleanupInspection;
@@ -61,7 +62,8 @@ async function compose(input: InitialCapturedOpen | InitialCapturedResume, signa
     review = structuredClone(input.review);
   const original = 'inspection' in input;
   const platform = input.platform,
-    execute = input.execute,
+    execute = input.execution?.execute,
+    openSession = input.execution?.openSession?.bind(input.execution),
     api = input.api;
   const directory = original ? input.inspection.directory : input.executionDirectory;
   const assertClosure = original ? input.inspection.assertIndependentClosure.bind(input.inspection) : undefined;
@@ -76,6 +78,7 @@ async function compose(input: InitialCapturedOpen | InitialCapturedResume, signa
     intent.engine !== 'terraform' ||
     intent.schemaVersion !== 2 ||
     typeof execute !== 'function' ||
+    typeof openSession !== 'function' ||
     (original
       ? typeof assertClosure !== 'function' || !Object.keys(input.readerInputs).length
       : typeof input.assertIndependentClosure !== 'function')
@@ -171,36 +174,9 @@ async function compose(input: InitialCapturedOpen | InitialCapturedResume, signa
       manifest.providerLockSha256 !== hash(lock)
     )
       throw new Error('Original initial cleanup deployment bytes differ');
-    const { configurationSha256: _configuration, providerLockSha256: _lock, ...fields } = manifest;
-    const deployment = {
-      ...fields,
-      configuration: configuration.toString('utf8'),
-      providerLock: lock.toString('utf8'),
-    } as unknown as Deployment;
     const observePlatform: InitialGcpQualificationRuntime['observePlatform'] = async (...args) => {
       await guard();
       return withFinalCheck(() => teardown(...args), guard, 'Original initial Platform cleanup observation changed');
-    };
-    const wrappedExecute: Executor = async (invocation) => {
-      await guard();
-      if (
-        invocation.env.XCSH_API_URL !== undefined &&
-        publicTerraformContextHash(intent, invocation.env.XCSH_API_URL) !== contextHash
-      )
-        throw new Error('Original initial cleanup invocation context differs');
-      return withFinalCheck(
-        () =>
-          execute({
-            ...invocation,
-            env: {
-              ...invocation.env,
-              XCSH_API_URL: environment.XCSH_API_URL,
-              XCSH_API_TOKEN: environment.XCSH_API_TOKEN,
-            },
-          }),
-        guard,
-        'Original initial cleanup execution or source binding failed',
-      );
     };
     const runtimeFor = (session: TerraformSession): InitialGcpQualificationRuntime => ({
       store,
@@ -218,11 +194,7 @@ async function compose(input: InitialCapturedOpen | InitialCapturedResume, signa
     let reference: CeImmutableRecord;
     let source: GcpCaptureCleanupResumeInput;
     if (successful) {
-      const service = createCeTerraformService(async () => platform, {
-        assertApplyReady: guard,
-        execute: wrappedExecute,
-      });
-      const session = await service.open(owner, deployment, true);
+      const session = await openSession();
       // Guard every session operation, including reads without a provider call.
       // Only reviewed destruction can submit; completed recovery remains read only.
       const guarded = Object.fromEntries(
@@ -384,32 +356,28 @@ async function compose(input: InitialCapturedOpen | InitialCapturedResume, signa
     await guard();
     const recovery = admission?.recovery ?? recovered?.recovery;
     if (!recovery) throw new Error('Original initial captured cleanup recovery missing');
-    const service = createCeTerraformService(async () => platform, {
-      captureCleanup: { ...recovery, assertIndependentClosure: guard },
-      assertApplyReady: guard,
-      execute: async (invocation) => {
-        await guard();
-        if (
-          invocation.env.XCSH_API_URL !== undefined &&
-          publicTerraformContextHash(intent, invocation.env.XCSH_API_URL) !== contextHash
-        )
-          throw new Error('Original initial cleanup invocation context differs');
-        return withFinalCheck(
-          () =>
-            execute({
-              ...invocation,
-              env: {
-                ...invocation.env,
-                XCSH_API_URL: environment.XCSH_API_URL,
-                XCSH_API_TOKEN: environment.XCSH_API_TOKEN,
+    const owningSession = await openSession({ ...recovery, assertIndependentClosure: guard });
+    const session = Object.freeze(
+      Object.fromEntries(
+        Object.entries(owningSession).map(([name, operation]) => [
+          name,
+          typeof operation !== 'function'
+            ? operation
+            : async (...args: unknown[]) => {
+                await guard();
+                if (['plan', 'planAction', 'reviseConfiguration'].includes(name))
+                  throw new Error('Original captured cleanup cannot prepare create or lifecycle actions');
+                if (name === 'apply' && (args[0] as PlanReceipt)?.operation !== 'destroy')
+                  throw new Error('Original captured cleanup cannot replay create or lifecycle plans');
+                return withFinalCheck(
+                  () => operation(...args),
+                  guard,
+                  'Original installed captured cleanup session changed',
+                );
               },
-            }),
-          guard,
-          'Original initial cleanup execution or source binding failed',
-        );
-      },
-    });
-    const session = await service.open(owner, deployment, true);
+        ]),
+      ),
+    ) as unknown as TerraformSession;
     const runtime: InitialGcpQualificationRuntime = {
       store,
       session,

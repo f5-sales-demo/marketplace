@@ -4,7 +4,13 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { CePlatformService } from '../../../platform/src/ce/service';
 import { readOwnedInstalledInput } from '../../../terraform/src/installed-runtime';
-import { type CaptureCleanupInspection, TerraformRunner } from '../../../terraform/src/runner';
+import {
+  type CaptureCleanupInspection,
+  type CaptureCleanupRecovery,
+  type Executor,
+  TerraformRunner,
+} from '../../../terraform/src/runner';
+import { createCeTerraformService } from '../../../terraform/src/service';
 import { applyInitialGcpQualification } from '../../src/ce/initial-qualification-apply';
 import { planInitialGcpQualification } from '../../src/ce/initial-qualification-plan';
 import type { GcpTerraformRequestReason } from '../../src/ce/request-reason';
@@ -56,7 +62,7 @@ export async function initialCleanupSourceFixture(successful = false) {
     saved.inputs.requestReason,
   );
   const runner = new TerraformRunner(f.store.directory, async () => ({ code: 0, stdout: '' }));
-  await runner.prepare({
+  const deployment = {
     schemaVersion: 1,
     deploymentId: f.i.deploymentName,
     engine: 'terraform',
@@ -65,7 +71,8 @@ export async function initialCleanupSourceFixture(successful = false) {
     configuration: JSON.stringify(configuration.configuration),
     providerLock: saved.inputs.providerLock,
     backendIdentity: f.receipt.backendIdentity,
-  });
+  } as const;
+  await runner.prepare(deployment);
   const directory = join(f.store.directory, f.i.deploymentName);
   const state = {
     version: 4,
@@ -224,6 +231,18 @@ export async function initialCleanupSourceFixture(successful = false) {
       terraformEnvironment: async () => ({ XCSH_API_URL: endpoint, XCSH_API_TOKEN: credential }),
     }),
   } as unknown as CePlatformService;
+  const execution = Object.freeze({
+    execute: execute as Executor,
+    openSession: async (recovery?: CaptureCleanupRecovery) => {
+      const service = createCeTerraformService(async () => platform, {
+        execute: execute as Executor,
+        planSource: 'gcp-resource-plan-v1',
+        assertApplyReady: inspection.assertIndependentClosure,
+        ...(recovery ? { captureCleanup: recovery } : {}),
+      });
+      return service.open(f.store.owner, deployment, true);
+    },
+  });
   const args = {
     intent: f.i,
     platform,
@@ -232,6 +251,7 @@ export async function initialCleanupSourceFixture(successful = false) {
     inspection,
     api: cloud.runtime.api,
     execute: execute as never,
+    execution,
     readerInputs:
       successfulReaders ??
       Object.fromEntries(

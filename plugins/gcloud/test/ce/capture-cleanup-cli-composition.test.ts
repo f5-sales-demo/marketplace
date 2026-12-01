@@ -4,9 +4,13 @@ import { createHash } from 'node:crypto';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { recoverClosedGcpCreateReaders } from '../../../terraform/src/closed-gcp-create-recovery';
 import { createInstalledCleanupExecutor } from '../../../terraform/src/installed-cleanup-executor';
+import { createInstalledReaderInputRetention } from '../../../terraform/src/installed-reader-input-retention';
 import { readOwnedInstalledInput } from '../../../terraform/src/installed-runtime';
+import { linuxMonotonicMs } from '../../../terraform/src/linux-clock';
 import { monitorOriginalInputs, type OriginalInputBinding } from '../../../terraform/src/original-input-monitor';
+import { persistOriginalReaderGroupSet } from '../../../terraform/src/original-reader-group-closure';
 import { createGcpCaptureCleanupCli, gcpCaptureCleanupReadCommands } from '../../src/ce/capture-cleanup-cli';
 import { persistGcpCaptureCleanupOrigin, resumeGcpCaptureCleanupOrigin } from '../../src/ce/capture-cleanup-durable';
 import { gcpCleanupAdmissionFixture } from './capture-cleanup-admission.test';
@@ -22,10 +26,8 @@ test('native cleanup transports compose with original twenty-one-resource admiss
   Object.assign(f.inspection.environment, { XCSH_API_URL: 'https://tenant.example.test' });
   const root = await mkdtemp(join(tmpdir(), 'gcp-cleanup-composed-'));
   roots.push(root);
-  const cliDiagnostics = join(root, 'cli'),
-    terraformDiagnostics = join(root, 'terraform');
+  const cliDiagnostics = join(root, 'cli');
   await mkdir(cliDiagnostics, { mode: 0o700 });
-  await mkdir(terraformDiagnostics, { mode: 0o700 });
   const executable = async (name: string, body: string) => {
     const path = join(root, name);
     await writeFile(path, `#!${python}\nimport json,os,sys\nfrom pathlib import Path\n${body}\n`, { mode: 0o700 });
@@ -55,8 +57,8 @@ sys.exit(response['exitCode'])`,
   await writeFile(terraformFile, JSON.stringify(terraformResponses), { mode: 0o400 });
   const terraform = await executable(
     'fixture-terraform',
-    `assert sys.argv[1] == ${JSON.stringify(`-chdir=${f.directory}`)}
-key=json.dumps(sys.argv[2:],separators=(',',':'))
+    `assert os.getcwd() == ${JSON.stringify(f.directory)}
+key=json.dumps(sys.argv[1:],separators=(',',':'))
 response=json.loads(Path(${JSON.stringify(terraformFile)}).read_text())[key]
 print(response['stdout'],end='')
 sys.exit(response['code'])`,
@@ -64,6 +66,28 @@ sys.exit(response['code'])`,
   const interpreter = { path: python, sha256: hash(await readFile(python)) };
   const monitor = await monitorOriginalInputs(f.inspection.inputs);
   const failed = await readFile(join(f.lock, 'capture-unresolved.json'));
+  const originalReaders = await persistOriginalReaderGroupSet({
+    store: f.store,
+    owner: f.store.owner,
+    requiredSources: ['factory-preparation'],
+    sources: [{ name: 'factory-preparation', attemptCount: 0, witnesses: [] }],
+  });
+  const retention = createInstalledReaderInputRetention({
+    store: f.store,
+    owner: f.store.owner,
+    executionDirectory: f.directory,
+    readInputs: async () => originalReaders,
+    createReceipt: () => f.receipt,
+    executionGroups: () => [],
+  });
+  await retention.retain();
+  const recovered = await recoverClosedGcpCreateReaders({
+    store: f.store,
+    owner: f.store.owner,
+    deployment: f.deployment,
+    receipt: f.receipt,
+  });
+  const start = linuxMonotonicMs();
   try {
     const guard = () => monitor.assertOriginal();
     const closure = f.inspection.assertIndependentClosure;
@@ -81,11 +105,15 @@ sys.exit(response['code'])`,
     });
     const execute = createInstalledCleanupExecutor({
       directory: f.directory,
-      diagnosticsDirectory: terraformDiagnostics,
+      originalCreate: recovered,
+      originalStartMs: start,
+      originalDeadlineMs: start + 7200000,
+      finalCapture: async (capture) => {
+        expect(capture.signalsSent).toBe(false);
+      },
       python: interpreter,
       terraform,
       assertInputs: guard,
-      assertIndependentClosure: closure,
     });
     const readerInputs: Record<string, OriginalInputBinding> = {};
     for (const name of ['claim.json', 'lifetime.json', 'capture-unresolved.json'])
@@ -108,9 +136,7 @@ sys.exit(response['code'])`,
     });
     expect(origin.ownership.addresses).toHaveLength(21);
     expect(origin.executionAuthorized).toBe(false);
-    const before = await Array.fromAsync(
-      new Bun.Glob('**/submission.private.json').scan({ cwd: terraformDiagnostics }),
-    );
+    const before = await Array.fromAsync(new Bun.Glob('**/submission.private.json').scan({ cwd: f.directory }));
     expect(before).toHaveLength(2);
     for (let round = 0; round < 2; round++) {
       const resumed = await resumeGcpCaptureCleanupOrigin({ ...common, reference: origin.reference });
@@ -121,14 +147,15 @@ sys.exit(response['code'])`,
         resumed.close();
       }
     }
-    expect(
-      await Array.fromAsync(new Bun.Glob('**/submission.private.json').scan({ cwd: terraformDiagnostics })),
-    ).toEqual(before);
+    expect(await Array.fromAsync(new Bun.Glob('**/submission.private.json').scan({ cwd: f.directory }))).toEqual(
+      before,
+    );
     expect(await readFile(join(f.lock, 'capture-unresolved.json'))).toEqual(failed);
     expect(
       await Array.fromAsync(new Bun.Glob('**/cleanup-observation-final.private.json').scan({ cwd: cliDiagnostics })),
     ).not.toHaveLength(0);
   } finally {
+    recovered.close();
     monitor.close();
   }
 }, 120000);

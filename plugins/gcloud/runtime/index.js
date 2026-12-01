@@ -1341,57 +1341,6 @@ var init_discovery = __esm(() => {
   init_validation();
 });
 
-// plugins/terraform/src/gcp-capture-source-pins.json
-var init_gcp_capture_source_pins = () => {};
-
-// plugins/terraform/src/gcp-insert-audit-query.ts
-var init_gcp_insert_audit_query = () => {};
-// plugins/terraform/src/gcp-observer-image-pin.ts
-var _GCP_OBSERVER_IMAGE_PIN;
-var init_gcp_observer_image_pin = __esm(() => {
-  _GCP_OBSERVER_IMAGE_PIN = Object.freeze({
-    project: 'ubuntu-os-cloud',
-    name: 'ubuntu-2404-noble-amd64-v20261125',
-    id: '2951996004148525749',
-    architecture: 'X86_64',
-    status: 'READY',
-    selfLink:
-      'https://www.googleapis.com/compute/v1/projects/ubuntu-os-cloud/global/images/ubuntu-2404-noble-amd64-v20261125',
-  });
-});
-
-// plugins/terraform/src/google-adc-authentication.ts
-var _computeMaximum;
-var init_google_adc_authentication = __esm(() => {
-  init_evidence_json();
-  init_gcp_insert_audit_query();
-  init_gcp_observer_image_pin();
-  _computeMaximum = 4 * 1024 * 1024;
-});
-
-// plugins/terraform/src/linux-clock.ts
-import { dlopen, FFIType, ptr } from 'bun:ffi';
-
-function linuxMonotonicMs() {
-  if (process.platform !== 'linux') throw new Error('Original Linux monotonic clock is unavailable');
-  if (!sample) {
-    const libc = dlopen('libc.so.6', {
-      clock_gettime: { args: [FFIType.i32, FFIType.ptr], returns: FFIType.i32 },
-    });
-    const value = new BigInt64Array(2);
-    sample = () => {
-      if (libc.symbols.clock_gettime(1, ptr(value)) !== 0 || value[0] < 0n || value[1] < 0n || value[1] >= 1000000000n)
-        throw new Error('Original Linux monotonic clock capture failed');
-      const result = value[0] * 1000n + value[1] / 1000000n;
-      if (result > BigInt(Number.MAX_SAFE_INTEGER)) throw new Error('Original monotonic clock exceeds safe bound');
-      return Number(result);
-    };
-  }
-  return sample();
-}
-var sample;
-var init_linux_clock = () => {};
-
 // plugins/terraform/src/original-input-digest.ts
 import { createHash as createHash3 } from 'node:crypto';
 
@@ -1629,493 +1578,132 @@ var init_original_input_monitor = __esm(() => {
   maximum = 256n * 1024n * 1024n;
 });
 
-// plugins/terraform/src/original-output-stream.ts
+// plugins/terraform/src/closed-gcp-create-readers.ts
 import { createHash as createHash5 } from 'node:crypto';
-import { constants as constants2 } from 'node:fs';
-import { lstat as lstat4, open as open2, readFile as readFile2, realpath as realpath3, stat } from 'node:fs/promises';
-import { dirname as dirname3, isAbsolute as isAbsolute3, join as join3, resolve as resolve2 } from 'node:path';
+import { join as join3 } from 'node:path';
 
-function originalLinuxLeaderIsExiting(state, flags) {
-  if (!/^[0-9]{1,20}$/.test(flags) || BigInt(flags) > 0xffffffffffffffffn)
-    throw new Error('Original Linux producer flags are malformed');
-  if (['Z', 'X', 'x'].includes(state)) return true;
-  if (!['R', 'S', 'D', 'I', 'W', 'P'].includes(state)) return false;
-  return (BigInt(flags) & 4n) !== 0n;
+function freeze(value) {
+  if (value && typeof value === 'object') {
+    Object.values(value).forEach(freeze);
+    Object.freeze(value);
+  }
+  return value;
 }
-function readOriginalExecutionCompletion(output, completion) {
-  const origin = completionOrigins.get(completion);
-  if (!origin || origin.output !== output) throw new Error('An original executor-issued completion is required');
-  origin.assertValid();
-  return Object.freeze({ identity: origin.identity, directory: origin.directory, completion });
-}
-async function bindOriginalExecutionOutput(input) {
-  const directory = input.directory;
-  if (!isAbsolute3(directory) || resolve2(directory) !== directory || (await realpath3(directory)) !== directory)
-    throw new Error('Original executor workspace directory required');
-  const workspace = await lstat4(directory, { bigint: true });
-  if (!workspace.isDirectory() || workspace.isSymbolicLink() || workspace.uid !== BigInt(process.getuid?.() ?? -1))
-    throw new Error('Original owned executor workspace required');
-  const identity = Object.freeze({ ...input.identity });
-  const maximum = Math.min(input.maximum, maximumRetention);
-  const streams = {};
-  let refused = false;
-  let closed = false;
-  let consumptionPending = false;
-  let operationTail = Promise.resolve();
-  let phase = 'admission';
-  let failureRecord;
-  let closingLeader;
-  const close = async () => {
-    closed = true;
-    await Promise.all(Object.values(streams).map((s) => s.reader.close()));
+async function readClosedGcpCreateReaderReference(input) {
+  const owner = structuredClone(input.owner),
+    deployment = structuredClone(input.deployment),
+    receipt = structuredClone(input.receipt);
+  const store = input.store,
+    storeDirectory = store.directory;
+  const directory = join3(storeDirectory, owner.deploymentId);
+  const assertClosure = input.capture.assertIndependentClosure.bind(input.capture);
+  const readReference = input.capture.readReference.bind(input.capture);
+  const verifyScope = async () => {
+    await store.verify();
+    if (store.directory !== storeDirectory || fingerprint(store.owner) !== fingerprint(owner))
+      throw new Error('Original closed GCP reader storage scope changed');
   };
-  const retainFailure = (error) => {
-    if (!failureRecord)
-      failureRecord = (async () => {
-        const stream = streams.stdout;
-        if (!stream) throw new Error('Original private failure directory unavailable');
-        const parent = await lstat4(dirname3(stream.path), { bigint: true });
-        if (
-          !parent.isDirectory() ||
-          parent.isSymbolicLink() ||
-          parentKeys2.some((key) => parent[key] !== stream.parent[key])
-        )
-          throw new Error('Original private failure directory changed');
-        const message = error instanceof Error ? error.message : 'Unknown original capture failure';
-        const cause = error instanceof Error ? error.cause : undefined;
-        const payload = JSON.stringify({
-          schemaVersion: 2,
-          kind: 'original-output-capture-failure',
-          identity,
-          phase,
-          errorName: error instanceof Error ? error.name.slice(0, 64) : 'unknown',
-          code: error instanceof Error && typeof error.code === 'string' ? error.code?.slice(0, 64) : null,
-          message: message.slice(0, 4096),
-          messageTruncated: message.length > 4096,
-          messageSha256: digest(Buffer.from(message)),
-          cause:
-            cause instanceof Error
-              ? {
-                  errorName: cause.name.slice(0, 64),
-                  code: typeof cause.code === 'string' ? cause.code?.slice(0, 64) : null,
-                  message: cause.message.slice(0, 4096),
-                  messageTruncated: cause.message.length > 4096,
-                  messageSha256: digest(Buffer.from(cause.message)),
-                }
-              : null,
-          offsets: { stdout: streams.stdout?.offset ?? 0, stderr: streams.stderr?.offset ?? 0 },
-          ...(closingLeader ? { closingLeader } : {}),
-          applyRpcQualified: false,
-          originalInsertQualified: false,
-        });
-        const file = await open2(
-          join3(dirname3(stream.path), 'output-capture-failure.private.json'),
-          constants2.O_WRONLY | constants2.O_CREAT | constants2.O_EXCL | constants2.O_NOFOLLOW,
-          256,
-        );
-        try {
-          await file.writeFile(payload);
-          await file.sync();
-        } finally {
-          await file.close();
-        }
-      })();
-    return failureRecord;
-  };
-  const assertOpen = () => {
-    if (closed) throw new OutputRefusal('Original output capture closed');
-    if (refused) throw new OutputRefusal('Original output capture refused');
-  };
-  const groupClosed = async () => {
-    try {
-      return await input.originalGroupClosed();
-    } catch (error) {
-      refused = true;
-      throw new OutputRefusal('Original output group closure unavailable', { cause: error });
-    }
-  };
-  const waitForOriginalClosingGroup = async () => {
-    if (await groupClosed()) return true;
-    phase = 'original-closing';
-    if ((await readFile2('/proc/sys/kernel/random/boot_id', 'utf8')).trim() !== identity.boot)
-      throw new OutputRefusal('Original output producer boot changed');
-    try {
-      const raw = await readFile2(`/proc/${identity.pid}/stat`, 'utf8');
-      const fields = raw
-        .slice(raw.lastIndexOf(') ') + 2)
-        .trim()
-        .split(/\s+/);
-      if (
-        fields[19] !== identity.start ||
-        Number(fields[1]) !== process.pid ||
-        Number(fields[2]) !== identity.group ||
-        Number(fields[3]) !== identity.group
-      )
-        throw new OutputRefusal('Original output closing producer identity changed');
-      const exiting = originalLinuxLeaderIsExiting(fields[0], fields[6]);
-      closingLeader = Object.freeze({ state: fields[0], flags: fields[6], exiting });
-      if (!exiting) return false;
-    } catch (error) {
-      if (!(error instanceof Error) || !['ENOENT', 'ESRCH'].includes(error.code ?? '')) throw error;
-    }
-    const deadline = linuxMonotonicMs() + 1000;
-    while (linuxMonotonicMs() < deadline) {
-      await input.assertInputs();
-      if (await groupClosed()) return true;
-      await Bun.sleep(25);
-    }
-    return false;
-  };
-  const guard = async (stream, afterOriginalExit = false) => {
-    assertOpen();
-    phase = 'input-lifetime';
-    await input.assertInputs();
-    const currentWorkspace = await lstat4(directory, { bigint: true });
-    if (
-      !currentWorkspace.isDirectory() ||
-      currentWorkspace.isSymbolicLink() ||
-      parentKeys2.some((key) => currentWorkspace[key] !== workspace[key]) ||
-      (await realpath3(directory)) !== directory
-    )
-      throw new OutputRefusal('Original executor workspace directory changed');
-    phase = 'file-metadata';
-    const [current, writer, opened, parent] = await Promise.all([
-      lstat4(stream.path, { bigint: true }),
-      stream.writer.stat({ bigint: true }),
-      stream.reader.stat({ bigint: true }),
-      lstat4(dirname3(stream.path), { bigint: true }),
-    ]);
-    if (
-      !current.isFile() ||
-      !parent.isDirectory() ||
-      parent.isSymbolicLink() ||
-      stableKeys.some((key) => [current, writer, opened].some((value) => value[key] !== stream.original[key])) ||
-      parentKeys2.some((key) => parent[key] !== stream.parent[key]) ||
-      (await realpath3(stream.path)) !== stream.path
-    )
-      throw new OutputRefusal('Original output file or parent identity changed');
-    if (current.size < BigInt(stream.offset)) throw new OutputRefusal('Original output retained prefix truncated');
-    if (current.size > BigInt(maximum)) throw new OutputRefusal('Original output capture limit exceeded');
-    phase = 'original-group';
-    if (!(await groupClosed())) {
-      if (afterOriginalExit) throw new OutputRefusal('Original output producer closure changed');
-      try {
-        phase = 'producer-metadata';
-        const raw = await readFile2(`/proc/${identity.pid}/stat`, 'utf8');
-        const fields = raw
-          .slice(raw.lastIndexOf(') ') + 2)
-          .trim()
-          .split(/\s+/);
-        const [boot, producer] = await Promise.all([
-          readFile2('/proc/sys/kernel/random/boot_id', 'utf8'),
-          stat(`/proc/${identity.pid}/fd/${stream.descriptor}`, { bigint: true }),
-        ]);
-        if (
-          boot.trim() !== identity.boot ||
-          fields[19] !== identity.start ||
-          Number(fields[1]) !== process.pid ||
-          Number(fields[2]) !== identity.group ||
-          Number(fields[3]) !== identity.group ||
-          stableKeys.some((key) => producer[key] !== stream.original[key])
-        )
-          throw new OutputRefusal('Original output producer or descriptor identity changed');
-      } catch (error) {
-        const missing = error instanceof Error && ['ENOENT', 'ESRCH', 'EACCES'].includes(error.code ?? '');
-        if (!missing || !(await waitForOriginalClosingGroup())) throw error;
-        return guard(stream, true);
-      }
-    }
-    return current;
-  };
-  const readAt = async (stream, offset, length) => {
-    phase = 'retained-read';
-    const bytes = Buffer.allocUnsafe(length);
-    let read = 0;
-    while (read < length) {
-      const result = await stream.reader.read(bytes, read, length - read, offset + read);
-      if (!result.bytesRead) throw new OutputRefusal('Original output retained bytes truncated');
-      read += result.bytesRead;
-    }
-    return bytes;
-  };
-  const verifyPrefix = async (stream) => {
-    phase = 'retained-prefix';
-    const prefix = createHash5('sha256');
-    for (let offset = 0; offset < stream.offset; offset += maximumChunk)
-      prefix.update(await readAt(stream, offset, Math.min(maximumChunk, stream.offset - offset)));
-    if (prefix.digest('hex') !== stream.hash.copy().digest('hex')) {
-      phase = 'retained-prefix';
-      throw new OutputRefusal('Original output retained prefix changed');
-    }
-  };
-  const exclusive = async (action, inspection = false) => {
-    assertOpen();
-    if (!inspection && consumptionPending) {
-      refused = true;
-      throw new OutputRefusal('Concurrent original output capture refused');
-    }
-    if (!inspection) consumptionPending = true;
-    const predecessor = operationTail;
-    let release = () => {};
-    operationTail = new Promise((resolve) => {
-      release = resolve;
-    });
-    await predecessor;
-    try {
-      assertOpen();
-      try {
-        return await action();
-      } catch (error) {
-        if (error instanceof OutputNotReady) throw error;
-        refused = true;
-        try {
-          await retainFailure(error);
-        } catch (persistence) {
-          throw new AggregateError([error, persistence], 'Original private capture failure unresolved');
-        }
-        if (error instanceof OutputRefusal) throw error;
-        throw new OutputRefusal('Original output capture identity or lifetime unavailable');
-      }
-    } finally {
-      if (!inspection) consumptionPending = false;
-      release();
-    }
-  };
+  if (
+    owner.provider !== 'gcp' ||
+    owner.engine !== 'terraform' ||
+    deployment.engine !== 'terraform' ||
+    deployment.stage !== undefined ||
+    owner.deploymentId !== deployment.deploymentId ||
+    owner.account !== deployment.scope.account ||
+    owner.region !== deployment.scope.region ||
+    deployment.scope.cloud !== 'gcp' ||
+    receipt.schemaVersion !== 1 ||
+    receipt.engine !== 'terraform' ||
+    receipt.deploymentId !== owner.deploymentId ||
+    receipt.backendIdentity !== deployment.backendIdentity ||
+    receipt.operation !== undefined ||
+    receipt.noChanges !== false ||
+    !Array.isArray(receipt.changes) ||
+    receipt.changes.length === 0 ||
+    receipt.changes.some((row) => !Array.isArray(row.actions) || row.actions.join(',') !== 'create') ||
+    (receipt.actionInvocations !== undefined &&
+      (!Array.isArray(receipt.actionInvocations) || receipt.actionInvocations.length !== 0)) ||
+    receipt.configurationSha256 !== hash2(deployment.configuration) ||
+    receipt.providerLockSha256 !== hash2(deployment.providerLock)
+  )
+    throw new Error('Original closed GCP create receipt and owner required');
+  await verifyScope();
+  await assertClosure();
+  const names = ['deployment.json', 'main.tf.json', '.terraform.lock.hcl', 'plan-receipt.json', 'saved.tfplan'];
+  const files = Object.fromEntries(
+    await Promise.all(
+      names.map(async (name) => [
+        name,
+        await owned(
+          join3(directory, name),
+          name === 'saved.tfplan' || name === 'main.tf.json' ? 16 * 1024 * 1024 : 65536,
+        ),
+      ]),
+    ),
+  );
+  const monitor = await monitorOriginalInputs(Object.fromEntries(names.map((name) => [name, files[name].binding])));
+  let sourceMonitor;
   try {
-    if (!Number.isSafeInteger(maximum) || maximum < 1) throw new OutputRefusal('Original output bound required');
-    for (const channel of ['stdout', 'stderr']) {
-      const selected = input[channel];
-      const original = await selected.writer.stat({ bigint: true });
-      const parent = await lstat4(dirname3(selected.path), { bigint: true });
-      if (
-        !original.isFile() ||
-        original.uid !== BigInt(process.getuid?.() ?? -1) ||
-        original.nlink !== 1n ||
-        (original.mode & 0o077n) !== 0n ||
-        original.size !== 0n ||
-        !parent.isDirectory() ||
-        parent.uid !== BigInt(process.getuid?.() ?? -1) ||
-        (parent.mode & 0o077n) !== 0n
-      )
-        throw new OutputRefusal('Original private empty output descriptor required');
-      const reader = await open2(selected.path, constants2.O_RDONLY | constants2.O_NOFOLLOW);
-      const stream = {
-        path: selected.path,
-        writer: selected.writer,
-        reader,
-        original,
-        parent,
-        descriptor: channel === 'stdout' ? 1 : 2,
-        offset: 0,
-        hash: createHash5('sha256'),
-      };
-      streams[channel] = stream;
-      await guard(stream);
-    }
-    const output = Object.freeze({
-      read: (channel) =>
-        exclusive(async () => {
-          if (channel !== 'stdout' && channel !== 'stderr') throw new OutputRefusal('Original output channel required');
-          const stream = streams[channel];
-          const before = await guard(stream);
-          await verifyPrefix(stream);
-          const length = Math.min(maximumChunk, Number(before.size) - stream.offset);
-          const bytes = await readAt(stream, stream.offset, length);
-          await guard(stream);
-          const check = await readAt(stream, stream.offset, length);
-          if (!bytes.equals(check)) throw new OutputRefusal('Original output bytes changed during read');
-          await verifyPrefix(stream);
-          assertOpen();
-          if (!length) return null;
-          const offset = stream.offset;
-          stream.offset += length;
-          stream.hash.update(bytes);
-          const chunk = Object.freeze({ offset, endOffset: stream.offset, bytes, sha256: digest(bytes) });
-          chunkOrigins.set(chunk, {
-            output,
-            identity,
-            directory,
-            channel,
-            bytes: Buffer.from(bytes),
-            assertValid: () => {
-              if (refused) throw new Error('Original output record source is refused');
-            },
-          });
-          return chunk;
-        }),
-      finish: async () => {
-        assertOpen();
-        if (!(await groupClosed())) throw new OutputRefusal('Original output producer group remains live');
-        return exclusive(async () => {
-          const result = {};
-          for (const channel of ['stdout', 'stderr']) {
-            const stream = streams[channel];
-            const before = await guard(stream);
-            if (before.size !== BigInt(stream.offset)) throw new OutputNotReady('Original output unconsumed');
-            await verifyPrefix(stream);
-            const after = await guard(stream);
-            if (before.size !== after.size || before.mtimeNs !== after.mtimeNs || before.ctimeNs !== after.ctimeNs)
-              throw new OutputRefusal('Original output changed after producer closure');
-            result[channel] = Object.freeze({ bytes: stream.offset, sha256: stream.hash.copy().digest('hex') });
-          }
-          const completion = Object.freeze({
-            ...result,
-            originalGroupClosed: true,
-            applyRpcQualified: false,
-            originalInsertQualified: false,
-          });
-          completionOrigins.set(completion, {
-            output,
-            identity,
-            directory,
-            assertValid: () => {
-              if (refused) throw new Error('Original completion source is refused');
-            },
-          });
-          closedOutputInputs.set(completion, () =>
-            exclusive(async () => {
-              const inputs = {};
-              for (const channel of ['stdout', 'stderr']) {
-                const stream = streams[channel];
-                await guard(stream);
-                await verifyPrefix(stream);
-                const metadata = await stream.reader.stat({ bigint: true });
-                if (
-                  metadata.size !== BigInt(completion[channel].bytes) ||
-                  stream.hash.copy().digest('hex') !== completion[channel].sha256
-                )
-                  throw new OutputRefusal('Original closed output extent changed');
-                inputs[channel] = Object.freeze({
-                  path: stream.path,
-                  sha256: completion[channel].sha256,
-                  expectedIdentity: Object.freeze(
-                    Object.fromEntries(
-                      ['dev', 'ino', 'uid', 'nlink', 'mode', 'size', 'mtimeNs', 'ctimeNs'].map((key) => [
-                        key,
-                        String(metadata[key]),
-                      ]),
-                    ),
-                  ),
-                  expectedParentIdentity: Object.freeze(
-                    Object.fromEntries(['dev', 'ino', 'uid', 'mode'].map((key) => [key, String(stream.parent[key])])),
-                  ),
-                });
-                await guard(stream);
-              }
-              readOriginalExecutionCompletion(output, completion);
-              return Object.freeze(inputs);
-            }, true),
-          );
-          return completion;
-        });
-      },
+    const manifest = decodeEvidenceObject(files['deployment.json'].bytes);
+    const journal = decodeEvidenceObject(files['plan-receipt.json'].bytes);
+    if (
+      manifest.schemaVersion !== 1 ||
+      manifest.engine !== 'terraform' ||
+      manifest.stage !== undefined ||
+      manifest.deploymentId !== deployment.deploymentId ||
+      fingerprint(manifest.scope) !== fingerprint(deployment.scope) ||
+      manifest.backendIdentity !== deployment.backendIdentity ||
+      manifest.terraformVersion !== deployment.terraformVersion ||
+      manifest.configurationSha256 !== receipt.configurationSha256 ||
+      manifest.providerLockSha256 !== receipt.providerLockSha256 ||
+      files['main.tf.json'].binding.sha256 !== receipt.configurationSha256 ||
+      files['.terraform.lock.hcl'].binding.sha256 !== receipt.providerLockSha256 ||
+      files['saved.tfplan'].binding.sha256 !== receipt.planSha256 ||
+      !['applying', 'applied'].includes(String(journal.state)) ||
+      fingerprint(journal.receipt) !== fingerprint(receipt)
+    )
+      throw new Error('Original consumed GCP create checkpoint or saved inputs differ');
+    await monitor.assertOriginal();
+    await assertClosure();
+    await verifyScope();
+    const reference = await readReference();
+    const record = decodeEvidenceObject(await store.readImmutableBytes(reference));
+    if (
+      record.schemaVersion !== 1 ||
+      record.kind !== 'original-installed-reader-inputs' ||
+      fingerprint(record.owner) !== fingerprint(owner) ||
+      fingerprint(record.createReceipt) !== fingerprint(receipt) ||
+      record.executionDirectory !== directory ||
+      record.executionAccepted !== false ||
+      record.guestAcceptanceComplete !== false ||
+      !record.readerInputs ||
+      typeof record.readerInputs !== 'object' ||
+      Array.isArray(record.readerInputs)
+    )
+      throw new Error('Original closed GCP reader reference scope differs');
+    const readers = record.readerInputs;
+    sourceMonitor = await monitorOriginalInputs({
+      reference: reference.binding,
+      ...Object.fromEntries(Object.entries(readers).map(([name, binding]) => [`reader:${name}`, binding])),
     });
-    prefixReaders.set(output, (expected) =>
-      exclusive(async () => {
-        const result = {};
-        for (const channel of ['stdout', 'stderr']) {
-          const stream = streams[channel];
-          await guard(stream);
-          await verifyPrefix(stream);
-          const bound = expected?.[channel];
-          if (bound) {
-            if (bound.bytes > stream.offset) throw new OutputRefusal('Original prefix is ahead of its consumed output');
-            const hash = createHash5('sha256');
-            for (let offset = 0; offset < bound.bytes; offset += maximumChunk)
-              hash.update(await readAt(stream, offset, Math.min(maximumChunk, bound.bytes - offset)));
-            if (hash.digest('hex') !== bound.sha256) throw new OutputRefusal('Original issued output prefix changed');
-          }
-          await guard(stream);
-          await verifyPrefix(stream);
-          result[channel] = Object.freeze({ bytes: stream.offset, sha256: stream.hash.copy().digest('hex') });
-        }
-        if (expected) return expected;
-        const prefix = Object.freeze({
-          schemaVersion: 1,
-          kind: 'original-execution-output-prefix',
-          identity,
-          directory,
-          stdout: result.stdout,
-          stderr: result.stderr,
-          applyRpcQualified: false,
-          originalInsertQualified: false,
-        });
-        prefixOrigins.set(prefix, output);
-        return prefix;
-      }, true),
-    );
-    return { output, close };
-  } catch (error) {
-    await close();
-    if (error instanceof OutputRefusal) throw error;
-    throw new OutputRefusal('Original output descriptor admission unavailable');
+    await sourceMonitor.assertOriginal();
+    await monitor.assertOriginal();
+    await assertClosure();
+    await verifyScope();
+    await sourceMonitor.assertOriginal();
+    await monitor.assertOriginal();
+    return freeze(structuredClone(reference));
+  } finally {
+    sourceMonitor?.close();
+    monitor.close();
   }
 }
-var stableKeys,
-  parentKeys2,
-  maximumChunk = 65536,
-  maximumRetention,
-  digest = (value) => createHash5('sha256').update(value).digest('hex'),
-  prefixOrigins,
-  prefixReaders,
-  closedOutputInputs,
-  chunkOrigins,
-  completionOrigins,
-  OutputNotReady,
-  OutputRefusal;
-var init_original_output_stream = __esm(() => {
-  init_linux_clock();
-  stableKeys = ['dev', 'ino', 'uid', 'nlink', 'mode'];
-  parentKeys2 = ['dev', 'ino', 'uid', 'mode'];
-  maximumRetention = 64 * 1024 * 1024;
-  prefixOrigins = new WeakMap();
-  prefixReaders = new WeakMap();
-  closedOutputInputs = new WeakMap();
-  chunkOrigins = new WeakMap();
-  completionOrigins = new WeakMap();
-  OutputNotReady = class OutputNotReady extends Error {};
-  OutputRefusal = class OutputRefusal extends Error {};
-});
-
-// plugins/terraform/src/reader-final-reserve.ts
-function withinWindow(snapshot, clock) {
-  const current = clock();
-  if (current < snapshot.finalStartedMs || current >= snapshot.finalDeadlineMs)
-    throw new Error('Original final reader reserve is exhausted or has not started');
-}
-function inspectFinalReaderReserve(reserve) {
-  const admission = admissions.get(reserve);
-  if (!admission) throw new Error('An admitted original final reader reserve is required');
-  return admission.snapshot;
-}
-async function assertFinalReaderReserve(reserve) {
-  const snapshot = inspectFinalReaderReserve(reserve);
-  const admission = admissions.get(reserve);
-  if (!admission) throw new Error('An admitted original final reader reserve is required');
-  withinWindow(snapshot, admission.clock);
-  await admission.assertOriginal();
-  withinWindow(snapshot, admission.clock);
-}
-var admissions, _originalWindows;
-var init_reader_final_reserve = __esm(() => {
-  init_linux_clock();
-  admissions = new WeakMap();
-  _originalWindows = new Map();
-});
-
-// plugins/terraform/src/installed-apply-controller.ts
-var _callbacks, _lifetimes, _operationExpiries, _operationRetirements, _groupClosures, _groupClosureChecks;
-var init_installed_apply_controller = __esm(() => {
-  init_linux_clock();
+var hash2 = (bytes) => createHash5('sha256').update(bytes).digest('hex');
+var init_closed_gcp_create_readers = __esm(() => {
+  init_discovery();
+  init_evidence_json();
+  init_installed_runtime();
   init_original_input_monitor();
-  init_original_output_stream();
-  init_reader_final_reserve();
-  _callbacks = new WeakMap();
-  _lifetimes = new WeakMap();
-  _operationExpiries = new WeakMap();
-  _operationRetirements = new WeakMap();
-  _groupClosures = new WeakMap();
-  _groupClosureChecks = new WeakMap();
 });
 
 // plugins/terraform/src/failure.ts
@@ -2375,15 +1963,15 @@ function projectReviewedDataSources(
 import { createHash as createHash6, randomUUID as randomUUID2 } from 'node:crypto';
 import {
   chmod,
-  lstat as lstat5,
+  lstat as lstat4,
   mkdir as mkdir3,
-  readFile as readFile3,
-  realpath as realpath4,
+  readFile as readFile2,
+  realpath as realpath3,
   rename as rename2,
   rm as rm2,
   writeFile as writeFile2,
 } from 'node:fs/promises';
-import { dirname as dirname4, isAbsolute as isAbsolute4, join as join4, resolve as resolve3 } from 'node:path';
+import { dirname as dirname3, isAbsolute as isAbsolute3, join as join4, resolve as resolve2 } from 'node:path';
 
 function freezeOriginalPlan(value) {
   if (value && typeof value === 'object') {
@@ -2469,25 +2057,25 @@ function inspectActionInvocations(plan, expected) {
     Object.keys(object3(action.invoke_action_trigger)).length ||
     !allFalse(action.config_unknown) ||
     !allFalse(action.config_sensitive) ||
-    digest2(canonical2(object3(action.config_values))) !== expected.configValuesSha256
+    digest(canonical2(object3(action.config_values))) !== expected.configValuesSha256
   )
     throw new Error('Terraform action identity, trigger or configuration differs');
   return [{ ...expected }];
 }
 async function privateDirectory(path) {
   await mkdir3(path, { recursive: true, mode: 448 });
-  const stat = await lstat5(path);
+  const stat = await lstat4(path);
   if (
     !stat.isDirectory() ||
     stat.isSymbolicLink() ||
     stat.uid !== process.getuid?.() ||
-    (await realpath4(path)) !== path
+    (await realpath3(path)) !== path
   )
     throw new Error('Terraform storage ownership is invalid');
   await chmod(path, 448);
 }
 async function privateRead(path) {
-  const stat = await lstat5(path);
+  const stat = await lstat4(path);
   if (
     !stat.isFile() ||
     stat.isSymbolicLink() ||
@@ -2496,7 +2084,7 @@ async function privateRead(path) {
     (stat.mode & 63) !== 0
   )
     throw new Error('Terraform artifact ownership is invalid');
-  return readFile3(path);
+  return readFile2(path);
 }
 async function persist(path, value) {
   const temporary = `${path}.new`;
@@ -2610,7 +2198,7 @@ function terraformExecutor(
         operation: args[0],
         launcher: '/bin/sh',
         executable,
-        executableSha256: executable ? digest2(await readFile3(executable)) : undefined,
+        executableSha256: executable ? digest(await readFile2(executable)) : undefined,
         executorIdentity: claim?.pid === child.pid ? claim : undefined,
       });
     };
@@ -2824,8 +2412,8 @@ async function readCaptureCleanupAttemptResourceFields(input, signal) {
   const required = [...files, ...locks.map((name) => `lock:${name}`)];
   validateResourceSelections(selections);
   if (
-    !isAbsolute4(directory) ||
-    resolve3(directory) !== directory ||
+    !isAbsolute3(directory) ||
+    resolve2(directory) !== directory ||
     execute === executeTerraform ||
     canonical2(Object.keys(bindings).sort()) !== canonical2(required.sort()) ||
     required.some((name) => {
@@ -2878,10 +2466,10 @@ async function readCaptureCleanupAttemptResourceFields(input, signal) {
       manifest.backendIdentity !== receipt.backendIdentity ||
       manifest.configurationSha256 !== receipt.configurationSha256 ||
       manifest.providerLockSha256 !== receipt.providerLockSha256 ||
-      digest2(raw('main.tf.json')) !== receipt.configurationSha256 ||
-      digest2(raw('.terraform.lock.hcl')) !== receipt.providerLockSha256 ||
-      digest2(raw('deployment.tfrc')) !== digest2(cliConfig) ||
-      digest2(raw('saved.tfplan')) !== receipt.planSha256 ||
+      digest(raw('main.tf.json')) !== receipt.configurationSha256 ||
+      digest(raw('.terraform.lock.hcl')) !== receipt.providerLockSha256 ||
+      digest(raw('deployment.tfrc')) !== digest(cliConfig) ||
+      digest(raw('saved.tfplan')) !== receipt.planSha256 ||
       canonical2(checkpoint.receipt) !== canonical2(receipt) ||
       !['applying', 'applied'].includes(String(checkpoint.state)) ||
       identity.version !== 4 ||
@@ -2938,7 +2526,7 @@ async function readCaptureCleanupAttemptResourceFields(input, signal) {
       schemaVersion: 1,
       applyState: checkpoint.state,
       planSha256: receipt.planSha256,
-      stateSha256: digest2(raw('terraform.tfstate')),
+      stateSha256: digest(raw('terraform.tfstate')),
       lineage: identity.lineage,
       serial: identity.serial,
       resources,
@@ -2959,7 +2547,7 @@ async function verifyEmptyOriginalCaptureCleanup(scope, directory, manifest) {
     proof.kind !== 'original-empty-create-state-verification' ||
     !proof.checkpoint.path.startsWith(prefix) ||
     !proof.savedPlan.path.startsWith(prefix) ||
-    dirname4(proof.savedPlan.path) !== dirname4(proof.checkpoint.path) ||
+    dirname3(proof.savedPlan.path) !== dirname3(proof.checkpoint.path) ||
     [proof.checkpoint, proof.savedPlan].some((binding) => (Number(binding.expectedIdentity?.mode) & 511) !== 256)
   )
     throw new Error('Original empty capture verification evidence required');
@@ -2986,8 +2574,8 @@ async function verifyEmptyOriginalCaptureCleanup(scope, directory, manifest) {
       !Array.isArray(receipt.changes) ||
       !receipt.changes.length ||
       receipt.changes.some((change) => canonical2(change.actions) !== canonical2(['create'])) ||
-      digest2(await privateRead(proof.savedPlan.path)) !== receipt.planSha256 ||
-      digest2(bytes) !== scope.state.sha256 ||
+      digest(await privateRead(proof.savedPlan.path)) !== receipt.planSha256 ||
+      digest(bytes) !== scope.state.sha256 ||
       state.version !== 4 ||
       state.terraform_version !== owner.terraformVersion ||
       state.lineage !== scope.state.lineage ||
@@ -3023,7 +2611,7 @@ class TerraformRunner {
     if (planSource !== undefined && (planSource !== 'gcp-resource-plan-v1' || execute === executeTerraform))
       throw new Error('Trusted versioned owning plan source requires its original executor');
     this.#planSource = planSource === 'gcp-resource-plan-v1';
-    if (!isAbsolute4(root) || resolve3(root) !== root) throw new Error('Terraform storage must be an absolute path');
+    if (!isAbsolute3(root) || resolve2(root) !== root) throw new Error('Terraform storage must be an absolute path');
     if (cleanup) {
       if (
         execute === executeTerraform ||
@@ -3123,7 +2711,7 @@ class TerraformRunner {
     const directory = join4(this.root, deployment.deploymentId);
     await mkdir3(directory, { mode: 448 });
     const { configuration: source, providerLock, ...identity } = deployment;
-    const manifest = { ...identity, configurationSha256: digest2(source), providerLockSha256: digest2(providerLock) };
+    const manifest = { ...identity, configurationSha256: digest(source), providerLockSha256: digest(providerLock) };
     await writeFile2(join4(directory, 'main.tf.json'), source, { mode: 384, flag: 'wx' });
     await writeFile2(join4(directory, '.terraform.lock.hcl'), providerLock, { mode: 384, flag: 'wx' });
     await writeFile2(join4(directory, 'deployment.tfrc'), cliConfig, { mode: 384, flag: 'wx' });
@@ -3143,7 +2731,7 @@ class TerraformRunner {
       const { directory, manifest } = this.#state();
       if (manifest.configurationSha256 !== expectedSha256) throw new Error('Terraform configuration snapshot is stale');
       const configuration = await privateRead(join4(directory, 'main.tf.json'));
-      if (digest2(configuration) !== expectedSha256) throw new Error('Terraform configuration snapshot changed');
+      if (digest(configuration) !== expectedSha256) throw new Error('Terraform configuration snapshot changed');
       return configuration.toString();
     });
   }
@@ -3161,7 +2749,7 @@ class TerraformRunner {
         receipt.backendIdentity !== manifest.backendIdentity ||
         receipt.configurationSha256 !== manifest.configurationSha256 ||
         receipt.providerLockSha256 !== manifest.providerLockSha256 ||
-        receipt.planSha256 !== digest2(await privateRead(join4(directory, 'saved.tfplan'))) ||
+        receipt.planSha256 !== digest(await privateRead(join4(directory, 'saved.tfplan'))) ||
         !/^[a-f0-9]{64}$/.test(evidenceSha256)
       )
         throw new Error('Terraform interrupted apply evidence differs from the exact saved plan');
@@ -3178,7 +2766,7 @@ class TerraformRunner {
       const { directory, manifest } = this.#state();
       if (manifest.configurationSha256 !== expectedSha256) throw new Error('Terraform configuration revision is stale');
       this.#validateRevision(configuration, (await privateRead(join4(directory, 'main.tf.json'))).toString());
-      const nextSha256 = digest2(configuration);
+      const nextSha256 = digest(configuration);
       if (nextSha256 === expectedSha256) return nextSha256;
       let receipt;
       try {
@@ -3232,7 +2820,7 @@ class TerraformRunner {
       !/^[0-9a-f-]{36}$/.test(transition.archiveId) ||
       !/^[0-9a-f]{64}$/.test(previous.configurationSha256) ||
       canonical2({ ...previous, configurationSha256: next.configurationSha256 }) !== canonical2(next) ||
-      next.configurationSha256 !== digest2(transition.configuration)
+      next.configurationSha256 !== digest(transition.configuration)
     )
       throw new Error('Terraform configuration transition is malformed');
     this.#validateRevision(transition.configuration);
@@ -3240,9 +2828,9 @@ class TerraformRunner {
     const current = await privateRead(join4(directory, 'main.tf.json'));
     if (
       ![canonical2(previous), canonical2(next)].includes(canonical2(owner)) ||
-      ![previous.configurationSha256, next.configurationSha256].includes(digest2(current)) ||
-      digest2(await privateRead(join4(directory, '.terraform.lock.hcl'))) !== previous.providerLockSha256 ||
-      digest2(await privateRead(join4(directory, 'deployment.tfrc'))) !== digest2(cliConfig)
+      ![previous.configurationSha256, next.configurationSha256].includes(digest(current)) ||
+      digest(await privateRead(join4(directory, '.terraform.lock.hcl'))) !== previous.providerLockSha256 ||
+      digest(await privateRead(join4(directory, 'deployment.tfrc'))) !== digest(cliConfig)
     )
       throw new Error('Terraform configuration transition ownership or inputs changed');
     const archive = join4(directory, 'revisions', transition.archiveId);
@@ -3251,12 +2839,11 @@ class TerraformRunner {
       try {
         await writeFile2(join4(archive, name), content, { mode: 384, flag: 'wx' });
       } catch (error) {
-        if (error.code !== 'EEXIST' || digest2(await privateRead(join4(archive, name))) !== digest2(content))
-          throw error;
+        if (error.code !== 'EEXIST' || digest(await privateRead(join4(archive, name))) !== digest(content)) throw error;
       }
     };
-    if (digest2(current) === previous.configurationSha256) await archiveFile('main.tf.json', current);
-    if (digest2(await privateRead(join4(archive, 'main.tf.json'))) !== previous.configurationSha256)
+    if (digest(current) === previous.configurationSha256) await archiveFile('main.tf.json', current);
+    if (digest(await privateRead(join4(archive, 'main.tf.json'))) !== previous.configurationSha256)
       throw new Error('Previous Terraform configuration archive is missing');
     this.#validateRevision(transition.configuration, (await privateRead(join4(archive, 'main.tf.json'))).toString());
     await archiveFile('deployment.json', Buffer.from(JSON.stringify(previous)));
@@ -3289,8 +2876,8 @@ class TerraformRunner {
       const expectedManifest = {
         ...identity,
         configurationSha256:
-          configurationMode === 'current' ? recoveredManifest.configurationSha256 : digest2(configuration),
-        providerLockSha256: digest2(providerLock),
+          configurationMode === 'current' ? recoveredManifest.configurationSha256 : digest(configuration),
+        providerLockSha256: digest(providerLock),
       };
       if (canonical2(recoveredManifest) !== canonical2(expectedManifest))
         throw new Error('Terraform deployment differs from the requested identity or configuration');
@@ -3319,10 +2906,10 @@ class TerraformRunner {
     const inputs = { ...scope.retainedLockInputs };
     for (const name of files) {
       const path = join4(directory, name),
-        parent = await lstat5(directory, { bigint: true });
-      const first = await lstat5(path, { bigint: true });
+        parent = await lstat4(directory, { bigint: true });
+      const first = await lstat4(path, { bigint: true });
       const raw = await privateRead(path);
-      const second = await lstat5(path, { bigint: true });
+      const second = await lstat4(path, { bigint: true });
       const identity = (value) =>
         Object.fromEntries(
           ['dev', 'ino', 'uid', 'nlink', 'mode', 'size', 'mtimeNs', 'ctimeNs'].map((key) => [key, String(value[key])]),
@@ -3332,7 +2919,7 @@ class TerraformRunner {
       snapshots.set(name, raw);
       inputs[`inspection:${name}`] = {
         path,
-        sha256: digest2(raw),
+        sha256: digest(raw),
         expectedIdentity: identity(second),
         expectedParentIdentity: {
           dev: String(parent.dev),
@@ -3362,12 +2949,12 @@ class TerraformRunner {
         receipt = object3(checkpoint.receipt);
       if (scope.emptyOriginal) await verifyEmptyOriginalCaptureCleanup(scope, directory, owner);
       if (
-        digest2(raw('deployment.json')) !== scope.deploymentManifestSha256 ||
+        digest(raw('deployment.json')) !== scope.deploymentManifestSha256 ||
         owner.engine !== 'terraform' ||
         owner.deploymentId !== deploymentId ||
-        digest2(raw('main.tf.json')) !== owner.configurationSha256 ||
-        digest2(raw('.terraform.lock.hcl')) !== owner.providerLockSha256 ||
-        digest2(raw('deployment.tfrc')) !== digest2(cliConfig) ||
+        digest(raw('main.tf.json')) !== owner.configurationSha256 ||
+        digest(raw('.terraform.lock.hcl')) !== owner.providerLockSha256 ||
+        digest(raw('deployment.tfrc')) !== digest(cliConfig) ||
         state.lineage !== scope.state.lineage ||
         !Number.isSafeInteger(state.serial) ||
         (state.serial <= scope.state.serial && (!scope.emptyOriginal || state.serial !== scope.state.serial)) ||
@@ -3386,7 +2973,7 @@ class TerraformRunner {
         receipt.changes.length ||
         (receipt.actionInvocations !== undefined &&
           (!Array.isArray(receipt.actionInvocations) || receipt.actionInvocations.length)) ||
-        receipt.planSha256 !== digest2(raw('saved.tfplan'))
+        receipt.planSha256 !== digest(raw('saved.tfplan'))
       )
         throw new Error('Original stable empty state and recorded empty destroy plan required');
       await scope.assertIndependentClosure();
@@ -3398,7 +2985,7 @@ class TerraformRunner {
         readOnly: true,
         deploymentId,
         engine: 'terraform',
-        stateSha256: digest2(raw('terraform.tfstate')),
+        stateSha256: digest(raw('terraform.tfstate')),
         stateSerial: state.serial,
         lineage: state.lineage,
         emptyPlanSha256: receipt.planSha256,
@@ -3416,7 +3003,7 @@ class TerraformRunner {
   async #verifyInputs() {
     if (!this.#manifest || !this.#directory) throw new Error('Prepare or resume the deployment first');
     try {
-      await lstat5(join4(this.#directory, 'configuration-transition.json'));
+      await lstat4(join4(this.#directory, 'configuration-transition.json'));
       throw new Error('Resume the interrupted Terraform configuration transition before execution');
     } catch (error) {
       if (error.code !== 'ENOENT') throw error;
@@ -3427,9 +3014,9 @@ class TerraformRunner {
     for (const [file, expected] of [
       ['main.tf.json', this.#manifest.configurationSha256],
       ['.terraform.lock.hcl', this.#manifest.providerLockSha256],
-      ['deployment.tfrc', digest2(cliConfig)],
+      ['deployment.tfrc', digest(cliConfig)],
     ]) {
-      if (digest2(await privateRead(join4(this.#directory, file))) !== expected)
+      if (digest(await privateRead(join4(this.#directory, file))) !== expected)
         throw new Error('Terraform configuration or provider lock changed');
     }
   }
@@ -3480,7 +3067,7 @@ class TerraformRunner {
     if (!scope || !this.#directory || this.#manifest?.deploymentId !== scope.deploymentId)
       throw new Error('Original cleanup owner differs');
     const directory = this.#directory;
-    if (digest2(await privateRead(join4(directory, 'deployment.json'))) !== scope.deploymentManifestSha256)
+    if (digest(await privateRead(join4(directory, 'deployment.json'))) !== scope.deploymentManifestSha256)
       throw new Error('Original cleanup manifest changed');
     const lock = join4(directory, '.terraform-executor-lock');
     for (const name of ['claim.json', 'lifetime.json', 'capture-unresolved.json'])
@@ -3492,7 +3079,7 @@ class TerraformRunner {
     this.#cleanupMonitor ??= await monitorOriginalInputs(scope.retainedLockInputs);
     await this.#cleanupMonitor.assertOriginal();
     for (const [name, expected] of Object.entries(scope.retainedLockSha256))
-      if (digest2(await privateRead(join4(lock, name))) !== expected)
+      if (digest(await privateRead(join4(lock, name))) !== expected)
         throw new Error('Original failed cleanup lock changed');
     await assertExecutorProcessGroupAbsent(lock);
     await scope.assertIndependentClosure();
@@ -3513,7 +3100,7 @@ class TerraformRunner {
     if (verification) {
       if (
         !verification.checkpoint.path.startsWith(`${join4(directory, 'capture-cleanup-verification')}/`) ||
-        digest2(raw) !== verification.state.sha256 ||
+        digest(raw) !== verification.state.sha256 ||
         state.lineage !== verification.state.lineage ||
         state.serial !== verification.state.serial
       )
@@ -3564,7 +3151,7 @@ class TerraformRunner {
     if (this.#cleanupEmpty) {
       if (actual.length) throw new Error('Owned cleanup resources remain');
     } else if (
-      digest2(raw) !== scope.state.sha256 ||
+      digest(raw) !== scope.state.sha256 ||
       canonical2(actual.sort((a, b) => a.address.localeCompare(b.address))) !==
         canonical2([...scope.resources].sort((a, b) => a.address.localeCompare(b.address)))
     )
@@ -3584,7 +3171,7 @@ class TerraformRunner {
         value.serial < 0
       )
         throw new Error('Stable Terraform state identity unavailable');
-      return { sha256: digest2(state), lineage: value.lineage, serial: value.serial };
+      return { sha256: digest(state), lineage: value.lineage, serial: value.serial };
     });
   }
   async #archivePlanAttempt() {
@@ -3600,8 +3187,8 @@ class TerraformRunner {
     if (!files.size) return;
     for (const name of ['main.tf.json', 'deployment.json', '.terraform.lock.hcl', 'deployment.tfrc'])
       files.set(name, await privateRead(join4(directory, name)));
-    const inventory = JSON.stringify(Object.fromEntries([...files].map(([name, bytes]) => [name, digest2(bytes)])));
-    const archive = join4(directory, 'plan-history', digest2(inventory));
+    const inventory = JSON.stringify(Object.fromEntries([...files].map(([name, bytes]) => [name, digest(bytes)])));
+    const archive = join4(directory, 'plan-history', digest(inventory));
     await privateDirectory(archive);
     files.set('inventory.json', Buffer.from(inventory));
     for (const [name, bytes] of files) {
@@ -3609,7 +3196,7 @@ class TerraformRunner {
         await writeFile2(join4(archive, name), bytes, { mode: 384, flag: 'wx' });
       } catch (error) {
         if (error.code !== 'EEXIST') throw error;
-        if (digest2(await privateRead(join4(archive, name))) !== digest2(bytes))
+        if (digest(await privateRead(join4(archive, name))) !== digest(bytes))
           throw new Error('Terraform plan history differs');
       }
     }
@@ -3705,7 +3292,7 @@ class TerraformRunner {
         backendIdentity: manifest.backendIdentity,
         configurationSha256: manifest.configurationSha256,
         providerLockSha256: manifest.providerLockSha256,
-        planSha256: digest2(await privateRead(join4(this.#state().directory, 'saved.tfplan'))),
+        planSha256: digest(await privateRead(join4(this.#state().directory, 'saved.tfplan'))),
         changes,
         noChanges,
         ...(actionInvocations.length ? { actionInvocations } : {}),
@@ -3793,7 +3380,7 @@ class TerraformRunner {
         receipt.backendIdentity !== manifest.backendIdentity ||
         receipt.configurationSha256 !== manifest.configurationSha256 ||
         receipt.providerLockSha256 !== manifest.providerLockSha256 ||
-        receipt.planSha256 !== digest2(await privateRead(join4(directory, 'saved.tfplan')))
+        receipt.planSha256 !== digest(await privateRead(join4(directory, 'saved.tfplan')))
       )
         throw new Error('Exact applied Terraform receipt required for ownership capture');
     });
@@ -3832,7 +3419,7 @@ class TerraformRunner {
         journal.state !== 'planned' ||
         canonical2(journal.receipt) !== canonical2(receipt) ||
         receipt.configurationSha256 !== manifest.configurationSha256 ||
-        receipt.planSha256 !== digest2(await privateRead(join4(directory, 'saved.tfplan')))
+        receipt.planSha256 !== digest(await privateRead(join4(directory, 'saved.tfplan')))
       )
         throw new Error('Terraform identity inspection saved plan differs');
       const version = decode(await this.#run(['version', '-json'], env, signal));
@@ -3863,7 +3450,7 @@ class TerraformRunner {
         const selected = projectResourceFields(before, sensitivity, fields);
         result[address] = selected;
       }
-      if (receipt.planSha256 !== digest2(await privateRead(join4(directory, 'saved.tfplan'))))
+      if (receipt.planSha256 !== digest(await privateRead(join4(directory, 'saved.tfplan'))))
         throw new Error('Terraform identity inspection saved plan changed');
       return result;
     });
@@ -3931,7 +3518,7 @@ class TerraformRunner {
         backendIdentity: manifest.backendIdentity,
         configurationSha256: manifest.configurationSha256,
         providerLockSha256: manifest.providerLockSha256,
-        planSha256: digest2(planBytes),
+        planSha256: digest(planBytes),
         changes,
         noChanges,
         ...(stored.operation === 'destroy' ? { operation: 'destroy' } : {}),
@@ -3940,8 +3527,8 @@ class TerraformRunner {
         throw new Error('Current resource receipt differs from saved binary plan');
       const state = await this.#verifyApplyReceipt(receipt, ['planned']);
       if (
-        digest2(journalBytes) !== digest2(await privateRead(journalPath)) ||
-        digest2(planBytes) !== digest2(await privateRead(planPath))
+        digest(journalBytes) !== digest(await privateRead(journalPath)) ||
+        digest(planBytes) !== digest(await privateRead(planPath))
       )
         throw new Error('Current receipt or binary changed during recovery');
       return { schemaVersion: 1, receipt, checkpoint: { schemaVersion: 1, planSha256: receipt.planSha256, state } };
@@ -3967,7 +3554,7 @@ class TerraformRunner {
       receipt.backendIdentity !== manifest.backendIdentity ||
       receipt.configurationSha256 !== manifest.configurationSha256 ||
       receipt.providerLockSha256 !== manifest.providerLockSha256 ||
-      receipt.planSha256 !== digest2(await privateRead(join4(directory, 'saved.tfplan')))
+      receipt.planSha256 !== digest(await privateRead(join4(directory, 'saved.tfplan')))
     )
       throw new Error(`Exact ${states.join('/')} Terraform receipt required for state identity inspection`);
     return state;
@@ -3996,10 +3583,10 @@ class TerraformRunner {
       if (hasReviewedDataSources(identity, state, Object.keys(selections))) {
         const configuration = await privateRead(join4(directory, 'main.tf.json'));
         const planBytes = await privateRead(join4(directory, 'saved.tfplan'));
-        if (digest2(configuration) !== receipt.configurationSha256 || digest2(planBytes) !== receipt.planSha256)
+        if (digest(configuration) !== receipt.configurationSha256 || digest(planBytes) !== receipt.planSha256)
           throw new Error('Reviewed Terraform data inputs changed before inspection');
         const plan = decode(await this.#run(['show', '-json', 'saved.tfplan'], env, signal));
-        if (digest2(planBytes) !== digest2(await privateRead(join4(directory, 'saved.tfplan'))))
+        if (digest(planBytes) !== digest(await privateRead(join4(directory, 'saved.tfplan'))))
           throw new Error('Reviewed Terraform data plan changed during inspection');
         state = projectReviewedDataSources(
           decode(configuration.toString()),
@@ -4012,18 +3599,18 @@ class TerraformRunner {
         );
       }
       const result = projectAppliedStateSnapshot(state, identity, manifest.terraformVersion, receipt, selections);
-      if (digest2(snapshot) !== digest2(await privateRead(statePath)))
+      if (digest(snapshot) !== digest(await privateRead(statePath)))
         throw new Error('Terraform state changed during identity inspection');
       await this.#verifyInputs();
       if ((await this.#verifyApplyReceipt(receipt, states)) !== applyState)
         throw new Error('Terraform apply checkpoint changed during inspection');
-      if (receipt.planSha256 !== digest2(await privateRead(join4(directory, 'saved.tfplan'))))
+      if (receipt.planSha256 !== digest(await privateRead(join4(directory, 'saved.tfplan'))))
         throw new Error('Terraform saved plan changed during state identity inspection');
       return {
         schemaVersion: 1,
         applyState,
         planSha256: receipt.planSha256,
-        stateSha256: digest2(snapshot),
+        stateSha256: digest(snapshot),
         lineage: identity.lineage,
         serial: identity.serial,
         resources: result,
@@ -4097,19 +3684,19 @@ class TerraformRunner {
       'saved.tfplan': receipt.planSha256,
       'main.tf.json': receipt.configurationSha256,
       '.terraform.lock.hcl': receipt.providerLockSha256,
-      'deployment.json': digest2(await privateRead(join4(directory, 'deployment.json'))),
+      'deployment.json': digest(await privateRead(join4(directory, 'deployment.json'))),
     };
     const fileKeys = ['dev', 'ino', 'uid', 'nlink', 'mode', 'size', 'mtimeNs', 'ctimeNs'];
     const parentKeys = ['dev', 'ino', 'uid', 'mode'];
     for (const [name, hash] of Object.entries(hashes)) {
       const path = join4(directory, name),
-        before = await lstat5(path, { bigint: true }),
-        parent = await lstat5(dirname4(path), { bigint: true });
+        before = await lstat4(path, { bigint: true }),
+        parent = await lstat4(dirname3(path), { bigint: true });
       const raw = await privateRead(path),
-        after = await lstat5(path, { bigint: true }),
-        finalParent = await lstat5(dirname4(path), { bigint: true });
+        after = await lstat4(path, { bigint: true }),
+        finalParent = await lstat4(dirname3(path), { bigint: true });
       if (
-        digest2(raw) !== hash ||
+        digest(raw) !== hash ||
         fileKeys.some((key) => before[key] !== after[key]) ||
         parentKeys.some((key) => parent[key] !== finalParent[key])
       )
@@ -4178,7 +3765,7 @@ class TerraformRunner {
         receipt.deploymentId !== this.#state().manifest.deploymentId ||
         receipt.configurationSha256 !== this.#state().manifest.configurationSha256 ||
         receipt.providerLockSha256 !== this.#state().manifest.providerLockSha256 ||
-        receipt.planSha256 !== digest2(await privateRead(join4(this.#state().directory, 'saved.tfplan')))
+        receipt.planSha256 !== digest(await privateRead(join4(this.#state().directory, 'saved.tfplan')))
       )
         throw new Error('Terraform saved-plan receipt does not match');
       const version = decode(await this.#run(['version', '-json'], env, signal));
@@ -4190,7 +3777,7 @@ class TerraformRunner {
       if (expectedActions.length) validateActionIntent(expectedActions[0]);
       const plan = decode(await this.#run(['show', '-json', 'saved.tfplan'], env, signal));
       inspectActionInvocations(plan, expectedActions[0]);
-      if (receipt.planSha256 !== digest2(await privateRead(join4(this.#state().directory, 'saved.tfplan'))))
+      if (receipt.planSha256 !== digest(await privateRead(join4(this.#state().directory, 'saved.tfplan'))))
         throw new Error('Terraform saved plan changed during action inspection');
       if (expectedActions.length) {
         await this.#assertActionUnsubmitted();
@@ -4232,7 +3819,7 @@ var originalPlanSources,
 }
 disable_checkpoint = true
 `,
-  digest2 = (value) => createHash6('sha256').update(value).digest('hex'),
+  digest = (value) => createHash6('sha256').update(value).digest('hex'),
   safeId,
   executeTerraform;
 var init_runner = __esm(() => {
@@ -4247,10 +3834,10 @@ var init_runner = __esm(() => {
 });
 
 // plugins/terraform/src/installed-capture-context.ts
-import { isAbsolute as isAbsolute5, resolve as resolve4 } from 'node:path';
+import { isAbsolute as isAbsolute4, resolve as resolve3 } from 'node:path';
 
 function canonical3(path) {
-  return typeof path === 'string' && isAbsolute5(path) && resolve4(path) === path && !controls(path);
+  return typeof path === 'string' && isAbsolute4(path) && resolve3(path) === path && !controls(path);
 }
 function freezeAdmittedCaptureInputs(input) {
   if (!input || typeof input !== 'object' || !Object.keys(input).length)
@@ -4271,7 +3858,7 @@ function freezeAdmittedCaptureInputs(input) {
           typeof binding.expectedIdentity?.[key] !== 'string' ||
           !/^(?:0|[1-9][0-9]*)$/.test(binding.expectedIdentity[key]),
       ) ||
-      parentKeys3.some(
+      parentKeys2.some(
         (key) =>
           typeof binding.expectedParentIdentity?.[key] !== 'string' ||
           !/^(?:0|[1-9][0-9]*)$/.test(binding.expectedParentIdentity[key]),
@@ -4289,218 +3876,107 @@ function freezeAdmittedCaptureInputs(input) {
   return Object.freeze(output);
 }
 var fileKeys,
-  parentKeys3,
+  parentKeys2,
   controls = (value) =>
     Array.from(value).some((character) => character.charCodeAt(0) < 32 || character.charCodeAt(0) === 127);
 var init_installed_capture_context = __esm(() => {
   init_runner();
   fileKeys = ['dev', 'ino', 'uid', 'nlink', 'mode', 'size', 'mtimeNs', 'ctimeNs'];
-  parentKeys3 = ['dev', 'ino', 'uid', 'mode'];
+  parentKeys2 = ['dev', 'ino', 'uid', 'mode'];
 });
-// plugins/terraform/src/installed-final-capture.ts
-var init_installed_final_capture = __esm(() => {
+
+// plugins/terraform/src/installed-reader-input-retention.ts
+import { join as join5 } from 'node:path';
+
+function freeze2(value) {
+  if (value && typeof value === 'object') {
+    Object.values(value).forEach(freeze2);
+    Object.freeze(value);
+  }
+  return value;
+}
+function installedCreateReaderRecordName(receipt) {
+  if (
+    receipt.schemaVersion !== 1 ||
+    receipt.engine !== 'terraform' ||
+    receipt.operation !== undefined ||
+    receipt.noChanges !== false ||
+    !Array.isArray(receipt.changes) ||
+    !receipt.changes.length ||
+    receipt.changes.some((row) => row.actions.join(',') !== 'create') ||
+    !/^[a-f0-9]{64}$/.test(receipt.planSha256)
+  )
+    throw new Error('Original consumed create receipt required for reader identity');
+  return `immutable-installed-create-readers-${receipt.planSha256}.json`;
+}
+function installedCreateReaderReferenceName(receipt) {
+  installedCreateReaderRecordName(receipt);
+  return `immutable-installed-create-reader-reference-${receipt.planSha256}.json`;
+}
+async function recoverInstalledCreateReaderReference(input) {
+  const owner = structuredClone(input.owner),
+    receipt = structuredClone(input.receipt),
+    store = input.store;
+  const name = installedCreateReaderRecordName(receipt),
+    directory = join5(store.directory, owner.deploymentId);
+  await store.verify();
+  if (
+    owner.provider !== 'gcp' ||
+    owner.engine !== 'terraform' ||
+    fingerprint(store.owner) !== fingerprint(owner) ||
+    input.executionDirectory !== directory ||
+    receipt.deploymentId !== owner.deploymentId
+  )
+    throw new Error('Original consumed create reader scope differs');
+  const issued = await owned(join5(store.directory, installedCreateReaderReferenceName(receipt)), 65536);
+  if ((Number(issued.binding.expectedIdentity.mode) & 511) !== 256)
+    throw new Error('Original immutable create reader issuance required');
+  const publication = decodeEvidenceObject(issued.bytes);
+  if (
+    publication.schemaVersion !== 1 ||
+    publication.kind !== 'original-installed-create-reader-reference' ||
+    fingerprint(publication.owner) !== fingerprint(owner) ||
+    fingerprint(publication.createReceipt) !== fingerprint(receipt)
+  )
+    throw new Error('Original create reader issuance scope differs');
+  const reference = publication.reference;
+  if (reference?.name !== name) throw new Error('Original issued create reader name differs');
+  const record = decodeEvidenceObject(await store.readImmutableBytes(reference));
+  if (
+    record.schemaVersion !== 1 ||
+    record.kind !== 'original-installed-reader-inputs' ||
+    fingerprint(record.owner) !== fingerprint(owner) ||
+    record.executionDirectory !== directory ||
+    fingerprint(record.createReceipt) !== fingerprint(receipt) ||
+    record.executionAccepted !== false ||
+    record.guestAcceptanceComplete !== false ||
+    !record.readerInputs
+  )
+    throw new Error('Original consumed create reader record differs');
+  const monitor = await monitorOriginalInputs({
+    issuance: issued.binding,
+    reference: reference.binding,
+    ...Object.fromEntries(Object.entries(record.readerInputs).map(([key, binding]) => [`reader:${key}`, binding])),
+  });
+  try {
+    await monitor.assertOriginal();
+    await store.readImmutableBytes(reference);
+    await store.verify();
+    if (fingerprint(store.owner) !== fingerprint(owner))
+      throw new Error('Original reader owner changed during recovery');
+    await monitor.assertOriginal();
+    return freeze2(reference);
+  } finally {
+    monitor.close();
+  }
+}
+var init_installed_reader_input_retention = __esm(() => {
+  init_discovery();
+  init_evidence_json();
   init_installed_capture_context();
-  init_reader_final_reserve();
+  init_installed_runtime();
+  init_original_input_monitor();
 });
-
-// plugins/terraform/src/google-adc-session.ts
-import { createHash as createHash7 } from 'node:crypto';
-import { constants as constants3, watch as watch2 } from 'node:fs';
-import { lstat as lstat6, open as open3, realpath as realpath5 } from 'node:fs/promises';
-import { dirname as dirname5, isAbsolute as isAbsolute6, resolve as resolve5 } from 'node:path';
-
-async function fileMetadata(path) {
-  const stat = await lstat6(path, { bigint: true });
-  if (
-    !stat.isFile() ||
-    stat.isSymbolicLink() ||
-    stat.uid !== BigInt(process.getuid?.() ?? -1) ||
-    stat.nlink !== 1n ||
-    (stat.mode & 0o777n) !== 0o400n ||
-    stat.size < 1n ||
-    stat.size > 65536n
-  )
-    throw new Error('Immutable private Google ADC snapshot required');
-  return {
-    dev: stat.dev,
-    ino: stat.ino,
-    uid: stat.uid,
-    mode: stat.mode,
-    size: stat.size,
-    ctimeNs: stat.ctimeNs,
-    mtimeNs: stat.mtimeNs,
-  };
-}
-async function openGoogleAdcSession(input, expectedInput) {
-  const expected = { ...expectedInput, owner: structuredClone(expectedInput.owner) };
-  const lease = { ...input, owner: structuredClone(input.owner) };
-  const now = Date.now();
-  if (
-    lease.schemaVersion !== 1 ||
-    lease.kind !== 'google-adc-snapshot' ||
-    !sameOwner(lease.owner, expected.owner) ||
-    typeof lease.assertOriginal !== 'function' ||
-    typeof lease.closeAfterExecutorExit !== 'function' ||
-    !isAbsolute6(expected.directory) ||
-    resolve5(expected.directory) !== expected.directory ||
-    !isAbsolute6(lease.snapshotPath) ||
-    resolve5(lease.snapshotPath) !== lease.snapshotPath ||
-    dirname5(lease.snapshotPath) !== expected.directory ||
-    !Number.isSafeInteger(lease.verifiedAt) ||
-    !Number.isSafeInteger(lease.expiresNoEarlierThan) ||
-    lease.verifiedAt > now ||
-    now - lease.verifiedAt >= 300000 ||
-    lease.expiresNoEarlierThan - now <= 360000 ||
-    lease.expiresNoEarlierThan - lease.verifiedAt > 3600000
-  )
-    throw new Error('Fresh reviewed Google ADC lease and owning workspace required');
-  for (const key of [
-    'snapshotSha256',
-    'accountSha256',
-    'audienceSha256',
-    'authenticationReceiptSha256',
-    'qualificationSha256',
-  ])
-    if (!validHash(lease[key])) throw new Error('Exact Google ADC review hashes required');
-  for (const key of ['accountSha256', 'audienceSha256', 'qualificationSha256'])
-    if (!validHash(expected[key]) || expected[key] !== lease[key])
-      throw new Error('Google ADC principal, audience or qualification changed');
-  const originalDirectory = await lstat6(expected.directory, { bigint: true });
-  const directory = async () => {
-    const current = await lstat6(expected.directory, { bigint: true });
-    if (
-      !current.isDirectory() ||
-      current.isSymbolicLink() ||
-      current.uid !== BigInt(process.getuid?.() ?? -1) ||
-      (current.mode & 0o777n) !== 0o700n ||
-      current.dev !== originalDirectory.dev ||
-      current.ino !== originalDirectory.ino ||
-      (await realpath5(expected.directory)) !== expected.directory
-    )
-      throw new Error('Original private Google ADC workspace changed');
-  };
-  await directory();
-  const original = await fileMetadata(lease.snapshotPath);
-  let refused = false;
-  let retiring = false;
-  let closed = false;
-  let closure;
-  const watcher = watch2(lease.snapshotPath, { persistent: false }, () => {
-    refused = true;
-    watcher.close();
-  });
-  watcher.on('error', () => {
-    refused = true;
-    watcher.close();
-  });
-  const watcherClosed = new Promise((resolve) => watcher.once('close', resolve));
-  const close = () => {
-    retiring = true;
-    if (closed) return Promise.resolve();
-    if (!closure)
-      closure = (async () => {
-        await lease.closeAfterExecutorExit();
-        watcher.close();
-        let timer;
-        try {
-          await Promise.race([
-            watcherClosed,
-            new Promise((_resolve, reject) => {
-              timer = setTimeout(() => reject(new Error('Original ADC observer closure unresolved')), 1000);
-            }),
-          ]);
-          closed = true;
-        } finally {
-          if (timer) clearTimeout(timer);
-        }
-      })().catch((error) => {
-        closure = undefined;
-        throw error;
-      });
-    return closure;
-  };
-  const verify = async (env) => {
-    if (refused || retiring) throw new Error('Original Google ADC session remains refused');
-    try {
-      if (
-        env.GOOGLE_APPLICATION_CREDENTIALS !== lease.snapshotPath ||
-        googleCredentialAlternatives.some((key) => env[key] !== undefined)
-      )
-        throw new Error('Google ADC source substitution refused');
-      await lease.assertOriginal();
-      await directory();
-      if (!sameMetadata(original, await fileMetadata(lease.snapshotPath)))
-        throw new Error('Original Google ADC snapshot identity changed');
-      const handle = await open3(lease.snapshotPath, constants3.O_RDONLY | constants3.O_NOFOLLOW);
-      try {
-        const opened = await handle.stat({ bigint: true });
-        if (opened.dev !== original.dev || opened.ino !== original.ino || !opened.isFile())
-          throw new Error('Original Google ADC snapshot replaced during open');
-        const bytes = await handle.readFile();
-        if (hash2(bytes) !== lease.snapshotSha256 || !sameMetadata(original, await fileMetadata(lease.snapshotPath)))
-          throw new Error('Original Google ADC snapshot bytes changed');
-        const credential = JSON.parse(bytes.toString('utf8'));
-        if (
-          credential?.type !== 'authorized_user' ||
-          typeof credential.client_id !== 'string' ||
-          hash2(credential.client_id) !== lease.audienceSha256 ||
-          typeof credential.client_secret !== 'string' ||
-          !credential.client_secret ||
-          typeof credential.refresh_token !== 'string' ||
-          !credential.refresh_token ||
-          (credential.quota_project_id !== undefined && credential.quota_project_id !== lease.owner.account) ||
-          (credential.token_uri !== undefined && credential.token_uri !== 'https://oauth2.googleapis.com/token') ||
-          (credential.universe_domain !== undefined && credential.universe_domain !== 'googleapis.com') ||
-          (credential.account !== undefined &&
-            credential.account !== '' &&
-            (typeof credential.account !== 'string' || hash2(credential.account) !== lease.accountSha256)) ||
-          ['client_id', 'client_secret', 'refresh_token'].some(
-            (key) => typeof credential[key] !== 'string' || !credential[key] || /[\0\r\n]/.test(credential[key]),
-          )
-        )
-          throw new Error('Qualified authorized-user Google ADC mapping required');
-      } finally {
-        await handle.close();
-      }
-      await directory();
-      await lease.assertOriginal();
-      if (refused || retiring) throw new Error('Original Google ADC input event observed');
-    } catch {
-      refused = true;
-      watcher.close();
-      throw new Error('Original reviewed Google ADC session verification failed');
-    }
-  };
-  const environment = () => Object.freeze({ GOOGLE_APPLICATION_CREDENTIALS: lease.snapshotPath });
-  await verify(environment());
-  return Object.freeze({ environment, verify, close });
-}
-var googleCredentialAlternatives,
-  hash2 = (value) => createHash7('sha256').update(value).digest('hex'),
-  validHash = (value) => typeof value === 'string' && /^[a-f0-9]{64}$/.test(value),
-  sameOwner = (a, b) =>
-    a?.engine === 'terraform' &&
-    a.provider === 'gcp' &&
-    b?.engine === a.engine &&
-    b.provider === a.provider &&
-    a.deploymentId === b.deploymentId &&
-    a.account === b.account &&
-    a.region === b.region,
-  sameMetadata = (a, b) => Object.keys(a).every((key) => a[key] === b[key]);
-var init_google_adc_session = __esm(() => {
-  googleCredentialAlternatives = Object.freeze([
-    'GOOGLE_OAUTH_ACCESS_TOKEN',
-    'GOOGLE_ACCESS_TOKEN',
-    'GOOGLE_CREDENTIALS',
-    'GOOGLE_IMPERSONATE_SERVICE_ACCOUNT',
-    'GOOGLE_IMPERSONATE_SERVICE_ACCOUNT_DELEGATES',
-    'GCLOUD_KEYFILE_JSON',
-    'GOOGLE_CLOUD_KEYFILE_JSON',
-  ]);
-});
-
-// plugins/terraform/src/installed-runtime-pins.json
-var init_installed_runtime_pins = () => {};
 
 // plugins/gcloud/src/ce/request-reason.ts
 import { randomUUID as randomUUID3 } from 'node:crypto';
@@ -5089,6 +4565,543 @@ var init_observer_plan = __esm(() => {
   init_validation();
   init_observer_scope();
 });
+// plugins/terraform/src/gcp-insert-audit-query.ts
+var init_gcp_insert_audit_query = () => {};
+// plugins/terraform/src/gcp-observer-image-pin.ts
+var _GCP_OBSERVER_IMAGE_PIN;
+var init_gcp_observer_image_pin = __esm(() => {
+  _GCP_OBSERVER_IMAGE_PIN = Object.freeze({
+    project: 'ubuntu-os-cloud',
+    name: 'ubuntu-2404-noble-amd64-v20261125',
+    id: '2951996004148525749',
+    architecture: 'X86_64',
+    status: 'READY',
+    selfLink:
+      'https://www.googleapis.com/compute/v1/projects/ubuntu-os-cloud/global/images/ubuntu-2404-noble-amd64-v20261125',
+  });
+});
+
+// plugins/terraform/src/google-adc-authentication.ts
+var _computeMaximum;
+var init_google_adc_authentication = __esm(() => {
+  init_evidence_json();
+  init_gcp_insert_audit_query();
+  init_gcp_observer_image_pin();
+  _computeMaximum = 4 * 1024 * 1024;
+});
+
+// plugins/terraform/src/linux-clock.ts
+import { dlopen, FFIType, ptr } from 'bun:ffi';
+
+function linuxMonotonicMs() {
+  if (process.platform !== 'linux') throw new Error('Original Linux monotonic clock is unavailable');
+  if (!sample) {
+    const libc = dlopen('libc.so.6', {
+      clock_gettime: { args: [FFIType.i32, FFIType.ptr], returns: FFIType.i32 },
+    });
+    const value = new BigInt64Array(2);
+    sample = () => {
+      if (libc.symbols.clock_gettime(1, ptr(value)) !== 0 || value[0] < 0n || value[1] < 0n || value[1] >= 1000000000n)
+        throw new Error('Original Linux monotonic clock capture failed');
+      const result = value[0] * 1000n + value[1] / 1000000n;
+      if (result > BigInt(Number.MAX_SAFE_INTEGER)) throw new Error('Original monotonic clock exceeds safe bound');
+      return Number(result);
+    };
+  }
+  return sample();
+}
+var sample;
+var init_linux_clock = () => {};
+
+// plugins/terraform/src/original-output-stream.ts
+import { createHash as createHash7 } from 'node:crypto';
+import { constants as constants2 } from 'node:fs';
+import { lstat as lstat5, open as open2, readFile as readFile3, realpath as realpath4, stat } from 'node:fs/promises';
+import { dirname as dirname4, isAbsolute as isAbsolute6, join as join6, resolve as resolve5 } from 'node:path';
+
+function originalLinuxLeaderIsExiting(state, flags) {
+  if (!/^[0-9]{1,20}$/.test(flags) || BigInt(flags) > 0xffffffffffffffffn)
+    throw new Error('Original Linux producer flags are malformed');
+  if (['Z', 'X', 'x'].includes(state)) return true;
+  if (!['R', 'S', 'D', 'I', 'W', 'P'].includes(state)) return false;
+  return (BigInt(flags) & 4n) !== 0n;
+}
+function readOriginalExecutionCompletion(output, completion) {
+  const origin = completionOrigins.get(completion);
+  if (!origin || origin.output !== output) throw new Error('An original executor-issued completion is required');
+  origin.assertValid();
+  return Object.freeze({ identity: origin.identity, directory: origin.directory, completion });
+}
+async function bindOriginalExecutionOutput(input) {
+  const directory = input.directory;
+  if (!isAbsolute6(directory) || resolve5(directory) !== directory || (await realpath4(directory)) !== directory)
+    throw new Error('Original executor workspace directory required');
+  const workspace = await lstat5(directory, { bigint: true });
+  if (!workspace.isDirectory() || workspace.isSymbolicLink() || workspace.uid !== BigInt(process.getuid?.() ?? -1))
+    throw new Error('Original owned executor workspace required');
+  const identity = Object.freeze({ ...input.identity });
+  const maximum = Math.min(input.maximum, maximumRetention);
+  const streams = {};
+  let refused = false;
+  let closed = false;
+  let consumptionPending = false;
+  let operationTail = Promise.resolve();
+  let phase = 'admission';
+  let failureRecord;
+  let closingLeader;
+  const close = async () => {
+    closed = true;
+    await Promise.all(Object.values(streams).map((s) => s.reader.close()));
+  };
+  const retainFailure = (error) => {
+    if (!failureRecord)
+      failureRecord = (async () => {
+        const stream = streams.stdout;
+        if (!stream) throw new Error('Original private failure directory unavailable');
+        const parent = await lstat5(dirname4(stream.path), { bigint: true });
+        if (
+          !parent.isDirectory() ||
+          parent.isSymbolicLink() ||
+          parentKeys3.some((key) => parent[key] !== stream.parent[key])
+        )
+          throw new Error('Original private failure directory changed');
+        const message = error instanceof Error ? error.message : 'Unknown original capture failure';
+        const cause = error instanceof Error ? error.cause : undefined;
+        const payload = JSON.stringify({
+          schemaVersion: 2,
+          kind: 'original-output-capture-failure',
+          identity,
+          phase,
+          errorName: error instanceof Error ? error.name.slice(0, 64) : 'unknown',
+          code: error instanceof Error && typeof error.code === 'string' ? error.code?.slice(0, 64) : null,
+          message: message.slice(0, 4096),
+          messageTruncated: message.length > 4096,
+          messageSha256: digest2(Buffer.from(message)),
+          cause:
+            cause instanceof Error
+              ? {
+                  errorName: cause.name.slice(0, 64),
+                  code: typeof cause.code === 'string' ? cause.code?.slice(0, 64) : null,
+                  message: cause.message.slice(0, 4096),
+                  messageTruncated: cause.message.length > 4096,
+                  messageSha256: digest2(Buffer.from(cause.message)),
+                }
+              : null,
+          offsets: { stdout: streams.stdout?.offset ?? 0, stderr: streams.stderr?.offset ?? 0 },
+          ...(closingLeader ? { closingLeader } : {}),
+          applyRpcQualified: false,
+          originalInsertQualified: false,
+        });
+        const file = await open2(
+          join6(dirname4(stream.path), 'output-capture-failure.private.json'),
+          constants2.O_WRONLY | constants2.O_CREAT | constants2.O_EXCL | constants2.O_NOFOLLOW,
+          256,
+        );
+        try {
+          await file.writeFile(payload);
+          await file.sync();
+        } finally {
+          await file.close();
+        }
+      })();
+    return failureRecord;
+  };
+  const assertOpen = () => {
+    if (closed) throw new OutputRefusal('Original output capture closed');
+    if (refused) throw new OutputRefusal('Original output capture refused');
+  };
+  const groupClosed = async () => {
+    try {
+      return await input.originalGroupClosed();
+    } catch (error) {
+      refused = true;
+      throw new OutputRefusal('Original output group closure unavailable', { cause: error });
+    }
+  };
+  const waitForOriginalClosingGroup = async () => {
+    if (await groupClosed()) return true;
+    phase = 'original-closing';
+    if ((await readFile3('/proc/sys/kernel/random/boot_id', 'utf8')).trim() !== identity.boot)
+      throw new OutputRefusal('Original output producer boot changed');
+    try {
+      const raw = await readFile3(`/proc/${identity.pid}/stat`, 'utf8');
+      const fields = raw
+        .slice(raw.lastIndexOf(') ') + 2)
+        .trim()
+        .split(/\s+/);
+      if (
+        fields[19] !== identity.start ||
+        Number(fields[1]) !== process.pid ||
+        Number(fields[2]) !== identity.group ||
+        Number(fields[3]) !== identity.group
+      )
+        throw new OutputRefusal('Original output closing producer identity changed');
+      const exiting = originalLinuxLeaderIsExiting(fields[0], fields[6]);
+      closingLeader = Object.freeze({ state: fields[0], flags: fields[6], exiting });
+      if (!exiting) return false;
+    } catch (error) {
+      if (!(error instanceof Error) || !['ENOENT', 'ESRCH'].includes(error.code ?? '')) throw error;
+    }
+    const deadline = linuxMonotonicMs() + 1000;
+    while (linuxMonotonicMs() < deadline) {
+      await input.assertInputs();
+      if (await groupClosed()) return true;
+      await Bun.sleep(25);
+    }
+    return false;
+  };
+  const guard = async (stream, afterOriginalExit = false) => {
+    assertOpen();
+    phase = 'input-lifetime';
+    await input.assertInputs();
+    const currentWorkspace = await lstat5(directory, { bigint: true });
+    if (
+      !currentWorkspace.isDirectory() ||
+      currentWorkspace.isSymbolicLink() ||
+      parentKeys3.some((key) => currentWorkspace[key] !== workspace[key]) ||
+      (await realpath4(directory)) !== directory
+    )
+      throw new OutputRefusal('Original executor workspace directory changed');
+    phase = 'file-metadata';
+    const [current, writer, opened, parent] = await Promise.all([
+      lstat5(stream.path, { bigint: true }),
+      stream.writer.stat({ bigint: true }),
+      stream.reader.stat({ bigint: true }),
+      lstat5(dirname4(stream.path), { bigint: true }),
+    ]);
+    if (
+      !current.isFile() ||
+      !parent.isDirectory() ||
+      parent.isSymbolicLink() ||
+      stableKeys.some((key) => [current, writer, opened].some((value) => value[key] !== stream.original[key])) ||
+      parentKeys3.some((key) => parent[key] !== stream.parent[key]) ||
+      (await realpath4(stream.path)) !== stream.path
+    )
+      throw new OutputRefusal('Original output file or parent identity changed');
+    if (current.size < BigInt(stream.offset)) throw new OutputRefusal('Original output retained prefix truncated');
+    if (current.size > BigInt(maximum)) throw new OutputRefusal('Original output capture limit exceeded');
+    phase = 'original-group';
+    if (!(await groupClosed())) {
+      if (afterOriginalExit) throw new OutputRefusal('Original output producer closure changed');
+      try {
+        phase = 'producer-metadata';
+        const raw = await readFile3(`/proc/${identity.pid}/stat`, 'utf8');
+        const fields = raw
+          .slice(raw.lastIndexOf(') ') + 2)
+          .trim()
+          .split(/\s+/);
+        const [boot, producer] = await Promise.all([
+          readFile3('/proc/sys/kernel/random/boot_id', 'utf8'),
+          stat(`/proc/${identity.pid}/fd/${stream.descriptor}`, { bigint: true }),
+        ]);
+        if (
+          boot.trim() !== identity.boot ||
+          fields[19] !== identity.start ||
+          Number(fields[1]) !== process.pid ||
+          Number(fields[2]) !== identity.group ||
+          Number(fields[3]) !== identity.group ||
+          stableKeys.some((key) => producer[key] !== stream.original[key])
+        )
+          throw new OutputRefusal('Original output producer or descriptor identity changed');
+      } catch (error) {
+        const missing = error instanceof Error && ['ENOENT', 'ESRCH', 'EACCES'].includes(error.code ?? '');
+        if (!missing || !(await waitForOriginalClosingGroup())) throw error;
+        return guard(stream, true);
+      }
+    }
+    return current;
+  };
+  const readAt = async (stream, offset, length) => {
+    phase = 'retained-read';
+    const bytes = Buffer.allocUnsafe(length);
+    let read = 0;
+    while (read < length) {
+      const result = await stream.reader.read(bytes, read, length - read, offset + read);
+      if (!result.bytesRead) throw new OutputRefusal('Original output retained bytes truncated');
+      read += result.bytesRead;
+    }
+    return bytes;
+  };
+  const verifyPrefix = async (stream) => {
+    phase = 'retained-prefix';
+    const prefix = createHash7('sha256');
+    for (let offset = 0; offset < stream.offset; offset += maximumChunk)
+      prefix.update(await readAt(stream, offset, Math.min(maximumChunk, stream.offset - offset)));
+    if (prefix.digest('hex') !== stream.hash.copy().digest('hex')) {
+      phase = 'retained-prefix';
+      throw new OutputRefusal('Original output retained prefix changed');
+    }
+  };
+  const exclusive = async (action, inspection = false) => {
+    assertOpen();
+    if (!inspection && consumptionPending) {
+      refused = true;
+      throw new OutputRefusal('Concurrent original output capture refused');
+    }
+    if (!inspection) consumptionPending = true;
+    const predecessor = operationTail;
+    let release = () => {};
+    operationTail = new Promise((resolve) => {
+      release = resolve;
+    });
+    await predecessor;
+    try {
+      assertOpen();
+      try {
+        return await action();
+      } catch (error) {
+        if (error instanceof OutputNotReady) throw error;
+        refused = true;
+        try {
+          await retainFailure(error);
+        } catch (persistence) {
+          throw new AggregateError([error, persistence], 'Original private capture failure unresolved');
+        }
+        if (error instanceof OutputRefusal) throw error;
+        throw new OutputRefusal('Original output capture identity or lifetime unavailable');
+      }
+    } finally {
+      if (!inspection) consumptionPending = false;
+      release();
+    }
+  };
+  try {
+    if (!Number.isSafeInteger(maximum) || maximum < 1) throw new OutputRefusal('Original output bound required');
+    for (const channel of ['stdout', 'stderr']) {
+      const selected = input[channel];
+      const original = await selected.writer.stat({ bigint: true });
+      const parent = await lstat5(dirname4(selected.path), { bigint: true });
+      if (
+        !original.isFile() ||
+        original.uid !== BigInt(process.getuid?.() ?? -1) ||
+        original.nlink !== 1n ||
+        (original.mode & 0o077n) !== 0n ||
+        original.size !== 0n ||
+        !parent.isDirectory() ||
+        parent.uid !== BigInt(process.getuid?.() ?? -1) ||
+        (parent.mode & 0o077n) !== 0n
+      )
+        throw new OutputRefusal('Original private empty output descriptor required');
+      const reader = await open2(selected.path, constants2.O_RDONLY | constants2.O_NOFOLLOW);
+      const stream = {
+        path: selected.path,
+        writer: selected.writer,
+        reader,
+        original,
+        parent,
+        descriptor: channel === 'stdout' ? 1 : 2,
+        offset: 0,
+        hash: createHash7('sha256'),
+      };
+      streams[channel] = stream;
+      await guard(stream);
+    }
+    const output = Object.freeze({
+      read: (channel) =>
+        exclusive(async () => {
+          if (channel !== 'stdout' && channel !== 'stderr') throw new OutputRefusal('Original output channel required');
+          const stream = streams[channel];
+          const before = await guard(stream);
+          await verifyPrefix(stream);
+          const length = Math.min(maximumChunk, Number(before.size) - stream.offset);
+          const bytes = await readAt(stream, stream.offset, length);
+          await guard(stream);
+          const check = await readAt(stream, stream.offset, length);
+          if (!bytes.equals(check)) throw new OutputRefusal('Original output bytes changed during read');
+          await verifyPrefix(stream);
+          assertOpen();
+          if (!length) return null;
+          const offset = stream.offset;
+          stream.offset += length;
+          stream.hash.update(bytes);
+          const chunk = Object.freeze({ offset, endOffset: stream.offset, bytes, sha256: digest2(bytes) });
+          chunkOrigins.set(chunk, {
+            output,
+            identity,
+            directory,
+            channel,
+            bytes: Buffer.from(bytes),
+            assertValid: () => {
+              if (refused) throw new Error('Original output record source is refused');
+            },
+          });
+          return chunk;
+        }),
+      finish: async () => {
+        assertOpen();
+        if (!(await groupClosed())) throw new OutputRefusal('Original output producer group remains live');
+        return exclusive(async () => {
+          const result = {};
+          for (const channel of ['stdout', 'stderr']) {
+            const stream = streams[channel];
+            const before = await guard(stream);
+            if (before.size !== BigInt(stream.offset)) throw new OutputNotReady('Original output unconsumed');
+            await verifyPrefix(stream);
+            const after = await guard(stream);
+            if (before.size !== after.size || before.mtimeNs !== after.mtimeNs || before.ctimeNs !== after.ctimeNs)
+              throw new OutputRefusal('Original output changed after producer closure');
+            result[channel] = Object.freeze({ bytes: stream.offset, sha256: stream.hash.copy().digest('hex') });
+          }
+          const completion = Object.freeze({
+            ...result,
+            originalGroupClosed: true,
+            applyRpcQualified: false,
+            originalInsertQualified: false,
+          });
+          completionOrigins.set(completion, {
+            output,
+            identity,
+            directory,
+            assertValid: () => {
+              if (refused) throw new Error('Original completion source is refused');
+            },
+          });
+          closedOutputInputs.set(completion, () =>
+            exclusive(async () => {
+              const inputs = {};
+              for (const channel of ['stdout', 'stderr']) {
+                const stream = streams[channel];
+                await guard(stream);
+                await verifyPrefix(stream);
+                const metadata = await stream.reader.stat({ bigint: true });
+                if (
+                  metadata.size !== BigInt(completion[channel].bytes) ||
+                  stream.hash.copy().digest('hex') !== completion[channel].sha256
+                )
+                  throw new OutputRefusal('Original closed output extent changed');
+                inputs[channel] = Object.freeze({
+                  path: stream.path,
+                  sha256: completion[channel].sha256,
+                  expectedIdentity: Object.freeze(
+                    Object.fromEntries(
+                      ['dev', 'ino', 'uid', 'nlink', 'mode', 'size', 'mtimeNs', 'ctimeNs'].map((key) => [
+                        key,
+                        String(metadata[key]),
+                      ]),
+                    ),
+                  ),
+                  expectedParentIdentity: Object.freeze(
+                    Object.fromEntries(['dev', 'ino', 'uid', 'mode'].map((key) => [key, String(stream.parent[key])])),
+                  ),
+                });
+                await guard(stream);
+              }
+              readOriginalExecutionCompletion(output, completion);
+              return Object.freeze(inputs);
+            }, true),
+          );
+          return completion;
+        });
+      },
+    });
+    prefixReaders.set(output, (expected) =>
+      exclusive(async () => {
+        const result = {};
+        for (const channel of ['stdout', 'stderr']) {
+          const stream = streams[channel];
+          await guard(stream);
+          await verifyPrefix(stream);
+          const bound = expected?.[channel];
+          if (bound) {
+            if (bound.bytes > stream.offset) throw new OutputRefusal('Original prefix is ahead of its consumed output');
+            const hash = createHash7('sha256');
+            for (let offset = 0; offset < bound.bytes; offset += maximumChunk)
+              hash.update(await readAt(stream, offset, Math.min(maximumChunk, bound.bytes - offset)));
+            if (hash.digest('hex') !== bound.sha256) throw new OutputRefusal('Original issued output prefix changed');
+          }
+          await guard(stream);
+          await verifyPrefix(stream);
+          result[channel] = Object.freeze({ bytes: stream.offset, sha256: stream.hash.copy().digest('hex') });
+        }
+        if (expected) return expected;
+        const prefix = Object.freeze({
+          schemaVersion: 1,
+          kind: 'original-execution-output-prefix',
+          identity,
+          directory,
+          stdout: result.stdout,
+          stderr: result.stderr,
+          applyRpcQualified: false,
+          originalInsertQualified: false,
+        });
+        prefixOrigins.set(prefix, output);
+        return prefix;
+      }, true),
+    );
+    return { output, close };
+  } catch (error) {
+    await close();
+    if (error instanceof OutputRefusal) throw error;
+    throw new OutputRefusal('Original output descriptor admission unavailable');
+  }
+}
+var stableKeys,
+  parentKeys3,
+  maximumChunk = 65536,
+  maximumRetention,
+  digest2 = (value) => createHash7('sha256').update(value).digest('hex'),
+  prefixOrigins,
+  prefixReaders,
+  closedOutputInputs,
+  chunkOrigins,
+  completionOrigins,
+  OutputNotReady,
+  OutputRefusal;
+var init_original_output_stream = __esm(() => {
+  init_linux_clock();
+  stableKeys = ['dev', 'ino', 'uid', 'nlink', 'mode'];
+  parentKeys3 = ['dev', 'ino', 'uid', 'mode'];
+  maximumRetention = 64 * 1024 * 1024;
+  prefixOrigins = new WeakMap();
+  prefixReaders = new WeakMap();
+  closedOutputInputs = new WeakMap();
+  chunkOrigins = new WeakMap();
+  completionOrigins = new WeakMap();
+  OutputNotReady = class OutputNotReady extends Error {};
+  OutputRefusal = class OutputRefusal extends Error {};
+});
+
+// plugins/terraform/src/reader-final-reserve.ts
+function withinWindow(snapshot, clock) {
+  const current = clock();
+  if (current < snapshot.finalStartedMs || current >= snapshot.finalDeadlineMs)
+    throw new Error('Original final reader reserve is exhausted or has not started');
+}
+function inspectFinalReaderReserve(reserve) {
+  const admission = admissions.get(reserve);
+  if (!admission) throw new Error('An admitted original final reader reserve is required');
+  return admission.snapshot;
+}
+async function assertFinalReaderReserve(reserve) {
+  const snapshot = inspectFinalReaderReserve(reserve);
+  const admission = admissions.get(reserve);
+  if (!admission) throw new Error('An admitted original final reader reserve is required');
+  withinWindow(snapshot, admission.clock);
+  await admission.assertOriginal();
+  withinWindow(snapshot, admission.clock);
+}
+var admissions, _originalWindows;
+var init_reader_final_reserve = __esm(() => {
+  init_linux_clock();
+  admissions = new WeakMap();
+  _originalWindows = new Map();
+});
+
+// plugins/terraform/src/installed-apply-controller.ts
+var _callbacks, _lifetimes, _operationExpiries, _operationRetirements, _groupClosures, _groupClosureChecks;
+var init_installed_apply_controller = __esm(() => {
+  init_linux_clock();
+  init_original_input_monitor();
+  init_original_output_stream();
+  init_reader_final_reserve();
+  _callbacks = new WeakMap();
+  _lifetimes = new WeakMap();
+  _operationExpiries = new WeakMap();
+  _operationRetirements = new WeakMap();
+  _groupClosures = new WeakMap();
+  _groupClosureChecks = new WeakMap();
+});
+
 // plugins/terraform/src/gcp-cloud-serial-reader.ts
 var _cloudReaderOrigins, _installedReaderContexts, _installedReaderFinals;
 var init_gcp_cloud_serial_reader = __esm(() => {
@@ -5841,45 +5854,45 @@ var init_release_fetch = __esm(() => {
 
 // plugins/platform/src/ce/deployment-store.ts
 import { createHash as createHash8, randomUUID as randomUUID4 } from 'node:crypto';
-import { constants as constants4 } from 'node:fs';
+import { constants as constants3 } from 'node:fs';
 import {
   chmod as chmod2,
-  lstat as lstat7,
+  lstat as lstat6,
   mkdir as mkdir4,
-  open as open4,
+  open as open3,
   readFile as readFile4,
-  realpath as realpath6,
+  realpath as realpath5,
   rename as rename3,
   rm as rm3,
   writeFile as writeFile3,
 } from 'node:fs/promises';
-import { dirname as dirname6, isAbsolute as isAbsolute7, join as join5 } from 'node:path';
+import { dirname as dirname5, isAbsolute as isAbsolute7, join as join7 } from 'node:path';
 
 async function immutableMetadata(path) {
-  return lstat7(path, { bigint: true });
+  return lstat6(path, { bigint: true });
 }
 function key(owner) {
   return createHash8('sha256')
     .update(JSON.stringify([owner.provider, owner.account, owner.region, owner.deploymentId]))
     .digest('hex');
 }
-function sameOwner2(a, b) {
+function sameOwner(a, b) {
   return ['deploymentId', 'engine', 'provider', 'account', 'region'].every((field) => a[field] === b[field]);
 }
 async function directory(path) {
   await mkdir4(path, { recursive: true, mode: 448 });
-  const stat = await lstat7(path);
+  const stat = await lstat6(path);
   if (
     !stat.isDirectory() ||
     stat.isSymbolicLink() ||
     stat.uid !== process.getuid?.() ||
-    (await realpath6(path)) !== path
+    (await realpath5(path)) !== path
   )
     throw new Error('CE deployment storage ownership is invalid');
   await chmod2(path, 448);
 }
 async function syncDirectory(path) {
-  const handle = await open4(path, 'r');
+  const handle = await open3(path, 'r');
   try {
     await handle.sync();
   } finally {
@@ -5903,18 +5916,18 @@ class CeDeploymentStore {
     )
       throw new Error('Invalid CE storage binding');
     await directory(root);
-    const path = join5(root, key(owner));
+    const path = join7(root, key(owner));
     await directory(path);
     const store = new CeDeploymentStore(path, structuredClone(owner));
     try {
-      await writeFile3(join5(path, 'owner.json'), JSON.stringify({ schemaVersion: 2, owner }), {
+      await writeFile3(join7(path, 'owner.json'), JSON.stringify({ schemaVersion: 2, owner }), {
         flag: 'wx',
         mode: 384,
       });
     } catch (error) {
       if (error.code !== 'EEXIST') throw error;
     }
-    const manifest = await open4(join5(path, 'owner.json'), 'r');
+    const manifest = await open3(join7(path, 'owner.json'), 'r');
     try {
       await manifest.sync();
     } finally {
@@ -5922,17 +5935,17 @@ class CeDeploymentStore {
     }
     await syncDirectory(path);
     await syncDirectory(root);
-    await syncDirectory(dirname6(root));
+    await syncDirectory(dirname5(root));
     await store.verify();
     return store;
   }
   #path(name) {
     if (!/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}$/.test(name)) throw new Error('Invalid CE storage item');
-    return join5(this.directory, name);
+    return join7(this.directory, name);
   }
   async #read(name) {
     const path = this.#path(name);
-    const stat = await lstat7(path);
+    const stat = await lstat6(path);
     if (
       !stat.isFile() ||
       stat.isSymbolicLink() ||
@@ -5950,7 +5963,7 @@ class CeDeploymentStore {
     } catch {
       throw new Error('CE owner manifest is unavailable');
     }
-    if (manifest.schemaVersion !== 2 || !sameOwner2(manifest.owner, this.owner))
+    if (manifest.schemaVersion !== 2 || !sameOwner(manifest.owner, this.owner))
       throw new Error('CE deployment belongs to another execution engine or scope');
   }
   async write(name, value) {
@@ -5959,7 +5972,7 @@ class CeDeploymentStore {
     await this.verify();
     const temporary = this.#path(`tmp-${randomUUID4()}`);
     try {
-      const handle = await open4(temporary, 'wx', 384);
+      const handle = await open3(temporary, 'wx', 384);
       try {
         await handle.writeFile(JSON.stringify(value));
         await handle.sync();
@@ -5983,9 +5996,9 @@ class CeDeploymentStore {
     if (bytes.byteLength > 256 * 1024 * 1024) throw new Error('Immutable CE record exceeds byte limit');
     await this.verify();
     const parent = await immutableMetadata(this.directory);
-    const handle = await open4(
+    const handle = await open3(
       path,
-      constants4.O_WRONLY | constants4.O_CREAT | constants4.O_EXCL | constants4.O_NOFOLLOW,
+      constants3.O_WRONLY | constants3.O_CREAT | constants3.O_EXCL | constants3.O_NOFOLLOW,
       256,
     );
     try {
@@ -6006,7 +6019,7 @@ class CeDeploymentStore {
       !parent.isDirectory() ||
       currentParent.isSymbolicLink() ||
       ['dev', 'ino', 'uid', 'mode'].some((key) => String(parent[key]) !== String(currentParent[key])) ||
-      (await realpath6(path)) !== path ||
+      (await realpath5(path)) !== path ||
       immutableHash(await readFile4(path)) !== immutableHash(bytes)
     )
       throw new Error('Original immutable CE publication identity changed');
@@ -6054,13 +6067,13 @@ class CeDeploymentStore {
         parent.isSymbolicLink() ||
         immutableIdentityKeys.some((key) => String(file[key]) !== binding.expectedIdentity[key]) ||
         ['dev', 'ino', 'uid', 'mode'].some((key) => String(parent[key]) !== binding.expectedParentIdentity[key]) ||
-        (await realpath6(binding.path)) !== binding.path
+        (await realpath5(binding.path)) !== binding.path
       )
         throw new Error('Original immutable CE record identity changed');
       return file;
     };
     await inspect();
-    const handle = await open4(binding.path, constants4.O_RDONLY | constants4.O_NOFOLLOW);
+    const handle = await open3(binding.path, constants3.O_RDONLY | constants3.O_NOFOLLOW);
     try {
       const opened = await handle.stat({ bigint: true });
       if (immutableIdentityKeys.some((key) => String(opened[key]) !== binding.expectedIdentity[key]))
@@ -6235,7 +6248,7 @@ var init_terraform_context = __esm(() => {
 });
 
 // plugins/gcloud/src/ce/capture-cleanup-durable.ts
-import { basename as basename3, isAbsolute as isAbsolute8, join as join6, resolve as resolve6 } from 'node:path';
+import { basename as basename3, isAbsolute as isAbsolute8, join as join8, resolve as resolve6 } from 'node:path';
 
 function cleanupReviewOriginal(review) {
   if ('kind' in review) {
@@ -6289,7 +6302,7 @@ async function retainCleanupEffect(store, origin, reviewReference, receipt, stat
   if (savedReference !== undefined) return verify(savedReference);
   let reference;
   try {
-    const file = await owned(join6(store.directory, name));
+    const file = await owned(join8(store.directory, name));
     reference = await verify({ schemaVersion: 1, kind: 'ce-immutable-file', name, binding: file.binding });
   } catch (error) {
     if (error.code !== 'ENOENT') throw error;
@@ -6319,7 +6332,7 @@ async function storeFor(intent, directory) {
     basename3(directory) !== intent.deploymentName
   )
     throw new Error('Original GCP cleanup storage binding required');
-  return CeDeploymentStore.open(join6(directory, 'capture-cleanup-verification', 'admissions'), {
+  return CeDeploymentStore.open(join8(directory, 'capture-cleanup-verification', 'admissions'), {
     provider: 'gcp',
     engine: 'terraform',
     account: intent.project,
@@ -6370,8 +6383,8 @@ async function loadOrigin(input) {
     throw new Error('Original durable GCP cleanup context differs');
   for (const name of scopeNames) {
     const path = name.startsWith('lock:')
-      ? join6(origin.directory, '.terraform-executor-lock', name.slice(5))
-      : join6(origin.directory, name);
+      ? join8(origin.directory, '.terraform-executor-lock', name.slice(5))
+      : join8(origin.directory, name);
     if (origin.scopeInputs[name].path !== path) throw new Error('Original durable cleanup source path differs');
   }
   const raw = await store.readImmutableBytes(origin.stateSnapshot);
@@ -6405,8 +6418,8 @@ async function loadOrigin(input) {
   );
   const assertClosed = async () => {
     await monitor.assertOriginal();
-    await assertExecutorProcessGroupAbsent(join6(origin.directory, '.terraform-executor-lock'));
-    await input.assertIndependentClosure(freeze(structuredClone(origin.readerInputs)));
+    await assertExecutorProcessGroupAbsent(join8(origin.directory, '.terraform-executor-lock'));
+    await input.assertIndependentClosure(freeze3(structuredClone(origin.readerInputs)));
     await monitor.assertOriginal();
   };
   try {
@@ -6415,12 +6428,12 @@ async function loadOrigin(input) {
     monitor.close();
     throw error;
   }
-  return { store, origin: freeze(origin), monitor, assertClosed };
+  return { store, origin: freeze3(origin), monitor, assertClosed };
 }
 async function currentSnapshot(origin) {
-  const state = await owned(join6(origin.directory, 'terraform.tfstate'));
-  const checkpoint = await owned(join6(origin.directory, 'plan-receipt.json'));
-  const plan = await owned(join6(origin.directory, 'saved.tfplan'));
+  const state = await owned(join8(origin.directory, 'terraform.tfstate'));
+  const checkpoint = await owned(join8(origin.directory, 'plan-receipt.json'));
+  const plan = await owned(join8(origin.directory, 'saved.tfplan'));
   const current = readGcpCaptureCleanupStateCandidate({
     intent: origin.intent,
     createReceipt: origin.receipt,
@@ -6463,9 +6476,9 @@ async function persistGcpCaptureCleanupOrigin(input, signal) {
     await admission.assertLiveOwnership(signal);
     await input.assertIndependentClosure(input.readerInputs);
     await monitor.assertOriginal();
-    const state = await owned(join6(input.executionDirectory, 'terraform.tfstate'));
-    const checkpoint = await owned(join6(input.executionDirectory, 'plan-receipt.json'));
-    const plan = await owned(join6(input.executionDirectory, 'saved.tfplan'));
+    const state = await owned(join8(input.executionDirectory, 'terraform.tfstate'));
+    const checkpoint = await owned(join8(input.executionDirectory, 'plan-receipt.json'));
+    const plan = await owned(join8(input.executionDirectory, 'saved.tfplan'));
     if (
       state.binding.sha256 !== admission.candidate.state.sha256 ||
       plan.binding.sha256 !== input.inspection.receipt.planSha256
@@ -6588,7 +6601,7 @@ async function resumeGcpCaptureCleanupOrigin(input, signal) {
   let result;
   const failures = [];
   try {
-    release = await acquireProcessLock(join6(source.store.directory, '.gcp-cleanup-resume-lock'));
+    release = await acquireProcessLock(join8(source.store.directory, '.gcp-cleanup-resume-lock'));
     current = await currentSnapshot(source.origin);
     const candidate = current.candidate;
     const currentReceipt = current.journal.receipt;
@@ -6749,7 +6762,7 @@ async function resumeGcpCaptureCleanupOrigin(input, signal) {
       createReceipt: source.origin.receipt,
       ownership: source.origin.ownership,
       mode,
-      recovery: freeze(recovery),
+      recovery: freeze3(recovery),
       absent,
       executionAuthorized: false,
       requiresNewReviewedPlan: Boolean(
@@ -6777,9 +6790,9 @@ async function resumeGcpCaptureCleanupOrigin(input, signal) {
   if (!result) throw new Error('Original durable cleanup result unavailable');
   return result;
 }
-var freeze = (value) => {
+var freeze3 = (value) => {
     if (value && typeof value === 'object') {
-      for (const row of Object.values(value)) freeze(row);
+      for (const row of Object.values(value)) freeze3(row);
       Object.freeze(value);
     }
     return value;
@@ -6808,7 +6821,7 @@ var init_capture_cleanup_durable = __esm(() => {
 });
 
 // plugins/gcloud/src/ce/source-campaign-evidence.ts
-import { dirname as dirname7, join as join7 } from 'node:path';
+import { dirname as dirname6, join as join9 } from 'node:path';
 
 async function openGcpSourceCampaignEvidence(input) {
   const intent = structuredClone(input.intent),
@@ -6820,12 +6833,12 @@ async function openGcpSourceCampaignEvidence(input) {
     Object.keys(source).sort().join(',') !== names.join(',')
   )
     throw new Error('Original captured GCP source evidence required');
-  const directory = dirname7(source.authorization.path);
+  const directory = dirname6(source.authorization.path);
   if (
-    source.authorization.path !== join7(directory, 'qualification-authorization.private.json') ||
-    source.identity.path !== join7(directory, 'worker-identity.private.json') ||
-    source.terminal.path !== join7(directory, 'worker-terminal.private.json') ||
-    source.review.path !== join7(directory, 'fresh-review', 'review.private.json') ||
+    source.authorization.path !== join9(directory, 'qualification-authorization.private.json') ||
+    source.identity.path !== join9(directory, 'worker-identity.private.json') ||
+    source.terminal.path !== join9(directory, 'worker-terminal.private.json') ||
+    source.review.path !== join9(directory, 'fresh-review', 'review.private.json') ||
     Object.values(source).some((row) => (Number(row.expectedIdentity?.mode) & 511) !== 256)
   )
     throw new Error('Original source worker evidence paths or private modes differ');
@@ -7056,16 +7069,16 @@ var init_byol_vm_contract = __esm(() => {
 
 // plugins/gcloud/src/ce/corporate-funding.ts
 import { createHash as createHash10 } from 'node:crypto';
-import { lstat as lstat8, readFile as readFile5 } from 'node:fs/promises';
+import { lstat as lstat7, readFile as readFile5 } from 'node:fs/promises';
 import { homedir as homedir2 } from 'node:os';
-import { join as join8 } from 'node:path';
+import { join as join10 } from 'node:path';
 
 async function readGcpCorporateFundingPolicy(
   project,
-  filename = process.env.XCSH_GCP_FUNDING_POLICY_FILE ?? join8(homedir2(), '.config', 'xcsh', 'gcp-ce-funding.json'),
+  filename = process.env.XCSH_GCP_FUNDING_POLICY_FILE ?? join10(homedir2(), '.config', 'xcsh', 'gcp-ce-funding.json'),
 ) {
   validateScope(project);
-  const stat = await lstat8(filename);
+  const stat = await lstat7(filename);
   if (
     !stat.isFile() ||
     stat.isSymbolicLink() ||
@@ -7632,8 +7645,8 @@ var init_native_operation = __esm(() => {
 });
 
 // plugins/gcloud/src/ce/native-create-driver.ts
-import { lstat as lstat9, realpath as realpath7, rm as rm4, writeFile as writeFile4 } from 'node:fs/promises';
-import { join as join9 } from 'node:path';
+import { lstat as lstat8, realpath as realpath6, rm as rm4, writeFile as writeFile4 } from 'node:fs/promises';
+import { join as join11 } from 'node:path';
 
 function createGcpNativeCreationDriver(api, store, privateDirectory, intent) {
   const plan = translateGcpNativeCompute(intent);
@@ -7761,9 +7774,9 @@ function createGcpNativeCreationDriver(api, store, privateDirectory, intent) {
       const args = [...action.argv];
       try {
         if (node) {
-          if ((await realpath7(privateDirectory)) !== privateDirectory)
+          if ((await realpath6(privateDirectory)) !== privateDirectory)
             throw new Error('Private bootstrap directory differs');
-          const stat = await lstat9(privateDirectory);
+          const stat = await lstat8(privateDirectory);
           if (!stat.isDirectory() || stat.isSymbolicLink() || stat.uid !== process.getuid?.() || stat.mode & 63)
             throw new Error('Private bootstrap directory ownership differs');
           const material = await store.read(`gcp-bootstrap-material-${node.name}.json`);
@@ -7781,7 +7794,7 @@ function createGcpNativeCreationDriver(api, store, privateDirectory, intent) {
 `)
           )
             throw new Error('Bound staged bootstrap unavailable');
-          metadataPath = join9(privateDirectory, `bootstrap-${executionId}.private`);
+          metadataPath = join11(privateDirectory, `bootstrap-${executionId}.private`);
           await writeFile4(metadataPath, material.userData, { flag: 'wx', mode: 384 });
           await store.write(`gcp-bootstrap-material-${node.name}.json`, {
             nodeName: node.name,
@@ -8342,7 +8355,7 @@ var init_qualification_gates = __esm(() => {
 });
 
 // plugins/gcloud/src/ce/native-deploy.ts
-import { join as join10 } from 'node:path';
+import { join as join12 } from 'node:path';
 
 async function applyGcpNativeDeployment(
   platform,
@@ -8380,7 +8393,7 @@ async function applyGcpNativeDeployment(
     region: intent.region,
   };
   const store = await platform.storage(owner);
-  const release = await acquireProcessLock(join10(store.directory, '.gcp-deployment-lock'));
+  const release = await acquireProcessLock(join12(store.directory, '.gcp-deployment-lock'));
   try {
     if (intent.image.name.endsWith('-byol') || gates.legalAcceptance === 'authorized-for-access-or-use')
       await assertGcpByolAuthorization(
@@ -8834,7 +8847,7 @@ var init_preflight = __esm(() => {
 });
 
 // plugins/gcloud/src/ce/deployment-review.ts
-import { join as join11 } from 'node:path';
+import { join as join13 } from 'node:path';
 
 function createGcpDeploymentSources(platform, api) {
   return {
@@ -8930,7 +8943,7 @@ async function planGcpDeploymentReview(
   const current = await collectGcpDeploymentPrerequisites(platform, intent, sources, signal);
   const cloud = translateGcpNativeCompute(intent);
   const store = await storage(platform, intent);
-  const release = await acquireProcessLock(join11(store.directory, '.gcp-review-lock'));
+  const release = await acquireProcessLock(join13(store.directory, '.gcp-review-lock'));
   try {
     const identity = { intent, intentFingerprint: fingerprint(intent), platformContext: intent.platformContext };
     let prior;
@@ -9012,7 +9025,7 @@ async function applyGcpDeploymentReview(
   const boundary = await sources.contract(signal);
   profile(intent, boundary, platform);
   const store = await storage(platform, intent);
-  const release = await acquireProcessLock(join11(store.directory, '.gcp-review-lock'));
+  const release = await acquireProcessLock(join13(store.directory, '.gcp-review-lock'));
   try {
     const plan = await store.read(`gcp-deploy-reviewed-${approvedHash.slice(7)}.json`);
     const { planHash, ...body } = plan;
@@ -9234,7 +9247,7 @@ var init_terraform_admission = __esm(() => {
 });
 
 // plugins/gcloud/src/ce/terraform-teardown.ts
-import { join as join12 } from 'node:path';
+import { join as join14 } from 'node:path';
 
 function gcpTerraformResourceAddresses(intent) {
   const site = intent.sites[0],
@@ -9438,7 +9451,7 @@ async function planGcpTerraformTeardown(runtime, intent, contract, policy, signa
   assertGcpTeardownProfile(intent, contract, 'terraform');
   assertGcpTeardownPolicyFresh(policy);
   await savedIntent(runtime.store, intent);
-  const release = await acquireProcessLock(join12(runtime.store.directory, '.gcp-deployment-lock'));
+  const release = await acquireProcessLock(join14(runtime.store.directory, '.gcp-deployment-lock'));
   try {
     const resources = await readGcpResourceInventory(runtime.store, intent);
     assertGcpTeardownTopology(intent, resources);
@@ -9474,7 +9487,7 @@ async function applyGcpTerraformTeardown(runtime, intent, contract, policy, appr
   assertGcpTeardownPolicyFresh(policy);
   if (!/^sha256:[a-f0-9]{64}$/.test(approvedHash)) throw new Error('Exact Terraform teardown review required');
   await savedIntent(runtime.store, intent);
-  const release = await acquireProcessLock(join12(runtime.store.directory, '.gcp-deployment-lock'));
+  const release = await acquireProcessLock(join14(runtime.store.directory, '.gcp-deployment-lock'));
   try {
     const plan = await runtime.store.read(`gcp-tf-reviewed-${approvedHash.slice(7)}.json`);
     const { planHash, ...body } = plan;
@@ -9578,7 +9591,7 @@ var init_terraform_teardown = __esm(() => {
 });
 
 // plugins/gcloud/src/ce/terraform-public.ts
-import { join as join13 } from 'node:path';
+import { join as join15 } from 'node:path';
 
 async function readOptional(runtime, name) {
   try {
@@ -9622,7 +9635,7 @@ async function sessionBinding(runtime, intent, boundary) {
 async function planPublicTerraformDeployment(runtime, platform, intent, sources, signal) {
   intent = structuredClone(intent);
   const current = await collectGcpDeploymentPrerequisites(platform, intent, sources, signal, false, 'terraform');
-  const release = await acquireProcessLock(join13(runtime.store.directory, '.gcp-deployment-lock'));
+  const release = await acquireProcessLock(join15(runtime.store.directory, '.gcp-deployment-lock'));
   try {
     if (await readOptional(runtime, 'gcp-tf-deploy-original-authorization.json'))
       throw new Error('Deployment must resume its original authorization');
@@ -9726,7 +9739,7 @@ async function applyPublicTerraformDeployment(runtime, platform, intent, approve
   if (!/^sha256:[a-f0-9]{64}$/.test(approvedHash)) throw new Error('Exact Terraform deployment review required');
   const boundary = await sources.contract(signal);
   assertGcpTeardownProfile(intent, boundary, 'terraform');
-  const release = await acquireProcessLock(join13(runtime.store.directory, '.gcp-deployment-lock'));
+  const release = await acquireProcessLock(join15(runtime.store.directory, '.gcp-deployment-lock'));
   try {
     const plan = await runtime.store.read(`gcp-tf-deploy-reviewed-${approvedHash.slice(7)}.json`);
     const { planHash, ...body } = plan;
@@ -9909,7 +9922,7 @@ var init_terraform_public = __esm(() => {
 });
 
 // plugins/gcloud/src/ce/terraform-public-teardown.ts
-import { join as join14 } from 'node:path';
+import { join as join16 } from 'node:path';
 
 async function verifyPublicTerraformLiveOwnership(runtime, intent, owned, signal, allowAbsent = true) {
   if (
@@ -10062,7 +10075,7 @@ async function planPublicTerraformTeardown(runtime, intent, contract, policy, si
   const lifecycleFingerprint = await resolveGcpTerraformTeardownLifecycle(runtime, intent, contract);
   await assertPublicTerraformContext(runtime, intent);
   assertGcpTeardownPolicyFresh(policy);
-  const release = await acquireProcessLock(join14(runtime.store.directory, '.gcp-deployment-lock'));
+  const release = await acquireProcessLock(join16(runtime.store.directory, '.gcp-deployment-lock'));
   try {
     const { original, owned } = await readPublicTerraformCleanupOwnership(runtime, intent);
     const absent = await verifyPublicTerraformLiveOwnership(runtime, intent, owned, signal);
@@ -10101,7 +10114,7 @@ async function applyPublicTerraformTeardown(runtime, intent, contract, policy, a
   await assertPublicTerraformContext(runtime, intent);
   assertGcpTeardownPolicyFresh(policy);
   if (!/^sha256:[a-f0-9]{64}$/.test(approvedHash)) throw new Error('Exact cleanup review required');
-  const release = await acquireProcessLock(join14(runtime.store.directory, '.gcp-deployment-lock'));
+  const release = await acquireProcessLock(join16(runtime.store.directory, '.gcp-deployment-lock'));
   try {
     const plan = await runtime.store.read(`gcp-tf-public-cleanup-reviewed-${approvedHash.slice(7)}.json`);
     const { planHash, ...body } = plan;
@@ -10230,35 +10243,35 @@ var init_terraform_public_teardown = __esm(() => {
 
 // plugins/gcloud/src/ce/capture-cleanup-admission.ts
 import { randomUUID as randomUUID5 } from 'node:crypto';
-import { constants as constants5 } from 'node:fs';
-import { lstat as lstat10, mkdir as mkdir5, open as open5, realpath as realpath8 } from 'node:fs/promises';
-import { join as join15 } from 'node:path';
+import { constants as constants4 } from 'node:fs';
+import { lstat as lstat9, mkdir as mkdir5, open as open4, realpath as realpath7 } from 'node:fs/promises';
+import { join as join17 } from 'node:path';
 
 async function preserveEmptyOriginalProof(inspection) {
   if (process.platform !== 'linux') throw new Error('Original GCP cleanup capture requires Linux');
-  const base = join15(inspection.directory, 'capture-cleanup-verification');
+  const base = join17(inspection.directory, 'capture-cleanup-verification');
   try {
     await mkdir5(base, { mode: 448 });
   } catch (error) {
     if (error.code !== 'EEXIST') throw error;
   }
   const ownedDirectory = async (path) => {
-    const metadata = await lstat10(path);
+    const metadata = await lstat9(path);
     if (
       !metadata.isDirectory() ||
       metadata.isSymbolicLink() ||
       metadata.uid !== process.getuid?.() ||
       (metadata.mode & 511) !== 448 ||
-      (await realpath8(path)) !== path
+      (await realpath7(path)) !== path
     )
       throw new Error('Original private cleanup verification directory required');
     return metadata;
   };
   await ownedDirectory(base);
-  const directory = join15(base, randomUUID5());
+  const directory = join17(base, randomUUID5());
   await mkdir5(directory, { mode: 448 });
   const original = await ownedDirectory(directory);
-  const descriptor = await open5(directory, constants5.O_RDONLY | constants5.O_DIRECTORY | constants5.O_NOFOLLOW);
+  const descriptor = await open4(directory, constants4.O_RDONLY | constants4.O_DIRECTORY | constants4.O_NOFOLLOW);
   try {
     const opened = await descriptor.stat();
     if (
@@ -10268,8 +10281,8 @@ async function preserveEmptyOriginalProof(inspection) {
       opened.mode !== original.mode
     )
       throw new Error('Original cleanup verification directory changed before write');
-    const journal = await owned(join15(inspection.directory, 'plan-receipt.json'));
-    const binary = await owned(join15(inspection.directory, 'saved.tfplan'));
+    const journal = await owned(join17(inspection.directory, 'plan-receipt.json'));
+    const binary = await owned(join17(inspection.directory, 'saved.tfplan'));
     if (
       journal.binding.sha256 !== inspection.inputs['plan-receipt.json'].sha256 ||
       binary.binding.sha256 !== inspection.receipt.planSha256
@@ -10279,9 +10292,9 @@ async function preserveEmptyOriginalProof(inspection) {
       ['original-empty-create.private.json', journal.bytes],
       ['saved-create.tfplan', binary.bytes],
     ]) {
-      const file = await open5(
+      const file = await open4(
         `/proc/self/fd/${descriptor.fd}/${name}`,
-        constants5.O_WRONLY | constants5.O_CREAT | constants5.O_EXCL | constants5.O_NOFOLLOW,
+        constants4.O_WRONLY | constants4.O_CREAT | constants4.O_EXCL | constants4.O_NOFOLLOW,
         256,
       );
       try {
@@ -10297,11 +10310,11 @@ async function preserveEmptyOriginalProof(inspection) {
   } finally {
     await descriptor.close();
   }
-  return freeze2({
+  return freeze4({
     schemaVersion: 1,
     kind: 'original-empty-create-state-verification',
-    checkpoint: (await owned(join15(directory, 'original-empty-create.private.json'))).binding,
-    savedPlan: (await owned(join15(directory, 'saved-create.tfplan'))).binding,
+    checkpoint: (await owned(join17(directory, 'original-empty-create.private.json'))).binding,
+    savedPlan: (await owned(join17(directory, 'saved-create.tfplan'))).binding,
     receipt: structuredClone(inspection.receipt),
   });
 }
@@ -10359,14 +10372,14 @@ async function openGcpCaptureCleanupAdmission(input, signal) {
     if (refusal) throw refusal;
     if (!scopeMonitor) throw new Error('Original GCP cleanup scope is unavailable');
     await scopeMonitor.assertOriginal();
-    await assertExecutorProcessGroupAbsent(join15(inspection.directory, '.terraform-executor-lock'));
+    await assertExecutorProcessGroupAbsent(join17(inspection.directory, '.terraform-executor-lock'));
     await closure();
     await scopeMonitor.assertOriginal();
     if (closed) throw new Error('Original GCP cleanup admission retired during inspection');
   };
   try {
     await monitor.assertOriginal();
-    const manifestFile = await owned(join15(inspection.directory, 'deployment.json'));
+    const manifestFile = await owned(join17(inspection.directory, 'deployment.json'));
     const manifest = decodeEvidenceObject(manifestFile.bytes);
     const scope = manifest.scope;
     if (
@@ -10377,7 +10390,7 @@ async function openGcpCaptureCleanupAdmission(input, signal) {
       scope.region !== intent.region
     )
       throw new Error('Original GCP capture cleanup manifest scope differs');
-    const stateFile = await owned(join15(inspection.directory, 'terraform.tfstate'));
+    const stateFile = await owned(join17(inspection.directory, 'terraform.tfstate'));
     const candidate = readGcpCaptureCleanupStateCandidate({
       intent,
       createReceipt: inspection.receipt,
@@ -10421,10 +10434,10 @@ async function openGcpCaptureCleanupAdmission(input, signal) {
     scopeMonitor = await monitorOriginalInputs(retained);
     stateMonitor = await monitorOriginalInputs({ state: inspection.inputs['terraform.tfstate'] });
     await assertScope();
-    const ownership = freeze2(structuredClone(owned2));
+    const ownership = freeze4(structuredClone(owned2));
     const emptyOriginal = candidate.resources.length ? undefined : await preserveEmptyOriginalProof(inspection);
     await monitor.assertOriginal();
-    const recovery = freeze2({
+    const recovery = freeze4({
       deploymentId: intent.deploymentName,
       deploymentManifestSha256: inspection.inputs['deployment.json'].sha256,
       state: candidate.state,
@@ -10472,9 +10485,9 @@ async function openGcpCaptureCleanupAdmission(input, signal) {
     if (!returned) close();
   }
 }
-var freeze2 = (value) => {
+var freeze4 = (value) => {
     if (value && typeof value === 'object') {
-      for (const nested of Object.values(value)) freeze2(nested);
+      for (const nested of Object.values(value)) freeze4(nested);
       Object.freeze(value);
     }
     return value;
@@ -10578,7 +10591,7 @@ var init_initial_qualification = __esm(() => {
 
 // plugins/gcloud/src/ce/initial-qualification-plan.ts
 import { createHash as createHash13 } from 'node:crypto';
-import { join as join16 } from 'node:path';
+import { join as join18 } from 'node:path';
 
 async function readInitialGcpQualificationBinding(runtime, intent, readCleanupConfiguration) {
   const scope = assertInitialGcpQualificationScope(intent);
@@ -10648,7 +10661,7 @@ async function readInitialGcpQualificationBinding(runtime, intent, readCleanupCo
 async function planInitialGcpQualification(runtime, intent, sources, signal) {
   intent = structuredClone(intent);
   const scope = assertInitialGcpQualificationScope(intent);
-  const release = await acquireProcessLock(join16(runtime.store.directory, '.gcp-initial-qualification-lock'));
+  const release = await acquireProcessLock(join18(runtime.store.directory, '.gcp-initial-qualification-lock'));
   try {
     for (const name of ['immutable-gcp-initial-authorization.json', 'gcp-tf-deploy-original-authorization.json']) {
       try {
@@ -10778,11 +10791,11 @@ var init_initial_qualification_apply = __esm(() => {
 });
 
 // plugins/gcloud/src/ce/initial-qualification-cleanup-origin.ts
-import { join as join17 } from 'node:path';
+import { join as join19 } from 'node:path';
 
-function freeze3(value) {
+function freeze5(value) {
   if (value && typeof value === 'object') {
-    Object.values(value).forEach(freeze3);
+    Object.values(value).forEach(freeze5);
     Object.freeze(value);
   }
   return value;
@@ -10872,7 +10885,7 @@ function lifetime(runtime, intent, source, assertClosure, closeSource = () => {}
   return { guard, close };
 }
 function issue(runtime, intent, source, owned, life) {
-  const proof = freeze3({
+  const proof = freeze5({
     storageDirectory: runtime.store.directory,
     original: {
       schemaVersion: 1,
@@ -10945,7 +10958,7 @@ async function resumeInitialGcpCleanupOrigin(input, signal) {
     runtime = input.runtime;
   if (
     fingerprint(input.source.intent) !== fingerprint(intent) ||
-    input.source.executionDirectory !== join17(runtime.store.directory, intent.deploymentName)
+    input.source.executionDirectory !== join19(runtime.store.directory, intent.deploymentName)
   )
     throw new Error('Original initial durable cleanup source scope differs');
   const source = await authority({ ...input, intent });
@@ -10987,7 +11000,7 @@ async function resumeInitialGcpAppliedCleanupOrigin(input, signal) {
     runtime = input.runtime;
   if (
     fingerprint(input.source.intent) !== fingerprint(intent) ||
-    input.source.executionDirectory !== join17(runtime.store.directory, intent.deploymentName)
+    input.source.executionDirectory !== join19(runtime.store.directory, intent.deploymentName)
   )
     throw new Error('Original initial successful cleanup source scope differs');
   const source = await authority({ ...input, intent });
@@ -11042,8 +11055,8 @@ var init_initial_qualification_cleanup_origin = __esm(() => {
 });
 
 // plugins/gcloud/src/ce/applied-source-cleanup-durable.ts
-import { lstat as lstat11 } from 'node:fs/promises';
-import { basename as basename4, isAbsolute as isAbsolute9, join as join18, resolve as resolve7 } from 'node:path';
+import { lstat as lstat10 } from 'node:fs/promises';
+import { basename as basename4, isAbsolute as isAbsolute9, join as join20, resolve as resolve7 } from 'node:path';
 
 function initialSource(source) {
   return 'kind' in source;
@@ -11052,7 +11065,7 @@ async function openAuthority(intent, directory, source, receipt, proof) {
   if (initialSource(source)) {
     if (source.kind !== 'initial-gcp-applied-authority' || proof.original.kind !== 'initial-gcp-qualification-cleanup')
       throw new Error('Original initial successful authority required');
-    const store = await CeDeploymentStore.open(join18(directory, '..', '..'), {
+    const store = await CeDeploymentStore.open(join20(directory, '..', '..'), {
       provider: 'gcp',
       engine: 'terraform',
       account: intent.project,
@@ -11124,9 +11137,9 @@ async function openAuthority(intent, directory, source, receipt, proof) {
     throw error;
   }
 }
-function freeze4(value) {
+function freeze6(value) {
   if (value && typeof value === 'object') {
-    Object.values(value).forEach(freeze4);
+    Object.values(value).forEach(freeze6);
     Object.freeze(value);
   }
   return value;
@@ -11145,16 +11158,16 @@ async function assertRetainedExecutorAbsent(directory, successfulInitial = false
   if (successfulInitial) {
     let failed = false;
     try {
-      await lstat11(join18(directory, '.terraform-executor-lock', 'capture-unresolved.json'));
+      await lstat10(join20(directory, '.terraform-executor-lock', 'capture-unresolved.json'));
       failed = true;
     } catch (error) {
       if (error.code !== 'ENOENT') throw error;
     }
     if (failed) throw new Error('Failed capture cannot enter successful initial cleanup');
   }
-  const lock = join18(directory, '.terraform-executor-lock');
+  const lock = join20(directory, '.terraform-executor-lock');
   try {
-    await lstat11(lock);
+    await lstat10(lock);
   } catch (error) {
     if (error.code === 'ENOENT') return;
     throw error;
@@ -11170,7 +11183,7 @@ async function storeFor2(intent, directory) {
     basename4(directory) !== intent.deploymentName
   )
     throw new Error('Original applied GCP cleanup directory required');
-  return CeDeploymentStore.open(join18(directory, 'applied-source-cleanup-verification', 'admissions'), {
+  return CeDeploymentStore.open(join20(directory, 'applied-source-cleanup-verification', 'admissions'), {
     provider: 'gcp',
     engine: 'terraform',
     account: intent.project,
@@ -11209,9 +11222,9 @@ function assertDelete2(origin, receipt, addresses) {
     throw new Error('Exact original applied cleanup delete-only plan required');
 }
 async function currentSnapshot2(origin) {
-  const state = await owned(join18(origin.directory, 'terraform.tfstate'));
-  const checkpoint = await owned(join18(origin.directory, 'plan-receipt.json'));
-  const plan = await owned(join18(origin.directory, 'saved.tfplan'));
+  const state = await owned(join20(origin.directory, 'terraform.tfstate'));
+  const checkpoint = await owned(join20(origin.directory, 'plan-receipt.json'));
+  const plan = await owned(join20(origin.directory, 'saved.tfplan'));
   const candidate = readGcpCaptureCleanupStateCandidate({
     intent: origin.intent,
     createReceipt: origin.receipt,
@@ -11258,7 +11271,7 @@ async function loadOrigin2(input, signal) {
   )
     throw new Error('Original durable applied cleanup context differs');
   for (const name of scopeNames2)
-    if (origin.scopeInputs[name].path !== join18(origin.directory, name))
+    if (origin.scopeInputs[name].path !== join20(origin.directory, name))
       throw new Error('Original applied cleanup source path differs');
   if (
     origin.scopeInputs['main.tf.json'].sha256 !== origin.receipt.configurationSha256 ||
@@ -11319,7 +11332,7 @@ async function loadOrigin2(input, signal) {
         )
           throw new Error('Original durable applied context changed');
         await assertRetainedExecutorAbsent(origin.directory, initialSource(origin.source));
-        await assertIndependentClosure(freeze4(structuredClone(origin.readerInputs)));
+        await assertIndependentClosure(freeze6(structuredClone(origin.readerInputs)));
         await monitor?.assertOriginal();
         await evidence.assertOriginal();
         if (
@@ -11335,7 +11348,7 @@ async function loadOrigin2(input, signal) {
       }
     };
     await assertOriginal();
-    return { store, origin: freeze4(origin), assertOriginal, close };
+    return { store, origin: freeze6(origin), assertOriginal, close };
   } catch (error) {
     close();
     throw error;
@@ -11363,7 +11376,7 @@ async function persistSuccessfulGcpCleanupOrigin(input, signal) {
   try {
     const scopeInputs = Object.fromEntries(
       await Promise.all(
-        scopeNames2.map(async (name) => [name, (await owned(join18(input.executionDirectory, name))).binding]),
+        scopeNames2.map(async (name) => [name, (await owned(join20(input.executionDirectory, name))).binding]),
       ),
     );
     if (
@@ -11387,7 +11400,7 @@ async function persistSuccessfulGcpCleanupOrigin(input, signal) {
       await current?.monitor.assertOriginal();
       await readProof();
       await assertRetainedExecutorAbsent(input.executionDirectory, initialSource(source));
-      await assertIndependentClosure(freeze4(structuredClone(readerInputs)));
+      await assertIndependentClosure(freeze6(structuredClone(readerInputs)));
       await monitor?.assertOriginal();
       await current?.monitor.assertOriginal();
       if (
@@ -11434,7 +11447,7 @@ async function persistSuccessfulGcpCleanupOrigin(input, signal) {
       Buffer.from(JSON.stringify(origin)),
     );
     await guard();
-    return freeze4({ reference, ownership: proof.owned, original: proof.original, executionAuthorized: false });
+    return freeze6({ reference, ownership: proof.owned, original: proof.original, executionAuthorized: false });
   } finally {
     current?.monitor.close();
     monitor?.close();
@@ -11527,7 +11540,7 @@ async function inspectSuccessfulGcpCleanupResume(input, signal) {
   let release;
   let returned = false;
   try {
-    release = await acquireProcessLock(join18(source.store.directory, '.gcp-cleanup-resume-lock'));
+    release = await acquireProcessLock(join20(source.store.directory, '.gcp-cleanup-resume-lock'));
     current = await currentSnapshot2(source.origin);
     assertCandidate2(source.origin, current.candidate);
     const receipt = current.journal.receipt;
@@ -11623,8 +11636,8 @@ async function inspectSuccessfulGcpCleanupResume(input, signal) {
       createReceipt: source.origin.receipt,
       state: current.candidate.state,
       mode,
-      absent: freeze4(absent),
-      remaining: freeze4(remaining),
+      absent: freeze6(absent),
+      remaining: freeze6(remaining),
       executionAuthorized: false,
       requiresNewReviewedPlan:
         mode === 'partial-replan-required' ||
@@ -11694,9 +11707,9 @@ var init_applied_source_cleanup_durable = __esm(() => {
 });
 
 // plugins/gcloud/src/ce/applied-source-teardown-origin.ts
-function freeze5(value) {
+function freeze7(value) {
   if (value && typeof value === 'object') {
-    Object.values(value).forEach(freeze5);
+    Object.values(value).forEach(freeze7);
     Object.freeze(value);
   }
   return value;
@@ -11777,7 +11790,7 @@ async function openGcpAppliedSourceTeardownOrigin(input, signal) {
     )
       throw new Error('Complete original applied ownership and stable state required');
     await guard();
-    const original = freeze5({
+    const original = freeze7({
       schemaVersion: 1,
       kind: 'applied-source-qualification',
       planHash: `sha256:${evidence.authorizationSha256}`,
@@ -11797,7 +11810,7 @@ async function openGcpAppliedSourceTeardownOrigin(input, signal) {
       intent: fingerprint(intent),
       contextHash,
       original,
-      owned: freeze5(structuredClone(owned)),
+      owned: freeze7(structuredClone(owned)),
       assertOriginal: guard,
     });
     returned = true;
@@ -12388,7 +12401,7 @@ var init_native_teardown = __esm(() => {
 });
 
 // plugins/gcloud/src/ce/deployment-teardown.ts
-import { join as join19 } from 'node:path';
+import { join as join21 } from 'node:path';
 
 function assertGcpTeardownProfile(intent, contract, engine = 'native') {
   validateIntent(intent);
@@ -12654,7 +12667,7 @@ async function applyGcpDeploymentTeardown(platform, api, intent, approvedHash, c
   const age = Date.now() - Date.parse(plan.createdAt);
   if (authorization ? authorization.planHash !== approvedHash : !Number.isFinite(age) || age < 0 || age > 5 * 60000)
     throw new Error('Teardown authorization missing or review stale');
-  const release = await acquireProcessLock(join19(store.directory, '.gcp-deployment-lock'));
+  const release = await acquireProcessLock(join21(store.directory, '.gcp-deployment-lock'));
   try {
     const resources = await readGcpResourceInventory(store, intent);
     await assertNativeCleanupTopology(store, intent, resources);
@@ -13436,6 +13449,9 @@ var init_gcp_observer_clock = __esm(() => {
   init_evidence_json();
 });
 
+// plugins/terraform/src/gcp-capture-source-pins.json
+var init_gcp_capture_source_pins = () => {};
+
 // plugins/terraform/src/gcp-observer-client-abi-pins.json
 var init_gcp_observer_client_abi_pins = () => {};
 
@@ -13584,6 +13600,9 @@ var init_google_provider_lifecycle = __esm(() => {
   _maximumLine2 = 1024 * 1024;
   _maximumStream2 = 64 * 1024 * 1024;
 });
+
+// plugins/terraform/src/installed-runtime-pins.json
+var init_installed_runtime_pins = () => {};
 
 // plugins/terraform/src/session-lifetime.ts
 async function withFinalCheck(operation, finalCheck, combinedFailureMessage) {
@@ -13811,891 +13830,200 @@ var init_gcp_observer_client_delivery_command = __esm(() => {
   _origins19 = new WeakMap();
 });
 
-// plugins/terraform/src/pinned-executable.ts
-function assertPinnedExecutableMetadata(original, invokerUid) {
+// plugins/terraform/src/google-adc-session.ts
+import { createHash as createHash16 } from 'node:crypto';
+import { constants as constants5, watch as watch2 } from 'node:fs';
+import { lstat as lstat11, open as open5, realpath as realpath8 } from 'node:fs/promises';
+import { dirname as dirname7, isAbsolute as isAbsolute10, resolve as resolve8 } from 'node:path';
+
+async function fileMetadata(path) {
+  const stat = await lstat11(path, { bigint: true });
   if (
-    !Number.isSafeInteger(invokerUid) ||
-    invokerUid < 0 ||
-    !original.isFile() ||
-    (original.uid !== 0n && original.uid !== BigInt(invokerUid)) ||
-    original.nlink !== 1n ||
-    (original.mode & 0o6022n) !== 0n ||
-    (original.mode & 0o111n) === 0n
+    !stat.isFile() ||
+    stat.isSymbolicLink() ||
+    stat.uid !== BigInt(process.getuid?.() ?? -1) ||
+    stat.nlink !== 1n ||
+    (stat.mode & 0o777n) !== 0o400n ||
+    stat.size < 1n ||
+    stat.size > 65536n
   )
-    throw new Error('Owned pinned original executable required');
+    throw new Error('Immutable private Google ADC snapshot required');
+  return {
+    dev: stat.dev,
+    ino: stat.ino,
+    uid: stat.uid,
+    mode: stat.mode,
+    size: stat.size,
+    ctimeNs: stat.ctimeNs,
+    mtimeNs: stat.mtimeNs,
+  };
 }
-
-// plugins/terraform/src/signal-free-executor.ts
-import { createHash as createHash16, randomUUID as randomUUID6 } from 'node:crypto';
-import { constants as constants6, watch as watch3 } from 'node:fs';
-import {
-  lstat as lstat12,
-  mkdir as mkdir6,
-  open as open6,
-  readFile as readFile6,
-  readlink,
-  realpath as realpath9,
-  stat as stat2,
-  writeFile as writeFile5,
-} from 'node:fs/promises';
-import { dirname as dirname8, isAbsolute as isAbsolute10, join as join20, resolve as resolve8 } from 'node:path';
-
-async function pinned(binding) {
+async function openGoogleAdcSession(input, expectedInput) {
+  const expected = { ...expectedInput, owner: structuredClone(expectedInput.owner) };
+  const lease = { ...input, owner: structuredClone(input.owner) };
+  const now = Date.now();
   if (
-    !binding ||
-    !isAbsolute10(binding.path) ||
-    resolve8(binding.path) !== binding.path ||
-    !/^[a-f0-9]{64}$/.test(binding.sha256)
+    lease.schemaVersion !== 1 ||
+    lease.kind !== 'google-adc-snapshot' ||
+    !sameOwner2(lease.owner, expected.owner) ||
+    typeof lease.assertOriginal !== 'function' ||
+    typeof lease.closeAfterExecutorExit !== 'function' ||
+    !isAbsolute10(expected.directory) ||
+    resolve8(expected.directory) !== expected.directory ||
+    !isAbsolute10(lease.snapshotPath) ||
+    resolve8(lease.snapshotPath) !== lease.snapshotPath ||
+    dirname7(lease.snapshotPath) !== expected.directory ||
+    !Number.isSafeInteger(lease.verifiedAt) ||
+    !Number.isSafeInteger(lease.expiresNoEarlierThan) ||
+    lease.verifiedAt > now ||
+    now - lease.verifiedAt >= 300000 ||
+    lease.expiresNoEarlierThan - now <= 360000 ||
+    lease.expiresNoEarlierThan - lease.verifiedAt > 3600000
   )
-    throw new Error('Reviewed original executable binding required');
-  const canonical = await realpath9(binding.path);
-  const original = await stat2(canonical, { bigint: true });
-  const link = await lstat12(binding.path, { bigint: true });
-  assertPinnedExecutableMetadata(original, process.getuid?.() ?? -1);
-  if (hash4(await readFile6(canonical)) !== binding.sha256)
-    throw new Error('Owned pinned original executable required');
-  let changed = false;
-  const watcher = watch3(canonical, { persistent: false }, () => {
-    changed = true;
-  });
-  const parent = watch3(dirname8(binding.path), { persistent: false }, (_event, name) => {
-    if (!name || name.toString() === binding.path.split('/').at(-1)) changed = true;
+    throw new Error('Fresh reviewed Google ADC lease and owning workspace required');
+  for (const key of [
+    'snapshotSha256',
+    'accountSha256',
+    'audienceSha256',
+    'authenticationReceiptSha256',
+    'qualificationSha256',
+  ])
+    if (!validHash(lease[key])) throw new Error('Exact Google ADC review hashes required');
+  for (const key of ['accountSha256', 'audienceSha256', 'qualificationSha256'])
+    if (!validHash(expected[key]) || expected[key] !== lease[key])
+      throw new Error('Google ADC principal, audience or qualification changed');
+  const originalDirectory = await lstat11(expected.directory, { bigint: true });
+  const directory = async () => {
+    const current = await lstat11(expected.directory, { bigint: true });
+    if (
+      !current.isDirectory() ||
+      current.isSymbolicLink() ||
+      current.uid !== BigInt(process.getuid?.() ?? -1) ||
+      (current.mode & 0o777n) !== 0o700n ||
+      current.dev !== originalDirectory.dev ||
+      current.ino !== originalDirectory.ino ||
+      (await realpath8(expected.directory)) !== expected.directory
+    )
+      throw new Error('Original private Google ADC workspace changed');
+  };
+  await directory();
+  const original = await fileMetadata(lease.snapshotPath);
+  let refused = false;
+  let retiring = false;
+  let closed = false;
+  let closure;
+  const watcher = watch2(lease.snapshotPath, { persistent: false }, () => {
+    refused = true;
+    watcher.close();
   });
   watcher.on('error', () => {
-    changed = true;
+    refused = true;
+    watcher.close();
   });
-  parent.on('error', () => {
-    changed = true;
-  });
-  return {
-    canonical,
-    async require() {
-      const current = await stat2(canonical, { bigint: true });
-      const currentLink = await lstat12(binding.path, { bigint: true });
-      if (
-        changed ||
-        (await realpath9(binding.path)) !== canonical ||
-        ['dev', 'ino', 'uid', 'nlink', 'mode', 'size', 'mtimeNs', 'ctimeNs'].some(
-          (key) => current[key] !== original[key],
-        ) ||
-        currentLink.ino !== link.ino ||
-        currentLink.ctimeNs !== link.ctimeNs
-      )
-        throw new Error('Original executable lifetime changed');
-    },
-    close() {
-      watcher.close();
-      parent.close();
-    },
-  };
-}
-async function retainOriginalUnspawnedInvocation(input) {
-  const { cwd, policy } = input;
-  const current = await lstat12(cwd);
-  if (
-    !current.isDirectory() ||
-    current.isSymbolicLink() ||
-    current.uid !== process.getuid?.() ||
-    (current.mode & 63) !== 0 ||
-    (await realpath9(cwd)) !== cwd
-  )
-    throw new Error('Original unspawned execution directory required');
-  const directory = join20(cwd, 'executor-unspawned', randomUUID6());
-  await mkdir6(directory, { recursive: true, mode: 448 });
-  const path = join20(directory, 'source.private.json');
-  const file = await open6(path, 'wx', 256);
-  try {
-    await file.writeFile(
-      JSON.stringify({
-        schemaVersion: 2,
-        kind: 'original-executor-unspawned',
-        layer: input.layer,
-        phase: input.phase,
-        directory: cwd,
-        args: [...input.args],
-        python: { path: policy.python.path, sha256: policy.python.sha256 },
-        executable: { path: policy.executable.path, sha256: policy.executable.sha256 },
-        originalStartMs: policy.originalStartMs,
-        originalDeadlineMs: policy.originalDeadlineMs,
-        executionDeadlineMs: input.finalReserve?.finalDeadlineMs ?? policy.originalDeadlineMs,
-        invocationStartedMs: input.began,
-        ...(input.finalReserve ? { finalReserve: input.finalReserve } : {}),
-        cancellationRequested: input.signal?.aborted === true,
-        loaderVariables: originalLoaderAlternatives.filter((key) => input.environment[key] !== undefined),
-        nativeSpawnInvoked: false,
-        commandSubmitted: false,
-        signalsSent: false,
-        executionAccepted: false,
-        errorType: input.error instanceof Error ? input.error.name : typeof input.error,
-        gateSha256: hash4(Buffer.from(signalFreeBootstrapSource)),
-      }),
-    );
-    await file.sync();
-  } finally {
-    await file.close();
-  }
-  for (const path of [directory, dirname8(directory), cwd]) {
-    const before = await lstat12(path, { bigint: true });
-    if (
-      !before.isDirectory() ||
-      before.isSymbolicLink() ||
-      before.uid !== BigInt(process.getuid?.() ?? -1) ||
-      (before.mode & 0o077n) !== 0n ||
-      (await realpath9(path)) !== path
-    )
-      throw new Error('Original no-spawn evidence parent directory required');
-    const parent = await open6(path, constants6.O_RDONLY | constants6.O_DIRECTORY | constants6.O_NOFOLLOW);
-    try {
-      const opened = await parent.stat({ bigint: true });
-      if (opened.dev !== before.dev || opened.ino !== before.ino)
-        throw new Error('Original no-spawn evidence parent changed during flush');
-      await parent.sync();
-    } finally {
-      await parent.close();
-    }
-  }
-  return (await owned(path)).binding;
-}
-function signalFreeTerraformExecutor(input) {
-  return originalExecutor(input);
-}
-function originalExecutor(input, reserve) {
-  const stdin = input.stdin === undefined ? undefined : freezeAdmittedCaptureInputs({ stdin: input.stdin }).stdin;
-  const policy = { ...input, stdin, python: { ...input.python }, executable: { ...input.executable } };
-  const inherited = reserve ? inspectFinalReaderReserve(reserve) : undefined;
-  const executionDeadline = inherited?.finalDeadlineMs ?? policy.originalDeadlineMs;
-  const assertOriginalPolicy = async () => {
-    await policy.assertOriginal();
-    if (reserve) await assertFinalReaderReserve(reserve);
-  };
-  const assertOriginalIdentityPolicy = async () => {
-    await (policy.assertOriginalIdentity ?? policy.assertOriginal)();
-    if (reserve) await assertFinalReaderReserve(reserve);
-  };
-  const beforeRelease = policy.beforeRelease;
-  if (
-    process.platform !== 'linux' ||
-    !Number.isSafeInteger(policy.originalStartMs) ||
-    !Number.isSafeInteger(policy.originalDeadlineMs) ||
-    policy.originalStartMs < 0 ||
-    policy.originalDeadlineMs !== policy.originalStartMs + 7200000 ||
-    typeof policy.assertOriginal !== 'function' ||
-    (policy.assertOriginalIdentity !== undefined && typeof policy.assertOriginalIdentity !== 'function') ||
-    (policy.assertFinalInputs !== undefined && typeof policy.assertFinalInputs !== 'function') ||
-    (policy.assertOriginalIdentity !== undefined) !== (policy.assertFinalInputs !== undefined) ||
-    (beforeRelease !== undefined && typeof beforeRelease !== 'function') ||
-    typeof policy.finalCapture !== 'function'
-  )
-    throw new Error('Original Linux operation budget and trusted lifetime policy required');
-  const timeout = policy.timeoutMs ?? 7200000;
-  const startup = policy.startupTimeoutMs ?? 15000;
-  const maximum = policy.maxOutputBytes ?? 64 * 1024 * 1024;
-  if (![timeout, startup, maximum].every((value) => Number.isSafeInteger(value) && value > 0) || startup > 15000)
-    throw new Error('Bounded original execution limits required');
-  const unspawned = [];
-  const execute = async ({ cwd, args: inputArgs, env: inputEnvironment, signal }) => {
-    let generatedInputs;
-    const assertOriginal = async () => {
-      await generatedInputs?.assertOriginal();
-      await assertOriginalPolicy();
-    };
-    const assertOriginalIdentity = async () => {
-      await generatedInputs?.assertOriginalIdentity();
-      await assertOriginalIdentityPolicy();
-    };
-    let stdinSnapshot;
-    const args = [...inputArgs];
-    const env = { ...inputEnvironment };
-    const began = now();
-    const refuse = async (phase, error) => {
-      try {
-        unspawned.push(
-          await retainOriginalUnspawnedInvocation({
-            cwd,
-            args,
-            environment: env,
-            signal,
-            policy,
-            began,
-            phase,
-            layer: 'native',
-            finalReserve: inherited,
-            error,
-          }),
-        );
-      } catch (retention) {
-        throw new AggregateError([error, retention], 'Original initial guard refusal and unspawned retention failed');
-      }
-      throw error;
-    };
-    if (originalLoaderAlternatives.some((key) => env[key] !== undefined))
-      return refuse('loader-validation', new Error('Original execution loader substitution refused'));
-    if (began < policy.originalStartMs || began >= executionDeadline)
-      return refuse('deadline-validation', new Error('Original operation deadline exhausted'));
-    try {
-      signal?.throwIfAborted();
-    } catch (error) {
-      return refuse('cancellation', error);
-    }
-    try {
-      await assertOriginal();
-    } catch (error) {
-      return refuse('initial-input-guard', error);
-    }
-    const directory = await lstat12(cwd);
-    if (
-      !directory.isDirectory() ||
-      directory.isSymbolicLink() ||
-      directory.uid !== process.getuid?.() ||
-      (directory.mode & 63) !== 0 ||
-      !args.length ||
-      args.some((arg) => typeof arg !== 'string' || arg.includes('\x00'))
-    )
-      throw new Error('Original private command workspace and exact arguments required');
-    const python = await pinned(policy.python);
-    let executable;
-    try {
-      executable = await pinned(policy.executable);
-    } catch (error) {
-      python.close();
-      throw error;
-    }
-    const root = join20(cwd, 'executor-diagnostics', randomUUID6());
-    await mkdir6(root, { recursive: true, mode: 448 });
-    const script = join20(root, 'gate.py');
-    const bootstrap = join20(root, 'bootstrap.json');
-    await writeFile5(script, signalFreeBootstrapSource, { flag: 'wx', mode: 256 });
-    const generatedBindings = {};
-    const gate = await owned(script);
-    if (gate.binding.sha256 !== hash4(Buffer.from(signalFreeBootstrapSource)))
-      throw new Error('Original generated gate bytes changed before admission');
-    generatedBindings.gate = gate.binding;
-    if (stdin) {
-      const source = await owned(stdin.path, 16 * 1024 * 1024);
-      assertSameOriginalInput(stdin, source.binding);
-      if ((BigInt(source.binding.expectedIdentity?.mode ?? '-1') & 0o777n) !== 0o400n)
-        throw new Error('Original command stdin must be a read-only owned file');
-      generatedBindings.stdin = source.binding;
-      const metadata = JSON.stringify(stdin);
-      const path = `${bootstrap}.stdin-binding.json`;
-      await writeFile5(path, metadata, { flag: 'wx', mode: 256 });
-      const control = await owned(path);
-      if (control.binding.sha256 !== hash4(Buffer.from(metadata)))
-        throw new Error('Original stdin metadata bytes changed before admission');
-      generatedBindings.stdinControl = control.binding;
-    }
-    const stdoutPath = join20(root, 'stdout.private');
-    const stderrPath = join20(root, 'stderr.private');
-    const stdout = await open6(
-      stdoutPath,
-      constants6.O_CREAT | constants6.O_EXCL | constants6.O_WRONLY | constants6.O_NOFOLLOW,
-      384,
-    );
-    const stderr = await open6(
-      stderrPath,
-      constants6.O_CREAT | constants6.O_EXCL | constants6.O_WRONLY | constants6.O_NOFOLLOW,
-      384,
-    );
-    const outIdentity = await stdout.stat({ bigint: true });
-    const errIdentity = await stderr.stat({ bigint: true });
-    const lock = join20(cwd, '.terraform-executor-lock');
-    let release;
-    let child;
-    let submitted = false;
-    let originalIdentity;
-    let reason;
-    let inputFailureEvidence;
-    let inputFailureObserved = false;
-    const inputPersistenceErrors = [];
-    let finalStarted;
-    let actualExitCode = null;
-    let groupClosed = false;
-    let captureClosed = false;
-    let finalCaptureActive = false;
-    let captureStartup;
-    let originalOutput;
-    const fail = (value) => {
-      if (!reason) reason = value;
-      finalStarted ??= now();
-    };
-    const startupEvidence = [];
-    const startupPersistenceErrors = [];
-    const startupFields = () =>
-      startupEvidence.length ? { startupFailureEvidence: Object.freeze([...startupEvidence]) } : {};
-    const retainStartupFailure = async (phase, error) => {
-      fail('startup');
-      const path = join20(root, `startup-${phase}-failure.private.json`);
-      const raw = JSON.stringify({
-        schemaVersion: 1,
-        kind: 'original-executor-startup-failure',
-        phase,
-        identity: originalIdentity,
-        pid: child?.pid,
-        originalStartMs: policy.originalStartMs,
-        originalDeadlineMs: policy.originalDeadlineMs,
-        invocationStartedMs: began,
-        finalStartedMs: finalStarted,
-        observedMs: now(),
-        error:
-          error instanceof Error
-            ? { name: error.name, message: error.message, stack: error.stack }
-            : { type: typeof error, value: typeof error === 'string' ? error : undefined },
-        signalsSent: false,
-      });
-      try {
-        await writeFile5(path, raw, { mode: 256, flag: 'wx' });
-        startupEvidence.push(Object.freeze({ schemaVersion: 1, phase, path, sha256: hash4(Buffer.from(raw)) }));
-      } catch (persistenceError) {
-        startupPersistenceErrors.push(
-          new AggregateError([error, persistenceError], 'Original startup failure and persistence unresolved'),
-        );
-      }
-    };
-    const retainInputFailure = async (phase, error) => {
-      fail('input-changed');
-      if (inputFailureObserved) return;
-      inputFailureObserved = true;
-      const path = join20(root, 'input-failure.private.json');
-      const raw = JSON.stringify({
-        schemaVersion: 1,
-        kind: 'original-executor-input-failure',
-        phase,
-        identity: originalIdentity,
-        pid: child?.pid,
-        originalStartMs: policy.originalStartMs,
-        originalDeadlineMs: policy.originalDeadlineMs,
-        invocationStartedMs: began,
-        finalStartedMs: finalStarted,
-        observedMs: now(),
-        error:
-          error instanceof Error
-            ? { name: error.name, message: error.message, stack: error.stack }
-            : { type: typeof error, value: typeof error === 'string' ? error : undefined },
-        signalsSent: false,
-      });
-      try {
-        await writeFile5(path, raw, { mode: 256, flag: 'wx' });
-        inputFailureEvidence = Object.freeze({ schemaVersion: 1, path, sha256: hash4(Buffer.from(raw)) });
-      } catch (persistenceError) {
-        inputPersistenceErrors.push(
-          new AggregateError([error, persistenceError], 'Original input failure and persistence unresolved'),
-        );
-      }
-    };
-    const check = async () => {
-      if (signal?.aborted) fail('cancelled');
-      if (now() >= Math.min(began + timeout, executionDeadline)) fail('deadline');
-      let inputPhase = 'python-executable-check';
-      try {
-        await python.require();
-        inputPhase = 'command-executable-check';
-        await executable.require();
-        inputPhase = 'original-input-check';
-        await assertOriginalIdentity();
-      } catch (error) {
-        await retainInputFailure(inputPhase, error);
-      }
-      for (const [path, original] of [
-        [stdoutPath, outIdentity],
-        [stderrPath, errIdentity],
-      ]) {
-        let current;
+  const watcherClosed = new Promise((resolve) => watcher.once('close', resolve));
+  const close = () => {
+    retiring = true;
+    if (closed) return Promise.resolve();
+    if (!closure)
+      closure = (async () => {
+        await lease.closeAfterExecutorExit();
+        watcher.close();
+        let timer;
         try {
-          current = await lstat12(path, { bigint: true });
-        } catch (error) {
-          await retainInputFailure(path === stdoutPath ? 'stdout-path-inspection' : 'stderr-path-inspection', error);
-          continue;
-        }
-        if (
-          current.ino !== original.ino ||
-          current.dev !== original.dev ||
-          current.uid !== original.uid ||
-          current.nlink !== 1n
-        )
-          await retainInputFailure(
-            path === stdoutPath ? 'stdout-identity-check' : 'stderr-identity-check',
-            new Error('Original output file identity changed'),
-          );
-        if (current.size > maximum) fail('output-limit');
-      }
-    };
-    try {
-      generatedInputs = await monitorOriginalInputs(generatedBindings);
-      await generatedInputs.assertOriginal();
-      const nativeStartupStartedMs = now();
-      child = Bun.spawn([policy.python.path, '-I', '-B', script, bootstrap, policy.executable.path, ...args], {
-        cwd,
-        env: { ...env },
-        stdin: 'pipe',
-        stdout: stdout.fd,
-        stderr: stderr.fd,
-      });
-      const childDone = child.exited.then((code) => {
-        actualExitCode = code;
-      });
-      const startupDeadline = Math.min(nativeStartupStartedMs + startup, began + timeout, executionDeadline);
-      while (!(await Bun.file(bootstrap).exists()) && actualExitCode === null && !reason) {
-        await check();
-        if (now() >= startupDeadline) fail('startup');
-        await pause();
-      }
-      if (!reason && actualExitCode === null) {
-        const evidence = JSON.parse(await readFile6(bootstrap, 'utf8'));
-        if (stdin) {
-          const snapshot = evidence.stdin;
-          if (
-            snapshot?.schemaVersion !== 1 ||
-            snapshot.kind !== 'sealed-original-file-stdin' ||
-            snapshot.path !== stdin.path ||
-            snapshot.sha256 !== stdin.sha256 ||
-            snapshot.bytes !== Number(stdin.expectedIdentity?.size) ||
-            snapshot.sealed !== true ||
-            !Number.isSafeInteger(snapshot.snapshotFd) ||
-            snapshot.snapshotFd < 3 ||
-            !/^\d+$/.test(snapshot.dev) ||
-            !/^\d+$/.test(snapshot.ino)
-          )
-            throw new Error('Original stdin snapshot admission differs');
-          const descriptor = `/proc/${child.pid}/fd/${snapshot.snapshotFd}`;
-          const metadata = await stat2(descriptor, { bigint: true });
-          if (
-            (await readlink(descriptor)) !== '/memfd:xcsh-original-stdin (deleted)' ||
-            metadata.dev.toString() !== snapshot.dev ||
-            metadata.ino.toString() !== snapshot.ino ||
-            metadata.uid !== BigInt(process.getuid?.() ?? -1) ||
-            metadata.size !== BigInt(snapshot.bytes) ||
-            hash4(await readFile6(descriptor)) !== stdin.sha256
-          )
-            throw new Error('Original stdin descriptor or sealed bytes differ');
-          stdinSnapshot = Object.freeze({ ...snapshot });
-        } else if (evidence.stdin !== undefined) throw new Error('Unexpected original command stdin snapshot');
-        const raw = await readFile6(`/proc/${child.pid}/stat`, 'utf8');
-        const fields = raw
-          .slice(raw.lastIndexOf(') ') + 2)
-          .trim()
-          .split(/\s+/);
-        if (
-          evidence.pid !== child.pid ||
-          evidence.group !== child.pid ||
-          evidence.ppid !== process.pid ||
-          evidence.pythonSha256 !== policy.python.sha256 ||
-          evidence.start !== fields[19] ||
-          evidence.boot !== (await readFile6('/proc/sys/kernel/random/boot_id', 'utf8')).trim() ||
-          !Number.isSafeInteger(evidence.monotonicMs) ||
-          evidence.monotonicMs > now() ||
-          now() - evidence.monotonicMs >= 15000
-        )
-          fail('startup');
-        else {
-          originalIdentity = Object.freeze({
-            pid: evidence.pid,
-            group: evidence.group,
-            start: evidence.start,
-            boot: evidence.boot,
-          });
-          release = await acquireProcessLock(lock, child.pid, { trackProcessGroup: true });
-          await check();
-          if (now() >= startupDeadline) fail('startup');
-          if (!reason && beforeRelease) {
-            captureStartup = Promise.resolve()
-              .then(async () => {
-                if (!originalIdentity) throw new Error('Original execution identity unavailable');
-                originalOutput = await bindOriginalExecutionOutput({
-                  directory: cwd,
-                  identity: originalIdentity,
-                  stdout: { path: stdoutPath, writer: stdout },
-                  stderr: { path: stderrPath, writer: stderr },
-                  maximum,
-                  assertInputs: async () => {
-                    await python.require();
-                    await executable.require();
-                    if (finalCaptureActive && policy.assertFinalInputs) {
-                      await generatedInputs?.assertOriginal();
-                      if (reserve) await assertFinalReaderReserve(reserve);
-                      await policy.assertFinalInputs();
-                      if (reserve) await assertFinalReaderReserve(reserve);
-                    } else if (policy.assertOriginalIdentity) {
-                      await assertOriginalIdentity();
-                    } else await assertOriginal();
-                    const readerDeadline =
-                      inherited?.finalDeadlineMs ??
-                      (finalStarted === undefined ? executionDeadline : finalStarted + 300000);
-                    if (now() >= readerDeadline) throw new Error('Original output capture deadline exhausted');
-                  },
-                  originalGroupClosed: async () => {
-                    if (actualExitCode === null) return false;
-                    try {
-                      await assertExecutorGroupClosed(lock);
-                      return true;
-                    } catch (error) {
-                      if (error instanceof Error && error.message === 'Original executor process group remains live')
-                        return false;
-                      throw error;
-                    }
-                  },
-                });
-                const admission = Object.freeze({
-                  ...(stdinSnapshot ? { stdin: stdinSnapshot } : {}),
-                  output: originalOutput.output,
-                  directory: cwd,
-                  args: Object.freeze([...args]),
-                  identity: Object.freeze({
-                    pid: evidence.pid,
-                    group: evidence.group,
-                    start: evidence.start,
-                    boot: evidence.boot,
-                  }),
-                  stdoutPath,
-                  stderrPath,
-                  originalStartMs: policy.originalStartMs,
-                  originalDeadlineMs: policy.originalDeadlineMs,
-                  startupDeadlineMs: startupDeadline,
-                });
-                await beforeRelease(admission);
-              })
-              .catch(async (error) => {
-                await retainStartupFailure('callback', error);
-                throw error;
-              });
-            const startupDeadlineError = new Error('Original capture startup deadline exhausted');
-            let startupTimer;
-            try {
-              await Promise.race([
-                captureStartup,
-                new Promise((_resolve, reject) => {
-                  startupTimer = setTimeout(() => reject(startupDeadlineError), Math.max(0, startupDeadline - now()));
-                }),
-              ]);
-            } catch (error) {
-              fail('startup');
-              if (error === startupDeadlineError) await retainStartupFailure('deadline', error);
-            } finally {
-              if (startupTimer) clearTimeout(startupTimer);
-            }
-            await check();
-            if (now() >= startupDeadline || actualExitCode !== null) fail('startup');
-          }
-        }
-      } else if (!reason) fail('startup');
-      if (!reason && policy.assertOriginalIdentity) {
-        try {
-          await assertOriginal();
-        } catch (error) {
-          await retainInputFailure('release-original-input-check', error);
-        }
-        await check();
-        if (now() >= startupDeadline || actualExitCode !== null) fail('startup');
-      }
-      if (!reason) {
-        await writeFile5(
-          join20(root, 'submission.private.json'),
-          JSON.stringify({
-            schemaVersion: 1,
-            pid: child.pid,
-            originalStartMs: policy.originalStartMs,
-            originalDeadlineMs: policy.originalDeadlineMs,
-            args,
-            executable: policy.executable,
-            ...(stdinSnapshot ? { stdin: stdinSnapshot } : {}),
-          }),
-          { mode: 256, flag: 'wx' },
-        );
-        submitted = true;
-        child.stdin?.write(`go
-`);
-        await child.stdin?.flush();
-      }
-      await child.stdin?.end();
-      while (actualExitCode === null && !reason) {
-        await check();
-        if (finalStarted !== undefined && now() >= finalStarted + 300000) break;
-        await pause();
-      }
-      if (actualExitCode !== null) await childDone;
-      finalStarted ??= now();
-      await check();
-      if (release && actualExitCode !== null) {
-        try {
-          await assertExecutorGroupClosed(lock);
-          groupClosed = true;
-        } catch (error) {
-          if (!(error instanceof Error) || error.message !== 'Original executor process group remains live')
-            await retainInputFailure('original-group-closure', error);
-        }
-      } else if (!release && actualExitCode !== null) groupClosed = true;
-      const capture = {
-        ...startupFields(),
-        ...(stdinSnapshot ? { stdin: stdinSnapshot } : {}),
-        invocationStartedMs: began,
-        finalStartedMs: inherited?.finalStartedMs ?? finalStarted,
-        finalDeadlineMs: inherited?.finalDeadlineMs ?? finalStarted + 300000,
-        ...(inherited ? { inheritedReaderReserve: inherited } : {}),
-        originalDeadlineMs: policy.originalDeadlineMs,
-        finishedMs: now(),
-        stdoutPath,
-        stderrPath,
-        pid: child.pid,
-        identity: originalIdentity,
-        submitted,
-        actualExitCode,
-        originalGroupClosed: groupClosed,
-        signalsSent: false,
-        reason,
-        ...(inputFailureEvidence ? { inputFailureEvidence } : {}),
-      };
-      const finalErrors = [];
-      try {
-        await writeFile5(join20(root, 'final.private.json'), JSON.stringify(capture), { mode: 256, flag: 'wx' });
-      } catch (error) {
-        finalErrors.push(error);
-      }
-      let captureTimer;
-      try {
-        await Promise.race([
-          (async () => {
-            await captureStartup?.catch(() => {
-              return;
-            });
-            if (now() >= capture.finalDeadlineMs) throw new Error('Original final capture deadline exhausted');
-            const retainFinalCheck = async () => {
-              try {
-                await generatedInputs?.assertOriginal();
-                await policy.assertFinalInputs?.();
-              } catch (error) {
-                finalErrors.push(error);
-              }
-            };
-            await retainFinalCheck();
-            try {
-              finalCaptureActive = true;
-              await policy.finalCapture(Object.freeze({ ...capture, ...startupFields() }));
-            } finally {
-              finalCaptureActive = false;
-              await retainFinalCheck();
-            }
-          })(),
-          new Promise((_resolve, reject) => {
-            captureTimer = setTimeout(
-              () => reject(new Error('Original final capture deadline exhausted')),
-              Math.max(0, capture.finalDeadlineMs - now()),
-            );
-          }),
-        ]);
-        captureClosed = finalErrors.length === 0;
-      } catch (error) {
-        finalErrors.push(error);
-      } finally {
-        if (captureTimer) clearTimeout(captureTimer);
-      }
-      while (!groupClosed && now() < capture.finalDeadlineMs) {
-        await check();
-        if (actualExitCode !== null) {
-          await childDone;
-          if (release) {
-            try {
-              await assertExecutorGroupClosed(lock);
-              groupClosed = true;
-            } catch (error) {
-              if (!(error instanceof Error) || error.message !== 'Original executor process group remains live') {
-                finalErrors.push(error);
-                break;
-              }
-            }
-          } else groupClosed = true;
-        }
-        if (!groupClosed) await pause();
-      }
-      try {
-        await writeFile5(
-          join20(root, 'completion.private.json'),
-          JSON.stringify({
-            ...capture,
-            ...startupFields(),
-            finishedMs: now(),
-            actualExitCode,
-            originalGroupClosed: groupClosed,
-            captureClosed,
-            reason,
-            ...(inputFailureEvidence ? { inputFailureEvidence } : {}),
-          }),
-          { mode: 256, flag: 'wx' },
-        );
-      } catch (error) {
-        finalErrors.push(error);
-      }
-      finalErrors.push(...inputPersistenceErrors, ...startupPersistenceErrors);
-      if (!groupClosed || actualExitCode === null) {
-        const closureError = new Error('Original executor closure unresolved; lock remains held');
-        if (finalErrors.length)
-          throw new AggregateError([...finalErrors, closureError], 'Original final capture evidence unresolved');
-        throw closureError;
-      }
-      if (finalErrors.length === 1) throw finalErrors[0];
-      if (finalErrors.length) throw new AggregateError(finalErrors, 'Original final capture evidence unresolved');
-      if (release) {
-        await release();
-        release = undefined;
-      }
-      if (reason) return { code: 1, stdout: '', failureCategory: 'unknown' };
-      const stderrBytes = await readFile6(stderrPath);
-      const categories = new Set(terraformFailureCategories(stderrBytes.toString('utf8')));
-      const category = categories.size === 1 ? [...categories][0] : 'unknown';
-      return {
-        code: actualExitCode,
-        stdout: await readFile6(stdoutPath, 'utf8'),
-        ...(actualExitCode ? { failureCategory: category } : {}),
-      };
-    } catch (error) {
-      const failures = [error];
-      if (child && !submitted && actualExitCode === null) {
-        try {
-          await child.stdin.end();
-        } catch (closureError) {
-          failures.push(closureError);
-        }
-      }
-      if (release) {
-        try {
-          await writeFile5(
-            join20(lock, 'capture-unresolved.json'),
-            JSON.stringify({
-              schemaVersion: 1,
-              pid: child?.pid,
-              originalStartMs: policy.originalStartMs,
-              originalDeadlineMs: policy.originalDeadlineMs,
-              finalStartedMs: finalStarted,
-              errorType: error instanceof Error ? error.name : 'unknown',
+          await Promise.race([
+            watcherClosed,
+            new Promise((_resolve, reject) => {
+              timer = setTimeout(() => reject(new Error('Original ADC observer closure unresolved')), 1000);
             }),
-            { mode: 256, flag: 'wx' },
-          );
-        } catch (persistenceError) {
-          failures.push(persistenceError);
+          ]);
+          closed = true;
+        } finally {
+          if (timer) clearTimeout(timer);
         }
+      })().catch((error) => {
+        closure = undefined;
+        throw error;
+      });
+    return closure;
+  };
+  const verify = async (env) => {
+    if (refused || retiring) throw new Error('Original Google ADC session remains refused');
+    try {
+      if (
+        env.GOOGLE_APPLICATION_CREDENTIALS !== lease.snapshotPath ||
+        googleCredentialAlternatives.some((key) => env[key] !== undefined)
+      )
+        throw new Error('Google ADC source substitution refused');
+      await lease.assertOriginal();
+      await directory();
+      if (!sameMetadata(original, await fileMetadata(lease.snapshotPath)))
+        throw new Error('Original Google ADC snapshot identity changed');
+      const handle = await open5(lease.snapshotPath, constants5.O_RDONLY | constants5.O_NOFOLLOW);
+      try {
+        const opened = await handle.stat({ bigint: true });
+        if (opened.dev !== original.dev || opened.ino !== original.ino || !opened.isFile())
+          throw new Error('Original Google ADC snapshot replaced during open');
+        const bytes = await handle.readFile();
+        if (hash4(bytes) !== lease.snapshotSha256 || !sameMetadata(original, await fileMetadata(lease.snapshotPath)))
+          throw new Error('Original Google ADC snapshot bytes changed');
+        const credential = JSON.parse(bytes.toString('utf8'));
+        if (
+          credential?.type !== 'authorized_user' ||
+          typeof credential.client_id !== 'string' ||
+          hash4(credential.client_id) !== lease.audienceSha256 ||
+          typeof credential.client_secret !== 'string' ||
+          !credential.client_secret ||
+          typeof credential.refresh_token !== 'string' ||
+          !credential.refresh_token ||
+          (credential.quota_project_id !== undefined && credential.quota_project_id !== lease.owner.account) ||
+          (credential.token_uri !== undefined && credential.token_uri !== 'https://oauth2.googleapis.com/token') ||
+          (credential.universe_domain !== undefined && credential.universe_domain !== 'googleapis.com') ||
+          (credential.account !== undefined &&
+            credential.account !== '' &&
+            (typeof credential.account !== 'string' || hash4(credential.account) !== lease.accountSha256)) ||
+          ['client_id', 'client_secret', 'refresh_token'].some(
+            (key) => typeof credential[key] !== 'string' || !credential[key] || /[\0\r\n]/.test(credential[key]),
+          )
+        )
+          throw new Error('Qualified authorized-user Google ADC mapping required');
+      } finally {
+        await handle.close();
       }
-      if (failures.length > 1) throw new AggregateError(failures, 'Original executor evidence unresolved');
-      throw error;
-    } finally {
-      await originalOutput?.close();
-      await stdout.close();
-      await stderr.close();
-      generatedInputs?.close();
-      python.close();
-      executable.close();
+      await directory();
+      await lease.assertOriginal();
+      if (refused || retiring) throw new Error('Original Google ADC input event observed');
+    } catch {
+      refused = true;
+      watcher.close();
+      throw new Error('Original reviewed Google ADC session verification failed');
     }
   };
-  unspawnedExecutors.set(execute, unspawned);
-  return execute;
+  const environment = () => Object.freeze({ GOOGLE_APPLICATION_CREDENTIALS: lease.snapshotPath });
+  await verify(environment());
+  return Object.freeze({ environment, verify, close });
 }
-var unspawnedExecutors,
+var googleCredentialAlternatives,
   hash4 = (value) => createHash16('sha256').update(value).digest('hex'),
-  now,
-  pause = () => Bun.sleep(25),
-  signalFreeBootstrapSource = `import fcntl,hashlib,json,os,stat,sys,time
-import psutil
-# Stable Linux UAPI: linux/fcntl.h, F_LINUX_SPECIFIC_BASE (1024) + 9/+10.
-LINUX_F_ADD_SEALS=1033
-LINUX_F_GET_SEALS=1034
-LINUX_ALL_INPUT_SEALS=0x0001|0x0002|0x0004|0x0008
-os.umask(0o077)
-os.setsid()
-pid=os.getpid()
-raw=open('/proc/self/stat').read()
-fields=raw[raw.rfind(')')+2:].split()
-boot=open('/proc/sys/kernel/random/boot_id').read().strip()
-process=psutil.Process(pid)
-exe=os.readlink('/proc/self/exe')
-ticks=os.sysconf('SC_CLK_TCK')
-btime=int(next(line.split()[1] for line in open('/proc/stat') if line.startswith('btime ')))
-birth=btime+int(fields[19])/ticks
-if process.pid!=pid or process.ppid()!=int(fields[1]) or process.uids().real!=os.getuid() or abs(process.create_time()-birth)>1/ticks:
- raise RuntimeError('Independent original process identity differs')
-snapshot_fd=None
-stdin_value=None
-stdin_spec=sys.argv[1]+'.stdin-binding.json'
-if os.path.lexists(stdin_spec):
- meta=os.lstat(stdin_spec)
- if not stat.S_ISREG(meta.st_mode) or meta.st_uid!=os.getuid() or meta.st_nlink!=1 or meta.st_mode&0o777!=0o400 or not 0<meta.st_size<=65536:
-  raise RuntimeError('Original stdin metadata ownership differs')
- with open(stdin_spec,'rb') as source:
-  binding=json.load(source)
- path=binding['path']
- expected=binding['expectedIdentity']
- parent_expected=binding['expectedParentIdentity']
- if not os.path.isabs(path) or os.path.realpath(path)!=path:
-  raise RuntimeError('Canonical original stdin file required')
- parent=os.stat(os.path.dirname(path))
- if any(str(getattr(parent,'st_'+key))!=parent_expected[key] for key in ('dev','ino','uid','mode')):
-  raise RuntimeError('Original stdin parent differs')
- source_fd=os.open(path,os.O_RDONLY|os.O_NOFOLLOW|os.O_CLOEXEC)
- try:
-  source_stat=os.fstat(source_fd)
-  def same_source(value):
-   fields={'dev':value.st_dev,'ino':value.st_ino,'uid':value.st_uid,'nlink':value.st_nlink,'mode':value.st_mode,'size':value.st_size,'mtimeNs':value.st_mtime_ns,'ctimeNs':value.st_ctime_ns}
-   return all(str(fields[key])==expected[key] for key in fields)
-  if not stat.S_ISREG(source_stat.st_mode) or source_stat.st_uid!=os.getuid() or source_stat.st_nlink!=1 or source_stat.st_mode&0o777!=0o400 or not 0<source_stat.st_size<=16777216 or not same_source(source_stat):
-   raise RuntimeError('Original stdin file identity differs')
-  snapshot_fd=os.memfd_create('xcsh-original-stdin',os.MFD_CLOEXEC|os.MFD_ALLOW_SEALING)
-  digest=hashlib.sha256()
-  total=0
-  while chunk:=os.read(source_fd,65536):
-   total+=len(chunk)
-   if total>16777216: raise RuntimeError('Original stdin snapshot exceeds bound')
-   digest.update(chunk)
-   offset=0
-   while offset<len(chunk): offset+=os.write(snapshot_fd,chunk[offset:])
-  parent_after=os.stat(os.path.dirname(path))
-  if total!=source_stat.st_size or digest.hexdigest()!=binding['sha256'] or not same_source(os.fstat(source_fd)) or not same_source(os.lstat(path)) or any(str(getattr(parent_after,'st_'+key))!=parent_expected[key] for key in ('dev','ino','uid','mode')):
-   raise RuntimeError('Original stdin bytes or parent changed during snapshot')
-  seals=LINUX_ALL_INPUT_SEALS
-  fcntl.fcntl(snapshot_fd,LINUX_F_ADD_SEALS,seals)
-  if fcntl.fcntl(snapshot_fd,LINUX_F_GET_SEALS)!=seals:
-   raise RuntimeError('Original stdin snapshot is not sealed')
-  os.lseek(snapshot_fd,0,os.SEEK_SET)
-  snapshot_stat=os.fstat(snapshot_fd)
-  stdin_value={'schemaVersion':1,'kind':'sealed-original-file-stdin','path':path,'sha256':digest.hexdigest(),'bytes':total,'sealed':True,'snapshotFd':snapshot_fd,'dev':str(snapshot_stat.st_dev),'ino':str(snapshot_stat.st_ino)}
- finally:
-  os.close(source_fd)
-value={'pid':pid,'group':int(fields[2]),'start':fields[19],'boot':boot,'ppid':int(fields[1]),'pythonSha256':hashlib.sha256(open(exe,'rb').read()).hexdigest(),'sdkCreateTime':process.create_time(),'monotonicMs':time.monotonic_ns()//1000000}
-if stdin_value is not None: value['stdin']=stdin_value
-partial=sys.argv[1]+'.partial'
-with open(partial,'x') as out:
- json.dump(value,out);out.flush();os.fsync(out.fileno())
-os.chmod(partial,0o400)
-os.link(partial,sys.argv[1])
-os.unlink(partial)
-if sys.stdin.buffer.readline(4)!=b'go\\n' or sys.stdin.buffer.read(1)!=b'': sys.exit(73)
-if snapshot_fd is not None:
- os.dup2(snapshot_fd,0,inheritable=True)
- os.close(snapshot_fd)
-os.execve(sys.argv[2],[sys.argv[2],*sys.argv[3:]],dict(os.environ))
-`;
-var init_signal_free_executor = __esm(() => {
-  init_process_lock();
-  init_failure();
-  init_gcp_keyscan_command();
-  init_gcp_observer_client_delivery_command();
-  init_gcp_observer_ssh_command();
-  init_installed_capture_context();
-  init_installed_gcp_invocation();
-  init_installed_runtime();
-  init_linux_clock();
-  init_original_input_monitor();
-  init_original_output_stream();
-  init_reader_final_reserve();
-  init_gcp_observer_client_abi_command();
-  init_gcp_observer_client_abi_renewal_command();
-  init_gcp_ce_keyscan_command();
-  unspawnedExecutors = new WeakMap();
-  now = linuxMonotonicMs;
-});
-
-// plugins/terraform/src/original-reader-group-closure.ts
-var init_original_reader_group_closure = __esm(() => {
-  init_process_lock();
-  init_evidence_json();
-  init_installed_runtime();
-  init_original_input_monitor();
-  init_signal_free_executor();
+  validHash = (value) => typeof value === 'string' && /^[a-f0-9]{64}$/.test(value),
+  sameOwner2 = (a, b) =>
+    a?.engine === 'terraform' &&
+    a.provider === 'gcp' &&
+    b?.engine === a.engine &&
+    b.provider === a.provider &&
+    a.deploymentId === b.deploymentId &&
+    a.account === b.account &&
+    a.region === b.region,
+  sameMetadata = (a, b) => Object.keys(a).every((key) => a[key] === b[key]);
+var init_google_adc_session = __esm(() => {
+  googleCredentialAlternatives = Object.freeze([
+    'GOOGLE_OAUTH_ACCESS_TOKEN',
+    'GOOGLE_ACCESS_TOKEN',
+    'GOOGLE_CREDENTIALS',
+    'GOOGLE_IMPERSONATE_SERVICE_ACCOUNT',
+    'GOOGLE_IMPERSONATE_SERVICE_ACCOUNT_DELEGATES',
+    'GCLOUD_KEYFILE_JSON',
+    'GOOGLE_CLOUD_KEYFILE_JSON',
+  ]);
 });
 
 // plugins/terraform/src/bootstrap-grant-publication.ts
@@ -14833,17 +14161,1828 @@ var init_installed_gcp_invocation = __esm(() => {
   ]);
 });
 
-// plugins/terraform/src/installed-reader-input-retention.ts
-var init_installed_reader_input_retention = __esm(() => {
-  init_discovery();
+// plugins/terraform/src/pinned-executable.ts
+function assertPinnedExecutableMetadata(original, invokerUid) {
+  if (
+    !Number.isSafeInteger(invokerUid) ||
+    invokerUid < 0 ||
+    !original.isFile() ||
+    (original.uid !== 0n && original.uid !== BigInt(invokerUid)) ||
+    original.nlink !== 1n ||
+    (original.mode & 0o6022n) !== 0n ||
+    (original.mode & 0o111n) === 0n
+  )
+    throw new Error('Owned pinned original executable required');
+}
+
+// plugins/terraform/src/signal-free-executor.ts
+import { createHash as createHash17, randomUUID as randomUUID6 } from 'node:crypto';
+import { constants as constants6, watch as watch3 } from 'node:fs';
+import {
+  lstat as lstat12,
+  mkdir as mkdir6,
+  open as open6,
+  readFile as readFile6,
+  readlink,
+  realpath as realpath9,
+  stat as stat2,
+  writeFile as writeFile5,
+} from 'node:fs/promises';
+import { dirname as dirname8, isAbsolute as isAbsolute11, join as join22, resolve as resolve9 } from 'node:path';
+
+async function pinned(binding) {
+  if (
+    !binding ||
+    !isAbsolute11(binding.path) ||
+    resolve9(binding.path) !== binding.path ||
+    !/^[a-f0-9]{64}$/.test(binding.sha256)
+  )
+    throw new Error('Reviewed original executable binding required');
+  const canonical = await realpath9(binding.path);
+  const original = await stat2(canonical, { bigint: true });
+  const link = await lstat12(binding.path, { bigint: true });
+  assertPinnedExecutableMetadata(original, process.getuid?.() ?? -1);
+  if (hash5(await readFile6(canonical)) !== binding.sha256)
+    throw new Error('Owned pinned original executable required');
+  let changed = false;
+  const watcher = watch3(canonical, { persistent: false }, () => {
+    changed = true;
+  });
+  const parent = watch3(dirname8(binding.path), { persistent: false }, (_event, name) => {
+    if (!name || name.toString() === binding.path.split('/').at(-1)) changed = true;
+  });
+  watcher.on('error', () => {
+    changed = true;
+  });
+  parent.on('error', () => {
+    changed = true;
+  });
+  return {
+    canonical,
+    async require() {
+      const current = await stat2(canonical, { bigint: true });
+      const currentLink = await lstat12(binding.path, { bigint: true });
+      if (
+        changed ||
+        (await realpath9(binding.path)) !== canonical ||
+        ['dev', 'ino', 'uid', 'nlink', 'mode', 'size', 'mtimeNs', 'ctimeNs'].some(
+          (key) => current[key] !== original[key],
+        ) ||
+        currentLink.ino !== link.ino ||
+        currentLink.ctimeNs !== link.ctimeNs
+      )
+        throw new Error('Original executable lifetime changed');
+    },
+    close() {
+      watcher.close();
+      parent.close();
+    },
+  };
+}
+async function retainOriginalUnspawnedInvocation(input) {
+  const { cwd, policy } = input;
+  const current = await lstat12(cwd);
+  if (
+    !current.isDirectory() ||
+    current.isSymbolicLink() ||
+    current.uid !== process.getuid?.() ||
+    (current.mode & 63) !== 0 ||
+    (await realpath9(cwd)) !== cwd
+  )
+    throw new Error('Original unspawned execution directory required');
+  const directory = join22(cwd, 'executor-unspawned', randomUUID6());
+  await mkdir6(directory, { recursive: true, mode: 448 });
+  const path = join22(directory, 'source.private.json');
+  const file = await open6(path, 'wx', 256);
+  try {
+    await file.writeFile(
+      JSON.stringify({
+        schemaVersion: 2,
+        kind: 'original-executor-unspawned',
+        layer: input.layer,
+        phase: input.phase,
+        directory: cwd,
+        args: [...input.args],
+        python: { path: policy.python.path, sha256: policy.python.sha256 },
+        executable: { path: policy.executable.path, sha256: policy.executable.sha256 },
+        originalStartMs: policy.originalStartMs,
+        originalDeadlineMs: policy.originalDeadlineMs,
+        executionDeadlineMs: input.finalReserve?.finalDeadlineMs ?? policy.originalDeadlineMs,
+        invocationStartedMs: input.began,
+        ...(input.finalReserve ? { finalReserve: input.finalReserve } : {}),
+        cancellationRequested: input.signal?.aborted === true,
+        loaderVariables: originalLoaderAlternatives.filter((key) => input.environment[key] !== undefined),
+        nativeSpawnInvoked: false,
+        commandSubmitted: false,
+        signalsSent: false,
+        executionAccepted: false,
+        errorType: input.error instanceof Error ? input.error.name : typeof input.error,
+        gateSha256: hash5(Buffer.from(signalFreeBootstrapSource)),
+      }),
+    );
+    await file.sync();
+  } finally {
+    await file.close();
+  }
+  for (const path of [directory, dirname8(directory), cwd]) {
+    const before = await lstat12(path, { bigint: true });
+    if (
+      !before.isDirectory() ||
+      before.isSymbolicLink() ||
+      before.uid !== BigInt(process.getuid?.() ?? -1) ||
+      (before.mode & 0o077n) !== 0n ||
+      (await realpath9(path)) !== path
+    )
+      throw new Error('Original no-spawn evidence parent directory required');
+    const parent = await open6(path, constants6.O_RDONLY | constants6.O_DIRECTORY | constants6.O_NOFOLLOW);
+    try {
+      const opened = await parent.stat({ bigint: true });
+      if (opened.dev !== before.dev || opened.ino !== before.ino)
+        throw new Error('Original no-spawn evidence parent changed during flush');
+      await parent.sync();
+    } finally {
+      await parent.close();
+    }
+  }
+  return (await owned(path)).binding;
+}
+function signalFreeTerraformExecutor(input) {
+  return originalExecutor(input);
+}
+function originalExecutor(input, reserve, lockName = '.terraform-executor-lock') {
+  const stdin = input.stdin === undefined ? undefined : freezeAdmittedCaptureInputs({ stdin: input.stdin }).stdin;
+  const policy = { ...input, stdin, python: { ...input.python }, executable: { ...input.executable } };
+  const inherited = reserve ? inspectFinalReaderReserve(reserve) : undefined;
+  const executionDeadline = inherited?.finalDeadlineMs ?? policy.originalDeadlineMs;
+  const assertOriginalPolicy = async () => {
+    await policy.assertOriginal();
+    if (reserve) await assertFinalReaderReserve(reserve);
+  };
+  const assertOriginalIdentityPolicy = async () => {
+    await (policy.assertOriginalIdentity ?? policy.assertOriginal)();
+    if (reserve) await assertFinalReaderReserve(reserve);
+  };
+  const beforeRelease = policy.beforeRelease;
+  if (
+    process.platform !== 'linux' ||
+    !Number.isSafeInteger(policy.originalStartMs) ||
+    !Number.isSafeInteger(policy.originalDeadlineMs) ||
+    policy.originalStartMs < 0 ||
+    policy.originalDeadlineMs !== policy.originalStartMs + 7200000 ||
+    typeof policy.assertOriginal !== 'function' ||
+    (policy.assertOriginalIdentity !== undefined && typeof policy.assertOriginalIdentity !== 'function') ||
+    (policy.assertFinalInputs !== undefined && typeof policy.assertFinalInputs !== 'function') ||
+    (policy.assertOriginalIdentity !== undefined) !== (policy.assertFinalInputs !== undefined) ||
+    (beforeRelease !== undefined && typeof beforeRelease !== 'function') ||
+    typeof policy.finalCapture !== 'function'
+  )
+    throw new Error('Original Linux operation budget and trusted lifetime policy required');
+  const timeout = policy.timeoutMs ?? 7200000;
+  const startup = policy.startupTimeoutMs ?? 15000;
+  const maximum = policy.maxOutputBytes ?? 64 * 1024 * 1024;
+  if (![timeout, startup, maximum].every((value) => Number.isSafeInteger(value) && value > 0) || startup > 15000)
+    throw new Error('Bounded original execution limits required');
+  const unspawned = [];
+  const execute = async ({ cwd, args: inputArgs, env: inputEnvironment, signal }) => {
+    let generatedInputs;
+    const assertOriginal = async () => {
+      await generatedInputs?.assertOriginal();
+      await assertOriginalPolicy();
+    };
+    const assertOriginalIdentity = async () => {
+      await generatedInputs?.assertOriginalIdentity();
+      await assertOriginalIdentityPolicy();
+    };
+    let stdinSnapshot;
+    const args = [...inputArgs];
+    const env = { ...inputEnvironment };
+    const began = now();
+    const refuse = async (phase, error) => {
+      try {
+        unspawned.push(
+          await retainOriginalUnspawnedInvocation({
+            cwd,
+            args,
+            environment: env,
+            signal,
+            policy,
+            began,
+            phase,
+            layer: 'native',
+            finalReserve: inherited,
+            error,
+          }),
+        );
+      } catch (retention) {
+        throw new AggregateError([error, retention], 'Original initial guard refusal and unspawned retention failed');
+      }
+      throw error;
+    };
+    if (originalLoaderAlternatives.some((key) => env[key] !== undefined))
+      return refuse('loader-validation', new Error('Original execution loader substitution refused'));
+    if (began < policy.originalStartMs || began >= executionDeadline)
+      return refuse('deadline-validation', new Error('Original operation deadline exhausted'));
+    try {
+      signal?.throwIfAborted();
+    } catch (error) {
+      return refuse('cancellation', error);
+    }
+    try {
+      await assertOriginal();
+    } catch (error) {
+      return refuse('initial-input-guard', error);
+    }
+    const directory = await lstat12(cwd);
+    if (
+      !directory.isDirectory() ||
+      directory.isSymbolicLink() ||
+      directory.uid !== process.getuid?.() ||
+      (directory.mode & 63) !== 0 ||
+      !args.length ||
+      args.some((arg) => typeof arg !== 'string' || arg.includes('\x00'))
+    )
+      throw new Error('Original private command workspace and exact arguments required');
+    const python = await pinned(policy.python);
+    let executable;
+    try {
+      executable = await pinned(policy.executable);
+    } catch (error) {
+      python.close();
+      throw error;
+    }
+    const root = join22(cwd, 'executor-diagnostics', randomUUID6());
+    await mkdir6(root, { recursive: true, mode: 448 });
+    const script = join22(root, 'gate.py');
+    const bootstrap = join22(root, 'bootstrap.json');
+    await writeFile5(script, signalFreeBootstrapSource, { flag: 'wx', mode: 256 });
+    const generatedBindings = {};
+    const gate = await owned(script);
+    if (gate.binding.sha256 !== hash5(Buffer.from(signalFreeBootstrapSource)))
+      throw new Error('Original generated gate bytes changed before admission');
+    generatedBindings.gate = gate.binding;
+    if (stdin) {
+      const source = await owned(stdin.path, 16 * 1024 * 1024);
+      assertSameOriginalInput(stdin, source.binding);
+      if ((BigInt(source.binding.expectedIdentity?.mode ?? '-1') & 0o777n) !== 0o400n)
+        throw new Error('Original command stdin must be a read-only owned file');
+      generatedBindings.stdin = source.binding;
+      const metadata = JSON.stringify(stdin);
+      const path = `${bootstrap}.stdin-binding.json`;
+      await writeFile5(path, metadata, { flag: 'wx', mode: 256 });
+      const control = await owned(path);
+      if (control.binding.sha256 !== hash5(Buffer.from(metadata)))
+        throw new Error('Original stdin metadata bytes changed before admission');
+      generatedBindings.stdinControl = control.binding;
+    }
+    const stdoutPath = join22(root, 'stdout.private');
+    const stderrPath = join22(root, 'stderr.private');
+    const stdout = await open6(
+      stdoutPath,
+      constants6.O_CREAT | constants6.O_EXCL | constants6.O_WRONLY | constants6.O_NOFOLLOW,
+      384,
+    );
+    const stderr = await open6(
+      stderrPath,
+      constants6.O_CREAT | constants6.O_EXCL | constants6.O_WRONLY | constants6.O_NOFOLLOW,
+      384,
+    );
+    const outIdentity = await stdout.stat({ bigint: true });
+    const errIdentity = await stderr.stat({ bigint: true });
+    const lock = join22(cwd, lockName);
+    let release;
+    let child;
+    let submitted = false;
+    let originalIdentity;
+    let reason;
+    let inputFailureEvidence;
+    let inputFailureObserved = false;
+    const inputPersistenceErrors = [];
+    let finalStarted;
+    let actualExitCode = null;
+    let groupClosed = false;
+    let captureClosed = false;
+    let finalCaptureActive = false;
+    let captureStartup;
+    let originalOutput;
+    const fail = (value) => {
+      if (!reason) reason = value;
+      finalStarted ??= now();
+    };
+    const startupEvidence = [];
+    const startupPersistenceErrors = [];
+    const startupFields = () =>
+      startupEvidence.length ? { startupFailureEvidence: Object.freeze([...startupEvidence]) } : {};
+    const retainStartupFailure = async (phase, error) => {
+      fail('startup');
+      const path = join22(root, `startup-${phase}-failure.private.json`);
+      const raw = JSON.stringify({
+        schemaVersion: 1,
+        kind: 'original-executor-startup-failure',
+        phase,
+        identity: originalIdentity,
+        pid: child?.pid,
+        originalStartMs: policy.originalStartMs,
+        originalDeadlineMs: policy.originalDeadlineMs,
+        invocationStartedMs: began,
+        finalStartedMs: finalStarted,
+        observedMs: now(),
+        error:
+          error instanceof Error
+            ? { name: error.name, message: error.message, stack: error.stack }
+            : { type: typeof error, value: typeof error === 'string' ? error : undefined },
+        signalsSent: false,
+      });
+      try {
+        await writeFile5(path, raw, { mode: 256, flag: 'wx' });
+        startupEvidence.push(Object.freeze({ schemaVersion: 1, phase, path, sha256: hash5(Buffer.from(raw)) }));
+      } catch (persistenceError) {
+        startupPersistenceErrors.push(
+          new AggregateError([error, persistenceError], 'Original startup failure and persistence unresolved'),
+        );
+      }
+    };
+    const retainInputFailure = async (phase, error) => {
+      fail('input-changed');
+      if (inputFailureObserved) return;
+      inputFailureObserved = true;
+      const path = join22(root, 'input-failure.private.json');
+      const raw = JSON.stringify({
+        schemaVersion: 1,
+        kind: 'original-executor-input-failure',
+        phase,
+        identity: originalIdentity,
+        pid: child?.pid,
+        originalStartMs: policy.originalStartMs,
+        originalDeadlineMs: policy.originalDeadlineMs,
+        invocationStartedMs: began,
+        finalStartedMs: finalStarted,
+        observedMs: now(),
+        error:
+          error instanceof Error
+            ? { name: error.name, message: error.message, stack: error.stack }
+            : { type: typeof error, value: typeof error === 'string' ? error : undefined },
+        signalsSent: false,
+      });
+      try {
+        await writeFile5(path, raw, { mode: 256, flag: 'wx' });
+        inputFailureEvidence = Object.freeze({ schemaVersion: 1, path, sha256: hash5(Buffer.from(raw)) });
+      } catch (persistenceError) {
+        inputPersistenceErrors.push(
+          new AggregateError([error, persistenceError], 'Original input failure and persistence unresolved'),
+        );
+      }
+    };
+    const check = async () => {
+      if (signal?.aborted) fail('cancelled');
+      if (now() >= Math.min(began + timeout, executionDeadline)) fail('deadline');
+      let inputPhase = 'python-executable-check';
+      try {
+        await python.require();
+        inputPhase = 'command-executable-check';
+        await executable.require();
+        inputPhase = 'original-input-check';
+        await assertOriginalIdentity();
+      } catch (error) {
+        await retainInputFailure(inputPhase, error);
+      }
+      for (const [path, original] of [
+        [stdoutPath, outIdentity],
+        [stderrPath, errIdentity],
+      ]) {
+        let current;
+        try {
+          current = await lstat12(path, { bigint: true });
+        } catch (error) {
+          await retainInputFailure(path === stdoutPath ? 'stdout-path-inspection' : 'stderr-path-inspection', error);
+          continue;
+        }
+        if (
+          current.ino !== original.ino ||
+          current.dev !== original.dev ||
+          current.uid !== original.uid ||
+          current.nlink !== 1n
+        )
+          await retainInputFailure(
+            path === stdoutPath ? 'stdout-identity-check' : 'stderr-identity-check',
+            new Error('Original output file identity changed'),
+          );
+        if (current.size > maximum) fail('output-limit');
+      }
+    };
+    try {
+      generatedInputs = await monitorOriginalInputs(generatedBindings);
+      await generatedInputs.assertOriginal();
+      const nativeStartupStartedMs = now();
+      child = Bun.spawn([policy.python.path, '-I', '-B', script, bootstrap, policy.executable.path, ...args], {
+        cwd,
+        env: { ...env },
+        stdin: 'pipe',
+        stdout: stdout.fd,
+        stderr: stderr.fd,
+      });
+      const childDone = child.exited.then((code) => {
+        actualExitCode = code;
+      });
+      const startupDeadline = Math.min(nativeStartupStartedMs + startup, began + timeout, executionDeadline);
+      while (!(await Bun.file(bootstrap).exists()) && actualExitCode === null && !reason) {
+        await check();
+        if (now() >= startupDeadline) fail('startup');
+        await pause();
+      }
+      if (!reason && actualExitCode === null) {
+        const evidence = JSON.parse(await readFile6(bootstrap, 'utf8'));
+        if (stdin) {
+          const snapshot = evidence.stdin;
+          if (
+            snapshot?.schemaVersion !== 1 ||
+            snapshot.kind !== 'sealed-original-file-stdin' ||
+            snapshot.path !== stdin.path ||
+            snapshot.sha256 !== stdin.sha256 ||
+            snapshot.bytes !== Number(stdin.expectedIdentity?.size) ||
+            snapshot.sealed !== true ||
+            !Number.isSafeInteger(snapshot.snapshotFd) ||
+            snapshot.snapshotFd < 3 ||
+            !/^\d+$/.test(snapshot.dev) ||
+            !/^\d+$/.test(snapshot.ino)
+          )
+            throw new Error('Original stdin snapshot admission differs');
+          const descriptor = `/proc/${child.pid}/fd/${snapshot.snapshotFd}`;
+          const metadata = await stat2(descriptor, { bigint: true });
+          if (
+            (await readlink(descriptor)) !== '/memfd:xcsh-original-stdin (deleted)' ||
+            metadata.dev.toString() !== snapshot.dev ||
+            metadata.ino.toString() !== snapshot.ino ||
+            metadata.uid !== BigInt(process.getuid?.() ?? -1) ||
+            metadata.size !== BigInt(snapshot.bytes) ||
+            hash5(await readFile6(descriptor)) !== stdin.sha256
+          )
+            throw new Error('Original stdin descriptor or sealed bytes differ');
+          stdinSnapshot = Object.freeze({ ...snapshot });
+        } else if (evidence.stdin !== undefined) throw new Error('Unexpected original command stdin snapshot');
+        const raw = await readFile6(`/proc/${child.pid}/stat`, 'utf8');
+        const fields = raw
+          .slice(raw.lastIndexOf(') ') + 2)
+          .trim()
+          .split(/\s+/);
+        if (
+          evidence.pid !== child.pid ||
+          evidence.group !== child.pid ||
+          evidence.ppid !== process.pid ||
+          evidence.pythonSha256 !== policy.python.sha256 ||
+          evidence.start !== fields[19] ||
+          evidence.boot !== (await readFile6('/proc/sys/kernel/random/boot_id', 'utf8')).trim() ||
+          !Number.isSafeInteger(evidence.monotonicMs) ||
+          evidence.monotonicMs > now() ||
+          now() - evidence.monotonicMs >= 15000
+        )
+          fail('startup');
+        else {
+          originalIdentity = Object.freeze({
+            pid: evidence.pid,
+            group: evidence.group,
+            start: evidence.start,
+            boot: evidence.boot,
+          });
+          release = await acquireProcessLock(lock, child.pid, { trackProcessGroup: true });
+          await check();
+          if (now() >= startupDeadline) fail('startup');
+          if (!reason && beforeRelease) {
+            captureStartup = Promise.resolve()
+              .then(async () => {
+                if (!originalIdentity) throw new Error('Original execution identity unavailable');
+                originalOutput = await bindOriginalExecutionOutput({
+                  directory: cwd,
+                  identity: originalIdentity,
+                  stdout: { path: stdoutPath, writer: stdout },
+                  stderr: { path: stderrPath, writer: stderr },
+                  maximum,
+                  assertInputs: async () => {
+                    await python.require();
+                    await executable.require();
+                    if (finalCaptureActive && policy.assertFinalInputs) {
+                      await generatedInputs?.assertOriginal();
+                      if (reserve) await assertFinalReaderReserve(reserve);
+                      await policy.assertFinalInputs();
+                      if (reserve) await assertFinalReaderReserve(reserve);
+                    } else if (policy.assertOriginalIdentity) {
+                      await assertOriginalIdentity();
+                    } else await assertOriginal();
+                    const readerDeadline =
+                      inherited?.finalDeadlineMs ??
+                      (finalStarted === undefined ? executionDeadline : finalStarted + 300000);
+                    if (now() >= readerDeadline) throw new Error('Original output capture deadline exhausted');
+                  },
+                  originalGroupClosed: async () => {
+                    if (actualExitCode === null) return false;
+                    try {
+                      await assertExecutorGroupClosed(lock);
+                      return true;
+                    } catch (error) {
+                      if (error instanceof Error && error.message === 'Original executor process group remains live')
+                        return false;
+                      throw error;
+                    }
+                  },
+                });
+                const admission = Object.freeze({
+                  ...(stdinSnapshot ? { stdin: stdinSnapshot } : {}),
+                  output: originalOutput.output,
+                  directory: cwd,
+                  args: Object.freeze([...args]),
+                  identity: Object.freeze({
+                    pid: evidence.pid,
+                    group: evidence.group,
+                    start: evidence.start,
+                    boot: evidence.boot,
+                  }),
+                  stdoutPath,
+                  stderrPath,
+                  originalStartMs: policy.originalStartMs,
+                  originalDeadlineMs: policy.originalDeadlineMs,
+                  startupDeadlineMs: startupDeadline,
+                });
+                await beforeRelease(admission);
+              })
+              .catch(async (error) => {
+                await retainStartupFailure('callback', error);
+                throw error;
+              });
+            const startupDeadlineError = new Error('Original capture startup deadline exhausted');
+            let startupTimer;
+            try {
+              await Promise.race([
+                captureStartup,
+                new Promise((_resolve, reject) => {
+                  startupTimer = setTimeout(() => reject(startupDeadlineError), Math.max(0, startupDeadline - now()));
+                }),
+              ]);
+            } catch (error) {
+              fail('startup');
+              if (error === startupDeadlineError) await retainStartupFailure('deadline', error);
+            } finally {
+              if (startupTimer) clearTimeout(startupTimer);
+            }
+            await check();
+            if (now() >= startupDeadline || actualExitCode !== null) fail('startup');
+          }
+        }
+      } else if (!reason) fail('startup');
+      if (!reason && policy.assertOriginalIdentity) {
+        try {
+          await assertOriginal();
+        } catch (error) {
+          await retainInputFailure('release-original-input-check', error);
+        }
+        await check();
+        if (now() >= startupDeadline || actualExitCode !== null) fail('startup');
+      }
+      if (!reason) {
+        await writeFile5(
+          join22(root, 'submission.private.json'),
+          JSON.stringify({
+            schemaVersion: 1,
+            pid: child.pid,
+            originalStartMs: policy.originalStartMs,
+            originalDeadlineMs: policy.originalDeadlineMs,
+            args,
+            executable: policy.executable,
+            ...(stdinSnapshot ? { stdin: stdinSnapshot } : {}),
+          }),
+          { mode: 256, flag: 'wx' },
+        );
+        submitted = true;
+        child.stdin?.write(`go
+`);
+        await child.stdin?.flush();
+      }
+      await child.stdin?.end();
+      while (actualExitCode === null && !reason) {
+        await check();
+        if (finalStarted !== undefined && now() >= finalStarted + 300000) break;
+        await pause();
+      }
+      if (actualExitCode !== null) await childDone;
+      finalStarted ??= now();
+      await check();
+      if (release && actualExitCode !== null) {
+        try {
+          await assertExecutorGroupClosed(lock);
+          groupClosed = true;
+        } catch (error) {
+          if (!(error instanceof Error) || error.message !== 'Original executor process group remains live')
+            await retainInputFailure('original-group-closure', error);
+        }
+      } else if (!release && actualExitCode !== null) groupClosed = true;
+      const capture = {
+        ...startupFields(),
+        ...(stdinSnapshot ? { stdin: stdinSnapshot } : {}),
+        invocationStartedMs: began,
+        finalStartedMs: inherited?.finalStartedMs ?? finalStarted,
+        finalDeadlineMs: inherited?.finalDeadlineMs ?? finalStarted + 300000,
+        ...(inherited ? { inheritedReaderReserve: inherited } : {}),
+        originalDeadlineMs: policy.originalDeadlineMs,
+        finishedMs: now(),
+        stdoutPath,
+        stderrPath,
+        pid: child.pid,
+        identity: originalIdentity,
+        submitted,
+        actualExitCode,
+        originalGroupClosed: groupClosed,
+        signalsSent: false,
+        reason,
+        ...(inputFailureEvidence ? { inputFailureEvidence } : {}),
+      };
+      const finalErrors = [];
+      try {
+        await writeFile5(join22(root, 'final.private.json'), JSON.stringify(capture), { mode: 256, flag: 'wx' });
+      } catch (error) {
+        finalErrors.push(error);
+      }
+      let captureTimer;
+      try {
+        await Promise.race([
+          (async () => {
+            await captureStartup?.catch(() => {
+              return;
+            });
+            if (now() >= capture.finalDeadlineMs) throw new Error('Original final capture deadline exhausted');
+            const retainFinalCheck = async () => {
+              try {
+                await generatedInputs?.assertOriginal();
+                await policy.assertFinalInputs?.();
+              } catch (error) {
+                finalErrors.push(error);
+              }
+            };
+            await retainFinalCheck();
+            try {
+              finalCaptureActive = true;
+              await policy.finalCapture(Object.freeze({ ...capture, ...startupFields() }));
+            } finally {
+              finalCaptureActive = false;
+              await retainFinalCheck();
+            }
+          })(),
+          new Promise((_resolve, reject) => {
+            captureTimer = setTimeout(
+              () => reject(new Error('Original final capture deadline exhausted')),
+              Math.max(0, capture.finalDeadlineMs - now()),
+            );
+          }),
+        ]);
+        captureClosed = finalErrors.length === 0;
+      } catch (error) {
+        finalErrors.push(error);
+      } finally {
+        if (captureTimer) clearTimeout(captureTimer);
+      }
+      while (!groupClosed && now() < capture.finalDeadlineMs) {
+        await check();
+        if (actualExitCode !== null) {
+          await childDone;
+          if (release) {
+            try {
+              await assertExecutorGroupClosed(lock);
+              groupClosed = true;
+            } catch (error) {
+              if (!(error instanceof Error) || error.message !== 'Original executor process group remains live') {
+                finalErrors.push(error);
+                break;
+              }
+            }
+          } else groupClosed = true;
+        }
+        if (!groupClosed) await pause();
+      }
+      try {
+        await writeFile5(
+          join22(root, 'completion.private.json'),
+          JSON.stringify({
+            ...capture,
+            ...startupFields(),
+            finishedMs: now(),
+            actualExitCode,
+            originalGroupClosed: groupClosed,
+            captureClosed,
+            reason,
+            ...(inputFailureEvidence ? { inputFailureEvidence } : {}),
+          }),
+          { mode: 256, flag: 'wx' },
+        );
+      } catch (error) {
+        finalErrors.push(error);
+      }
+      finalErrors.push(...inputPersistenceErrors, ...startupPersistenceErrors);
+      if (!groupClosed || actualExitCode === null) {
+        const closureError = new Error('Original executor closure unresolved; lock remains held');
+        if (finalErrors.length)
+          throw new AggregateError([...finalErrors, closureError], 'Original final capture evidence unresolved');
+        throw closureError;
+      }
+      if (finalErrors.length === 1) throw finalErrors[0];
+      if (finalErrors.length) throw new AggregateError(finalErrors, 'Original final capture evidence unresolved');
+      if (release) {
+        await release();
+        release = undefined;
+      }
+      if (reason) return { code: 1, stdout: '', failureCategory: 'unknown' };
+      const stderrBytes = await readFile6(stderrPath);
+      const categories = new Set(terraformFailureCategories(stderrBytes.toString('utf8')));
+      const category = categories.size === 1 ? [...categories][0] : 'unknown';
+      return {
+        code: actualExitCode,
+        stdout: await readFile6(stdoutPath, 'utf8'),
+        ...(actualExitCode ? { failureCategory: category } : {}),
+      };
+    } catch (error) {
+      const failures = [error];
+      if (child && !submitted && actualExitCode === null) {
+        try {
+          await child.stdin.end();
+        } catch (closureError) {
+          failures.push(closureError);
+        }
+      }
+      if (release) {
+        try {
+          await writeFile5(
+            join22(lock, 'capture-unresolved.json'),
+            JSON.stringify({
+              schemaVersion: 1,
+              pid: child?.pid,
+              originalStartMs: policy.originalStartMs,
+              originalDeadlineMs: policy.originalDeadlineMs,
+              finalStartedMs: finalStarted,
+              errorType: error instanceof Error ? error.name : 'unknown',
+            }),
+            { mode: 256, flag: 'wx' },
+          );
+        } catch (persistenceError) {
+          failures.push(persistenceError);
+        }
+      }
+      if (failures.length > 1) throw new AggregateError(failures, 'Original executor evidence unresolved');
+      throw error;
+    } finally {
+      await originalOutput?.close();
+      await stdout.close();
+      await stderr.close();
+      generatedInputs?.close();
+      python.close();
+      executable.close();
+    }
+  };
+  unspawnedExecutors.set(execute, unspawned);
+  return execute;
+}
+var unspawnedExecutors,
+  hash5 = (value) => createHash17('sha256').update(value).digest('hex'),
+  now,
+  pause = () => Bun.sleep(25),
+  signalFreeBootstrapSource = `import fcntl,hashlib,json,os,stat,sys,time
+import psutil
+# Stable Linux UAPI: linux/fcntl.h, F_LINUX_SPECIFIC_BASE (1024) + 9/+10.
+LINUX_F_ADD_SEALS=1033
+LINUX_F_GET_SEALS=1034
+LINUX_ALL_INPUT_SEALS=0x0001|0x0002|0x0004|0x0008
+os.umask(0o077)
+os.setsid()
+pid=os.getpid()
+raw=open('/proc/self/stat').read()
+fields=raw[raw.rfind(')')+2:].split()
+boot=open('/proc/sys/kernel/random/boot_id').read().strip()
+process=psutil.Process(pid)
+exe=os.readlink('/proc/self/exe')
+ticks=os.sysconf('SC_CLK_TCK')
+btime=int(next(line.split()[1] for line in open('/proc/stat') if line.startswith('btime ')))
+birth=btime+int(fields[19])/ticks
+if process.pid!=pid or process.ppid()!=int(fields[1]) or process.uids().real!=os.getuid() or abs(process.create_time()-birth)>1/ticks:
+ raise RuntimeError('Independent original process identity differs')
+snapshot_fd=None
+stdin_value=None
+stdin_spec=sys.argv[1]+'.stdin-binding.json'
+if os.path.lexists(stdin_spec):
+ meta=os.lstat(stdin_spec)
+ if not stat.S_ISREG(meta.st_mode) or meta.st_uid!=os.getuid() or meta.st_nlink!=1 or meta.st_mode&0o777!=0o400 or not 0<meta.st_size<=65536:
+  raise RuntimeError('Original stdin metadata ownership differs')
+ with open(stdin_spec,'rb') as source:
+  binding=json.load(source)
+ path=binding['path']
+ expected=binding['expectedIdentity']
+ parent_expected=binding['expectedParentIdentity']
+ if not os.path.isabs(path) or os.path.realpath(path)!=path:
+  raise RuntimeError('Canonical original stdin file required')
+ parent=os.stat(os.path.dirname(path))
+ if any(str(getattr(parent,'st_'+key))!=parent_expected[key] for key in ('dev','ino','uid','mode')):
+  raise RuntimeError('Original stdin parent differs')
+ source_fd=os.open(path,os.O_RDONLY|os.O_NOFOLLOW|os.O_CLOEXEC)
+ try:
+  source_stat=os.fstat(source_fd)
+  def same_source(value):
+   fields={'dev':value.st_dev,'ino':value.st_ino,'uid':value.st_uid,'nlink':value.st_nlink,'mode':value.st_mode,'size':value.st_size,'mtimeNs':value.st_mtime_ns,'ctimeNs':value.st_ctime_ns}
+   return all(str(fields[key])==expected[key] for key in fields)
+  if not stat.S_ISREG(source_stat.st_mode) or source_stat.st_uid!=os.getuid() or source_stat.st_nlink!=1 or source_stat.st_mode&0o777!=0o400 or not 0<source_stat.st_size<=16777216 or not same_source(source_stat):
+   raise RuntimeError('Original stdin file identity differs')
+  snapshot_fd=os.memfd_create('xcsh-original-stdin',os.MFD_CLOEXEC|os.MFD_ALLOW_SEALING)
+  digest=hashlib.sha256()
+  total=0
+  while chunk:=os.read(source_fd,65536):
+   total+=len(chunk)
+   if total>16777216: raise RuntimeError('Original stdin snapshot exceeds bound')
+   digest.update(chunk)
+   offset=0
+   while offset<len(chunk): offset+=os.write(snapshot_fd,chunk[offset:])
+  parent_after=os.stat(os.path.dirname(path))
+  if total!=source_stat.st_size or digest.hexdigest()!=binding['sha256'] or not same_source(os.fstat(source_fd)) or not same_source(os.lstat(path)) or any(str(getattr(parent_after,'st_'+key))!=parent_expected[key] for key in ('dev','ino','uid','mode')):
+   raise RuntimeError('Original stdin bytes or parent changed during snapshot')
+  seals=LINUX_ALL_INPUT_SEALS
+  fcntl.fcntl(snapshot_fd,LINUX_F_ADD_SEALS,seals)
+  if fcntl.fcntl(snapshot_fd,LINUX_F_GET_SEALS)!=seals:
+   raise RuntimeError('Original stdin snapshot is not sealed')
+  os.lseek(snapshot_fd,0,os.SEEK_SET)
+  snapshot_stat=os.fstat(snapshot_fd)
+  stdin_value={'schemaVersion':1,'kind':'sealed-original-file-stdin','path':path,'sha256':digest.hexdigest(),'bytes':total,'sealed':True,'snapshotFd':snapshot_fd,'dev':str(snapshot_stat.st_dev),'ino':str(snapshot_stat.st_ino)}
+ finally:
+  os.close(source_fd)
+value={'pid':pid,'group':int(fields[2]),'start':fields[19],'boot':boot,'ppid':int(fields[1]),'pythonSha256':hashlib.sha256(open(exe,'rb').read()).hexdigest(),'sdkCreateTime':process.create_time(),'monotonicMs':time.monotonic_ns()//1000000}
+if stdin_value is not None: value['stdin']=stdin_value
+partial=sys.argv[1]+'.partial'
+with open(partial,'x') as out:
+ json.dump(value,out);out.flush();os.fsync(out.fileno())
+os.chmod(partial,0o400)
+os.link(partial,sys.argv[1])
+os.unlink(partial)
+if sys.stdin.buffer.readline(4)!=b'go\\n' or sys.stdin.buffer.read(1)!=b'': sys.exit(73)
+if snapshot_fd is not None:
+ os.dup2(snapshot_fd,0,inheritable=True)
+ os.close(snapshot_fd)
+os.execve(sys.argv[2],[sys.argv[2],*sys.argv[3:]],dict(os.environ))
+`;
+var init_signal_free_executor = __esm(() => {
+  init_process_lock();
+  init_closed_gcp_create_recovery();
+  init_failure();
+  init_gcp_keyscan_command();
+  init_gcp_observer_client_delivery_command();
+  init_gcp_observer_ssh_command();
   init_installed_capture_context();
+  init_installed_gcp_invocation();
+  init_installed_runtime();
+  init_linux_clock();
+  init_original_input_monitor();
+  init_original_output_stream();
+  init_reader_final_reserve();
+  init_gcp_observer_client_abi_command();
+  init_gcp_observer_client_abi_renewal_command();
+  init_gcp_ce_keyscan_command();
+  unspawnedExecutors = new WeakMap();
+  now = linuxMonotonicMs;
+});
+
+// plugins/terraform/src/original-reader-group-closure.ts
+import { createHash as createHash18 } from 'node:crypto';
+import { basename as basename5, dirname as dirname9, join as join23 } from 'node:path';
+
+function originalAccessReaderPrefix(family, role) {
+  if (family === 'ce') {
+    if (role === 'wire') return 'gcp-ce-keyscan-captures-';
+    if (role === 'trust') return 'gcp-host-trust-readers-';
+  } else if (family === 'observer') {
+    const prefixes = {
+      wire: 'gcp-wire-key-readers-',
+      trust: 'gcp-host-trust-readers-',
+      peer: 'gcp-observer-peers-',
+      delivery: 'gcp-observer-client-captures-',
+      abi: 'gcp-observer-abi-captures-',
+      renewal: 'gcp-observer-abi-renewal-captures-',
+    };
+    if (Object.hasOwn(prefixes, role)) return prefixes[role];
+  }
+  throw new Error('Original access reader family and role required');
+}
+function assertOriginalAccessReaderStdin(expected, snapshot) {
+  if (expected === undefined && snapshot === undefined) return;
+  const input = expected;
+  const value = snapshot;
+  if (
+    !input?.expectedIdentity ||
+    !value ||
+    value.schemaVersion !== 1 ||
+    value.kind !== 'sealed-original-file-stdin' ||
+    value.sealed !== true ||
+    value.path !== input.path ||
+    value.sha256 !== input.sha256 ||
+    !Number.isSafeInteger(value.bytes) ||
+    value.bytes !== Number(input.expectedIdentity.size) ||
+    !Number.isSafeInteger(value.snapshotFd) ||
+    value.snapshotFd < 0 ||
+    typeof value.dev !== 'string' ||
+    !/^[0-9]+$/.test(value.dev) ||
+    typeof value.ino !== 'string' ||
+    !/^[1-9][0-9]*$/.test(value.ino)
+  )
+    throw new Error('Original access sealed stdin source differs');
+}
+function sameIdentity(a, b) {
+  if (!a || typeof a !== 'object') return false;
+  const row = a;
+  return (
+    Object.keys(row).sort().join(',') === 'boot,group,pid,start' &&
+    ['pid', 'group', 'start', 'boot'].every((key) => row[key] === b[key])
+  );
+}
+async function inspectGuestOrigin(witness) {
+  const origin = witness.origin;
+  if (origin?.kind !== 'original-installed-guest-reader-origin') return;
+  if (
+    origin.schemaVersion !== 1 ||
+    origin.kind !== 'original-installed-guest-reader-origin' ||
+    origin.owner?.provider !== 'gcp' ||
+    origin.owner.engine !== 'terraform' ||
+    Object.keys(origin.owner).sort().join(',') !== 'account,deploymentId,engine,provider,region' ||
+    ['account', 'region', 'deploymentId'].some((key) => typeof origin.owner[key] !== 'string' || !origin.owner[key]) ||
+    !['before', 'after'].includes(origin.phase) ||
+    !/^[a-z][a-z0-9-]{0,62}$/.test(origin.nodeName) ||
+    ![origin.instanceId, origin.observerId].every((value) => /^[1-9][0-9]{0,19}$/.test(value)) ||
+    ![origin.tokenSha256, origin.ownershipSha256].every((value) => /^[a-f0-9]{64}$/.test(value)) ||
+    origin.request?.path !== join23(witness.directory, 'request.private.json') ||
+    origin.admission?.path !== join23(witness.directory, 'original-execution.private.json') ||
+    !witness.inputs.capture ||
+    witness.inputs.capture.path !== join23(witness.directory, 'final-execution.private.json') ||
+    [origin.request, origin.admission].some(
+      (row) =>
+        !row.expectedIdentity || !row.expectedParentIdentity || (Number(row.expectedIdentity.mode) & 511) !== 256,
+    )
+  )
+    throw new Error('Original guest reader source origin required');
+  const bindings = { request: origin.request, admission: origin.admission, ...witness.inputs };
+  const monitor = await monitorOriginalInputs(bindings);
+  try {
+    const read = async (binding) => {
+      const current = await owned(binding.path, 4 * 1024 * 1024);
+      assertSameOriginalInput(binding, current.binding);
+      return decodeEvidenceObject(current.bytes);
+    };
+    const request = await read(origin.request),
+      admission = await read(origin.admission);
+    const binding = request.binding;
+    const inputs = request.inputs;
+    const script = inputs?.['script:guest_entrypoint.py'],
+      python = inputs?.python;
+    const expectedArgs = [
+      '-I',
+      '-B',
+      script?.path,
+      '--request',
+      origin.request.path,
+      '--sha256',
+      origin.request.sha256,
+    ];
+    const before = origin.phase === 'before';
+    const deadlines = request.deadlines;
+    if (
+      request.schemaVersion !== (before ? 1 : 2) ||
+      request.kind !== (before ? 'original-gcp-guest-worker' : 'original-gcp-final-guest-worker') ||
+      request.originalStartMs !== witness.originalBudget.start ||
+      !Array.isArray(deadlines) ||
+      deadlines.length !== 2 ||
+      (before &&
+        (deadlines[0] !== witness.originalBudget.deadline ||
+          deadlines[1] !== witness.originalBudget.deadline + 300000)) ||
+      (!before && request.originalDeadlineMs !== witness.originalBudget.deadline) ||
+      binding?.project !== origin.owner.account ||
+      binding?.region !== origin.owner.region ||
+      binding?.node_name !== origin.nodeName ||
+      binding?.token_node !== origin.nodeName ||
+      binding?.instance_id !== origin.instanceId ||
+      binding?.observer_id !== origin.observerId ||
+      binding?.token_sha256 !== origin.tokenSha256 ||
+      binding?.ownership_sha256 !== origin.ownershipSha256 ||
+      !script ||
+      !python ||
+      !/^[a-f0-9]{64}$/.test(script.sha256) ||
+      python.sha256 !== witness.pythonSha256 ||
+      admission.schemaVersion !== 1 ||
+      admission.kind !== 'original-installed-guest-worker-admission' ||
+      admission.phase !== origin.phase ||
+      !sameOwner3(admission.owner, origin.owner) ||
+      admission.requestSha256 !== origin.request.sha256 ||
+      !sameIdentity(admission.identity, witness.identity) ||
+      JSON.stringify(admission.args) !== JSON.stringify(expectedArgs) ||
+      JSON.stringify(admission.budget) !== JSON.stringify(witness.originalBudget)
+    )
+      throw new Error('Original guest request, actor or ownership source differs');
+    const capture = await read(witness.inputs.capture);
+    if (!before && (deadlines[0] !== capture.finalDeadlineMs || deadlines[1] !== capture.finalDeadlineMs))
+      throw new Error('Original final guest request reserve differs');
+    if (witness.inputs.submission) {
+      const submission = await read(witness.inputs.submission);
+      const executable = submission.executable;
+      if (JSON.stringify(submission.args) !== JSON.stringify(expectedArgs) || executable?.path !== python.path)
+        throw new Error('Original guest submitted command source differs');
+    }
+    await monitor.assertOriginal();
+  } finally {
+    monitor.close();
+  }
+}
+async function inspectXcshOrigin(witness) {
+  const origin = witness.origin;
+  if (origin?.kind !== 'original-installed-xcsh-reader-origin') return;
+  if (
+    origin.schemaVersion !== 1 ||
+    origin.owner?.provider !== 'gcp' ||
+    origin.owner.engine !== 'terraform' ||
+    Object.keys(origin.owner).sort().join(',') !== 'account,deploymentId,engine,provider,region' ||
+    ['account', 'region', 'deploymentId'].some((key) => typeof origin.owner[key] !== 'string' || !origin.owner[key]) ||
+    !Number.isSafeInteger(origin.parent?.pid) ||
+    origin.parent.pid <= 0 ||
+    origin.parent.group !== origin.parent.pid ||
+    !/^[1-9][0-9]*$/.test(origin.parent.start) ||
+    !/^[a-f0-9-]{36}$/.test(origin.parent.boot) ||
+    ![origin.planSha256, origin.providerSha256].every((value) => /^[a-f0-9]{64}$/.test(value)) ||
+    dirname9(witness.directory) !== origin.executionDirectory ||
+    !basename5(witness.directory).startsWith('xcsh-creation-readers-') ||
+    origin.preparedScope?.path !==
+      join23(origin.executionDirectory, '.xcsh-original-creation', origin.planSha256, 'scope.json') ||
+    origin.request?.path !== join23(witness.directory, 'request.private.json') ||
+    origin.admission?.path !== join23(witness.directory, 'original-execution.private.json') ||
+    witness.inputs.capture?.path !== join23(witness.directory, 'reader-capture.private.json') ||
+    [origin.request, origin.admission, origin.preparedScope].some(
+      (row) =>
+        !row.expectedIdentity || !row.expectedParentIdentity || (Number(row.expectedIdentity.mode) & 511) !== 256,
+    )
+  )
+    throw new Error('Original xcsh reader source origin required');
+  const bindings = {
+    request: origin.request,
+    admission: origin.admission,
+    scope: origin.preparedScope,
+    ...witness.inputs,
+  };
+  const monitor = await monitorOriginalInputs(bindings);
+  try {
+    const read = async (binding) => {
+      const current = await owned(binding.path, 4 * 1024 * 1024);
+      assertSameOriginalInput(binding, current.binding);
+      return decodeEvidenceObject(current.bytes);
+    };
+    const request = await read(origin.request),
+      admission = await read(origin.admission),
+      prepared = await read(origin.preparedScope);
+    const scope = request.scope;
+    const inputs = request.inputs;
+    if (!inputs) throw new Error('Original xcsh request inputs required');
+    const executables = request.executables;
+    const script = inputs?.['script:xcsh_creation_reader.py'],
+      python = inputs?.python;
+    const expectedArgs = [
+      '-I',
+      '-B',
+      script?.path,
+      '--request',
+      origin.request.path,
+      '--sha256',
+      origin.request.sha256,
+    ];
+    if (
+      request.schemaVersion !== 1 ||
+      request.kind !== 'original-xcsh-creation-window' ||
+      request.originalStartMs !== witness.originalBudget.start ||
+      request.deadlineMs !== witness.originalBudget.deadline ||
+      (request.windowMs !== 45000 && request.windowMs !== 7200000 - 300000) ||
+      !sameIdentity(request.executor, origin.parent) ||
+      !Number.isSafeInteger(request.startupDeadlineMs) ||
+      request.startupDeadlineMs <= witness.originalBudget.start ||
+      request.startupDeadlineMs > witness.originalBudget.deadline ||
+      scope?.path !== origin.preparedScope.path ||
+      scope?.sha256 !== origin.preparedScope.sha256 ||
+      scope?.planSha256 !== origin.planSha256 ||
+      !Array.isArray(scope?.targets) ||
+      !scope.targets.length ||
+      scope.targets.length > 128 ||
+      prepared.schema_version !== 2 ||
+      prepared.scope_sha256 !== origin.planSha256 ||
+      prepared.directory !== dirname9(origin.preparedScope.path) ||
+      prepared.provider_executable_sha256 !== origin.providerSha256 ||
+      JSON.stringify(prepared.resources) !== JSON.stringify(scope.targets) ||
+      !script ||
+      !/^[a-f0-9]{64}$/.test(script.sha256) ||
+      !python ||
+      python.sha256 !== witness.pythonSha256 ||
+      executables?.bootstrap?.path !== python.path ||
+      executables.bootstrap.sha256 !== witness.pythonSha256 ||
+      executables?.xcsh?.sha256 !== origin.providerSha256 ||
+      !Object.entries(inputs).some(
+        ([name, row]) =>
+          /^registry\.terraform\.io\/f5-sales-demo\/xcsh:terraform-provider-xcsh_v[0-9]+\.[0-9]+\.[0-9]+$/.test(name) &&
+          row.path === executables?.xcsh?.path &&
+          row.sha256 === origin.providerSha256,
+      ) ||
+      admission.schemaVersion !== 1 ||
+      admission.kind !== 'original-installed-xcsh-reader-admission' ||
+      !sameOwner3(admission.owner, origin.owner) ||
+      !sameIdentity(admission.parent, origin.parent) ||
+      admission.requestSha256 !== origin.request.sha256 ||
+      !sameIdentity(admission.identity, witness.identity) ||
+      JSON.stringify(admission.args) !== JSON.stringify(expectedArgs) ||
+      JSON.stringify(admission.budget) !== JSON.stringify(witness.originalBudget)
+    )
+      throw new Error('Original xcsh request, parent, scope or actor source differs');
+    assertSameOriginalInput(origin.preparedScope, inputs['prepared:scope']);
+    if (witness.inputs.submission) {
+      const submission = await read(witness.inputs.submission);
+      const executable = submission.executable;
+      if (JSON.stringify(submission.args) !== JSON.stringify(expectedArgs) || executable?.path !== python.path)
+        throw new Error('Original xcsh submitted command source differs');
+    }
+    await monitor.assertOriginal();
+  } finally {
+    monitor.close();
+  }
+}
+async function inspectAccessOrigin(witness) {
+  const origin = witness.origin;
+  if (origin?.kind !== 'original-installed-gcp-access-reader-origin') return;
+  const prefix = originalAccessReaderPrefix(origin.family, origin.role);
+  if (
+    origin.schemaVersion !== 1 ||
+    origin.owner?.provider !== 'gcp' ||
+    origin.owner.engine !== 'terraform' ||
+    Object.keys(origin.owner).sort().join(',') !== 'account,deploymentId,engine,provider,region' ||
+    ['account', 'region', 'deploymentId'].some((key) => typeof origin.owner[key] !== 'string' || !origin.owner[key]) ||
+    !['before', 'after'].includes(origin.phase) ||
+    !/^[1-9][0-9]{0,19}$/.test(origin.instanceId) ||
+    !Number.isSafeInteger(origin.parent?.pid) ||
+    origin.parent.pid <= 0 ||
+    origin.parent.group !== origin.parent.pid ||
+    !/^[1-9][0-9]*$/.test(origin.parent.start) ||
+    origin.parent.boot !== witness.identity.boot ||
+    dirname9(witness.directory) !== origin.executionDirectory ||
+    !basename5(witness.directory).startsWith(prefix) ||
+    origin.request?.path !== join23(witness.directory, 'reader-source.private.json') ||
+    witness.inputs.capture?.path !== join23(witness.directory, 'reader-final.private.json') ||
+    typeof origin.admissionRecorded !== 'boolean' ||
+    origin.admissionRecorded !== !!origin.admission ||
+    (origin.admission && origin.admission.path !== join23(witness.directory, 'reader-admission.private.json')) ||
+    [origin.request, ...(origin.admission ? [origin.admission] : [])].some(
+      (row) =>
+        !row.expectedIdentity || !row.expectedParentIdentity || (Number(row.expectedIdentity.mode) & 511) !== 256,
+    )
+  )
+    throw new Error('Original access reader source origin required');
+  const monitor = await monitorOriginalInputs({
+    request: origin.request,
+    ...(origin.admission ? { admission: origin.admission } : {}),
+    ...witness.inputs,
+  });
+  try {
+    const read = async (binding) => {
+      const file = await owned(binding.path, 1024 * 1024);
+      assertSameOriginalInput(binding, file.binding);
+      return decodeEvidenceObject(file.bytes);
+    };
+    const request = await read(origin.request),
+      capture = await read(witness.inputs.capture);
+    const python = request.python;
+    const executable = request.executable;
+    if (
+      request.schemaVersion !== 1 ||
+      request.kind !== 'original-installed-gcp-access-reader-request' ||
+      !sameOwner3(request.owner, origin.owner) ||
+      !sameIdentity(request.parent, origin.parent) ||
+      request.family !== origin.family ||
+      request.role !== origin.role ||
+      request.phase !== origin.phase ||
+      request.instanceId !== origin.instanceId ||
+      request.executionDirectory !== origin.executionDirectory ||
+      JSON.stringify(request.budget) !== JSON.stringify(witness.originalBudget) ||
+      !Array.isArray(request.args) ||
+      !request.args.length ||
+      request.args.some((arg) => typeof arg !== 'string' || arg.includes('\x00')) ||
+      !python ||
+      python.sha256 !== witness.pythonSha256 ||
+      typeof python.path !== 'string' ||
+      !executable ||
+      executable.sha256 !== witness.executableSha256 ||
+      typeof executable.path !== 'string'
+    )
+      throw new Error('Original access request ownership, parent or command differs');
+    if (origin.admission) {
+      const admission = await read(origin.admission);
+      if (
+        admission.schemaVersion !== 1 ||
+        admission.kind !== 'original-installed-gcp-access-reader-admission' ||
+        admission.requestSha256 !== origin.request.sha256 ||
+        !sameIdentity(admission.identity, witness.identity) ||
+        JSON.stringify(admission.args) !== JSON.stringify(request.args) ||
+        JSON.stringify(admission.budget) !== JSON.stringify(witness.originalBudget)
+      )
+        throw new Error('Original access reader admission differs');
+      assertOriginalAccessReaderStdin(request.stdin, admission.stdin);
+      if (JSON.stringify(capture.stdin) !== JSON.stringify(admission.stdin))
+        throw new Error('Original access capture stdin snapshot differs');
+    } else if (capture.submitted !== false)
+      throw new Error('Unadmitted original access reader cannot have a submission');
+    if (witness.inputs.submission) {
+      const submission = await read(witness.inputs.submission),
+        submitted = submission.executable;
+      if (
+        JSON.stringify(submission.args) !== JSON.stringify(request.args) ||
+        submitted?.path !== executable.path ||
+        JSON.stringify(submission.stdin) !== JSON.stringify(capture.stdin)
+      )
+        throw new Error('Original access submitted command or stdin differs');
+      assertOriginalAccessReaderStdin(request.stdin, submission.stdin);
+    }
+    await monitor.assertOriginal();
+  } finally {
+    monitor.close();
+  }
+}
+async function inspectBootstrapPublisherOrigin(witness) {
+  const origin = witness.origin;
+  if (origin?.kind !== 'original-bootstrap-publisher-origin') return;
+  if (
+    origin.schemaVersion !== 1 ||
+    origin.owner?.provider !== 'gcp' ||
+    origin.owner.engine !== 'terraform' ||
+    !/^[a-f0-9]{64}$/.test(origin.planSha256) ||
+    !/^[a-f0-9]{32}$/.test(origin.nonce) ||
+    witness.directory !== join23(origin.executionDirectory, '.xcsh-original-bootstrap', origin.planSha256) ||
+    origin.request?.path !== join23(witness.directory, `publisher-${origin.nonce}-request.json`) ||
+    origin.claim?.path !== join23(witness.directory, `claim-${origin.nonce}.json`) ||
+    witness.inputs.capture?.path !== join23(witness.directory, `publication-${origin.nonce}.json`) ||
+    typeof origin.admissionRecorded !== 'boolean' ||
+    origin.admissionRecorded !== !!origin.admission ||
+    (origin.admission &&
+      origin.admission.path !== join23(witness.directory, `publisher-${origin.nonce}-admission.json`)) ||
+    [origin.request, origin.claim, ...(origin.admission ? [origin.admission] : [])].some(
+      (row) =>
+        !row.expectedIdentity || !row.expectedParentIdentity || (Number(row.expectedIdentity.mode) & 511) !== 256,
+    )
+  )
+    throw new Error('Original bootstrap publisher source origin required');
+  const monitor = await monitorOriginalInputs({
+    request: origin.request,
+    claim: origin.claim,
+    ...(origin.admission ? { admission: origin.admission } : {}),
+    ...witness.inputs,
+  });
+  try {
+    const read = async (binding) => {
+      const file = await owned(binding.path, 1024 * 1024);
+      assertSameOriginalInput(binding, file.binding);
+      return decodeEvidenceObject(file.bytes);
+    };
+    const request = await read(origin.request),
+      claim = await read(origin.claim),
+      capture = await read(witness.inputs.capture);
+    const { python, script } = request;
+    const args = request.args,
+      actor = claim.executor;
+    if (
+      request.schemaVersion !== 1 ||
+      request.kind !== 'original-bootstrap-publisher-request' ||
+      !sameOwner3(request.owner, origin.owner) ||
+      request.planSha256 !== origin.planSha256 ||
+      request.nonce !== origin.nonce ||
+      JSON.stringify(request.budget) !== JSON.stringify(witness.originalBudget) ||
+      typeof request.grantSha256 !== 'string' ||
+      !/^[a-f0-9]{64}$/.test(request.grantSha256) ||
+      python?.sha256 !== witness.pythonSha256 ||
+      typeof python?.path !== 'string' ||
+      typeof script?.path !== 'string' ||
+      !Array.isArray(args) ||
+      args.length !== 11 ||
+      args[0] !== '-I' ||
+      args[1] !== '-B' ||
+      args[2] !== script.path ||
+      args[3] !== witness.directory ||
+      typeof args[4] !== 'string' ||
+      !new RegExp(`^\\.grant-${origin.nonce}-[a-f0-9]{32}\\.partial$`).test(args[4]) ||
+      args[5] !== origin.nonce ||
+      args[6] !== request.grantSha256 ||
+      args
+        .slice(7)
+        .some(
+          (value, index) => value !== origin.request.expectedParentIdentity?.[['dev', 'ino', 'uid', 'mode'][index]],
+        ) ||
+      claim.schemaVersion !== 1 ||
+      claim.kind !== 'original-gcp-bootstrap-grant-claim' ||
+      !sameOwner3(claim.owner, origin.owner) ||
+      claim.planSha256 !== origin.planSha256 ||
+      claim.nonce !== origin.nonce ||
+      claim.originalStartMs !== witness.originalBudget.start ||
+      claim.originalDeadlineMs !== witness.originalBudget.deadline ||
+      typeof claim.nodeName !== 'string' ||
+      !/^[a-z][a-z0-9-]{0,62}$/.test(claim.nodeName) ||
+      typeof claim.tokenName !== 'string' ||
+      !/^[a-z][a-z0-9-]{0,62}$/.test(claim.tokenName) ||
+      typeof claim.jwtSha256 !== 'string' ||
+      !/^[a-f0-9]{64}$/.test(claim.jwtSha256) ||
+      !actor ||
+      !Number.isSafeInteger(actor.pid) ||
+      actor.pid <= 0 ||
+      actor.group !== actor.pid ||
+      actor.boot !== witness.identity.boot ||
+      !/^[1-9][0-9]*$/.test(actor.start)
+    )
+      throw new Error('Original bootstrap publisher request, claim or actor differs');
+    assertSameOriginalInput(origin.claim, request.claim);
+    if (origin.admission) {
+      const admission = await read(origin.admission);
+      if (
+        admission.schemaVersion !== 1 ||
+        admission.kind !== 'original-bootstrap-publisher-admission' ||
+        admission.requestSha256 !== origin.request.sha256 ||
+        !sameIdentity(admission.identity, witness.identity) ||
+        JSON.stringify(admission.args) !== JSON.stringify(args) ||
+        JSON.stringify(admission.budget) !== JSON.stringify(witness.originalBudget)
+      )
+        throw new Error('Original bootstrap publisher admission differs');
+    } else if (capture.submitted !== false) throw new Error('Unadmitted bootstrap publisher cannot submit');
+    if (witness.inputs.submission) {
+      const submitted = await read(witness.inputs.submission),
+        executable = submitted.executable;
+      if (
+        JSON.stringify(submitted.args) !== JSON.stringify(args) ||
+        executable?.path !== python.path ||
+        submitted.stdin !== undefined
+      )
+        throw new Error('Original bootstrap publisher submitted command differs');
+    }
+    await monitor.assertOriginal();
+  } finally {
+    monitor.close();
+  }
+}
+async function inspect(witness) {
+  const expected = [
+    'bootstrap',
+    'completion',
+    'gate',
+    ...(witness.inputs.submission ? ['submission'] : []),
+    ...(witness.inputs.capture ? ['capture'] : []),
+  ];
+  if (
+    witness.schemaVersion !== 1 ||
+    witness.kind !== 'original-reader-group-closure' ||
+    witness.executionAccepted !== false ||
+    witness.physicalGroupAbsent !== true ||
+    Object.keys(witness.inputs).sort().join(',') !== expected.sort().join(',') ||
+    ![witness.pythonSha256, witness.executableSha256, witness.gateSha256].every((value) =>
+      /^[a-f0-9]{64}$/.test(value),
+    ) ||
+    !Number.isSafeInteger(witness.originalBudget.start) ||
+    !Number.isSafeInteger(witness.originalBudget.deadline) ||
+    witness.originalBudget.deadline <= witness.originalBudget.start
+  )
+    throw new Error('Original reader group closure source required');
+  if (
+    witness.origin &&
+    ![
+      'original-installed-guest-reader-origin',
+      'original-installed-xcsh-reader-origin',
+      'original-installed-gcp-access-reader-origin',
+      'original-bootstrap-publisher-origin',
+    ].includes(witness.origin.kind)
+  )
+    throw new Error('Unknown original reader source origin');
+  const root = dirname9(witness.inputs.completion.path);
+  if (
+    dirname9(dirname9(root)) !== witness.directory ||
+    basename5(dirname9(root)) !== 'executor-diagnostics' ||
+    witness.inputs.bootstrap.path !== join23(root, 'bootstrap.json') ||
+    witness.inputs.gate.path !== join23(root, 'gate.py') ||
+    witness.inputs.completion.path !== join23(root, 'completion.private.json') ||
+    (witness.inputs.submission && witness.inputs.submission.path !== join23(root, 'submission.private.json')) ||
+    Object.values(witness.inputs).some(
+      (row) =>
+        !row.expectedIdentity || !row.expectedParentIdentity || (Number(row.expectedIdentity.mode) & 511) !== 256,
+    )
+  )
+    throw new Error('Original reader evidence directory or identity differs');
+  const monitor = await monitorOriginalInputs(witness.inputs);
+  try {
+    const read = async (name) => {
+      const expected = witness.inputs[name];
+      const current = await owned(expected.path, 1024 * 1024);
+      assertSameOriginalInput(expected, current.binding);
+      return current;
+    };
+    const boot = decodeEvidenceObject((await read('bootstrap')).bytes);
+    const complete = decodeEvidenceObject((await read('completion')).bytes);
+    const gate = await read('gate');
+    if (
+      ['pid', 'group', 'start', 'boot'].some((key) => boot[key] !== witness.identity[key]) ||
+      boot.pythonSha256 !== witness.pythonSha256 ||
+      !Number.isSafeInteger(boot.ppid) ||
+      boot.ppid < 1 ||
+      gate.binding.sha256 !== witness.gateSha256 ||
+      !sameIdentity(complete.identity, witness.identity) ||
+      complete.pid !== witness.identity.pid ||
+      typeof complete.originalGroupClosed !== 'boolean' ||
+      complete.originalGroupClosed !== witness.producerReportedClosed ||
+      complete.signalsSent !== false ||
+      (complete.actualExitCode !== null && !Number.isSafeInteger(complete.actualExitCode)) ||
+      complete.originalDeadlineMs !== witness.originalBudget.deadline ||
+      typeof complete.captureClosed !== 'boolean' ||
+      complete.captureClosed !== witness.captureComplete ||
+      complete.stdoutPath !== join23(root, 'stdout.private') ||
+      complete.stderrPath !== join23(root, 'stderr.private') ||
+      !Number.isSafeInteger(complete.finalStartedMs) ||
+      !Number.isSafeInteger(complete.finalDeadlineMs) ||
+      complete.finalDeadlineMs - complete.finalStartedMs !== 300000 ||
+      !Number.isSafeInteger(complete.finishedMs) ||
+      complete.finishedMs < complete.finalStartedMs
+    )
+      throw new Error('Original bootstrap, completion, actor or reserve differs');
+    if (complete.submitted === true) {
+      if (!witness.inputs.submission) throw new Error('Original submitted reader evidence missing');
+      const submission = decodeEvidenceObject((await read('submission')).bytes);
+      const executable = submission.executable;
+      if (
+        submission.schemaVersion !== 1 ||
+        submission.pid !== witness.identity.pid ||
+        submission.originalStartMs !== witness.originalBudget.start ||
+        submission.originalDeadlineMs !== witness.originalBudget.deadline ||
+        executable?.sha256 !== witness.executableSha256
+      )
+        throw new Error('Original reader submission source differs');
+    } else if (complete.submitted !== false) throw new Error('Original reader submission status missing');
+    if (witness.inputs.capture) {
+      const capture = decodeEvidenceObject((await read('capture')).bytes);
+      if (
+        !sameIdentity(capture.identity, witness.identity) ||
+        capture.pid !== witness.identity.pid ||
+        capture.originalDeadlineMs !== witness.originalBudget.deadline ||
+        capture.stdoutPath !== complete.stdoutPath ||
+        capture.stderrPath !== complete.stderrPath ||
+        capture.finalStartedMs !== complete.finalStartedMs ||
+        capture.finalDeadlineMs !== complete.finalDeadlineMs
+      )
+        throw new Error('Original owning reader capture binding differs');
+    }
+    await inspectGuestOrigin(witness);
+    await inspectXcshOrigin(witness);
+    await inspectAccessOrigin(witness);
+    await inspectBootstrapPublisherOrigin(witness);
+    await assertRecordedProcessGroupAbsent(witness.identity);
+    await monitor.assertOriginal();
+  } finally {
+    monitor.close();
+  }
+}
+async function assertOriginalReaderGroupClosure(witness) {
+  await inspect(structuredClone(witness));
+}
+async function assertOriginalUnspawnedSource(input, owner) {
+  const monitor = await monitorOriginalInputs(input);
+  try {
+    const read = async (binding) => {
+      const file = await owned(binding.path, 1024 * 1024);
+      assertSameOriginalInput(binding, file.binding);
+      return decodeEvidenceObject(file.bytes);
+    };
+    const request = await read(input.request),
+      evidence = await read(input.evidence);
+    const budget = request.budget;
+    const python = request.python;
+    const expectedExecutable = request.executable ?? request.python;
+    const final = evidence.finalReserve;
+    if (evidence.schemaVersion === 1 && (evidence.finalReserve !== undefined || request.finalReserve !== undefined))
+      throw new Error('Legacy original unspawned source cannot adopt a final reserve');
+    if (evidence.schemaVersion === 2) {
+      if (
+        evidence.executionAccepted !== false ||
+        evidence.executionDeadlineMs !== (final?.finalDeadlineMs ?? budget?.deadline)
+      )
+        throw new Error('Original unspawned execution refusal and deadline differ');
+      if (final) {
+        if (
+          request.kind !== 'original-installed-gcp-access-reader-request' ||
+          request.phase !== 'after' ||
+          JSON.stringify(request.finalReserve) !== JSON.stringify(final) ||
+          JSON.stringify(request.parent) !== JSON.stringify(final.identity) ||
+          final.schemaVersion !== 1 ||
+          final.kind !== 'original-final-reader-reserve' ||
+          final.originalStartMs !== budget?.start ||
+          final.originalDeadlineMs !== budget?.deadline ||
+          !Number.isSafeInteger(final.finalStartedMs) ||
+          !Number.isSafeInteger(final.finalDeadlineMs) ||
+          final.finalStartedMs < budget?.start ||
+          evidence.invocationStartedMs < final.finalStartedMs ||
+          final.finalDeadlineMs - final.finalStartedMs !== 300000 ||
+          !Number.isSafeInteger(final.identity?.pid) ||
+          final.identity?.pid < 1 ||
+          final.identity?.group !== final.identity?.pid ||
+          typeof final.identity?.start !== 'string' ||
+          !/^[0-9]+$/.test(final.identity.start) ||
+          typeof final.identity?.boot !== 'string' ||
+          !/^[a-f0-9-]{36}$/.test(final.identity.boot)
+        )
+          throw new Error('Original unspawned final reserve or parent differs');
+        await assertRecordedProcessGroupAbsent({
+          pid: final.identity.pid,
+          group: final.identity.group,
+          boot: final.identity.boot,
+          start: final.identity.start,
+        });
+      } else if (request.finalReserve !== undefined || request.phase === 'after') {
+        throw new Error('Original unspawned final reserve is missing');
+      }
+      if (
+        evidence.phase === 'deadline-validation' &&
+        evidence.invocationStartedMs >= budget?.start &&
+        evidence.invocationStartedMs < evidence.executionDeadlineMs
+      )
+        throw new Error('Original unspawned deadline refusal does not match its clock');
+      if (evidence.phase === 'cancellation' && evidence.cancellationRequested !== true)
+        throw new Error('Original unspawned cancellation source required');
+      if (
+        evidence.phase === 'loader-validation' &&
+        (!Array.isArray(evidence.loaderVariables) || !evidence.loaderVariables.length)
+      )
+        throw new Error('Original unspawned loader source required');
+    }
+    if (
+      request.schemaVersion !== 1 ||
+      !['original-bootstrap-publisher-request', 'original-installed-gcp-access-reader-request'].includes(
+        request.kind,
+      ) ||
+      !sameOwner3(request.owner, owner) ||
+      !Number.isSafeInteger(budget?.start) ||
+      !Number.isSafeInteger(budget?.deadline) ||
+      budget?.deadline - budget?.start !== 7200000 ||
+      ![1, 2].includes(evidence.schemaVersion) ||
+      evidence.kind !== 'original-executor-unspawned' ||
+      (evidence.schemaVersion === 1
+        ? evidence.phase !== 'initial-input-guard'
+        : evidence.layer === 'command'
+          ? evidence.phase !== 'owning-command-guard'
+          : evidence.layer !== 'native' ||
+            !['initial-input-guard', 'loader-validation', 'deadline-validation', 'cancellation'].includes(
+              evidence.phase,
+            )) ||
+      evidence.nativeSpawnInvoked !== false ||
+      evidence.commandSubmitted !== false ||
+      evidence.signalsSent !== false ||
+      evidence.directory !== dirname9(input.request.path) ||
+      dirname9(dirname9(dirname9(input.evidence.path))) !== evidence.directory ||
+      basename5(dirname9(dirname9(input.evidence.path))) !== 'executor-unspawned' ||
+      basename5(input.evidence.path) !== 'source.private.json' ||
+      JSON.stringify(evidence.args) !== JSON.stringify(request.args) ||
+      evidence.originalStartMs !== budget?.start ||
+      evidence.originalDeadlineMs !== budget?.deadline ||
+      JSON.stringify(evidence.python) !== JSON.stringify({ path: python?.path, sha256: python?.sha256 }) ||
+      JSON.stringify(evidence.executable) !==
+        JSON.stringify({
+          path: expectedExecutable?.path,
+          sha256: expectedExecutable?.sha256,
+        }) ||
+      evidence.gateSha256 !== createHash18('sha256').update(signalFreeBootstrapSource).digest('hex') ||
+      !Number.isSafeInteger(evidence.invocationStartedMs) ||
+      evidence.invocationStartedMs < budget?.start ||
+      (evidence.invocationStartedMs >= (final?.finalDeadlineMs ?? budget?.deadline) &&
+        !(
+          evidence.schemaVersion === 2 &&
+          ['loader-validation', 'deadline-validation', 'owning-command-guard'].includes(evidence.phase)
+        )) ||
+      ![input.request, input.evidence].every(
+        (binding) =>
+          binding.expectedIdentity &&
+          binding.expectedParentIdentity &&
+          (Number(binding.expectedIdentity.mode) & 511) === 256,
+      )
+    )
+      throw new Error('Original unspawned source request, execution or owner differs');
+    await monitor.assertOriginal();
+  } finally {
+    monitor.close();
+  }
+}
+function sameOwner3(a, b) {
+  return ['provider', 'engine', 'account', 'region', 'deploymentId'].every((key) => a?.[key] === b[key]);
+}
+async function assertSourceCoverage(sources, required, owner) {
+  if (
+    !required.length ||
+    new Set(required).size !== required.length ||
+    required.some((name) => !/^[a-z][a-z0-9-]{0,63}$/.test(name)) ||
+    sources
+      .map((row) => row.name)
+      .sort()
+      .join(',') !== required.slice().sort().join(',')
+  )
+    throw new Error('Original reader source coverage differs');
+  const original = new Map();
+  const unspawnedInputs = new Set();
+  for (const source of sources) {
+    if (source.unspawned !== undefined) {
+      if (
+        !Array.isArray(source.unspawned) ||
+        !Number.isSafeInteger(source.invocationCount) ||
+        source.invocationCount !== source.attemptCount + source.unspawned.length ||
+        new Set(source.unspawned.map((row) => row.evidence.path)).size !== source.unspawned.length
+      )
+        throw new Error('Original unspawned invocation coverage incomplete');
+      for (const input of source.unspawned) {
+        if (unspawnedInputs.has(input.evidence.path))
+          throw new Error('Original unspawned invocation attributed to multiple sources');
+        unspawnedInputs.add(input.evidence.path);
+        await assertOriginalUnspawnedSource(input, owner);
+      }
+    } else if (source.invocationCount !== undefined && source.invocationCount !== source.attemptCount)
+      throw new Error('Original invocation coverage differs');
+    if (
+      !Number.isSafeInteger(source.attemptCount) ||
+      source.attemptCount < 0 ||
+      source.attemptCount !== source.witnesses.length
+    )
+      throw new Error('Original reader attempt coverage incomplete');
+    for (const witness of source.witnesses) {
+      if (witness.origin && !sameOwner3(witness.origin.owner, owner))
+        throw new Error('Original reader set owner differs');
+      const id = JSON.stringify(witness.identity),
+        value = JSON.stringify(witness);
+      const prior = original.get(id);
+      if (prior && prior !== value) throw new Error('Original shared reader group evidence differs');
+      original.set(id, value);
+      await assertOriginalReaderGroupClosure(witness);
+    }
+  }
+}
+async function assertOriginalReaderGroupInputs(input) {
+  const values = Object.values(input.inputs);
+  if (values.length !== 1) throw new Error('One original reader group set required');
+  const binding = values[0];
+  const monitor = await monitorOriginalInputs(input.inputs);
+  try {
+    const file = await owned(binding.path, 16 * 1024 * 1024);
+    assertSameOriginalInput(binding, file.binding);
+    const record = decodeEvidenceObject(file.bytes);
+    if (
+      record.schemaVersion !== 1 ||
+      record.kind !== 'original-reader-group-set' ||
+      record.executionAccepted !== false ||
+      record.guestAcceptanceComplete !== false ||
+      !sameOwner3(record.owner, input.owner) ||
+      !Array.isArray(record.requiredSources) ||
+      !Array.isArray(record.sources) ||
+      record.requiredSources.slice().sort().join(',') !== input.requiredSources.slice().sort().join(',')
+    )
+      throw new Error('Original reader set owner or source coverage differs');
+    await assertSourceCoverage(record.sources, input.requiredSources, input.owner);
+    await monitor.assertOriginal();
+  } finally {
+    monitor.close();
+  }
+}
+var init_original_reader_group_closure = __esm(() => {
+  init_process_lock();
+  init_evidence_json();
   init_installed_runtime();
   init_original_input_monitor();
+  init_signal_free_executor();
+});
+
+// plugins/terraform/src/closed-gcp-create-recovery.ts
+import { lstat as lstat13 } from 'node:fs/promises';
+import { join as join24 } from 'node:path';
+
+async function recoverClosedGcpCreateReaders(input) {
+  const store = input.store,
+    owner = structuredClone(input.owner),
+    receipt = structuredClone(input.receipt),
+    deployment = structuredClone(input.deployment);
+  const directory = join24(store.directory, owner.deploymentId);
+  const reference = await recoverInstalledCreateReaderReference({
+    store,
+    owner,
+    executionDirectory: directory,
+    receipt,
+  });
+  const record = decodeEvidenceObject(await store.readImmutableBytes(reference));
+  if (
+    deployment.deploymentId !== owner.deploymentId ||
+    deployment.scope.cloud !== 'gcp' ||
+    deployment.scope.account !== owner.account ||
+    deployment.scope.region !== owner.region ||
+    deployment.stage !== undefined ||
+    !Array.isArray(record.executionGroups)
+  )
+    throw new Error('Original closed GCP execution group scope required');
+  const groups = record.executionGroups;
+  const readers = record.readerInputs;
+  const values = Object.values(readers);
+  if (values.length !== 1) throw new Error('One original reader group-set source required');
+  const readerRecord = decodeEvidenceObject((await owned(values[0].path, 16 * 1024 * 1024)).bytes);
+  if (!Array.isArray(readerRecord.requiredSources) || !readerRecord.requiredSources.length)
+    throw new Error('Original reader source coverage required');
+  const required = readerRecord.requiredSources;
+  const bindings = { reference: reference.binding, ...readers };
+  for (const [index, group] of groups.entries()) {
+    if (
+      !group ||
+      Object.keys(group.inputs).sort().join(',') !== 'claim,lifetime' ||
+      group.inputs.claim.path !== join24(group.directory, 'claim.json') ||
+      group.inputs.lifetime.path !== join24(group.directory, 'lifetime.json')
+    )
+      throw new Error('Original executor group bindings differ');
+    bindings[`executor-${index}-claim`] = group.inputs.claim;
+    bindings[`executor-${index}-lifetime`] = group.inputs.lifetime;
+  }
+  const monitor = await monitorOriginalInputs(bindings);
+  let retired = false,
+    refusal;
+  const close = () => {
+    retired = true;
+    monitor.close();
+  };
+  const assertIndependentClosure = async () => {
+    if (retired) throw new Error('Original closed GCP reader recovery retired');
+    if (refusal) throw refusal;
+    try {
+      await monitor.assertOriginal();
+      await store.verify();
+      if (fingerprint(store.owner) !== fingerprint(owner)) throw new Error('Original reader recovery owner changed');
+      await store.readImmutableBytes(reference);
+      for (const group of groups) await assertExecutorProcessGroupAbsent(group.directory);
+      const parent = join24(directory, '.terraform-executor-lock');
+      let exists = true;
+      try {
+        await lstat13(parent);
+      } catch (error) {
+        if (error.code === 'ENOENT') exists = false;
+        else throw error;
+      }
+      if (exists) await assertExecutorProcessGroupAbsent(parent);
+      await assertOriginalReaderGroupInputs({ inputs: readers, owner, requiredSources: required });
+      await monitor.assertOriginal();
+      await store.verify();
+      if (retired || fingerprint(store.owner) !== fingerprint(owner))
+        throw new Error('Original reader closure changed during verification');
+    } catch (error) {
+      refusal = error;
+      throw error;
+    }
+  };
+  try {
+    await assertIndependentClosure();
+    await readClosedGcpCreateReaderReference({
+      store,
+      owner,
+      deployment,
+      receipt,
+      capture: { assertIndependentClosure, readReference: async () => reference },
+    });
+    const recovered = Object.freeze({
+      executionAuthorized: false,
+      executionDirectory: directory,
+      assertIndependentClosure,
+      readReference: async () => {
+        await assertIndependentClosure();
+        return reference;
+      },
+      close,
+    });
+    recoveredSources.add(recovered);
+    return recovered;
+  } catch (error) {
+    close();
+    throw error;
+  }
+}
+var recoveredSources;
+var init_closed_gcp_create_recovery = __esm(() => {
+  init_discovery();
+  init_process_lock();
+  init_closed_gcp_create_readers();
+  init_evidence_json();
+  init_installed_reader_input_retention();
+  init_installed_runtime();
+  init_original_input_monitor();
+  init_original_reader_group_closure();
+  recoveredSources = new WeakSet();
+});
+// plugins/terraform/src/installed-cleanup-executor.ts
+var init_installed_cleanup_executor = __esm(() => {
+  init_closed_gcp_create_recovery();
+  init_signal_free_executor();
+});
+
+// plugins/terraform/src/installed-final-capture.ts
+var init_installed_final_capture = __esm(() => {
+  init_installed_capture_context();
+  init_reader_final_reserve();
 });
 
 // plugins/terraform/src/installed-runtime-source-closure.ts
 var init_installed_runtime_source_closure = __esm(() => {
   init_process_lock();
+  init_closed_gcp_create_recovery();
   init_original_input_monitor();
 });
 
@@ -14863,15 +16002,15 @@ var init_installed_terraform_executable = __esm(() => {
 var init_provider_package = () => {};
 
 // plugins/terraform/src/installed-runtime.ts
-import { createHash as createHash17 } from 'node:crypto';
+import { createHash as createHash19 } from 'node:crypto';
 import { constants as constants7 } from 'node:fs';
-import { lstat as lstat13, open as open7, realpath as realpath10 } from 'node:fs/promises';
-import { dirname as dirname9, isAbsolute as isAbsolute11, join as join21, resolve as resolve9 } from 'node:path';
+import { lstat as lstat14, open as open7, realpath as realpath10 } from 'node:fs/promises';
+import { dirname as dirname10, isAbsolute as isAbsolute12, join as join25, resolve as resolve10 } from 'node:path';
 
 async function owned(path, maximum = 256 * 1024 * 1024) {
-  if (!isAbsolute11(path) || resolve9(path) !== path || (await realpath10(path)) !== path)
+  if (!isAbsolute12(path) || resolve10(path) !== path || (await realpath10(path)) !== path)
     throw new Error('Canonical owned runtime input required');
-  const before = await lstat13(path, { bigint: true });
+  const before = await lstat14(path, { bigint: true });
   if (
     !before.isFile() ||
     before.isSymbolicLink() ||
@@ -14888,14 +16027,14 @@ async function owned(path, maximum = 256 * 1024 * 1024) {
     const keys = ['dev', 'ino', 'uid', 'nlink', 'mode', 'size', 'mtimeNs', 'ctimeNs'];
     if (keys.some((key) => opened[key] !== before[key])) throw new Error('Original runtime input changed during open');
     const bytes = await handle.readFile();
-    const after = await lstat13(path, { bigint: true });
+    const after = await lstat14(path, { bigint: true });
     if (keys.some((key) => after[key] !== before[key])) throw new Error('Original runtime input changed during read');
-    const parent = await lstat13(dirname9(path), { bigint: true });
+    const parent = await lstat14(dirname10(path), { bigint: true });
     return {
       bytes,
       binding: Object.freeze({
         path,
-        sha256: hash5(bytes),
+        sha256: hash6(bytes),
         expectedIdentity: Object.freeze(Object.fromEntries(keys.map((key) => [key, before[key].toString()]))),
         expectedParentIdentity: Object.freeze({
           dev: parent.dev.toString(),
@@ -14909,15 +16048,18 @@ async function owned(path, maximum = 256 * 1024 * 1024) {
     await handle.close();
   }
 }
-var hash5 = (raw) => createHash17('sha256').update(raw).digest('hex'),
+var hash6 = (raw) => createHash19('sha256').update(raw).digest('hex'),
   _installer,
   _retainedInspectionMonitors;
 var init_installed_runtime = __esm(() => {
   init_discovery();
+  init_process_lock();
+  init_closed_gcp_create_recovery();
   init_gcp_capture_source_pins();
   init_google_adc_authentication();
   init_installed_apply_controller();
   init_installed_capture_context();
+  init_installed_cleanup_executor();
   init_installed_final_capture();
   init_installed_gcp_invocation();
   init_installed_reader_input_retention();
@@ -14932,12 +16074,197 @@ var init_installed_runtime = __esm(() => {
   init_provider_package();
   init_runner();
   init_signal_free_executor();
-  _installer = join21(import.meta.dir, '../scripts/install_runtime.py');
+  _installer = join25(import.meta.dir, '../scripts/install_runtime.py');
   _retainedInspectionMonitors = new Map();
 });
 
+// plugins/terraform/src/installed-cleanup-service.ts
+import { join as join26 } from 'node:path';
+
+async function openInstalledGcpCleanupExecution(input) {
+  const owner = structuredClone(input.owner),
+    deployment = structuredClone(input.deployment),
+    receipt = structuredClone(input.receipt),
+    platform = input.platform;
+  if (
+    owner.provider !== 'gcp' ||
+    owner.engine !== 'terraform' ||
+    deployment.engine !== 'terraform' ||
+    deployment.stage !== undefined ||
+    deployment.deploymentId !== owner.deploymentId ||
+    deployment.scope.cloud !== 'gcp' ||
+    deployment.scope.account !== owner.account ||
+    deployment.scope.region !== owner.region
+  )
+    throw new Error('Original GCP creation owner required for installed cleanup');
+  const store = await platform.storage(owner),
+    directory = store.directory;
+  const source = await recoverClosedGcpCreateReaders({ store, owner, deployment, receipt });
+  let runtime;
+  let readerReference;
+  try {
+    readerReference = await readClosedGcpCreateReaderReference({ store, owner, deployment, receipt, capture: source });
+    runtime = await input.resolveRuntime({
+      owner,
+      deployment,
+      directory,
+      resume: true,
+      platform,
+      cleanupSource: source,
+    });
+    if (!runtime.execute || !runtime.googleAdc)
+      throw new Error('Installed cleanup requires the original compiled executor and Google ADC policy');
+  } catch (error) {
+    source.close();
+    throw error;
+  }
+  const execute = runtime.execute,
+    policy = runtime.googleAdc;
+  if (!execute || !policy) {
+    source.close();
+    throw new Error('Installed cleanup execution policy unavailable');
+  }
+  let adc;
+  let lease;
+  let retiring = false,
+    active = 0,
+    disposal;
+  const guard = async () => {
+    await source.assertIndependentClosure();
+    await store.verify();
+    const current = await platform.storage(owner);
+    if (
+      current.directory !== directory ||
+      fingerprint(current.owner) !== fingerprint(owner) ||
+      fingerprint(store.owner) !== fingerprint(owner)
+    )
+      throw new Error('Original installed cleanup storage changed');
+    await store.readImmutableBytes(readerReference);
+    await source.assertIndependentClosure();
+  };
+  const acquire = () =>
+    (adc ??= (async () => {
+      await guard();
+      lease = await policy.acquire({
+        owner: structuredClone(owner),
+        deployment: structuredClone(deployment),
+        directory,
+        resume: true,
+      });
+      return openGoogleAdcSession(lease, {
+        owner,
+        directory,
+        accountSha256: policy.accountSha256,
+        audienceSha256: policy.audienceSha256,
+        qualificationSha256: policy.qualificationSha256,
+      });
+    })());
+  const withAdc = async (operation) => {
+    if (retiring) throw new Error('Original installed cleanup execution retired');
+    active++;
+    try {
+      await guard();
+      return await operation(await acquire());
+    } finally {
+      active--;
+    }
+  };
+  const guardedExecute = (invocation) =>
+    withAdc(async (session) => {
+      if (invocation.cwd !== join26(directory, owner.deploymentId))
+        throw new Error('Original installed cleanup execution directory differs');
+      const environment = { ...invocation.env, ...session.environment() };
+      if (
+        invocation.env.GOOGLE_APPLICATION_CREDENTIALS !== undefined &&
+        invocation.env.GOOGLE_APPLICATION_CREDENTIALS !== environment.GOOGLE_APPLICATION_CREDENTIALS
+      )
+        throw new Error('Original installed cleanup ADC source differs');
+      await session.verify(environment);
+      return withFinalCheck(
+        () => execute({ ...invocation, env: environment }),
+        async () => {
+          await session.verify(environment);
+          await guard();
+        },
+        'Original installed cleanup execution and source verification failed',
+      );
+    });
+  return Object.freeze({
+    executionAuthorized: false,
+    readerReference,
+    execute: guardedExecute,
+    openSession: async (recovery) => {
+      if (retiring) throw new Error('Original installed cleanup session retired');
+      await guard();
+      const service = createCeTerraformService(async () => platform, {
+        execute: guardedExecute,
+        planSource: 'gcp-resource-plan-v1',
+        assertApplyReady: guard,
+        ...(recovery ? { captureCleanup: recovery } : {}),
+      });
+      const session = await service.open(owner, deployment, true);
+      const guarded = Object.fromEntries(
+        Object.entries(session).map(([name, operation]) => [
+          name,
+          typeof operation !== 'function'
+            ? operation
+            : async (...args) => {
+                if (retiring) throw new Error('Original installed cleanup session retired');
+                await guard();
+                if (['plan', 'planAction', 'reviseConfiguration'].includes(name))
+                  throw new Error('Original installed cleanup session permits reviewed destroy only');
+                if (name === 'apply' && args[0]?.operation !== 'destroy')
+                  throw new Error('Original installed cleanup cannot replay create or lifecycle plans');
+                return withFinalCheck(() => operation(...args), guard, 'Original installed cleanup session changed');
+              },
+        ]),
+      );
+      return Object.freeze(guarded);
+    },
+    assertIndependentClosure: guard,
+    googleAdcEnvironment: () =>
+      withAdc(async (session) => {
+        const environment = session.environment();
+        await session.verify(environment);
+        return environment;
+      }),
+    close: () => {
+      retiring = true;
+      if (active) return Promise.reject(new Error('Original installed cleanup invocation remains in flight'));
+      disposal ??= (async () => {
+        await guard();
+        if (adc) {
+          let session;
+          try {
+            session = await adc;
+          } catch (error) {
+            if (lease) await lease.closeAfterExecutorExit();
+            else if (policy.closeFailedAcquisition) await policy.closeFailedAcquisition();
+            else throw error;
+            source.close();
+            return;
+          }
+          await session.close();
+        } else await policy.closeFailedAcquisition?.();
+        source.close();
+      })().catch((error) => {
+        disposal = undefined;
+        throw error;
+      });
+      return disposal;
+    },
+  });
+}
+var init_installed_cleanup_service = __esm(() => {
+  init_discovery();
+  init_closed_gcp_create_readers();
+  init_closed_gcp_create_recovery();
+  init_google_adc_session();
+  init_service();
+});
+
 // plugins/terraform/src/service.ts
-import { join as join22 } from 'node:path';
+import { join as join27 } from 'node:path';
 
 function snapshotCaptureCleanup(input, execute) {
   if (!input) return;
@@ -14975,7 +16302,17 @@ function freezeRuntime(options) {
     ? Object.freeze({ ...options.googleAdc, acquire: options.googleAdc.acquire })
     : undefined;
   if (googleAdc && !execute) throw new Error('Google ADC policy requires a qualified original-lifetime executor');
-  return Object.freeze({ execute, googleAdc, assertApplyReady, planSource, captureCleanup });
+  const closedGcpCreateReaders =
+    options.closedGcpCreateReaders &&
+    Object.freeze({
+      assertIndependentClosure: options.closedGcpCreateReaders.assertIndependentClosure.bind(
+        options.closedGcpCreateReaders,
+      ),
+      readReference: options.closedGcpCreateReaders.readReference.bind(options.closedGcpCreateReaders),
+    });
+  if (closedGcpCreateReaders && (!googleAdc || !execute))
+    throw new Error('Original closed GCP reader capability requires its owning installed runtime');
+  return Object.freeze({ execute, googleAdc, assertApplyReady, planSource, captureCleanup, closedGcpCreateReaders });
 }
 function createCeTerraformService(platform, options = {}) {
   const defaults = freezeRuntime(options);
@@ -14986,10 +16323,23 @@ function createCeTerraformService(platform, options = {}) {
       defaults.googleAdc ||
       defaults.assertApplyReady ||
       defaults.planSource ||
-      defaults.captureCleanup)
+      defaults.captureCleanup ||
+      defaults.closedGcpCreateReaders)
   )
     throw new Error('Select one trusted runtime policy source');
   return {
+    ...(resolveRuntime
+      ? {
+          openGcpCleanupExecution: async (owner, deployment, receipt) =>
+            openInstalledGcpCleanupExecution({
+              owner,
+              deployment,
+              receipt,
+              platform: await platform(),
+              resolveRuntime: async (request) => freezeRuntime(await resolveRuntime(request)),
+            }),
+        }
+      : {}),
     async open(owner, deployment, resume) {
       owner = structuredClone(owner);
       deployment = structuredClone(deployment);
@@ -15008,22 +16358,26 @@ function createCeTerraformService(platform, options = {}) {
       if (deployment.stage !== undefined && !/^[a-z][a-z0-9-]{0,62}$/.test(deployment.stage))
         throw new Error('Invalid Terraform stage identity');
       const directory = deployment.stage
-        ? join22(store.directory, 'terraform-stages', deployment.stage)
+        ? join27(store.directory, 'terraform-stages', deployment.stage)
         : store.directory;
-      const { execute, googleAdc, assertApplyReady, planSource, captureCleanup } = resolveRuntime
-        ? freezeRuntime(
-            await resolveRuntime({
-              owner: structuredClone(owner),
-              deployment: structuredClone(deployment),
-              directory,
-              resume,
-              platform: shared,
-            }),
-          )
-        : defaults;
+      const { execute, googleAdc, assertApplyReady, planSource, captureCleanup, closedGcpCreateReaders } =
+        resolveRuntime
+          ? freezeRuntime(
+              await resolveRuntime({
+                owner: structuredClone(owner),
+                deployment: structuredClone(deployment),
+                directory,
+                resume,
+                platform: shared,
+              }),
+            )
+          : defaults;
       assertCaptureCleanupSession(captureCleanup, owner, deployment, resume);
       let adcSession;
       let originalLease;
+      if (closedGcpCreateReaders && (owner.provider !== 'gcp' || deployment.stage !== undefined))
+        throw new Error('Original closed reader capability requires its owning GCP creation scope');
+      let closureRequested = false;
       let retiring = false;
       let inFlight = 0;
       let disposal;
@@ -15087,6 +16441,25 @@ function createCeTerraformService(platform, options = {}) {
         await assertApplyReady?.();
       };
       return {
+        ...(closedGcpCreateReaders
+          ? {
+              readClosedGcpCreateReaderReference: async (receipt) => {
+                if (!closureRequested || inFlight)
+                  throw new Error('Original installed GCP runtime retirement required');
+                await disposal?.catch(() => {
+                  return;
+                });
+                await checkOwner();
+                return readClosedGcpCreateReaderReference({
+                  store,
+                  owner,
+                  deployment,
+                  receipt,
+                  capture: closedGcpCreateReaders,
+                });
+              },
+            }
+          : {}),
         ...(assertApplyReady || captureCleanup ? { assertApplyReady: checkApplyReady } : {}),
         ...(policy
           ? {
@@ -15099,6 +16472,7 @@ function createCeTerraformService(platform, options = {}) {
                 }),
               closeGoogleAdc: () => {
                 retiring = true;
+                closureRequested = true;
                 if (inFlight) return Promise.reject(new Error('Original Google ADC invocation is in flight'));
                 if (!disposal)
                   disposal = (async () => {
@@ -15218,12 +16592,14 @@ function createCeTerraformService(platform, options = {}) {
 }
 var TERRAFORM_SERVICE_CHANNEL = 'xcsh:ce-terraform:v1:service';
 var init_service = __esm(() => {
+  init_closed_gcp_create_readers();
   init_google_adc_session();
+  init_installed_cleanup_service();
   init_runner();
 });
 
 // plugins/gcloud/src/gcloud/formatters.ts
-function basename5(url) {
+function basename6(url) {
   const idx = url.lastIndexOf('/');
   return idx === -1 ? url : url.slice(idx + 1);
 }
@@ -15252,8 +16628,8 @@ function normalizeInstance(raw) {
   const primaryAccess = accessConfigs[0] ?? {};
   return {
     name: String(raw.name ?? ''),
-    zone: basename5(String(raw.zone ?? '')),
-    machineType: basename5(String(raw.machineType ?? '')),
+    zone: basename6(String(raw.zone ?? '')),
+    machineType: basename6(String(raw.machineType ?? '')),
     status: String(raw.status ?? ''),
     internalIp: String(primary.networkIP ?? ''),
     externalIp: String(primaryAccess.natIP ?? ''),
@@ -15721,21 +17097,21 @@ var init_gcloud_help2 = __esm(() => {
 });
 
 // plugins/platform/src/ce/gcp-http-capture.ts
-import { createHash as createHash21 } from 'node:crypto';
+import { createHash as createHash23 } from 'node:crypto';
 
 async function assertOriginalGcpPlatformHttpBody(value) {
   const issued = bodies.get(value);
-  if (!issued || hash6(value.bytes) !== issued.sha256) throw new Error('Original GCP Platform HTTP body required');
+  if (!issued || hash7(value.bytes) !== issued.sha256) throw new Error('Original GCP Platform HTTP body required');
   await issued.assertOriginal();
 }
-var hash6 = (bytes) => createHash21('sha256').update(bytes).digest('hex'),
+var hash7 = (bytes) => createHash23('sha256').update(bytes).digest('hex'),
   bodies;
 var init_gcp_http_capture = __esm(() => {
   bodies = new WeakMap();
 });
 
 // plugins/platform/src/ce/gcp-bootstrap-evidence.ts
-import { createHash as createHash22 } from 'node:crypto';
+import { createHash as createHash24 } from 'node:crypto';
 
 function object6(value) {
   if (!value || typeof value !== 'object' || Array.isArray(value))
@@ -15858,7 +17234,7 @@ async function inspectOriginalGcpBootstrap(site, token, input) {
     tokenUid: binding.tokenUid,
     siteBodySha256: site.evidence.bodySha256,
     tokenBodySha256: token.evidence.bodySha256,
-    jwtSha256: hash7(material.jwt),
+    jwtSha256: hash8(material.jwt),
     expiresAt: material.expiresAt,
     metadataCorroborated: true,
     bootstrapOwnershipQualified: false,
@@ -15873,7 +17249,7 @@ async function readOriginalGcpBootstrapJwt(value) {
   await assertOriginalGcpPlatformHttpBody(source.token);
   return source.jwt;
 }
-var hash7 = (value) => createHash22('sha256').update(value).digest('hex'),
+var hash8 = (value) => createHash24('sha256').update(value).digest('hex'),
   name2,
   issued8,
   _originalGcpBootstrapSource;
@@ -17246,7 +18622,7 @@ var init_runtime_prerequisites = __esm(() => {
 });
 
 // plugins/gcloud/src/ce/terraform-google-environment.ts
-import { isAbsolute as isAbsolute13, resolve as resolve11 } from 'node:path';
+import { isAbsolute as isAbsolute14, resolve as resolve12 } from 'node:path';
 
 async function googleTerraformEnvironment(session, api, intent, ambient, signal) {
   if (intent.engine !== 'terraform') throw new Error('Explicit Terraform owning engine required');
@@ -17258,8 +18634,8 @@ async function googleTerraformEnvironment(session, api, intent, ambient, signal)
       !snapshot ||
       Object.keys(snapshot).join(',') !== 'GOOGLE_APPLICATION_CREDENTIALS' ||
       typeof snapshot.GOOGLE_APPLICATION_CREDENTIALS !== 'string' ||
-      !isAbsolute13(snapshot.GOOGLE_APPLICATION_CREDENTIALS) ||
-      resolve11(snapshot.GOOGLE_APPLICATION_CREDENTIALS) !== snapshot.GOOGLE_APPLICATION_CREDENTIALS
+      !isAbsolute14(snapshot.GOOGLE_APPLICATION_CREDENTIALS) ||
+      resolve12(snapshot.GOOGLE_APPLICATION_CREDENTIALS) !== snapshot.GOOGLE_APPLICATION_CREDENTIALS
     )
       throw new Error('Trusted original Google ADC environment unavailable');
     const environment = { ...ambient };
@@ -17329,15 +18705,15 @@ var init_funding_session = __esm(() => {
 });
 
 // plugins/gcloud/src/ce/terraform-preparation-resume.ts
-import { lstat as lstat15, readdir as readdir3 } from 'node:fs/promises';
-import { join as join27 } from 'node:path';
+import { lstat as lstat16, readdir as readdir3 } from 'node:fs/promises';
+import { join as join32 } from 'node:path';
 
 async function resolveGcpTerraformPreparationResume(store, deploymentId, resume) {
   if (!resume) return false;
   await store.verify();
   if (!/^[a-z][a-z0-9-]{0,62}$/.test(deploymentId)) throw new Error('Original preparation identity required');
   try {
-    const existing = await lstat15(join27(store.directory, deploymentId));
+    const existing = await lstat16(join32(store.directory, deploymentId));
     if (!existing.isDirectory() || existing.isSymbolicLink())
       throw new Error('Original runner directory differs; reconcile preparation');
     return resume;
@@ -17352,7 +18728,7 @@ async function resolveGcpTerraformPreparationResume(store, deploymentId, resume)
       throw new Error('Original preparation has missing or additional evidence; reconcile without recreation');
     const records = [];
     for (const name of ['', ...names]) {
-      const stat = await lstat15(join27(store.directory, name), { bigint: true });
+      const stat = await lstat16(join32(store.directory, name), { bigint: true });
       const directory = name === '' || name === 'gcp-campaign-access';
       if (
         stat.isSymbolicLink() ||
@@ -17623,7 +18999,7 @@ var init_terraform_public_runtime = __esm(() => {
 });
 
 // plugins/gcloud/src/tools/gcp-ce.ts
-import { join as join28 } from 'node:path';
+import { join as join33 } from 'node:path';
 
 function result(tool, data, isError = false) {
   return {
@@ -18082,7 +19458,7 @@ function createGcpCeTools(
             undefined,
             signal,
           );
-          const release = await acquireProcessLock(join28(store.directory, '.gcp-deployment-lock'));
+          const release = await acquireProcessLock(join33(store.directory, '.gcp-deployment-lock'));
           try {
             if (params.enableMarketplaceApi) await enableGcpMarketplaceApi(api, intent.project, signal);
             if (intent.image.name.endsWith('-byol') && !params.agreement) {
@@ -18805,8 +20181,8 @@ init_discovery();
 init_terraform_context();
 init_validation();
 
-import { createHash as createHash18 } from 'node:crypto';
-import { dirname as dirname10, join as join23 } from 'node:path';
+import { createHash as createHash20 } from 'node:crypto';
+import { dirname as dirname11, join as join28 } from 'node:path';
 
 async function openGcpAppliedCleanupRuntime(input, signal) {
   const intent = structuredClone(input.intent),
@@ -18832,9 +20208,9 @@ async function openGcpAppliedCleanupRuntime(input, signal) {
   const checkStore = async () => {
     const current = await platform.storage(owner);
     if (
-      store.directory !== dirname10(directory) ||
+      store.directory !== dirname11(directory) ||
       fingerprint(store.owner) !== fingerprint(owner) ||
-      current.directory !== dirname10(directory) ||
+      current.directory !== dirname11(directory) ||
       fingerprint(current.owner) !== fingerprint(owner)
     )
       throw new Error('Original applied cleanup Platform storage differs');
@@ -18850,10 +20226,10 @@ async function openGcpAppliedCleanupRuntime(input, signal) {
   const inputs = Object.fromEntries(
     await Promise.all(
       [
-        join23(directory, 'deployment.json'),
-        join23(directory, 'main.tf.json'),
-        join23(directory, '.terraform.lock.hcl'),
-        join23(store.directory, 'gcp-terraform-input-identity.json'),
+        join28(directory, 'deployment.json'),
+        join28(directory, 'main.tf.json'),
+        join28(directory, '.terraform.lock.hcl'),
+        join28(store.directory, 'gcp-terraform-input-identity.json'),
       ].map(async (path, index) => [String(index), (await owned(path)).binding]),
     ),
   );
@@ -18895,10 +20271,10 @@ async function openGcpAppliedCleanupRuntime(input, signal) {
       saved.platformContext !== intent.platformContext
     )
       throw new Error('Original applied cleanup persisted intent differs');
-    const manifest = decodeEvidenceObject((await owned(join23(directory, 'deployment.json'))).bytes);
-    const configuration = (await owned(join23(directory, 'main.tf.json'))).bytes,
-      providerLock = (await owned(join23(directory, '.terraform.lock.hcl'))).bytes;
-    const hash = (bytes) => createHash18('sha256').update(bytes).digest('hex');
+    const manifest = decodeEvidenceObject((await owned(join28(directory, 'deployment.json'))).bytes);
+    const configuration = (await owned(join28(directory, 'main.tf.json'))).bytes,
+      providerLock = (await owned(join28(directory, '.terraform.lock.hcl'))).bytes;
+    const hash = (bytes) => createHash20('sha256').update(bytes).digest('hex');
     if (
       manifest.stage !== undefined ||
       manifest.configurationSha256 !== hash(configuration) ||
@@ -19043,16 +20419,16 @@ init_evidence_json();
 init_installed_runtime();
 init_linux_clock();
 
-import { randomUUID as randomUUID8 } from 'node:crypto';
+import { randomUUID as randomUUID9 } from 'node:crypto';
 import { constants as constants8 } from 'node:fs';
 import {
-  lstat as lstat14,
+  lstat as lstat15,
   mkdir as mkdir8,
   open as open8,
   realpath as realpath11,
   writeFile as writeFile7,
 } from 'node:fs/promises';
-import { dirname as dirname11, isAbsolute as isAbsolute12, join as join24, resolve as resolve10 } from 'node:path';
+import { dirname as dirname12, isAbsolute as isAbsolute13, join as join29, resolve as resolve11 } from 'node:path';
 
 // plugins/terraform/src/pending-original-verification.ts
 function sharePendingOriginalVerification(verify, assertAvailable) {
@@ -19124,7 +20500,7 @@ function gcpCaptureCleanupReadCommands(intent) {
   return Object.freeze(commands.map((args) => Object.freeze(args)));
 }
 async function readCleanupStderr(path) {
-  const before = await lstat14(path, { bigint: true });
+  const before = await lstat15(path, { bigint: true });
   if (
     !before.isFile() ||
     before.isSymbolicLink() ||
@@ -19144,7 +20520,7 @@ async function readCleanupStderr(path) {
     if (
       BigInt(bytes.length) !== before.size ||
       !same(await file.stat({ bigint: true })) ||
-      !same(await lstat14(path, { bigint: true }))
+      !same(await lstat15(path, { bigint: true }))
     )
       throw new Error('Original cleanup output changed during read');
     return bytes.toString('utf8');
@@ -19167,13 +20543,13 @@ function createGcpCaptureCleanupCli(options) {
     'CLOUDSDK_AUTH_IMPERSONATE_SERVICE_ACCOUNT',
   ];
   if (
-    !isAbsolute12(directory) ||
-    resolve10(directory) !== directory ||
-    !isAbsolute12(diagnosticsDirectory) ||
-    resolve10(diagnosticsDirectory) !== diagnosticsDirectory ||
+    !isAbsolute13(directory) ||
+    resolve11(directory) !== directory ||
+    !isAbsolute13(diagnosticsDirectory) ||
+    resolve11(diagnosticsDirectory) !== diagnosticsDirectory ||
     directory === diagnosticsDirectory ||
-    diagnosticsDirectory === join24(directory, '.terraform-executor-lock') ||
-    diagnosticsDirectory.startsWith(`${join24(directory, '.terraform-executor-lock')}/`) ||
+    diagnosticsDirectory === join29(directory, '.terraform-executor-lock') ||
+    diagnosticsDirectory.startsWith(`${join29(directory, '.terraform-executor-lock')}/`) ||
     typeof account !== 'string' ||
     !account ||
     !/^[a-zA-Z0-9][a-zA-Z0-9_.@+-]{0,253}$/.test(account) ||
@@ -19181,8 +20557,8 @@ function createGcpCaptureCleanupCli(options) {
     typeof configuration !== 'string' ||
     !/^[a-z][a-z0-9-]{0,127}$/.test(configuration) ||
     !environment.CLOUDSDK_CONFIG ||
-    !isAbsolute12(environment.CLOUDSDK_CONFIG) ||
-    resolve10(environment.CLOUDSDK_CONFIG) !== environment.CLOUDSDK_CONFIG ||
+    !isAbsolute13(environment.CLOUDSDK_CONFIG) ||
+    resolve11(environment.CLOUDSDK_CONFIG) !== environment.CLOUDSDK_CONFIG ||
     alternatives.some((key) => environment[key] !== undefined) ||
     (environment.CLOUDSDK_CORE_ACCOUNT !== undefined && environment.CLOUDSDK_CORE_ACCOUNT !== account) ||
     (environment.CLOUDSDK_ACTIVE_CONFIG_NAME !== undefined &&
@@ -19210,7 +20586,7 @@ function createGcpCaptureCleanupCli(options) {
   let active = 0,
     retired = false;
   const inspect = async (path) => {
-    const value = await lstat14(path, { bigint: true });
+    const value = await lstat15(path, { bigint: true });
     if (
       !value.isDirectory() ||
       value.isSymbolicLink() ||
@@ -19259,7 +20635,7 @@ function createGcpCaptureCleanupCli(options) {
         active++;
         try {
           await guard(false);
-          const commandDirectory = join24(diagnosticsDirectory, randomUUID8());
+          const commandDirectory = join29(diagnosticsDirectory, randomUUID9());
           await mkdir8(commandDirectory, { mode: 448 });
           let capture;
           const execute = signalFreeTerraformExecutor({
@@ -19277,7 +20653,7 @@ function createGcpCaptureCleanupCli(options) {
             finalCapture: async (current) => {
               capture = current;
               await writeFile7(
-                join24(commandDirectory, 'cleanup-observation-partial.private.json'),
+                join29(commandDirectory, 'cleanup-observation-partial.private.json'),
                 JSON.stringify(current),
                 { flag: 'wx', mode: 256 },
               );
@@ -19290,7 +20666,7 @@ function createGcpCaptureCleanupCli(options) {
             signal,
           });
           if (!capture) throw new Error('Original cleanup observation final capture missing');
-          const completion = await owned(join24(dirname11(capture.stdoutPath), 'completion.private.json'), 1048576);
+          const completion = await owned(join29(dirname12(capture.stdoutPath), 'completion.private.json'), 1048576);
           const final = decodeEvidenceObject(completion.bytes);
           if (
             JSON.stringify(final.identity) !== JSON.stringify(capture.identity) ||
@@ -19302,7 +20678,7 @@ function createGcpCaptureCleanupCli(options) {
           )
             throw new Error('Original cleanup observation completion binding differs');
           await writeFile7(
-            join24(commandDirectory, 'cleanup-observation-final.private.json'),
+            join29(commandDirectory, 'cleanup-observation-final.private.json'),
             JSON.stringify({ ...final, completionInput: completion.binding }),
             { flag: 'wx', mode: 256 },
           );
@@ -19340,8 +20716,8 @@ init_discovery();
 init_terraform_context();
 init_validation();
 
-import { createHash as createHash19 } from 'node:crypto';
-import { dirname as dirname12, join as join25 } from 'node:path';
+import { createHash as createHash21 } from 'node:crypto';
+import { dirname as dirname13, join as join30 } from 'node:path';
 
 async function openGcpCapturedCleanupRuntime(input, signal) {
   const intent = structuredClone(input.intent),
@@ -19368,9 +20744,9 @@ async function openGcpCapturedCleanupRuntime(input, signal) {
   const checkStore = async () => {
     const current = await platform.storage(owner);
     if (
-      store.directory !== dirname12(directory) ||
+      store.directory !== dirname13(directory) ||
       fingerprint(store.owner) !== fingerprint(owner) ||
-      current.directory !== dirname12(directory) ||
+      current.directory !== dirname13(directory) ||
       fingerprint(current.owner) !== fingerprint(owner)
     )
       throw new Error('Original captured cleanup Platform storage differs');
@@ -19386,10 +20762,10 @@ async function openGcpCapturedCleanupRuntime(input, signal) {
   const inputs = Object.fromEntries(
     await Promise.all(
       [
-        join25(directory, 'deployment.json'),
-        join25(directory, 'main.tf.json'),
-        join25(directory, '.terraform.lock.hcl'),
-        join25(store.directory, 'gcp-terraform-input-identity.json'),
+        join30(directory, 'deployment.json'),
+        join30(directory, 'main.tf.json'),
+        join30(directory, '.terraform.lock.hcl'),
+        join30(store.directory, 'gcp-terraform-input-identity.json'),
       ].map(async (path, index) => [String(index), (await owned(path)).binding]),
     ),
   );
@@ -19422,10 +20798,10 @@ async function openGcpCapturedCleanupRuntime(input, signal) {
       saved.platformContext !== intent.platformContext
     )
       throw new Error('Original captured cleanup persisted intent differs');
-    const manifest = decodeEvidenceObject((await owned(join25(directory, 'deployment.json'))).bytes);
-    const configuration = (await owned(join25(directory, 'main.tf.json'))).bytes,
-      providerLock = (await owned(join25(directory, '.terraform.lock.hcl'))).bytes;
-    const hash = (bytes) => createHash19('sha256').update(bytes).digest('hex');
+    const manifest = decodeEvidenceObject((await owned(join30(directory, 'deployment.json'))).bytes);
+    const configuration = (await owned(join30(directory, 'main.tf.json'))).bytes,
+      providerLock = (await owned(join30(directory, '.terraform.lock.hcl'))).bytes;
+    const hash = (bytes) => createHash21('sha256').update(bytes).digest('hex');
     if (
       manifest.stage !== undefined ||
       manifest.configurationSha256 !== hash(configuration) ||
@@ -19514,7 +20890,6 @@ init_captured_teardown_origin();
 init_evidence_json();
 init_installed_runtime();
 init_original_input_monitor();
-init_service();
 init_applied_source_cleanup_durable();
 init_capture_cleanup_admission();
 init_capture_cleanup_durable();
@@ -19522,14 +20897,17 @@ init_discovery();
 init_initial_qualification_cleanup_origin();
 init_terraform_context();
 
-import { createHash as createHash20 } from 'node:crypto';
-import { dirname as dirname13, join as join26 } from 'node:path';
+import { createHash as createHash22 } from 'node:crypto';
+import { dirname as dirname14, join as join31 } from 'node:path';
 
 async function compose(input, signal, successful = false) {
   const intent = structuredClone(input.intent),
     review = structuredClone(input.review);
   const original = 'inspection' in input;
-  const { platform, execute, api } = input;
+  const platform = input.platform,
+    execute = input.execution?.execute,
+    openSession = input.execution?.openSession?.bind(input.execution),
+    api = input.api;
   const directory = original ? input.inspection.directory : input.executionDirectory;
   const assertClosure = original ? input.inspection.assertIndependentClosure.bind(input.inspection) : undefined;
   const owner = {
@@ -19543,6 +20921,7 @@ async function compose(input, signal, successful = false) {
     intent.engine !== 'terraform' ||
     intent.schemaVersion !== 2 ||
     typeof execute !== 'function' ||
+    typeof openSession !== 'function' ||
     (original
       ? typeof assertClosure !== 'function' || !Object.keys(input.readerInputs).length
       : typeof input.assertIndependentClosure !== 'function')
@@ -19554,8 +20933,8 @@ async function compose(input, signal, successful = false) {
   const checkStore = async () => {
     const current = await platform.storage(owner);
     if (
-      directory !== join26(store.directory, intent.deploymentName) ||
-      dirname13(directory) !== store.directory ||
+      directory !== join31(store.directory, intent.deploymentName) ||
+      dirname14(directory) !== store.directory ||
       current.directory !== store.directory ||
       fingerprint(store.owner) !== fingerprint(owner) ||
       fingerprint(current.owner) !== fingerprint(owner)
@@ -19578,11 +20957,11 @@ async function compose(input, signal, successful = false) {
   )
     throw new Error('Original initial captured cleanup context differs');
   const paths = [
-    join26(directory, 'deployment.json'),
-    join26(directory, 'main.tf.json'),
-    join26(directory, '.terraform.lock.hcl'),
-    join26(store.directory, 'gcp-terraform-input-identity.json'),
-    join26(store.directory, 'gcp-terraform-session-inputs.json'),
+    join31(directory, 'deployment.json'),
+    join31(directory, 'main.tf.json'),
+    join31(directory, '.terraform.lock.hcl'),
+    join31(store.directory, 'gcp-terraform-input-identity.json'),
+    join31(store.directory, 'gcp-terraform-session-inputs.json'),
   ];
   const inputs = Object.fromEntries(
     await Promise.all(paths.map(async (path, n) => [String(n), (await owned(path)).binding])),
@@ -19631,43 +21010,16 @@ async function compose(input, signal, successful = false) {
     const manifest = decodeEvidenceObject((await owned(paths[0])).bytes);
     const configuration = (await owned(paths[1])).bytes;
     const lock = (await owned(paths[2])).bytes;
-    const hash = (bytes) => createHash20('sha256').update(bytes).digest('hex');
+    const hash = (bytes) => createHash22('sha256').update(bytes).digest('hex');
     if (
       manifest.stage !== undefined ||
       manifest.configurationSha256 !== hash(configuration) ||
       manifest.providerLockSha256 !== hash(lock)
     )
       throw new Error('Original initial cleanup deployment bytes differ');
-    const { configurationSha256: _configuration, providerLockSha256: _lock, ...fields } = manifest;
-    const deployment = {
-      ...fields,
-      configuration: configuration.toString('utf8'),
-      providerLock: lock.toString('utf8'),
-    };
     const observePlatform = async (...args) => {
       await guard();
       return withFinalCheck(() => teardown(...args), guard, 'Original initial Platform cleanup observation changed');
-    };
-    const wrappedExecute = async (invocation) => {
-      await guard();
-      if (
-        invocation.env.XCSH_API_URL !== undefined &&
-        publicTerraformContextHash(intent, invocation.env.XCSH_API_URL) !== contextHash
-      )
-        throw new Error('Original initial cleanup invocation context differs');
-      return withFinalCheck(
-        () =>
-          execute({
-            ...invocation,
-            env: {
-              ...invocation.env,
-              XCSH_API_URL: environment.XCSH_API_URL,
-              XCSH_API_TOKEN: environment.XCSH_API_TOKEN,
-            },
-          }),
-        guard,
-        'Original initial cleanup execution or source binding failed',
-      );
     };
     const runtimeFor = (session) => ({
       store,
@@ -19685,11 +21037,7 @@ async function compose(input, signal, successful = false) {
     let reference;
     let source;
     if (successful) {
-      const service = createCeTerraformService(async () => platform, {
-        assertApplyReady: guard,
-        execute: wrappedExecute,
-      });
-      const session = await service.open(owner, deployment, true);
+      const session = await openSession();
       const guarded = Object.fromEntries(
         Object.entries(session).map(([name, operation]) => [
           name,
@@ -19847,32 +21195,28 @@ async function compose(input, signal, successful = false) {
     await guard();
     const recovery = admission?.recovery ?? recovered?.recovery;
     if (!recovery) throw new Error('Original initial captured cleanup recovery missing');
-    const service = createCeTerraformService(async () => platform, {
-      captureCleanup: { ...recovery, assertIndependentClosure: guard },
-      assertApplyReady: guard,
-      execute: async (invocation) => {
-        await guard();
-        if (
-          invocation.env.XCSH_API_URL !== undefined &&
-          publicTerraformContextHash(intent, invocation.env.XCSH_API_URL) !== contextHash
-        )
-          throw new Error('Original initial cleanup invocation context differs');
-        return withFinalCheck(
-          () =>
-            execute({
-              ...invocation,
-              env: {
-                ...invocation.env,
-                XCSH_API_URL: environment.XCSH_API_URL,
-                XCSH_API_TOKEN: environment.XCSH_API_TOKEN,
+    const owningSession = await openSession({ ...recovery, assertIndependentClosure: guard });
+    const session = Object.freeze(
+      Object.fromEntries(
+        Object.entries(owningSession).map(([name, operation]) => [
+          name,
+          typeof operation !== 'function'
+            ? operation
+            : async (...args) => {
+                await guard();
+                if (['plan', 'planAction', 'reviseConfiguration'].includes(name))
+                  throw new Error('Original captured cleanup cannot prepare create or lifecycle actions');
+                if (name === 'apply' && args[0]?.operation !== 'destroy')
+                  throw new Error('Original captured cleanup cannot replay create or lifecycle plans');
+                return withFinalCheck(
+                  () => operation(...args),
+                  guard,
+                  'Original installed captured cleanup session changed',
+                );
               },
-            }),
-          guard,
-          'Original initial cleanup execution or source binding failed',
-        );
-      },
-    });
-    const session = await service.open(owner, deployment, true);
+        ]),
+      ),
+    );
     const runtime = {
       store,
       session,

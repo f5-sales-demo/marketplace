@@ -43,7 +43,7 @@ test('successful initial reviewed cleanup survives two completed source reopens 
     reviewReference: review.captureReviewReference,
     executionDirectory: f.args.inspection.directory,
     api: f.args.api,
-    execute: f.args.execute,
+    execution: f.args.execution,
     assertIndependentClosure: async () => f.args.inspection.assertIndependentClosure(),
   };
   const second = await resumeInitialGcpAppliedCleanupRuntime(args);
@@ -112,7 +112,7 @@ function resumeArgs(
     reference,
     executionDirectory: f.args.inspection.directory,
     api: f.args.api,
-    execute: f.args.execute,
+    execution: f.args.execution,
     assertIndependentClosure: async () => f.args.inspection.assertIndependentClosure(),
   };
 }
@@ -249,6 +249,7 @@ test('fresh Bun process restores successful initial authority without worker evi
   await writeFile(
     source,
     [
+      'import {join} from "node:path";',
       `import {resumeInitialGcpAppliedCleanupRuntime} from ${JSON.stringify(resumeModule)};`,
       `import {readInitialGcpCleanupOrigin} from ${JSON.stringify(originModule)};`,
       `import {CeDeploymentStore} from ${JSON.stringify(storeModule)};`,
@@ -258,7 +259,14 @@ test('fresh Bun process restores successful initial authority without worker evi
       'const execute=async invocation=>{commands.push(invocation.args);throw new Error("Unexpected provider execution");};',
       'const platform={storage:async()=>store,gcpObservations:async()=>({terraformEnvironment:async()=>p.environment,teardown:async(_site,token)=>p.platformResponses[token]})};',
       'const api={exec:async(_command,args)=>{const value=p.responses[JSON.stringify(args)];if(!value)throw new Error("Unbound source read");return value;}};',
-      'const opened=await resumeInitialGcpAppliedCleanupRuntime({intent:p.intent,platform,review:p.review,approvedPlanHash:p.approvedPlanHash,reference:p.reference,executionDirectory:p.directory,api,execute,assertIndependentClosure:async()=>{if(await Bun.file("/proc/999999999/stat").exists())throw new Error("Original reader live");}});',
+      'const {createCeTerraformService}=await import(' +
+        JSON.stringify(new URL('../../../terraform/src/service.ts', import.meta.url).pathname) +
+        ');',
+      'const manifest=await Bun.file(join(p.directory,"deployment.json")).json();',
+      'const {configurationSha256,providerLockSha256,...deploymentFields}=manifest;',
+      'const deployment={...deploymentFields,configuration:await Bun.file(join(p.directory,"main.tf.json")).text(),providerLock:await Bun.file(join(p.directory,".terraform.lock.hcl")).text()};',
+      'const execution={execute,openSession:async recovery=>createCeTerraformService(async()=>platform,{execute,assertApplyReady:async()=>{await store.verify();},planSource:"gcp-resource-plan-v1",...(recovery?{captureCleanup:recovery}:{})}).open(store.owner,deployment,true)};',
+      'const opened=await resumeInitialGcpAppliedCleanupRuntime({intent:p.intent,platform,review:p.review,approvedPlanHash:p.approvedPlanHash,reference:p.reference,executionDirectory:p.directory,api,execution,assertIndependentClosure:async()=>{if(await Bun.file("/proc/999999999/stat").exists())throw new Error("Original reader live");}});',
       'try{const proof=await readInitialGcpCleanupOrigin(opened.origin,p.intent);const state=await opened.runtime.session.readStateIdentity();console.log(JSON.stringify({mode:opened.mode,owned:proof.owned.addresses.length,lineage:state.lineage,commands,executionAuthorized:opened.origin.executionAuthorized}));}finally{opened.close();}',
     ].join('\n'),
     { mode: 0o400 },

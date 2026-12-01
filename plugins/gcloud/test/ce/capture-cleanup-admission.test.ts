@@ -3,6 +3,7 @@ import { afterEach, expect, test } from 'bun:test';
 import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
+import { CeDeploymentStore } from '../../../platform/src/ce/deployment-store';
 import { readOwnedInstalledInput } from '../../../terraform/src/installed-runtime';
 import { TerraformRunner } from '../../../terraform/src/runner';
 import { openGcpCaptureCleanupAdmission } from '../../src/ce/capture-cleanup-admission';
@@ -41,8 +42,15 @@ async function fixture() {
   const f = observerOwnershipFixture();
   const root = await realpath(await mkdtemp(join(tmpdir(), 'gcp-cleanup-admission-')));
   roots.push(root);
-  const runner = new TerraformRunner(root, async () => ({ code: 0, stdout: '' }));
-  await runner.prepare({
+  const store = await CeDeploymentStore.open(root, {
+    provider: 'gcp',
+    engine: 'terraform',
+    account: f.i.project,
+    region: f.i.region,
+    deploymentId: f.i.deploymentName,
+  });
+  const runner = new TerraformRunner(store.directory, async () => ({ code: 0, stdout: '' }));
+  const deployment = {
     schemaVersion: 1,
     deploymentId: f.i.deploymentName,
     engine: 'terraform',
@@ -51,8 +59,9 @@ async function fixture() {
     configuration: '{}',
     providerLock: '# Synthetic source fixture',
     backendIdentity: `local:${f.i.deploymentName}`,
-  });
-  const directory = join(root, f.i.deploymentName);
+  } as const;
+  await runner.prepare(deployment);
+  const directory = join(store.directory, f.i.deploymentName);
   const manifest = JSON.parse(await readFile(join(directory, 'deployment.json'), 'utf8'));
   const state = {
     version: 4,
@@ -165,6 +174,8 @@ async function fixture() {
     openGcpCaptureCleanupAdmission({ intent: f.i, inspection, api, observePlatform: f.runtime.observePlatform });
   return {
     ...f,
+    store,
+    deployment,
     state,
     receipt,
     directory,

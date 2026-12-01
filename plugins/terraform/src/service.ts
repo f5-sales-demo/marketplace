@@ -1,12 +1,16 @@
 import { join } from 'node:path';
+import type { CeImmutableRecord } from '../../platform/src/ce/deployment-store';
 import type { CeOwner } from '../../platform/src/ce/runtime';
 import type { CeEventBus, CePlatformService } from '../../platform/src/ce/service';
+import { type ClosedGcpCreateReaders, readClosedGcpCreateReaderReference } from './closed-gcp-create-readers';
+import type { ClosedGcpCreateRecovery } from './closed-gcp-create-recovery';
 import type {
   GcpCampaignAccessBinding,
   GcpCampaignAccessRequest,
   GcpCampaignPublicAccess,
 } from './gcp-campaign-access';
 import { type GoogleAdcLease, openGoogleAdcSession } from './google-adc-session';
+import { type InstalledGcpCleanupExecution, openInstalledGcpCleanupExecution } from './installed-cleanup-service';
 import {
   type AppliedResourceProjection,
   type ApplyAttemptResourceProjection,
@@ -25,6 +29,8 @@ import { withFinalCheck } from './session-lifetime';
 
 export const TERRAFORM_SERVICE_CHANNEL = 'xcsh:ce-terraform:v1:service';
 export interface TerraformSession {
+  /** Source-owned original creation reader reference after independent closure; no action authority. */
+  readClosedGcpCreateReaderReference?(receipt: PlanReceipt): Promise<CeImmutableRecord>;
   /** Trusted mutation prerequisites; cloud adapters call this before recording submission. Older runtimes retain their path. */
   assertApplyReady?(): Promise<void>;
   /** Present only when a trusted original-lifetime ADC policy is configured. */
@@ -103,6 +109,12 @@ export interface TerraformSession {
   apply(receipt: PlanReceipt, env: Record<string, string | undefined>, signal?: AbortSignal): Promise<void>;
 }
 export interface CeTerraformService {
+  /** Installed source recovers its own closed original readers and executor; never tool-supplied callbacks. */
+  openGcpCleanupExecution?(
+    owner: CeOwner,
+    deployment: Deployment,
+    receipt: PlanReceipt,
+  ): Promise<InstalledGcpCleanupExecution>;
   /** Installed source generates one campaign key set; only public data leaves the service. */
   prepareGcpCaptureAccess?(
     owner: CeOwner,
@@ -129,6 +141,7 @@ export interface GoogleAdcPolicy {
   }): Promise<GoogleAdcLease>;
 }
 export interface CeTerraformRuntimeOptions {
+  readonly closedGcpCreateReaders?: ClosedGcpCreateReaders;
   /** Compiled original GCP cleanup admission only; never supplied by tool arguments.
    * The runner preserves original failed claims and reviewed delete-only authority. */
   readonly captureCleanup?: CaptureCleanupRecovery;
@@ -142,6 +155,8 @@ export interface CeTerraformRuntimeOptions {
   readonly execute?: Executor;
 }
 export interface CeTerraformRuntimeRequest {
+  /** Compiled service recovery only; cannot be supplied through ordinary open/tool parameters. */
+  readonly cleanupSource?: ClosedGcpCreateRecovery;
   readonly owner: CeOwner;
   readonly deployment: Deployment;
   readonly directory: string;
@@ -194,7 +209,17 @@ function freezeRuntime(options: CeTerraformRuntimeOptions): CeTerraformRuntimeOp
     ? Object.freeze({ ...options.googleAdc, acquire: options.googleAdc.acquire })
     : undefined;
   if (googleAdc && !execute) throw new Error('Google ADC policy requires a qualified original-lifetime executor');
-  return Object.freeze({ execute, googleAdc, assertApplyReady, planSource, captureCleanup });
+  const closedGcpCreateReaders =
+    options.closedGcpCreateReaders &&
+    Object.freeze({
+      assertIndependentClosure: options.closedGcpCreateReaders.assertIndependentClosure.bind(
+        options.closedGcpCreateReaders,
+      ),
+      readReference: options.closedGcpCreateReaders.readReference.bind(options.closedGcpCreateReaders),
+    });
+  if (closedGcpCreateReaders && (!googleAdc || !execute))
+    throw new Error('Original closed GCP reader capability requires its owning installed runtime');
+  return Object.freeze({ execute, googleAdc, assertApplyReady, planSource, captureCleanup, closedGcpCreateReaders });
 }
 
 /** Cloud adapters translate intent; the runner owns isolated execution and exact saved-plan application. */
@@ -211,10 +236,23 @@ export function createCeTerraformService(
       defaults.googleAdc ||
       defaults.assertApplyReady ||
       defaults.planSource ||
-      defaults.captureCleanup)
+      defaults.captureCleanup ||
+      defaults.closedGcpCreateReaders)
   )
     throw new Error('Select one trusted runtime policy source');
   return {
+    ...(resolveRuntime
+      ? {
+          openGcpCleanupExecution: async (owner: CeOwner, deployment: Deployment, receipt: PlanReceipt) =>
+            openInstalledGcpCleanupExecution({
+              owner,
+              deployment,
+              receipt,
+              platform: await platform(),
+              resolveRuntime: async (request) => freezeRuntime(await resolveRuntime(request)),
+            }),
+        }
+      : {}),
     async open(owner, deployment, resume) {
       owner = structuredClone(owner);
       deployment = structuredClone(deployment);
@@ -235,20 +273,24 @@ export function createCeTerraformService(
       const directory = deployment.stage
         ? join(store.directory, 'terraform-stages', deployment.stage)
         : store.directory;
-      const { execute, googleAdc, assertApplyReady, planSource, captureCleanup } = resolveRuntime
-        ? freezeRuntime(
-            await resolveRuntime({
-              owner: structuredClone(owner),
-              deployment: structuredClone(deployment),
-              directory,
-              resume,
-              platform: shared,
-            }),
-          )
-        : defaults;
+      const { execute, googleAdc, assertApplyReady, planSource, captureCleanup, closedGcpCreateReaders } =
+        resolveRuntime
+          ? freezeRuntime(
+              await resolveRuntime({
+                owner: structuredClone(owner),
+                deployment: structuredClone(deployment),
+                directory,
+                resume,
+                platform: shared,
+              }),
+            )
+          : defaults;
       assertCaptureCleanupSession(captureCleanup, owner, deployment, resume);
       let adcSession: Promise<Awaited<ReturnType<typeof openGoogleAdcSession>>> | undefined;
       let originalLease: GoogleAdcLease | undefined;
+      if (closedGcpCreateReaders && (owner.provider !== 'gcp' || deployment.stage !== undefined))
+        throw new Error('Original closed reader capability requires its owning GCP creation scope');
+      let closureRequested = false;
       let retiring = false;
       let inFlight = 0;
       let disposal: Promise<void> | undefined;
@@ -312,6 +354,23 @@ export function createCeTerraformService(
         await assertApplyReady?.();
       };
       return {
+        ...(closedGcpCreateReaders
+          ? {
+              readClosedGcpCreateReaderReference: async (receipt: PlanReceipt) => {
+                if (!closureRequested || inFlight)
+                  throw new Error('Original installed GCP runtime retirement required');
+                await disposal?.catch(() => undefined);
+                await checkOwner();
+                return readClosedGcpCreateReaderReference({
+                  store,
+                  owner,
+                  deployment,
+                  receipt,
+                  capture: closedGcpCreateReaders,
+                });
+              },
+            }
+          : {}),
         ...(assertApplyReady || captureCleanup ? { assertApplyReady: checkApplyReady } : {}),
         ...(policy
           ? {
@@ -324,6 +383,7 @@ export function createCeTerraformService(
                 }),
               closeGoogleAdc: () => {
                 retiring = true;
+                closureRequested = true;
                 if (inFlight) return Promise.reject(new Error('Original Google ADC invocation is in flight'));
                 if (!disposal)
                   disposal = (async () => {

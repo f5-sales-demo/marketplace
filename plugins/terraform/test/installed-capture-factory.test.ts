@@ -641,8 +641,8 @@ for (const preparationMode of [
                   executionDirectory: context.executionDirectory,
                   readInputs,
                 });
-                await Promise.all([retainInputs(), retainInputs()]);
-                await retainInputs();
+                await Promise.all([retainInputs.retain(), retainInputs.retain()]);
+                await retainInputs.retain();
                 const { readdir } = await import('node:fs/promises');
                 const retainedNames = (await readdir(store.directory)).filter((name) =>
                   name.startsWith('immutable-installed-reader-inputs-'),

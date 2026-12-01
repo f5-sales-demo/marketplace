@@ -1,6 +1,7 @@
 import { lstat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { assertExecutorProcessGroupAbsent } from '../../platform/src/ce/process-lock';
+import { assertRecoveredClosedGcpCreateSource, type ClosedGcpCreateRecovery } from './closed-gcp-create-recovery';
 import { monitorOriginalInputs, type OriginalInputBinding } from './original-input-monitor';
 
 export interface OriginalInstalledRuntimeGroup {
@@ -14,12 +15,19 @@ export async function closeInstalledOriginalRuntimeSources(input: {
   readonly active: number;
   readonly executionDirectory: string;
   readonly groups: readonly OriginalInstalledRuntimeGroup[];
+  readonly originalCreate?: ClosedGcpCreateRecovery;
   readonly closeCapture: () => Promise<void>;
   readonly retainCaptureSources?: () => Promise<void>;
   readonly retire: () => void;
 }) {
   if (!Number.isSafeInteger(input.active) || input.active !== 0)
     throw new Error('Original installed executor remains in flight');
+  const originalCreate = input.originalCreate;
+  if (originalCreate) {
+    assertRecoveredClosedGcpCreateSource(originalCreate, input.executionDirectory);
+    await originalCreate.assertIndependentClosure();
+  }
+  const lockName = originalCreate ? '.terraform-cleanup-executor-lock' : '.terraform-executor-lock';
   const monitors: Awaited<ReturnType<typeof monitorOriginalInputs>>[] = [];
   try {
     for (const group of input.groups) {
@@ -48,7 +56,7 @@ export async function closeInstalledOriginalRuntimeSources(input: {
       failures.push(error);
     }
     try {
-      await lstat(join(input.executionDirectory, '.terraform-executor-lock', 'capture-unresolved.json'));
+      await lstat(join(input.executionDirectory, lockName, 'capture-unresolved.json'));
       failures.push(new Error('Original installed capture remains unresolved'));
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== 'ENOENT') failures.push(error);
@@ -63,6 +71,7 @@ export async function closeInstalledOriginalRuntimeSources(input: {
     if (failures.length === 1) throw failures[0];
     if (failures.length)
       throw new AggregateError(failures, 'Original installed source closure and capture remain unresolved');
+    await originalCreate?.assertIndependentClosure();
     input.retire();
   } finally {
     for (const monitor of monitors) monitor.close();

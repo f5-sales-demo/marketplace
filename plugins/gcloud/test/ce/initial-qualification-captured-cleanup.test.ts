@@ -28,7 +28,7 @@ test('initial captured cleanup reopens original shared sessions from its durable
     reference,
     executionDirectory: f.args.inspection.directory,
     api: f.args.api,
-    execute: f.args.execute,
+    execution: f.args.execution,
     assertIndependentClosure: async () => f.args.inspection.assertIndependentClosure(),
   };
   for (let n = 0; n < 2; n++) {
@@ -64,7 +64,7 @@ test('actual initial reviewed destroy survives source retirement and two complet
     reviewReference: review.captureReviewReference,
     executionDirectory: f.args.inspection.directory,
     api: f.args.api,
-    execute: f.args.execute,
+    execution: f.args.execution,
     assertIndependentClosure: async () => f.args.inspection.assertIndependentClosure(),
   };
   const second = await resumeInitialGcpCapturedCleanupRuntime(args);
@@ -159,7 +159,14 @@ test('a fresh Bun process restores initial authority and the actual shared sessi
       'const execute=async invocation=>{commands.push(invocation.args);if(invocation.args[0]==="version")return {code:0,stdout:JSON.stringify({terraform_version:"1.17.2"})};throw new Error("Unexpected source execution");};',
       'const platform={storage:async()=>store,gcpObservations:async()=>({terraformEnvironment:async()=>p.environment,teardown:async(_site,token)=>p.platformResponses[token]})};',
       'const api={exec:async(_command,args)=>{const value=p.responses[JSON.stringify(args)];if(!value)throw new Error("Unbound source read");return value;}};',
-      'const opened=await resumeInitialGcpCapturedCleanupRuntime({intent:p.intent,platform,review:p.review,approvedPlanHash:p.approvedPlanHash,reference:p.reference,executionDirectory:p.directory,api,execute,assertIndependentClosure:async()=>assertExecutorProcessGroupAbsent(join(p.directory,".terraform-executor-lock"))});',
+      'const {createCeTerraformService}=await import(' +
+        JSON.stringify(new URL('../../../terraform/src/service.ts', import.meta.url).pathname) +
+        ');',
+      'const manifest=await Bun.file(join(p.directory,"deployment.json")).json();',
+      'const {configurationSha256,providerLockSha256,...deploymentFields}=manifest;',
+      'const deployment={...deploymentFields,configuration:await Bun.file(join(p.directory,"main.tf.json")).text(),providerLock:await Bun.file(join(p.directory,".terraform.lock.hcl")).text()};',
+      'const execution={execute,openSession:async recovery=>createCeTerraformService(async()=>platform,{execute,assertApplyReady:async()=>{await store.verify();},planSource:"gcp-resource-plan-v1",...(recovery?{captureCleanup:recovery}:{})}).open(store.owner,deployment,true)};',
+      'const opened=await resumeInitialGcpCapturedCleanupRuntime({intent:p.intent,platform,review:p.review,approvedPlanHash:p.approvedPlanHash,reference:p.reference,executionDirectory:p.directory,api,execution,assertIndependentClosure:async()=>assertExecutorProcessGroupAbsent(join(p.directory,".terraform-executor-lock"))});',
       'try{const proof=await readInitialGcpCleanupOrigin(opened.origin,p.intent);const state=await opened.runtime.session.readStateIdentity();console.log(JSON.stringify({mode:opened.mode,owned:proof.owned.addresses.length,lineage:state.lineage,commands,executionAuthorized:opened.origin.executionAuthorized}));}finally{opened.close();}',
     ].join('\n'),
     { mode: 0o400 },
@@ -202,7 +209,7 @@ test('interrupted initial cleanup reopens only its surviving subset and requires
     reviewReference: review.captureReviewReference,
     executionDirectory: f.args.inspection.directory,
     api: f.args.api,
-    execute: f.args.execute,
+    execution: f.args.execution,
     assertIndependentClosure: async () => f.args.inspection.assertIndependentClosure(),
   });
   try {
@@ -255,7 +262,7 @@ for (const change of ['closure', 'endpoint', 'engine'] as const)
         reference,
         executionDirectory: f.args.inspection.directory,
         api: f.args.api,
-        execute: f.args.execute,
+        execution: f.args.execution,
         assertIndependentClosure: async () => f.args.inspection.assertIndependentClosure(),
       }),
     ).rejects.toThrow();

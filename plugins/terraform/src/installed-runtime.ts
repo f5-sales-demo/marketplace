@@ -4,6 +4,8 @@ import { lstat, mkdir, open, readdir, readFile, realpath, writeFile } from 'node
 import { homedir } from 'node:os';
 import { dirname, isAbsolute, join, resolve } from 'node:path';
 import { fingerprint } from '../../gcloud/src/ce/discovery';
+import { assertExecutorProcessGroupAbsent } from '../../platform/src/ce/process-lock';
+import { assertRecoveredClosedGcpCreateSource } from './closed-gcp-create-recovery';
 import captureSources from './gcp-capture-source-pins.json';
 import { authenticateGoogleAdc } from './google-adc-authentication';
 import type { GoogleAdcLease } from './google-adc-session';
@@ -14,6 +16,7 @@ import {
   type InstalledCaptureContext,
 } from './installed-capture-context';
 import { createInstalledCaptureInputChecks } from './installed-capture-input-checks';
+import { createInstalledCleanupExecutor } from './installed-cleanup-executor';
 import {
   finalizeInstalledCapture,
   type InstalledCaptureInvocation,
@@ -44,11 +47,17 @@ import {
 } from './prepared-creation-scope';
 import { verifyProviderPackage } from './provider-package';
 import type { FinalReaderReserve } from './reader-final-reserve';
-import { type Executor, type OriginalTerraformPlanSource, readOriginalTerraformPlanSource } from './runner';
+import {
+  type Executor,
+  type OriginalTerraformPlanSource,
+  type PlanReceipt,
+  readOriginalTerraformPlanSource,
+} from './runner';
 import type { CeTerraformRuntimeOptions, CeTerraformRuntimeRequest, GoogleAdcPolicy } from './service';
 import {
   type ExecutionCaptureAdmission,
   type FinalExecutionCapture,
+  type SignalFreeExecutionPolicy,
   signalFreeTerraformExecutor,
 } from './signal-free-executor';
 
@@ -337,11 +346,18 @@ export function createInstalledRuntimeResolver(
   const env = { ...environment },
     captureFactory = options.capture;
   return async (request: CeTerraformRuntimeRequest): Promise<CeTerraformRuntimeOptions> => {
-    const { owner, deployment, directory, platform, resume } = request;
+    const { owner, deployment, directory, platform, resume, cleanupSource } = request;
+    if (cleanupSource) {
+      assertRecoveredClosedGcpCreateSource(cleanupSource, join(directory, deployment.deploymentId));
+      if (!resume || owner.provider !== 'gcp' || deployment.stage !== undefined)
+        throw new Error('Original installed cleanup requires GCP creation resume');
+      await cleanupSource.assertIndependentClosure();
+    }
     if (owner.provider !== 'gcp') return {};
     if (!/^[a-z][a-z0-9-]{0,62}$/.test(deployment.deploymentId))
       throw new Error('Original Terraform deployment identity required');
     const executionDirectory = join(directory, deployment.deploymentId);
+    const executorLockName = cleanupSource ? '.terraform-cleanup-executor-lock' : '.terraform-executor-lock';
     const store = await platform.storage(owner);
     let mode: unknown;
     try {
@@ -392,11 +408,13 @@ export function createInstalledRuntimeResolver(
       backendIdentity: deployment.backendIdentity,
     });
     // Current source mapping enables scope preparation; installed/live gates remain separate.
-    const originalCreationQualified = isOriginalCreationScopeProfile(versionProfile);
+    const originalCreationQualified = !cleanupSource && isOriginalCreationScopeProfile(versionProfile);
     let preparedCreationScope: PreparedOriginalCreationScope | undefined;
     let originalPlanSource: OriginalTerraformPlanSource | undefined;
+    let originalCreateReceipt: PlanReceipt | undefined;
     let compileInvocation: ReturnType<typeof createInstalledGcpInvocationCompiler> | undefined;
     let capture: InstalledGcpCapture | undefined;
+    let captureClosed = false;
     let prepareCapture: (() => Promise<void>) | undefined;
     let active = 0;
     const groups: OriginalInstalledRuntimeGroup[] = [];
@@ -406,6 +424,8 @@ export function createInstalledRuntimeResolver(
       owner,
       executionDirectory,
       readInputs: async () => capture?.readClosedReaderGroupInputs?.(),
+      createReceipt: () => originalCreateReceipt,
+      executionGroups: () => groups,
     });
     let originalEnvironment: { XCSH_API_URL: string; XCSH_API_TOKEN: string } | undefined;
     const close = async () => {
@@ -415,10 +435,11 @@ export function createInstalledRuntimeResolver(
         active,
         executionDirectory,
         groups,
+        ...(cleanupSource ? { originalCreate: cleanupSource } : {}),
         closeCapture: async () => {
           await capture?.closeAfterExecutorExit();
         },
-        retainCaptureSources: retainReaderInputs,
+        retainCaptureSources: retainReaderInputs.retain,
         retire: () => {
           closePreparedCreationScope(preparedCreationScope);
           providers?.close();
@@ -527,9 +548,14 @@ export function createInstalledRuntimeResolver(
         const assertInputs = inputChecks.assertInputs;
         const assertWithinDeadline = inputChecks.assertWithinDeadline;
         const assertOriginal = async () => {
+          await cleanupSource?.assertIndependentClosure();
           await assertWithinDeadline();
           if (preparedCreationScope) await assertPreparedCreationScope(preparedCreationScope);
-          await capture?.assertOriginal();
+          if (captureClosed) {
+            if (!capture?.readClosedReaderGroupInputs)
+              throw new Error('Original closed installed capture source evidence unavailable');
+            await capture.readClosedReaderGroupInputs();
+          } else await capture?.assertOriginal();
         };
         try {
           const authenticated = await authenticateGoogleAdc({
@@ -657,7 +683,7 @@ export function createInstalledRuntimeResolver(
               await assertPreparedCreationScope(preparedCreationScope);
             }
           };
-          executor = signalFreeTerraformExecutor({
+          const executionPolicy: SignalFreeExecutionPolicy = {
             python: { path: runtime.python, sha256: pins.pythonSha256 },
             executable: { path: terraformPath, sha256: versionProfile.terraformSha256 },
             originalStartMs: start,
@@ -666,7 +692,11 @@ export function createInstalledRuntimeResolver(
             assertOriginalIdentity: async () => {
               await inputChecks.assertCaptureWithinDeadline();
               if (preparedCreationScope) await assertPreparedCreationScope(preparedCreationScope);
-              await capture?.assertOriginal();
+              if (captureClosed) {
+                if (!capture?.readClosedReaderGroupInputs)
+                  throw new Error('Original closed installed capture evidence unavailable');
+                await capture.readClosedReaderGroupInputs();
+              } else await capture?.assertOriginal();
             },
             assertFinalInputs: assertInputs,
             beforeRelease: async (admission) => {
@@ -675,7 +705,7 @@ export function createInstalledRuntimeResolver(
               for (const name of ['claim.json', 'lifetime.json'])
                 await writeFile(
                   join(currentGroup, name),
-                  await readFile(join(executionDirectory, '.terraform-executor-lock', name)),
+                  await readFile(join(executionDirectory, executorLockName, name)),
                   { flag: 'wx', mode: 0o400 },
                 );
               const groupInputs: Record<string, OriginalInputBinding> = {};
@@ -697,16 +727,41 @@ export function createInstalledRuntimeResolver(
                 await capture.start(admission);
               }
             },
-            finalCapture: async (finished) =>
-              finalizeInstalledCapture(captureInvocations, finished, {
+            finalCapture: async (finished) => {
+              await finalizeInstalledCapture(captureInvocations, finished, {
                 persist: async (value) => {
                   const resultPath = join(directory, `google-runtime-final-${randomUUID()}.private.json`);
                   await writeFile(resultPath, JSON.stringify(value), { flag: 'wx', mode: 0o400 });
                 },
                 verify: verifyCaptureGroup,
                 assertInputs,
-              }),
-          });
+              });
+              if (captureInvocations.find(finished).capture) {
+                if (!capture?.readClosedReaderGroupInputs)
+                  throw new Error('Original installed final capture reader source unavailable');
+                // Final capture ends the live worker lifetime. Close its original
+                // readers before later ADC/state checks; never reenter that lifetime.
+                await capture.closeAfterExecutorExit();
+                await capture.readClosedReaderGroupInputs();
+                captureClosed = true;
+              }
+            },
+          };
+          executor = cleanupSource
+            ? createInstalledCleanupExecutor({
+                directory: executionDirectory,
+                originalCreate: cleanupSource,
+                python: executionPolicy.python,
+                terraform: executionPolicy.executable,
+                originalStartMs: start,
+                originalDeadlineMs: deadline,
+                assertInputs: executionPolicy.assertOriginal,
+                assertInputIdentity: executionPolicy.assertOriginalIdentity,
+                assertFinalInputs: executionPolicy.assertFinalInputs,
+                beforeRelease: executionPolicy.beforeRelease,
+                finalCapture: executionPolicy.finalCapture,
+              })
+            : signalFreeTerraformExecutor(executionPolicy);
           return {
             schemaVersion: 1,
             kind: 'google-adc-snapshot',
@@ -740,12 +795,31 @@ export function createInstalledRuntimeResolver(
         throw new Error('Original selected Platform environment changed');
       if (!['version', 'init', 'validate', 'plan', 'show', 'output', 'apply'].includes(invocation.args[0]))
         throw new Error('Installed Terraform invocation is outside the owning runner');
+      if (cleanupSource && invocation.args[0] === 'plan' && !invocation.args.includes('-destroy'))
+        throw new Error('Original installed cleanup admits only destroy planning');
       active++;
       try {
+        await cleanupSource?.assertIndependentClosure();
         if (invocation.args[0] === 'apply') {
           if (planSource) {
             if (originalPlanSource) throw new Error('Original owning plan source cannot admit another apply actor');
-            await readOriginalTerraformPlanSource(invocation.originalPlanSource, sourceExpectation);
+            const originalProjection = await readOriginalTerraformPlanSource(
+              invocation.originalPlanSource,
+              sourceExpectation,
+            );
+            if (
+              cleanupSource &&
+              (originalProjection.receipt.operation !== 'destroy' ||
+                originalProjection.receipt.actionInvocations?.length ||
+                originalProjection.receipt.changes.some((row) => row.actions.join(',') !== 'delete'))
+            )
+              throw new Error('Original installed cleanup requires a source-issued delete-only saved plan');
+            if (
+              !cleanupSource &&
+              originalProjection.receipt.operation === undefined &&
+              originalProjection.receipt.changes.every((row) => row.actions.join(',') === 'create')
+            )
+              originalCreateReceipt = structuredClone(originalProjection.receipt);
             originalPlanSource = invocation.originalPlanSource;
           }
           if (!prepareCapture) throw new Error('Original installed capture preparation unavailable');
@@ -757,7 +831,42 @@ export function createInstalledRuntimeResolver(
         active--;
       }
     };
+    const closedGcpCreateReaders = {
+      readReference: retainReaderInputs.readReference,
+      assertIndependentClosure: async () => {
+        if (!closing || active) throw new Error('Original installed GCP factory and execution must be closed');
+        await store.verify();
+        const parent = join(executionDirectory, '.terraform-executor-lock');
+        let exists = true;
+        try {
+          await lstat(parent);
+        } catch (error) {
+          if ((error as NodeJS.ErrnoException).code === 'ENOENT') exists = false;
+          else throw error;
+        }
+        if (exists) await assertExecutorProcessGroupAbsent(parent);
+        for (const group of groups) {
+          if (
+            Object.keys(group.inputs).sort().join(',') !== 'claim,lifetime' ||
+            group.inputs.claim.path !== join(group.directory, 'claim.json') ||
+            group.inputs.lifetime.path !== join(group.directory, 'lifetime.json')
+          )
+            throw new Error('Original installed GCP group bindings differ');
+          const original = await monitorOriginalInputs(group.inputs);
+          try {
+            await original.assertOriginal();
+            await assertExecutorProcessGroupAbsent(group.directory);
+            await original.assertOriginal();
+          } finally {
+            original.close();
+          }
+        }
+        if (!closing || active) throw new Error('Original installed GCP closure changed during inspection');
+        await store.verify();
+      },
+    };
     return {
+      ...(!cleanupSource ? { closedGcpCreateReaders } : {}),
       googleAdc,
       execute,
       ...(planSource ? { planSource } : {}),

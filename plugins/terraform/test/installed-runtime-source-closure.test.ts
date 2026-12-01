@@ -60,7 +60,7 @@ for (const fault of ['none', 'capture', 'source', 'retention', 'live', 'active',
         retainCaptureSources: async () => {
           expect(closes).toBe(1);
           retained++;
-          await retainInputs();
+          await retainInputs.retain();
           if (fault === 'retention') throw new Error('Intentional durable retention failure');
         },
         retire: () => {

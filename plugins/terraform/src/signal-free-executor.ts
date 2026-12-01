@@ -3,6 +3,7 @@ import { constants, watch } from 'node:fs';
 import { lstat, mkdir, open, readFile, readlink, realpath, stat, writeFile } from 'node:fs/promises';
 import { dirname, isAbsolute, join, resolve } from 'node:path';
 import { acquireProcessLock, assertExecutorGroupClosed } from '../../platform/src/ce/process-lock';
+import { assertRecoveredClosedGcpCreateSource, type ClosedGcpCreateRecovery } from './closed-gcp-create-recovery';
 import { type TerraformFailureCategory, terraformFailureCategories } from './failure';
 import {
   assertOriginalGcpKeyScanIdentity,
@@ -409,6 +410,38 @@ function originalGuardedCommandExecutor(
 export function signalFreeTerraformExecutor(input: SignalFreeExecutionPolicy): Executor {
   return originalExecutor(input);
 }
+/** Cleanup uses a separate physical lock while original failed capture claims
+ * remain owned and unchanged. Only the compiled recovery source can select it;
+ * the installed runner/compiler still owns reviewed delete-only admission. */
+export function signalFreeGcpCleanupExecutor(
+  input: SignalFreeExecutionPolicy,
+  originalCreate: ClosedGcpCreateRecovery,
+): Executor {
+  assertRecoveredClosedGcpCreateSource(originalCreate);
+  const assertClosure = originalCreate.assertIndependentClosure.bind(originalCreate);
+  const assertOriginal = input.assertOriginal;
+  const assertIdentity = input.assertOriginalIdentity;
+  const assertFinal = input.assertFinalInputs;
+  const guard = async (check: () => Promise<void>) => {
+    await assertClosure();
+    await check();
+    await assertClosure();
+  };
+  const execute = originalExecutor(
+    {
+      ...input,
+      assertOriginal: () => guard(assertOriginal),
+      ...(assertIdentity ? { assertOriginalIdentity: () => guard(assertIdentity) } : {}),
+      ...(assertFinal ? { assertFinalInputs: () => guard(assertFinal) } : {}),
+    },
+    undefined,
+    '.terraform-cleanup-executor-lock',
+  );
+  return (request) => {
+    assertRecoveredClosedGcpCreateSource(originalCreate, request.cwd);
+    return execute(request);
+  };
+}
 
 /** Original guest delivery only. Caller arguments never select another
  * executable, target, input, clock or original submission. */
@@ -727,7 +760,11 @@ export function signalFreeFinalGuestWorkerExecutor(
   });
 }
 
-function originalExecutor(input: SignalFreeExecutionPolicy, reserve?: FinalReaderReserve): Executor {
+function originalExecutor(
+  input: SignalFreeExecutionPolicy,
+  reserve?: FinalReaderReserve,
+  lockName: '.terraform-executor-lock' | '.terraform-cleanup-executor-lock' = '.terraform-executor-lock',
+): Executor {
   const stdin = input.stdin === undefined ? undefined : freezeAdmittedCaptureInputs({ stdin: input.stdin }).stdin;
   const policy = { ...input, stdin, python: { ...input.python }, executable: { ...input.executable } };
   const inherited = reserve ? inspectFinalReaderReserve(reserve) : undefined;
@@ -866,7 +903,7 @@ function originalExecutor(input: SignalFreeExecutionPolicy, reserve?: FinalReade
     );
     const outIdentity = await stdout.stat({ bigint: true });
     const errIdentity = await stderr.stat({ bigint: true });
-    const lock = join(cwd, '.terraform-executor-lock');
+    const lock = join(cwd, lockName);
     let release: (() => Promise<void>) | undefined;
     let child: Bun.Subprocess<'pipe', number, number> | undefined;
     let submitted = false;

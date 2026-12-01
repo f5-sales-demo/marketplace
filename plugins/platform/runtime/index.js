@@ -1829,37 +1829,6 @@ var init_deployment_store = __esm(() => {
 // plugins/terraform/src/evidence-json.ts
 var init_evidence_json = () => {};
 
-// plugins/terraform/src/gcp-capture-source-pins.json
-var init_gcp_capture_source_pins = () => {};
-
-// plugins/terraform/src/gcp-insert-audit-query.ts
-var init_gcp_insert_audit_query = () => {};
-// plugins/terraform/src/gcp-observer-image-pin.ts
-var _GCP_OBSERVER_IMAGE_PIN;
-var init_gcp_observer_image_pin = __esm(() => {
-  _GCP_OBSERVER_IMAGE_PIN = Object.freeze({
-    project: 'ubuntu-os-cloud',
-    name: 'ubuntu-2404-noble-amd64-v20261125',
-    id: '2951996004148525749',
-    architecture: 'X86_64',
-    status: 'READY',
-    selfLink:
-      'https://www.googleapis.com/compute/v1/projects/ubuntu-os-cloud/global/images/ubuntu-2404-noble-amd64-v20261125',
-  });
-});
-
-// plugins/terraform/src/google-adc-authentication.ts
-var _computeMaximum;
-var init_google_adc_authentication = __esm(() => {
-  init_evidence_json();
-  init_gcp_insert_audit_query();
-  init_gcp_observer_image_pin();
-  _computeMaximum = 4 * 1024 * 1024;
-});
-
-// plugins/terraform/src/linux-clock.ts
-var init_linux_clock = () => {};
-
 // plugins/terraform/src/original-input-digest.ts
 var init_original_input_digest = () => {};
 
@@ -1870,39 +1839,12 @@ var init_original_input_monitor = __esm(() => {
   _maximum = 256n * 1024n * 1024n;
 });
 
-// plugins/terraform/src/original-output-stream.ts
-var _maximumRetention, _prefixOrigins, _prefixReaders, _closedOutputInputs, _chunkOrigins, _completionOrigins;
-var init_original_output_stream = __esm(() => {
-  init_linux_clock();
-  _maximumRetention = 64 * 1024 * 1024;
-  _prefixOrigins = new WeakMap();
-  _prefixReaders = new WeakMap();
-  _closedOutputInputs = new WeakMap();
-  _chunkOrigins = new WeakMap();
-  _completionOrigins = new WeakMap();
-});
-
-// plugins/terraform/src/reader-final-reserve.ts
-var _admissions, _originalWindows;
-var init_reader_final_reserve = __esm(() => {
-  init_linux_clock();
-  _admissions = new WeakMap();
-  _originalWindows = new Map();
-});
-
-// plugins/terraform/src/installed-apply-controller.ts
-var _callbacks, _lifetimes, _operationExpiries, _operationRetirements, _groupClosures, _groupClosureChecks;
-var init_installed_apply_controller = __esm(() => {
-  init_linux_clock();
+// plugins/terraform/src/closed-gcp-create-readers.ts
+var init_closed_gcp_create_readers = __esm(() => {
+  init_discovery();
+  init_evidence_json();
+  init_installed_runtime();
   init_original_input_monitor();
-  init_original_output_stream();
-  init_reader_final_reserve();
-  _callbacks = new WeakMap();
-  _lifetimes = new WeakMap();
-  _operationExpiries = new WeakMap();
-  _operationRetirements = new WeakMap();
-  _groupClosures = new WeakMap();
-  _groupClosureChecks = new WeakMap();
 });
 
 // plugins/terraform/src/failure.ts
@@ -2186,28 +2128,15 @@ var init_runner = __esm(() => {
 var init_installed_capture_context = __esm(() => {
   init_runner();
 });
-// plugins/terraform/src/installed-final-capture.ts
-var init_installed_final_capture = __esm(() => {
+
+// plugins/terraform/src/installed-reader-input-retention.ts
+var init_installed_reader_input_retention = __esm(() => {
+  init_discovery();
+  init_evidence_json();
   init_installed_capture_context();
-  init_reader_final_reserve();
+  init_installed_runtime();
+  init_original_input_monitor();
 });
-
-// plugins/terraform/src/google-adc-session.ts
-var _googleCredentialAlternatives;
-var init_google_adc_session = __esm(() => {
-  _googleCredentialAlternatives = Object.freeze([
-    'GOOGLE_OAUTH_ACCESS_TOKEN',
-    'GOOGLE_ACCESS_TOKEN',
-    'GOOGLE_CREDENTIALS',
-    'GOOGLE_IMPERSONATE_SERVICE_ACCOUNT',
-    'GOOGLE_IMPERSONATE_SERVICE_ACCOUNT_DELEGATES',
-    'GCLOUD_KEYFILE_JSON',
-    'GOOGLE_CLOUD_KEYFILE_JSON',
-  ]);
-});
-
-// plugins/terraform/src/installed-runtime-pins.json
-var init_installed_runtime_pins = () => {};
 
 // plugins/gcloud/src/ce/request-reason.ts
 var init_request_reason = __esm(() => {
@@ -2296,6 +2225,69 @@ var init_observer_plan = __esm(() => {
   init_validation();
   init_observer_scope();
 });
+// plugins/terraform/src/gcp-insert-audit-query.ts
+var init_gcp_insert_audit_query = () => {};
+// plugins/terraform/src/gcp-observer-image-pin.ts
+var _GCP_OBSERVER_IMAGE_PIN;
+var init_gcp_observer_image_pin = __esm(() => {
+  _GCP_OBSERVER_IMAGE_PIN = Object.freeze({
+    project: 'ubuntu-os-cloud',
+    name: 'ubuntu-2404-noble-amd64-v20261125',
+    id: '2951996004148525749',
+    architecture: 'X86_64',
+    status: 'READY',
+    selfLink:
+      'https://www.googleapis.com/compute/v1/projects/ubuntu-os-cloud/global/images/ubuntu-2404-noble-amd64-v20261125',
+  });
+});
+
+// plugins/terraform/src/google-adc-authentication.ts
+var _computeMaximum;
+var init_google_adc_authentication = __esm(() => {
+  init_evidence_json();
+  init_gcp_insert_audit_query();
+  init_gcp_observer_image_pin();
+  _computeMaximum = 4 * 1024 * 1024;
+});
+
+// plugins/terraform/src/linux-clock.ts
+var init_linux_clock = () => {};
+
+// plugins/terraform/src/original-output-stream.ts
+var _maximumRetention, _prefixOrigins, _prefixReaders, _closedOutputInputs, _chunkOrigins, _completionOrigins;
+var init_original_output_stream = __esm(() => {
+  init_linux_clock();
+  _maximumRetention = 64 * 1024 * 1024;
+  _prefixOrigins = new WeakMap();
+  _prefixReaders = new WeakMap();
+  _closedOutputInputs = new WeakMap();
+  _chunkOrigins = new WeakMap();
+  _completionOrigins = new WeakMap();
+});
+
+// plugins/terraform/src/reader-final-reserve.ts
+var _admissions, _originalWindows;
+var init_reader_final_reserve = __esm(() => {
+  init_linux_clock();
+  _admissions = new WeakMap();
+  _originalWindows = new Map();
+});
+
+// plugins/terraform/src/installed-apply-controller.ts
+var _callbacks, _lifetimes, _operationExpiries, _operationRetirements, _groupClosures, _groupClosureChecks;
+var init_installed_apply_controller = __esm(() => {
+  init_linux_clock();
+  init_original_input_monitor();
+  init_original_output_stream();
+  init_reader_final_reserve();
+  _callbacks = new WeakMap();
+  _lifetimes = new WeakMap();
+  _operationExpiries = new WeakMap();
+  _operationRetirements = new WeakMap();
+  _groupClosures = new WeakMap();
+  _groupClosureChecks = new WeakMap();
+});
+
 // plugins/terraform/src/gcp-cloud-serial-reader.ts
 var _cloudReaderOrigins, _installedReaderContexts, _installedReaderFinals;
 var init_gcp_cloud_serial_reader = __esm(() => {
@@ -2671,6 +2663,9 @@ var init_gcp_observer_clock = __esm(() => {
   init_evidence_json();
 });
 
+// plugins/terraform/src/gcp-capture-source-pins.json
+var init_gcp_capture_source_pins = () => {};
+
 // plugins/terraform/src/gcp-observer-client-abi-pins.json
 var init_gcp_observer_client_abi_pins = () => {};
 
@@ -2819,6 +2814,9 @@ var init_google_provider_lifecycle = __esm(() => {
   _maximumLine2 = 1024 * 1024;
   _maximumStream2 = 64 * 1024 * 1024;
 });
+
+// plugins/terraform/src/installed-runtime-pins.json
+var init_installed_runtime_pins = () => {};
 // plugins/terraform/src/installed-provider-reader.ts
 var _windowOrigins, _windowClockOrigins;
 var init_installed_provider_reader = __esm(() => {
@@ -3016,34 +3014,19 @@ var init_gcp_observer_client_delivery_command = __esm(() => {
   init_reader_final_reserve();
   _origins19 = new WeakMap();
 });
-// plugins/terraform/src/signal-free-executor.ts
-var _unspawnedExecutors;
-var init_signal_free_executor = __esm(() => {
-  init_process_lock();
-  init_failure();
-  init_gcp_keyscan_command();
-  init_gcp_observer_client_delivery_command();
-  init_gcp_observer_ssh_command();
-  init_installed_capture_context();
-  init_installed_gcp_invocation();
-  init_installed_runtime();
-  init_linux_clock();
-  init_original_input_monitor();
-  init_original_output_stream();
-  init_reader_final_reserve();
-  init_gcp_observer_client_abi_command();
-  init_gcp_observer_client_abi_renewal_command();
-  init_gcp_ce_keyscan_command();
-  _unspawnedExecutors = new WeakMap();
-});
 
-// plugins/terraform/src/original-reader-group-closure.ts
-var init_original_reader_group_closure = __esm(() => {
-  init_process_lock();
-  init_evidence_json();
-  init_installed_runtime();
-  init_original_input_monitor();
-  init_signal_free_executor();
+// plugins/terraform/src/google-adc-session.ts
+var _googleCredentialAlternatives;
+var init_google_adc_session = __esm(() => {
+  _googleCredentialAlternatives = Object.freeze([
+    'GOOGLE_OAUTH_ACCESS_TOKEN',
+    'GOOGLE_ACCESS_TOKEN',
+    'GOOGLE_CREDENTIALS',
+    'GOOGLE_IMPERSONATE_SERVICE_ACCOUNT',
+    'GOOGLE_IMPERSONATE_SERVICE_ACCOUNT_DELEGATES',
+    'GCLOUD_KEYFILE_JSON',
+    'GOOGLE_CLOUD_KEYFILE_JSON',
+  ]);
 });
 
 // plugins/terraform/src/bootstrap-grant-publication.ts
@@ -3173,18 +3156,66 @@ var init_installed_gcp_invocation = __esm(() => {
     'SSL_CERT_DIR',
   ]);
 });
-
-// plugins/terraform/src/installed-reader-input-retention.ts
-var init_installed_reader_input_retention = __esm(() => {
-  init_discovery();
+// plugins/terraform/src/signal-free-executor.ts
+var _unspawnedExecutors;
+var init_signal_free_executor = __esm(() => {
+  init_process_lock();
+  init_closed_gcp_create_recovery();
+  init_failure();
+  init_gcp_keyscan_command();
+  init_gcp_observer_client_delivery_command();
+  init_gcp_observer_ssh_command();
   init_installed_capture_context();
+  init_installed_gcp_invocation();
+  init_installed_runtime();
+  init_linux_clock();
+  init_original_input_monitor();
+  init_original_output_stream();
+  init_reader_final_reserve();
+  init_gcp_observer_client_abi_command();
+  init_gcp_observer_client_abi_renewal_command();
+  init_gcp_ce_keyscan_command();
+  _unspawnedExecutors = new WeakMap();
+});
+
+// plugins/terraform/src/original-reader-group-closure.ts
+var init_original_reader_group_closure = __esm(() => {
+  init_process_lock();
+  init_evidence_json();
   init_installed_runtime();
   init_original_input_monitor();
+  init_signal_free_executor();
+});
+
+// plugins/terraform/src/closed-gcp-create-recovery.ts
+var _recoveredSources;
+var init_closed_gcp_create_recovery = __esm(() => {
+  init_discovery();
+  init_process_lock();
+  init_closed_gcp_create_readers();
+  init_evidence_json();
+  init_installed_reader_input_retention();
+  init_installed_runtime();
+  init_original_input_monitor();
+  init_original_reader_group_closure();
+  _recoveredSources = new WeakSet();
+});
+// plugins/terraform/src/installed-cleanup-executor.ts
+var init_installed_cleanup_executor = __esm(() => {
+  init_closed_gcp_create_recovery();
+  init_signal_free_executor();
+});
+
+// plugins/terraform/src/installed-final-capture.ts
+var init_installed_final_capture = __esm(() => {
+  init_installed_capture_context();
+  init_reader_final_reserve();
 });
 
 // plugins/terraform/src/installed-runtime-source-closure.ts
 var init_installed_runtime_source_closure = __esm(() => {
   init_process_lock();
+  init_closed_gcp_create_recovery();
   init_original_input_monitor();
 });
 
@@ -3209,10 +3240,13 @@ import { join as join6 } from 'node:path';
 var _installer, _retainedInspectionMonitors;
 var init_installed_runtime = __esm(() => {
   init_discovery();
+  init_process_lock();
+  init_closed_gcp_create_recovery();
   init_gcp_capture_source_pins();
   init_google_adc_authentication();
   init_installed_apply_controller();
   init_installed_capture_context();
+  init_installed_cleanup_executor();
   init_installed_final_capture();
   init_installed_gcp_invocation();
   init_installed_reader_input_retention();
