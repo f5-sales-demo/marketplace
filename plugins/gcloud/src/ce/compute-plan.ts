@@ -1,4 +1,5 @@
 import { fingerprint } from './discovery';
+import { GCP_CE_VM_DNS_SETTING } from './dns';
 import { assertGcpTerraformRequestReason, type GcpTerraformRequestReason } from './request-reason';
 import { assertGcpSiteAccessProfile, gcpSiteAccessSpec } from './site-access';
 import type { GcpCeIntent } from './types';
@@ -99,7 +100,7 @@ export function translateGcpNativeCompute(intent: GcpCeIntent) {
         argv.push(
           `--network-interface=network=${nic.network},subnet=${nic.subnet}${nic.index === 0 ? '' : ',no-address'}`,
         );
-      argv.push('--metadata=VmDnsSetting=ZonePreferred', '--async', '--quiet', '--format=json');
+      argv.push(`--metadata=VmDnsSetting=${GCP_CE_VM_DNS_SETTING}`, '--async', '--quiet', '--format=json');
       actions.push({
         id: `instance-${node.name}`,
         kind: 'instance',
@@ -180,7 +181,7 @@ export function translateGcpTerraformCompute(
           'xcsh-site': site.name,
           'xcsh-node': node.name,
         },
-        metadata: { VmDnsSetting: 'ZonePreferred', 'user-data': `\${var.${key}_user_data}` },
+        metadata: { VmDnsSetting: GCP_CE_VM_DNS_SETTING, 'user-data': `\${var.${key}_user_data}` },
       };
     }
   return {
@@ -265,7 +266,7 @@ export function translateGcpTerraformSiteCompute(
       // Deliberately do not create outputs or caller-supplied token variables.
       const userData = `#cloud-config\nwrite_files:\n  - path: /etc/vpm/user_data\n    permissions: "0600"\n    owner: root\n    content: |\n      token: \${xcsh_token.${key}.content}\n`;
       instances[key].metadata = {
-        VmDnsSetting: 'ZonePreferred',
+        VmDnsSetting: GCP_CE_VM_DNS_SETTING,
         'user-data': `\${sensitive(${JSON.stringify(userData)})}`,
       };
     }

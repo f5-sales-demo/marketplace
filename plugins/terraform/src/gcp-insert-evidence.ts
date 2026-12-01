@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import { basename, isAbsolute, resolve } from 'node:path';
+import { GCP_CE_VM_DNS_SETTING } from '../../gcloud/src/ce/dns';
 import { decodeEvidenceObject } from './evidence-json';
 import {
   assertOriginalGoogleHttpRpcBodies,
@@ -100,7 +101,7 @@ function metadata(request: Json) {
     bytes += Buffer.byteLength(item.key) + Buffer.byteLength(item.value);
     entries[item.key] = item.value;
   }
-  if (bytes >= 512 * 1024 || !entries['user-data'] || entries.VmDnsSetting !== 'ZonePreferred')
+  if (bytes >= 512 * 1024 || !entries['user-data'] || entries.VmDnsSetting !== GCP_CE_VM_DNS_SETTING)
     throw new Error('Original node bootstrap and DNS metadata required');
   return { bootstrapSha256: hash(entries['user-data']), metadataSha256: hash(canonical(entries)) };
 }

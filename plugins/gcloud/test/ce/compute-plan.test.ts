@@ -95,3 +95,29 @@ it('preserves explicit initial versions without treating caller values as qualif
     'version pair',
   );
 });
+
+it('new native and Terraform VM plans use the documented per-instance zonal DNS override', async () => {
+  const i = intent();
+  i.routing.destinationCidrs = [];
+  const native = translateGcpNativeCompute(i);
+  expect(
+    native.actions
+      .filter((action) => action.kind === 'instance')
+      .every((action) => action.argv.includes('--metadata=VmDnsSetting=ZonalOnly')),
+  ).toBe(true);
+  i.engine = 'terraform';
+  const terraform = translateGcpTerraformCompute(i, '8.12.0');
+  expect(
+    Object.values(terraform.configuration.resource.google_compute_instance).every(
+      (vm) => (vm as { metadata: { VmDnsSetting: string } }).metadata.VmDnsSetting === 'ZonalOnly',
+    ),
+  ).toBe(true);
+  const { translateGcpTerraformSiteCompute } = await import('../../src/ce/compute-plan');
+  const site = translateGcpTerraformSiteCompute(i, { google: '8.12.0', xcsh: '15.17.13', terraform: '1.17.2' });
+  expect(
+    Object.values(site.configuration.resource.google_compute_instance).every(
+      (vm) => (vm as { metadata: { VmDnsSetting: string } }).metadata.VmDnsSetting === 'ZonalOnly',
+    ),
+  ).toBe(true);
+  expect(Object.hasOwn(site.configuration.resource, 'google_compute_project_metadata_item')).toBe(false);
+});

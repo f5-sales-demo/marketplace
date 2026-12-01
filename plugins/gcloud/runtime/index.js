@@ -2380,6 +2380,9 @@ var init_bounded_cleanup_observations = __esm(() => {
   readConcurrency = new WeakMap();
 });
 
+// plugins/gcloud/src/ce/dns.ts
+var GCP_CE_VM_DNS_SETTING = 'ZonalOnly';
+
 // plugins/gcloud/src/ce/request-reason.ts
 import { randomUUID as randomUUID2 } from 'node:crypto';
 
@@ -2506,7 +2509,7 @@ function translateGcpNativeCompute(intent) {
         argv.push(
           `--network-interface=network=${nic.network},subnet=${nic.subnet}${nic.index === 0 ? '' : ',no-address'}`,
         );
-      argv.push('--metadata=VmDnsSetting=ZonePreferred', '--async', '--quiet', '--format=json');
+      argv.push(`--metadata=VmDnsSetting=${GCP_CE_VM_DNS_SETTING}`, '--async', '--quiet', '--format=json');
       actions.push({
         id: `instance-${node.name}`,
         kind: 'instance',
@@ -2581,7 +2584,7 @@ function translateGcpTerraformCompute(intent, googleProviderVersion, requestReas
           'xcsh-site': site.name,
           'xcsh-node': node.name,
         },
-        metadata: { VmDnsSetting: 'ZonePreferred', 'user-data': `\${var.${key}_user_data}` },
+        metadata: { VmDnsSetting: GCP_CE_VM_DNS_SETTING, 'user-data': `\${var.${key}_user_data}` },
       };
     }
   return {
@@ -2665,7 +2668,7 @@ write_files:
       token: \${xcsh_token.${key}.content}
 `;
       instances[key].metadata = {
-        VmDnsSetting: 'ZonePreferred',
+        VmDnsSetting: GCP_CE_VM_DNS_SETTING,
         'user-data': `\${sensitive(${JSON.stringify(userData)})}`,
       };
     }

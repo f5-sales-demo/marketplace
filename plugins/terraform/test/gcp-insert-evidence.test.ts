@@ -50,7 +50,7 @@ test('wrong-engine labels, missing bootstrap, duplicate metadata and service acc
   for (const request of [
     { ...requestFixture(), labels: { ...requestFixture().labels, 'xcsh-engine': 'native' } },
     { ...requestFixture(), labels: { ...requestFixture().labels, 'xcsh-node': 'example-foreign-node' } },
-    { ...requestFixture(), metadata: { items: [{ key: 'VmDnsSetting', value: 'ZonePreferred' }] } },
+    { ...requestFixture(), metadata: { items: [{ key: 'VmDnsSetting', value: 'ZonalOnly' }] } },
     {
       ...requestFixture(),
       metadata: {
@@ -186,7 +186,7 @@ test('numeric replacement, bootstrap mismatch, service accounts and foreign NICs
     {
       metadata: {
         items: [
-          { key: 'VmDnsSetting', value: 'ZonePreferred' },
+          { key: 'VmDnsSetting', value: 'ZonalOnly' },
           { key: 'user-data', value: 'foreign-bootstrap' },
         ],
       },
@@ -392,4 +392,19 @@ test('current Google8.12 VM and audit joins require original numeric identity, b
     '8.12.0',
   );
   await expect(joinOriginalGcpInsertAuditEvidence(noReason)).rejects.toThrow('request reason');
+});
+
+test('original CE inserts accept documented zonal DNS without disclosing bootstrap material', () => {
+  const request = requestFixture();
+  request.metadata.items = request.metadata.items.map((item) =>
+    item.key === 'VmDnsSetting' ? { ...item, value: 'ZonalOnly' } : item,
+  );
+  expect(() => inspectOriginalGcpInsertBodies(capture(request), binding)).not.toThrow();
+});
+test('undocumented DNS metadata cannot enter the current original insert profile', () => {
+  const request = requestFixture();
+  request.metadata.items = request.metadata.items.map((item) =>
+    item.key === 'VmDnsSetting' ? { ...item, value: 'ZonePreferred' } : item,
+  );
+  expect(() => inspectOriginalGcpInsertBodies(capture(request), binding)).toThrow();
 });

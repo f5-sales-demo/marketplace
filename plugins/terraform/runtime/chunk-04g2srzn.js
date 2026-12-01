@@ -1435,6 +1435,9 @@ import { basename as basename7, join as join41 } from 'node:path';
 // plugins/gcloud/src/ce/bounded-cleanup-observations.ts
 var _readConcurrency = new WeakMap();
 
+// plugins/gcloud/src/ce/dns.ts
+var GCP_CE_VM_DNS_SETTING = 'ZonalOnly';
+
 // plugins/gcloud/src/ce/request-reason.ts
 var reasonPattern = /^xcsh-gcp-[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/;
 function assertGcpTerraformRequestReason(value, intent, googleVersion) {
@@ -1529,7 +1532,7 @@ function translateGcpTerraformCompute(intent, googleProviderVersion, requestReas
           'xcsh-site': site.name,
           'xcsh-node': node.name,
         },
-        metadata: { VmDnsSetting: 'ZonePreferred', 'user-data': `\${var.${key}_user_data}` },
+        metadata: { VmDnsSetting: GCP_CE_VM_DNS_SETTING, 'user-data': `\${var.${key}_user_data}` },
       };
     }
   return {
@@ -1613,7 +1616,7 @@ write_files:
       token: \${xcsh_token.${key}.content}
 `;
       instances[key].metadata = {
-        VmDnsSetting: 'ZonePreferred',
+        VmDnsSetting: GCP_CE_VM_DNS_SETTING,
         'user-data': `\${sensitive(${JSON.stringify(userData)})}`,
       };
     }
@@ -12157,7 +12160,7 @@ function metadata3(request) {
     bytes += Buffer.byteLength(item.key) + Buffer.byteLength(item.value);
     entries[item.key] = item.value;
   }
-  if (bytes >= 512 * 1024 || !entries['user-data'] || entries.VmDnsSetting !== 'ZonePreferred')
+  if (bytes >= 512 * 1024 || !entries['user-data'] || entries.VmDnsSetting !== GCP_CE_VM_DNS_SETTING)
     throw new Error('Original node bootstrap and DNS metadata required');
   return { bootstrapSha256: hash17(entries['user-data']), metadataSha256: hash17(canonical3(entries)) };
 }

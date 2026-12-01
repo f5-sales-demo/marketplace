@@ -100,6 +100,8 @@ must not downgrade to an archived tuple to pass an unavailable gate.
    each NIC requires a distinct VPC and non-overlapping subnet. HA uses identical
    NIC order and VRFs. Readiness checks each requested zone and total node quota,
    counting shared HA VPCs once; executable HA remains unqualified. Minimum sizing is 8 vCPUs, 32 GiB RAM and 80 GiB disk.
+   New CE VMs use the documented per-instance `VmDnsSetting=ZonalOnly`
+   override for zonal internal DNS. Include that setting in the resource review.
 4. Without an explicit operation, the plan is non-executable readiness. Use
    `operation=deploy` for the native single-node BYOL candidate: two interfaces,
    `n2-standard-8`, external-IP egress, no ingress and no destination routes.

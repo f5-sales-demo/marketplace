@@ -46,7 +46,7 @@ export const requestFixture = () => ({
   },
   metadata: {
     items: [
-      { key: 'VmDnsSetting', value: 'ZonePreferred' },
+      { key: 'VmDnsSetting', value: 'ZonalOnly' },
       { key: 'user-data', value: 'example-private-bootstrap' },
     ],
   },

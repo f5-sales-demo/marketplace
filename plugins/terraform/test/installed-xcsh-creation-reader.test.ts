@@ -898,7 +898,7 @@ for (const providerVersion of ['15.17.13'] as const) {
               },
               metadata: {
                 items: [
-                  { key: 'VmDnsSetting', value: 'ZonePreferred' },
+                  { key: 'VmDnsSetting', value: 'ZonalOnly' },
                   { key: 'user-data', value: formatGcpUserData({ ...value.bootstrap, jwt }) },
                 ],
               },
