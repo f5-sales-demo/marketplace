@@ -5,6 +5,31 @@ Issue: <https://github.com/f5-sales-demo/marketplace/issues/1559>. Delivery: dra
 
 This continuation starts from candidate `66d48b9314cf6c6224078122e298b54821706920` and fetched main `687541f9`. The candidate has been reconciled in a fresh issue worktree. Full issue acceptance remains incomplete. Historical successes are attributed to their original receipts; they do not qualify this changed candidate.
 
+## Bootstrap checkout lease repair on December 1 UTC
+
+The committed installed candidate passed the unchanged 15-second startup gate:
+the original collector callback completed in 12.3 seconds and the native
+Terraform command was released. Bootstrap publication then failed because a
+provider-issued JWT had a seven-day issuer expiry and checkout passed that
+expiry to the shared 24-hour consumer-lease validator.
+
+GCloud 1.7.141, Platform 6.3.75 and Terraform 2.4.237 preserve the original issuer
+expiry and bind checkout eligibility to the remaining original monotonic
+operation budget. The checkout records both expiries and the original budget.
+Single-use claims, uncertain-consumption refusal, the 24-hour formatter guard,
+the two-hour operation and separate five-minute final reserve remain enforced.
+
+A failing source regression reproduced the seven-day rejection. The changed
+regression verifies that a partly elapsed two-hour operation receives only its
+remaining lease, retains the issuer expiry, clears consumed token material and
+refuses replay. Validation: 75 source tests / 557 assertions and three typechecks.
+
+The failed live attempt requires owned cleanup. Its original unresolved
+completion and bootstrap claims remain unchanged; independent inspection
+verified physical process-group absence. Changed installed/live bootstrap,
+guest, health, traffic, cleanup and full first-release acceptance remain open.
+PR #1698 stays draft.
+
 ## Startup output verification repair on December 1 UTC
 
 A controlled source reproduction exercised the complete eight-stage collector

@@ -17485,18 +17485,41 @@ async function checkoutGcpBootstrap(store, owner, now = Date.now()) {
 }
 
 // plugins/terraform/src/gcp-preapply-checkout.ts
-async function checkoutOriginalGcpPreapplyBootstrap2(evidence, store) {
+async function checkoutOriginalGcpPreapplyBootstrap2(evidence, store, context) {
+  await assertOriginalGcpPreapplyBootstrapContext2(evidence, context);
+  const budget = Object.freeze({ ...context.budget });
+  const assertBudget = () => {
+    const now = linuxMonotonicMs();
+    if (
+      context.budget.start !== budget.start ||
+      context.budget.deadline !== budget.deadline ||
+      budget.deadline - budget.start !== 7200000 ||
+      now < budget.start ||
+      now >= budget.deadline
+    )
+      throw new Error('Original preapply bootstrap operation budget exhausted');
+  };
+  assertBudget();
   const jwt = await readOriginalGcpPreapplyBootstrapJwt2(evidence);
   const bootstrap = evidence.bootstrap;
   const expected = Object.freeze({ ...bootstrap.owner });
   const directory = store.directory;
+  const checkoutObservedMonotonicMs = linuxMonotonicMs();
+  const checkoutObservedEpochMs = Date.now();
+  const checkoutExpiresAt = new Date(
+    Math.min(Date.parse(bootstrap.expiresAt), checkoutObservedEpochMs + budget.deadline - checkoutObservedMonotonicMs),
+  ).toISOString();
   const verify = async () => {
+    assertBudget();
+    await assertOriginalGcpPreapplyBootstrapContext2(evidence, context);
+    await context.assertWithinDeadline();
     await store.verify();
     if (
       store.directory !== directory ||
       ['provider', 'engine', 'account', 'region', 'deploymentId'].some((key) => store.owner[key] !== expected[key])
     )
       throw new Error('Original bootstrap storage scope differs');
+    assertBudget();
   };
   await verify();
   const release = await acquireProcessLock(join31(directory, '.gcp-original-bootstrap-lock'));
@@ -17511,13 +17534,18 @@ async function checkoutOriginalGcpPreapplyBootstrap2(evidence, store) {
     }
     if (prior !== undefined) throw new Error('Original preapply bootstrap already claimed; reconcile without replay');
     const record = {
-      schemaVersion: 3,
+      schemaVersion: 4,
       kind: 'original-gcp-preapply-bootstrap-checkout',
       owner: expected,
       siteName: bootstrap.siteName,
       nodeName: bootstrap.nodeName,
       tokenName: bootstrap.tokenName,
       expiresAt: bootstrap.expiresAt,
+      checkoutExpiresAt,
+      checkoutObservedMonotonicMs,
+      checkoutObservedEpochMs,
+      originalStartMs: budget.start,
+      originalDeadlineMs: budget.deadline,
       planSha256: evidence.planSha256,
       readerRequestSha256: evidence.readerRequestSha256,
       siteReaderEvidenceSha256: evidence.siteReaderEvidenceSha256,
@@ -17527,6 +17555,7 @@ async function checkoutOriginalGcpPreapplyBootstrap2(evidence, store) {
       jwtSha256: bootstrap.jwtSha256,
     };
     await store.write(name, { ...record, state: 'claiming' });
+    await verify();
     const scoped = {
       read: (name) => store.read(name),
       write: async (name, value) => {
@@ -17546,7 +17575,7 @@ async function checkoutOriginalGcpPreapplyBootstrap2(evidence, store) {
       nodeName: bootstrap.nodeName,
       engine: expected.engine,
     };
-    await storeGcpBootstrap(scoped, owner, { ...owner, jwt, expiresAt: bootstrap.expiresAt });
+    await storeGcpBootstrap(scoped, owner, { ...owner, jwt, expiresAt: checkoutExpiresAt });
     if ((await readOriginalGcpPreapplyBootstrapJwt2(evidence)) !== jwt)
       throw new Error('Original bootstrap material changed');
     const material = await checkoutGcpBootstrap(scoped, owner);
@@ -18043,7 +18072,7 @@ async function publishOriginalGcpBootstrapGrant2(input, options = {}) {
     await guard();
     await store.write(name, { ...claim, state: 'claiming' });
     await guard();
-    await checkoutOriginalGcpPreapplyBootstrap2(evidence, store);
+    await checkoutOriginalGcpPreapplyBootstrap2(evidence, store, current.context);
     await guard();
     const issuedMs = linuxMonotonicMs();
     const payload = {

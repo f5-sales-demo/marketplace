@@ -6463,6 +6463,7 @@ var init_gcp_preapply_checkout = __esm(() => {
   init_bootstrap_checkout();
   init_process_lock();
   init_gcp_preapply_bootstrap();
+  init_linux_clock();
 });
 
 // plugins/terraform/src/original-plan-inputs.ts

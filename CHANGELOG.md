@@ -21,7 +21,7 @@ and this project adheres to
 - **`salesforce`** v3.0.0 discovers reviewed private org configuration, reuses valid authentication, pins verified user/org scope and reports generic owner-or-team pipeline with separate currencies and product values. Requires xcsh 25.1.0 (#1941).
   Breaking change: embedded organization aliases, custom-field/product assumptions and inferred renewal/quota rules are removed; optional business mappings require confirmation.
 
-- **`gcloud`** v1.7.140 connects explicit initial Terraform HA
+- **`gcloud`** v1.7.141 connects explicit initial Terraform HA
   tools to reviewed apply and typed cleanup.
   Cleanup failures retain their original causes privately and return a fixed
   refusal with an evidence digest for diagnosis. Original invocations whose native
@@ -55,7 +55,8 @@ and this project adheres to
   Discovery and preflight require explicit publisher architecture instead of
   inferring x86 identity from missing metadata; license observations remain separate.
 
-- **`terraform`** v2.4.236 separates original output input-identity checks from collector verification so the complete startup preserves its 15-second bound, full release/final checks and original failure evidence. It verifies preserved closed incomplete
+- **`terraform`** v2.4.237 binds original bootstrap checkout to the remaining monotonic operation lease, preserves the provider-issued JWT expiry and refuses replay after uncertain consumption.
+  It separates original output input-identity checks from collector verification so the complete startup preserves its 15-second bound, full release/final checks and original failure evidence. It verifies preserved closed incomplete
   create origins for installed cleanup, retaining original reader, identity
   and reviewed-plan bindings (#1559).
   Observer capture requires the current Ubuntu image name and numeric identity
@@ -72,7 +73,7 @@ and this project adheres to
   captures remain preserved and repeated creation inspection stays unreplaying.
   Actual installed/live qualification remains required.
 
-- **`platform`** v6.3.74 refreshes the shared GCP image verification, closed-create
+- **`platform`** v6.3.75 refreshes the shared GCP image verification, closed-create
   cleanup and original-authority bundle (#1559).
   Shared state admission resolves the ordinary home alias to private canonical
   storage, preserves the original route, and continues to refuse explicit aliases.

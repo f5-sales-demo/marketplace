@@ -18,6 +18,7 @@ export interface GcpBootstrapBinding {
   siteName: string;
   nodeName: string;
   jwt: string;
+  /** Consumer use lease expiry, rather than the signed token issuer expiry. */
   expiresAt: string;
 }
 

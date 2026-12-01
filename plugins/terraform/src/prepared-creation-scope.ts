@@ -566,7 +566,7 @@ export async function publishOriginalGcpBootstrapGrant(
     await guard();
     await store.write(name, { ...claim, state: 'claiming' });
     await guard();
-    await checkoutOriginalGcpPreapplyBootstrap(evidence, store);
+    await checkoutOriginalGcpPreapplyBootstrap(evidence, store, current.context);
     await guard();
     const issuedMs = linuxMonotonicMs();
     const payload = {

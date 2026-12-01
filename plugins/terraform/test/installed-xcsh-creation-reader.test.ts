@@ -93,6 +93,7 @@ async function scoped(
   consume = false,
   providerVersion: '15.17.13' = '15.17.13',
   nativeReader = false,
+  operationRemainingMs = 7200000,
 ) {
   const root = await mkdtemp(join(tmpdir(), 'xcsh-bridge-fixture-'));
   const deployment: Deployment = {
@@ -158,7 +159,7 @@ async function scoped(
           ownedProvider,
           'ee7ae9f6f24c648aca6ba333133e022479a86b2f40679c5551235963fef4b71e',
         );
-        const started = linuxMonotonicMs();
+        const started = linuxMonotonicMs() - 7200000 + operationRemainingMs;
         const context = createInstalledCaptureContext({
           owner: {
             provider: 'gcp',
@@ -217,7 +218,7 @@ async function scoped(
           identity: { pid: 1234, group: 1234, start: '100', boot: '11111111-1111-1111-1111-111111111111' },
           originalStartMs: started,
           originalDeadlineMs: started + 7200000,
-          startupDeadlineMs: started + 15000,
+          startupDeadlineMs: linuxMonotonicMs() + 15000,
         } as ExecutionCaptureAdmission;
         try {
           await run(context, admission, packet);
@@ -957,7 +958,7 @@ for (const providerVersion of ['15.17.13'] as const) {
                 return originalWrite(name, record);
               };
               try {
-                await expect(checkout.checkoutOriginalGcpPreapplyBootstrap(value, store)).rejects.toThrow(
+                await expect(checkout.checkoutOriginalGcpPreapplyBootstrap(value, store, context)).rejects.toThrow(
                   'checkpoint failed',
                 );
               } finally {
@@ -969,11 +970,13 @@ for (const providerVersion of ['15.17.13'] as const) {
               expect(((await store.read('gcp-preapply-bootstrap-example-node.json')) as { state: string }).state).toBe(
                 'claiming',
               );
-              await expect(checkout.checkoutOriginalGcpPreapplyBootstrap(value, store)).rejects.toThrow('claimed');
+              await expect(checkout.checkoutOriginalGcpPreapplyBootstrap(value, store, context)).rejects.toThrow(
+                'claimed',
+              );
             } else {
               const outcomes = await Promise.allSettled([
-                checkout.checkoutOriginalGcpPreapplyBootstrap(value, store),
-                checkout.checkoutOriginalGcpPreapplyBootstrap(value, store),
+                checkout.checkoutOriginalGcpPreapplyBootstrap(value, store, context),
+                checkout.checkoutOriginalGcpPreapplyBootstrap(value, store, context),
               ]);
               const successful = outcomes.filter((result) => result.status === 'fulfilled');
               expect(successful).toHaveLength(1);
@@ -983,8 +986,10 @@ for (const providerVersion of ['15.17.13'] as const) {
                 ((await store.read('gcp-bootstrap-example-node.json')) as { state: string; jwt: string }).jwt,
               ).toBe('');
               const resumed = await CeDeploymentStore.open(storeRoot, context.owner);
-              await expect(checkout.checkoutOriginalGcpPreapplyBootstrap(value, resumed)).rejects.toThrow('claimed');
-              await expect(checkout.checkoutOriginalGcpPreapplyBootstrap({ ...value }, store)).rejects.toThrow(
+              await expect(checkout.checkoutOriginalGcpPreapplyBootstrap(value, resumed, context)).rejects.toThrow(
+                'claimed',
+              );
+              await expect(checkout.checkoutOriginalGcpPreapplyBootstrap({ ...value }, store, context)).rejects.toThrow(
                 'Original',
               );
             }
@@ -1111,6 +1116,7 @@ test('per-target source evidence is available before reader closure and is issue
 
 for (const grantCase of [
   'checkout',
+  'checkout-seven-day-aged',
   'published',
   'unconsumed',
   'copied-token',
@@ -1190,7 +1196,11 @@ for (const grantCase of [
           const labels = { 'xcsh-deployment': context.owner.deploymentId, 'xcsh-engine': 'terraform' };
           const jwt = [
             Buffer.from('{}').toString('base64url'),
-            Buffer.from(JSON.stringify({ exp: Math.floor(Date.now() / 1000) + 3600 })).toString('base64url'),
+            Buffer.from(
+              JSON.stringify({
+                exp: Math.floor(Date.now() / 1000) + (grantCase === 'checkout-seven-day-aged' ? 7 * 86400 : 3600),
+              }),
+            ).toString('base64url'),
             Buffer.from('synthetic-signature').toString('base64url'),
           ].join('.');
           const siteValue = {
@@ -1252,11 +1262,34 @@ for (const grantCase of [
           expect(value.readerRequestSha256).toBe(siteTarget.requestSha256);
           const checkoutModule = await import('../src/gcp-preapply-checkout');
           const bootstrapFormat = await import('../../gcloud/src/ce/bootstrap');
-          if (grantCase === 'checkout') {
-            expect(await checkoutModule.checkoutOriginalGcpPreapplyBootstrap(value, store)).toBe(
-              bootstrapFormat.formatGcpUserData({ ...value.bootstrap, jwt }),
-            );
-            await expect(checkoutModule.checkoutOriginalGcpPreapplyBootstrap(value, store)).rejects.toThrow(
+          if (grantCase === 'checkout' || grantCase === 'checkout-seven-day-aged') {
+            const material = await checkoutModule.checkoutOriginalGcpPreapplyBootstrap(value, store, context);
+            if (grantCase === 'checkout-seven-day-aged') {
+              expect(material).toContain('token: ' + jwt);
+              expect(material).not.toContain('runcmd');
+              const claim = (await store.read('gcp-preapply-bootstrap-example-node.json')) as {
+                expiresAt: string;
+                checkoutExpiresAt: string;
+                originalStartMs: number;
+                originalDeadlineMs: number;
+                state: string;
+              };
+              const consumed = (await store.read('gcp-bootstrap-example-node.json')) as {
+                expiresAt: string;
+                jwt: string;
+                state: string;
+              };
+              expect(claim.expiresAt).toBe(value.bootstrap.expiresAt);
+              expect(claim.originalStartMs).toBe(context.budget.start);
+              expect(claim.originalDeadlineMs).toBe(context.budget.deadline);
+              expect(claim.state).toBe('consumed');
+              expect(Date.parse(claim.checkoutExpiresAt) - Date.now()).toBeGreaterThan(0);
+              expect(Date.parse(claim.checkoutExpiresAt) - Date.now()).toBeLessThanOrEqual(1800000);
+              expect(consumed.expiresAt).toBe(claim.checkoutExpiresAt);
+              expect(consumed.state).toBe('consumed');
+              expect(consumed.jwt).toBe('');
+            } else expect(material).toBe(bootstrapFormat.formatGcpUserData({ ...value.bootstrap, jwt }));
+            await expect(checkoutModule.checkoutOriginalGcpPreapplyBootstrap(value, store, context)).rejects.toThrow(
               'already claimed',
             );
           } else {
@@ -1282,7 +1315,7 @@ for (const grantCase of [
                   }
                 : store;
             if (grantCase === 'checkout-failed')
-              await checkoutModule.checkoutOriginalGcpPreapplyBootstrap(value, store);
+              await checkoutModule.checkoutOriginalGcpPreapplyBootstrap(value, store, context);
             const executorFactory = (policy: SignalFreeExecutionPolicy) => async (invocation: Invocation) => {
               publications++;
               await policy.assertOriginal();
@@ -1391,7 +1424,10 @@ for (const grantCase of [
       },
       true,
       2,
-      grantCase !== 'checkout' && grantCase !== 'unconsumed',
+      !['checkout', 'checkout-seven-day-aged', 'unconsumed'].includes(grantCase),
+      '15.17.13',
+      false,
+      grantCase === 'checkout-seven-day-aged' ? 1800000 : 7200000,
     );
   });
 }
