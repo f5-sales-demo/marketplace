@@ -1648,8 +1648,9 @@ export class TerraformRunner {
         [
           'plan',
           '-input=false',
-          '-lock=true',
-          '-lock-timeout=60s',
+          // An absent-state source is held by the runner/source locks. Native
+          // state locking would create a transient state and invalidate that proof.
+          ...(this.#unsubmitted ? ['-lock=false'] : ['-lock=true', '-lock-timeout=60s']),
           '-refresh=true',
           '-out=saved.tfplan',
           ...(action ? [`-invoke=${action.address}`] : []),

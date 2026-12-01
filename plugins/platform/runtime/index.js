@@ -3256,6 +3256,7 @@ var init_signal_free_executor = __esm(() => {
   init_original_input_monitor();
   init_original_output_stream();
   init_reader_final_reserve();
+  init_unreleased_gcp_create();
   init_gcp_observer_client_abi_command();
   init_gcp_observer_client_abi_renewal_command();
   init_gcp_ce_keyscan_command();
@@ -3894,6 +3895,7 @@ var init_closed_gcp_create_recovery = __esm(() => {
 var init_installed_cleanup_executor = __esm(() => {
   init_closed_gcp_create_recovery();
   init_signal_free_executor();
+  init_unreleased_gcp_create();
 });
 
 // plugins/terraform/src/installed-final-capture.ts
@@ -3944,6 +3946,7 @@ var init_installed_runtime = __esm(() => {
   init_provider_package();
   init_runner();
   init_signal_free_executor();
+  init_unreleased_gcp_create();
   init_unsubmitted_gcp_create();
   _installer = join7(import.meta.dir, '../scripts/install_runtime.py');
   _retainedInspectionMonitors = new Map();

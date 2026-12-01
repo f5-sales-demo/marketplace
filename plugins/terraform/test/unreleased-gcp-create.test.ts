@@ -5,6 +5,9 @@ import { copyFile, mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promi
 import { join } from 'node:path';
 import type { CeImmutableRecord } from '../../platform/src/ce/deployment-store';
 import { assertExecutorProcessGroupAbsent } from '../../platform/src/ce/process-lock';
+import { recoverClosedGcpCreateReaders, recoverOriginalGcpReaderGroups } from '../src/closed-gcp-create-recovery';
+import { durableAbsentGcpCreateSource } from '../src/durable-gcp-create-source';
+import { createInstalledCleanupExecutor } from '../src/installed-cleanup-executor';
 import {
   createInstalledReaderInputRetention,
   installedCreateReaderReferenceName,
@@ -13,7 +16,8 @@ import { readOwnedInstalledInput } from '../src/installed-runtime';
 import { linuxMonotonicMs } from '../src/linux-clock';
 import type { OriginalInputBinding } from '../src/original-input-monitor';
 import { createCeTerraformService } from '../src/service';
-import { signalFreeTerraformExecutor } from '../src/signal-free-executor';
+import { signalFreeGcpCleanupExecutor, signalFreeTerraformExecutor } from '../src/signal-free-executor';
+import { recoverUnreleasedGcpCreateSource } from '../src/unreleased-gcp-create';
 import { closedReaderGroupFixture } from './closed-reader-group-fixture';
 
 const hash = (raw: Uint8Array | string) => createHash('sha256').update(raw).digest('hex');
@@ -214,6 +218,82 @@ test('unreleased original remains guarded across repeated source opens without r
     expect(await Bun.file(f.marker).exists()).toBe(false);
   } finally {
     await assertExecutorProcessGroupAbsent(join(f.directory, '.terraform-executor-lock'));
+    await rm(f.root, { recursive: true, force: true });
+  }
+}, 60000);
+
+test('source-owned absence transport uses a separate read-only lock and retains earlier failed cleanup evidence', async () => {
+  const f = await fixture();
+  const groups = await recoverOriginalGcpReaderGroups(f);
+  const absent = await recoverUnreleasedGcpCreateSource({ ...f, capture: groups });
+  const durable = durableAbsentGcpCreateSource(absent, f.owner, f.deployment, f.receipt, f.directory);
+  const closed = await recoverClosedGcpCreateReaders({ ...f, durable });
+  const oldDirectory = join(f.directory, '.terraform-cleanup-executor-lock');
+  await mkdir(oldDirectory, { mode: 0o700 });
+  const oldPath = join(oldDirectory, 'capture-unresolved.json');
+  const oldFailure = Buffer.from('synthetic earlier failed cleanup capture');
+  await writeFile(oldPath, oldFailure, { mode: 0o400 });
+  const python = process.env.CE_TEST_PYTHON ?? Bun.which('python3') ?? '';
+  const binding = { path: python, sha256: hash(await readFile(python)) };
+  const start = linuxMonotonicMs();
+  let releases = 0;
+  const policy = {
+    python: binding,
+    executable: binding,
+    originalStartMs: start,
+    originalDeadlineMs: start + 7200000,
+    assertOriginal: absent.assertOriginal,
+    beforeRelease: async () => {
+      releases++;
+      expect(
+        await Bun.file(join(f.directory, '.terraform-absence-verification-executor-lock/claim.json')).exists(),
+      ).toBe(true);
+    },
+    finalCapture: async () => {},
+  };
+  const execute = createInstalledCleanupExecutor({
+    directory: f.directory,
+    originalCreate: closed,
+    absenceSource: absent,
+    python: binding,
+    terraform: binding,
+    originalStartMs: start,
+    originalDeadlineMs: start + 7200000,
+    assertInputs: absent.assertOriginal,
+    beforeRelease: policy.beforeRelease,
+    finalCapture: policy.finalCapture,
+  });
+  try {
+    await writeFile(
+      join(f.directory, 'version'),
+      `print('original read-only verification')
+`,
+      { mode: 0o400 },
+    );
+    for (const args of [
+      ['apply', 'saved.tfplan'],
+      ['destroy'],
+      ['init', '-backend-config=foreign'],
+      ['plan', '-destroy', '-lock=true'],
+    ]) {
+      await expect(
+        Promise.resolve().then(() =>
+          signalFreeGcpCleanupExecutor(policy, closed, absent)({ cwd: f.directory, args, env: {} }),
+        ),
+      ).rejects.toThrow('read-only scope');
+    }
+    expect(releases).toBe(0);
+    expect((await execute({ cwd: f.directory, args: ['version'], env: {} })).code).toBe(0);
+    expect(releases).toBe(1);
+    expect(await readFile(oldPath)).toEqual(oldFailure);
+    expect(await readFile(join(f.directory, '.terraform-executor-lock/capture-unresolved.json'))).toEqual(f.failure);
+    expect(await Bun.file(join(f.directory, 'terraform.tfstate')).exists()).toBe(false);
+    expect(() => signalFreeGcpCleanupExecutor(policy, closed, { ...absent } as never)).toThrow('source-issued');
+  } finally {
+    closed.close();
+    await assertExecutorProcessGroupAbsent(join(f.directory, '.terraform-executor-lock'));
+    if (await Bun.file(join(f.directory, '.terraform-absence-verification-executor-lock/claim.json')).exists())
+      await assertExecutorProcessGroupAbsent(join(f.directory, '.terraform-absence-verification-executor-lock'));
     await rm(f.root, { recursive: true, force: true });
   }
 }, 60000);

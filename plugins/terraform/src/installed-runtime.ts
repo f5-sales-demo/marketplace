@@ -60,6 +60,7 @@ import {
   type SignalFreeExecutionPolicy,
   signalFreeTerraformExecutor,
 } from './signal-free-executor';
+import { assertAbsentGcpCreateSource } from './unreleased-gcp-create';
 import { createInstalledGcpCreateSubmission } from './unsubmitted-gcp-create';
 
 const hash = (raw: string | Uint8Array) => createHash('sha256').update(raw).digest('hex');
@@ -349,7 +350,15 @@ export function createInstalledRuntimeResolver(
   const env = { ...environment },
     captureFactory = options.capture;
   return async (request: CeTerraformRuntimeRequest): Promise<CeTerraformRuntimeOptions> => {
-    const { owner, deployment, directory, platform, resume, cleanupSource } = request;
+    const { owner, deployment, directory, platform, resume, cleanupSource, absenceSource } = request;
+    if (absenceSource) {
+      if (!cleanupSource || !resume) throw new Error('Original absent cleanup source requires closed reader resume');
+      assertAbsentGcpCreateSource(absenceSource, owner, deployment, absenceSource.createReceipt);
+      if (
+        absenceSource.originalInputs['deployment.json'].path !== join(directory, owner.deploymentId, 'deployment.json')
+      )
+        throw new Error('Original absence verification workspace differs');
+    }
     if (cleanupSource) {
       assertRecoveredClosedGcpCreateSource(cleanupSource, join(directory, deployment.deploymentId));
       if (!resume || owner.provider !== 'gcp' || deployment.stage !== undefined)
@@ -360,7 +369,11 @@ export function createInstalledRuntimeResolver(
     if (!/^[a-z][a-z0-9-]{0,62}$/.test(deployment.deploymentId))
       throw new Error('Original Terraform deployment identity required');
     const executionDirectory = join(directory, deployment.deploymentId);
-    const executorLockName = cleanupSource ? '.terraform-cleanup-executor-lock' : '.terraform-executor-lock';
+    const executorLockName = absenceSource
+      ? '.terraform-absence-verification-executor-lock'
+      : cleanupSource
+        ? '.terraform-cleanup-executor-lock'
+        : '.terraform-executor-lock';
     const store = await platform.storage(owner);
     let mode: unknown;
     try {
@@ -766,6 +779,7 @@ export function createInstalledRuntimeResolver(
             ? createInstalledCleanupExecutor({
                 directory: executionDirectory,
                 originalCreate: cleanupSource,
+                ...(absenceSource ? { absenceSource } : {}),
                 python: executionPolicy.python,
                 terraform: executionPolicy.executable,
                 originalStartMs: start,

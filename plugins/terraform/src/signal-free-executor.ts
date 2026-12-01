@@ -36,6 +36,7 @@ import {
   inspectFinalReaderReserve,
 } from './reader-final-reserve';
 import type { Executor } from './runner';
+import { type AbsentGcpCreateSource, assertAbsentGcpCreateSource } from './unreleased-gcp-create';
 
 type Reason = 'startup' | 'deadline' | 'cancelled' | 'input-changed' | 'output-limit';
 const unspawnedExecutors = new WeakMap<object, OriginalInputBinding[]>();
@@ -416,15 +417,26 @@ export function signalFreeTerraformExecutor(input: SignalFreeExecutionPolicy): E
 export function signalFreeGcpCleanupExecutor(
   input: SignalFreeExecutionPolicy,
   originalCreate: ClosedGcpCreateRecovery,
+  absenceSource?: AbsentGcpCreateSource,
 ): Executor {
   assertRecoveredClosedGcpCreateSource(originalCreate);
+  if (absenceSource)
+    assertAbsentGcpCreateSource(
+      absenceSource,
+      absenceSource.owner,
+      absenceSource.deployment,
+      absenceSource.createReceipt,
+    );
+
   const assertClosure = originalCreate.assertIndependentClosure.bind(originalCreate);
   const assertOriginal = input.assertOriginal;
   const assertIdentity = input.assertOriginalIdentity;
   const assertFinal = input.assertFinalInputs;
   const guard = async (check: () => Promise<void>) => {
     await assertClosure();
+    await absenceSource?.assertOriginal();
     await check();
+    await absenceSource?.assertOriginal();
     await assertClosure();
   };
   const execute = originalExecutor(
@@ -435,10 +447,27 @@ export function signalFreeGcpCleanupExecutor(
       ...(assertFinal ? { assertFinalInputs: () => guard(assertFinal) } : {}),
     },
     undefined,
-    '.terraform-cleanup-executor-lock',
+    absenceSource ? '.terraform-absence-verification-executor-lock' : '.terraform-cleanup-executor-lock',
   );
   return (request) => {
     assertRecoveredClosedGcpCreateSource(originalCreate, request.cwd);
+    if (absenceSource) {
+      if (
+        absenceSource.originalInputs['deployment.json'].path !== join(request.cwd, 'deployment.json') ||
+        !['version', 'init', 'validate', 'plan', 'show', 'output'].includes(request.args[0]) ||
+        request.args.some(
+          (arg) =>
+            arg.startsWith('-chdir') ||
+            arg.startsWith('-state=') ||
+            arg.startsWith('-backend-config=') ||
+            ['-auto-approve', '-migrate-state', '-force-copy', '-reconfigure'].includes(arg),
+        ) ||
+        (request.args[0] === 'plan' &&
+          request.args.filter((arg) => arg.startsWith('-lock=')).join(',') !== '-lock=false')
+      )
+        throw new Error('Original source-owned absence verification escaped its read-only scope');
+    }
+
     return execute(request);
   };
 }
@@ -763,7 +792,10 @@ export function signalFreeFinalGuestWorkerExecutor(
 function originalExecutor(
   input: SignalFreeExecutionPolicy,
   reserve?: FinalReaderReserve,
-  lockName: '.terraform-executor-lock' | '.terraform-cleanup-executor-lock' = '.terraform-executor-lock',
+  lockName:
+    | '.terraform-executor-lock'
+    | '.terraform-cleanup-executor-lock'
+    | '.terraform-absence-verification-executor-lock' = '.terraform-executor-lock',
 ): Executor {
   const stdin = input.stdin === undefined ? undefined : freezeAdmittedCaptureInputs({ stdin: input.stdin }).stdin;
   const policy = { ...input, stdin, python: { ...input.python }, executable: { ...input.executable } };

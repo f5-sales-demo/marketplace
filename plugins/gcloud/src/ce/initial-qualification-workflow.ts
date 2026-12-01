@@ -184,7 +184,7 @@ export function createInitialGcpQualificationWorkflow(services: Services) {
         const unreleased = await optional<CeImmutableRecord>(store, 'gcp-initial-unreleased-source-reference.json');
         if ([applied, captured, closed, unsubmitted, unreleased].filter(Boolean).length > 1)
           throw new Error('Ambiguous original initial cleanup source');
-        if (!applied && !captured && !closed && !unsubmitted) {
+        if (!applied && !captured && !closed && !unsubmitted && !unreleased) {
           const path = join(store.directory, intent.deploymentName, 'plan-receipt.json');
           const file = await readOwnedInstalledInput(path, 65536);
           const monitor = await monitorOriginalInputs({ checkpoint: file.binding });

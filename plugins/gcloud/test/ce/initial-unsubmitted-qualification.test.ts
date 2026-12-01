@@ -1,6 +1,7 @@
 /** Source integration only: actual runner/producer/services, synthetic cloud/provider effects. */
 import { expect, test } from 'bun:test';
 import { createHash } from 'node:crypto';
+import { watch } from 'node:fs';
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { assertExecutorProcessGroupAbsent } from '../../../platform/src/ce/process-lock';
@@ -432,6 +433,9 @@ test('registered unreleased cleanup completes empty destroy and two resumes whil
     expect(f.requested()).toBe(before);
     expect(f.commands.filter((args) => args[0] === 'apply')).toHaveLength(1);
     expect(f.nativeCalls()).toBe(1);
+    const repeated = await f.workflow({ ...f.request, phase: 'apply', approvedPlanHash: f.createHash });
+    expect(repeated.executionSubmitted).toBe(false);
+    expect(f.requested()).toBe(before);
     expect(await Bun.file(f.nativeMarker).exists()).toBe(false);
     expect(await Bun.file(join(f.directory, 'terraform.tfstate')).exists()).toBe(false);
     const source = await f.store.read('gcp-initial-unreleased-source-reference.json');
@@ -473,3 +477,58 @@ test('registered cleanup retains original runtime failure privately without chan
     await rm(f.root, { recursive: true, force: true });
   }
 }, 60000);
+
+test.skipIf(!process.env.CE_TEST_TERRAFORM)(
+  'native empty destroy verification preserves state absence throughout the actual plan',
+  async () => {
+    const f = await fixture();
+    const directory = join(f.root, 'native-empty-destroy');
+    await mkdir(directory, { mode: 0o700 });
+    const binary = process.env.CE_TEST_TERRAFORM;
+    if (!binary) throw new Error('Explicit native Terraform test prerequisite required');
+    expect(
+      createHash('sha256')
+        .update(await readFile(binary))
+        .digest('hex'),
+    ).toBe('dbfef0be43ba2117481be510d3b83a2d8cdfa6ae7ec69c5aeb04b3947956ff7e');
+    const execute = async (args: string[]) => {
+      const child = Bun.spawn([binary, ...args], {
+        cwd: directory,
+        env: { PATH: '/usr/bin:/bin', CHECKPOINT_DISABLE: '1' },
+        stdin: 'ignore',
+        stdout: 'pipe',
+        stderr: 'pipe',
+      });
+      const output = Promise.all([new Response(child.stdout).text(), new Response(child.stderr).text()]);
+      const code = await child.exited;
+      await output;
+      expect(code).toBe(0);
+    };
+    try {
+      await f.workflow({ ...f.request, phase: 'cleanup-plan' });
+      const args = f.commands.find((args) => args[0] === 'plan' && args.includes('-destroy'));
+      if (!args) throw new Error('Original absent-state runner destroy command missing');
+      await writeFile(
+        join(directory, 'main.tf.json'),
+        JSON.stringify({ resource: { terraform_data: { example: {} } } }),
+        { mode: 0o600 },
+      );
+      await execute(['init', '-input=false']);
+      const appearances: string[] = [];
+      const observer = watch(directory, (_event, name) => {
+        if (name === 'terraform.tfstate' || name === 'terraform.tfstate.backup') appearances.push(name);
+      });
+      try {
+        await execute(args);
+        await Bun.sleep(50);
+        expect(appearances).toEqual([]);
+        expect(await Bun.file(join(directory, 'terraform.tfstate')).exists()).toBe(false);
+      } finally {
+        observer.close();
+      }
+    } finally {
+      await rm(f.root, { recursive: true, force: true });
+    }
+  },
+  60000,
+);

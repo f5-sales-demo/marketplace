@@ -171,6 +171,8 @@ export interface CeTerraformRuntimeOptions {
 export interface CeTerraformRuntimeRequest {
   /** Compiled service recovery only; cannot be supplied through ordinary open/tool parameters. */
   readonly cleanupSource?: ClosedGcpCreateRecovery;
+  /** Source-issued read-only absence verification; no apply authority. */
+  readonly absenceSource?: AbsentGcpCreateSource;
   readonly owner: CeOwner;
   readonly deployment: Deployment;
   readonly directory: string;

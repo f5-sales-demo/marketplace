@@ -180,6 +180,7 @@ export async function openInstalledGcpCleanupExecution(input: {
       resume: true,
       platform,
       cleanupSource: source,
+      ...(absentCreate ? { absenceSource: absentCreate } : {}),
     });
     if (!runtime.execute || !runtime.googleAdc)
       throw new Error('Installed cleanup requires the original compiled executor and Google ADC policy');

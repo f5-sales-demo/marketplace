@@ -1,11 +1,13 @@
-import { isAbsolute, resolve } from 'node:path';
+import { isAbsolute, join, resolve } from 'node:path';
 import { assertRecoveredClosedGcpCreateSource, type ClosedGcpCreateRecovery } from './closed-gcp-create-recovery';
 import type { Executor } from './runner';
 import { type SignalFreeExecutionPolicy, signalFreeGcpCleanupExecutor } from './signal-free-executor';
+import { type AbsentGcpCreateSource, assertAbsentGcpCreateSource } from './unreleased-gcp-create';
 
 interface InstalledCleanupExecutorOptions {
   readonly directory: string;
   readonly originalCreate: ClosedGcpCreateRecovery;
+  readonly absenceSource?: AbsentGcpCreateSource;
   readonly python: SignalFreeExecutionPolicy['python'];
   readonly terraform: SignalFreeExecutionPolicy['executable'];
   readonly originalStartMs: number;
@@ -30,6 +32,18 @@ export function createInstalledCleanupExecutor(options: InstalledCleanupExecutor
   )
     throw new Error('Original cleanup workspace and source input guards required');
   assertRecoveredClosedGcpCreateSource(options.originalCreate, directory);
+  const absenceSource = options.absenceSource;
+  if (absenceSource) {
+    assertAbsentGcpCreateSource(
+      absenceSource,
+      absenceSource.owner,
+      absenceSource.deployment,
+      absenceSource.createReceipt,
+    );
+    if (absenceSource.originalInputs['deployment.json'].path !== join(directory, 'deployment.json'))
+      throw new Error('Original absence verification directory differs');
+  }
+
   const assertInputs = options.assertInputs.bind(options);
   const assertIdentity = options.assertInputIdentity?.bind(options);
   const assertFinal = options.assertFinalInputs?.bind(options) ?? assertInputs;
@@ -43,8 +57,12 @@ export function createInstalledCleanupExecutor(options: InstalledCleanupExecutor
     ...(options.beforeRelease ? { beforeRelease: options.beforeRelease } : {}),
     finalCapture: options.finalCapture,
   };
-  const applyExecute = signalFreeGcpCleanupExecutor(executionPolicy, options.originalCreate);
-  const readExecute = signalFreeGcpCleanupExecutor({ ...executionPolicy, timeoutMs: 60000 }, options.originalCreate);
+  const applyExecute = signalFreeGcpCleanupExecutor(executionPolicy, options.originalCreate, absenceSource);
+  const readExecute = signalFreeGcpCleanupExecutor(
+    { ...executionPolicy, timeoutMs: 60000 },
+    options.originalCreate,
+    absenceSource,
+  );
   let active = false,
     retired = false;
   return async (invocation) => {
@@ -57,6 +75,13 @@ export function createInstalledCleanupExecutor(options: InstalledCleanupExecutor
       (invocation.args[0] === 'apply' && invocation.args.at(-1) !== 'saved.tfplan')
     )
       throw new Error('Cleanup invocation escaped its original delete-only runner workspace');
+    if (
+      absenceSource &&
+      (invocation.args[0] === 'apply' ||
+        (invocation.args[0] === 'plan' &&
+          invocation.args.filter((arg) => arg.startsWith('-lock=')).join(',') !== '-lock=false'))
+    )
+      throw new Error('Source-owned absence verification cannot apply or create a state lock');
     invocation.signal?.throwIfAborted();
     active = true;
     try {
