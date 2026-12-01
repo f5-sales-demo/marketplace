@@ -6826,6 +6826,35 @@ function originalExecutor(input, reserve, lockName = '.terraform-executor-lock')
     let finalCaptureActive = false;
     let captureStartup;
     let originalOutput;
+    let startupPhaseLog;
+    let phaseSequence = 0;
+    let phaseWrites = Promise.resolve();
+    let startupStartedMs;
+    let startupDeadlineMs;
+    const recordStartupPhase = (phase) => {
+      if (++phaseSequence > 32) throw new Error('Original startup phase evidence bound exceeded');
+      const line = JSON.stringify({
+        schemaVersion: 1,
+        kind: 'original-executor-startup-phase',
+        sequence: phaseSequence,
+        phase,
+        observedMonotonicMs: now(),
+        identity: originalIdentity,
+        pid: child?.pid,
+        originalStartMs: policy.originalStartMs,
+        originalDeadlineMs: policy.originalDeadlineMs,
+        startupStartedMs,
+        startupDeadlineMs,
+        executionQualified: false,
+      });
+      const write = phaseWrites.then(async () => {
+        startupPhaseLog ??= await open5(join7(root, 'startup-phases.private.jsonl'), 'wx', 256);
+        await startupPhaseLog.writeFile(line + String.fromCharCode(10));
+        await startupPhaseLog.sync();
+      });
+      phaseWrites = write.catch(() => {});
+      return write;
+    };
     const fail = (value) => {
       if (!reason) reason = value;
       finalStarted ??= now();
@@ -6935,6 +6964,7 @@ function originalExecutor(input, reserve, lockName = '.terraform-executor-lock')
       generatedInputs = await monitorOriginalInputs(generatedBindings);
       await generatedInputs.assertOriginal();
       const nativeStartupStartedMs = now();
+      startupStartedMs = nativeStartupStartedMs;
       child = Bun.spawn([policy.python.path, '-I', '-B', script, bootstrap, policy.executable.path, ...args], {
         cwd,
         env: { ...env },
@@ -6946,6 +6976,8 @@ function originalExecutor(input, reserve, lockName = '.terraform-executor-lock')
         actualExitCode = code;
       });
       const startupDeadline = Math.min(nativeStartupStartedMs + startup, began + timeout, executionDeadline);
+      startupDeadlineMs = startupDeadline;
+      await recordStartupPhase('native-spawn');
       while (!(await Bun.file(bootstrap).exists()) && actualExitCode === null && !reason) {
         await check();
         if (now() >= startupDeadline) fail('startup');
@@ -7005,13 +7037,16 @@ function originalExecutor(input, reserve, lockName = '.terraform-executor-lock')
             start: evidence.start,
             boot: evidence.boot,
           });
+          await recordStartupPhase('bootstrap-ready');
           release = await acquireProcessLock(lock, child.pid, { trackProcessGroup: true });
+          await recordStartupPhase('process-lock-admitted');
           await check();
           if (now() >= startupDeadline) fail('startup');
           if (!reason && beforeRelease) {
             captureStartup = Promise.resolve()
               .then(async () => {
                 if (!originalIdentity) throw new Error('Original execution identity unavailable');
+                await recordStartupPhase('output-binding-start');
                 originalOutput = await bindOriginalExecutionOutput({
                   directory: cwd,
                   identity: originalIdentity,
@@ -7046,6 +7081,7 @@ function originalExecutor(input, reserve, lockName = '.terraform-executor-lock')
                     }
                   },
                 });
+                await recordStartupPhase('output-binding-complete');
                 const admission = Object.freeze({
                   ...(stdinSnapshot ? { stdin: stdinSnapshot } : {}),
                   output: originalOutput.output,
@@ -7063,10 +7099,17 @@ function originalExecutor(input, reserve, lockName = '.terraform-executor-lock')
                   originalDeadlineMs: policy.originalDeadlineMs,
                   startupDeadlineMs: startupDeadline,
                 });
+                await recordStartupPhase('callback-start');
                 await beforeRelease(admission);
+                await recordStartupPhase('callback-complete');
               })
               .catch(async (error) => {
                 await retainStartupFailure('callback', error);
+                try {
+                  await recordStartupPhase('callback-refused');
+                } catch (persistence) {
+                  throw new AggregateError([error, persistence], 'Original startup phase evidence and callback failed');
+                }
                 throw error;
               });
             const startupDeadlineError = new Error('Original capture startup deadline exhausted');
@@ -7080,7 +7123,10 @@ function originalExecutor(input, reserve, lockName = '.terraform-executor-lock')
               ]);
             } catch (error) {
               fail('startup');
-              if (error === startupDeadlineError) await retainStartupFailure('deadline', error);
+              if (error === startupDeadlineError) {
+                await retainStartupFailure('deadline', error);
+                await recordStartupPhase('deadline-expired');
+              }
             } finally {
               if (startupTimer) clearTimeout(startupTimer);
             }
@@ -7287,6 +7333,7 @@ function originalExecutor(input, reserve, lockName = '.terraform-executor-lock')
       if (failures.length > 1) throw new AggregateError(failures, 'Original executor evidence unresolved');
       throw error;
     } finally {
+      await startupPhaseLog?.close();
       await originalOutput?.close();
       await stdout.close();
       await stderr.close();

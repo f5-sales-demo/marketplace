@@ -333,3 +333,19 @@ test('failed preflight closes prepared shared sources without inventing an execu
   expect(run.calls.filter((value) => value.startsWith('final:'))).toEqual([]);
   await expect(run.control.start(run.admission())).rejects.toThrow();
 });
+
+test('failed startup retains the beginning of its incomplete stage with original deadline and monotonic timing', async () => {
+  const run = fixture('', '', '', true);
+  await run.control.prepare?.(run.context);
+  const admission = run.admission();
+  await expect(run.control.start(admission)).rejects.toThrow('startup');
+  const beginning = run.events.find((event) => event.phase === 'starting' && event.stage === 'bootstrap');
+  expect(beginning).toBeDefined();
+  expect(Number.isSafeInteger(beginning?.observedMonotonicMs)).toBe(true);
+  expect(beginning?.startupDeadlineMs).toBe(admission.startupDeadlineMs);
+  expect(beginning?.executionIdentity).toEqual(admission.identity);
+  expect(JSON.stringify(beginning)).not.toContain('synthetic-private');
+  expect(run.events.some((event) => event.phase === 'started' && event.stage === 'bootstrap')).toBe(false);
+  await run.control.finalCapture(run.capture, run.reserve);
+  expect(run.capture.finalDeadlineMs).toBe(301000);
+});

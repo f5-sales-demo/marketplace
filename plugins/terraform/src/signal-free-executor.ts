@@ -951,6 +951,38 @@ function originalExecutor(
     let finalCaptureActive = false;
     let captureStartup: Promise<void> | undefined;
     let originalOutput: Awaited<ReturnType<typeof bindOriginalExecutionOutput>> | undefined;
+    let startupPhaseLog: Awaited<ReturnType<typeof open>> | undefined;
+    let phaseSequence = 0;
+    let phaseWrites: Promise<void> = Promise.resolve();
+    let startupStartedMs: number | undefined;
+    let startupDeadlineMs: number | undefined;
+    const recordStartupPhase = (phase: string) => {
+      if (++phaseSequence > 32) throw new Error('Original startup phase evidence bound exceeded');
+      const line = JSON.stringify({
+        schemaVersion: 1,
+        kind: 'original-executor-startup-phase',
+        sequence: phaseSequence,
+        phase,
+        observedMonotonicMs: now(),
+        identity: originalIdentity,
+        pid: child?.pid,
+        originalStartMs: policy.originalStartMs,
+        originalDeadlineMs: policy.originalDeadlineMs,
+        startupStartedMs,
+        startupDeadlineMs,
+        executionQualified: false,
+      });
+      const write = phaseWrites.then(async () => {
+        startupPhaseLog ??= await open(join(root, 'startup-phases.private.jsonl'), 'wx', 0o400);
+        await startupPhaseLog.writeFile(line + String.fromCharCode(10));
+        await startupPhaseLog.sync();
+      });
+      // Serialize concurrent deadline/callback records while each caller still
+      // receives its own persistence failure.
+      phaseWrites = write.catch(() => {});
+      return write;
+    };
+
     const fail = (value: Reason) => {
       if (!reason) reason = value;
       finalStarted ??= now();
@@ -1064,6 +1096,7 @@ function originalExecutor(
       // Preflight and pinning consume the original command/operation budgets.
       // Native startup begins with this spawn attempt and stays bounded by both.
       const nativeStartupStartedMs = now();
+      startupStartedMs = nativeStartupStartedMs;
       child = Bun.spawn([policy.python.path, '-I', '-B', script, bootstrap, policy.executable.path, ...args], {
         cwd,
         env: { ...env },
@@ -1075,6 +1108,8 @@ function originalExecutor(
         actualExitCode = code;
       });
       const startupDeadline = Math.min(nativeStartupStartedMs + startup, began + timeout, executionDeadline);
+      startupDeadlineMs = startupDeadline;
+      await recordStartupPhase('native-spawn');
       while (!(await Bun.file(bootstrap).exists()) && actualExitCode === null && !reason) {
         await check();
         if (now() >= startupDeadline) fail('startup');
@@ -1143,13 +1178,16 @@ function originalExecutor(
             start: evidence.start,
             boot: evidence.boot,
           });
+          await recordStartupPhase('bootstrap-ready');
           release = await acquireProcessLock(lock, child.pid, { trackProcessGroup: true });
+          await recordStartupPhase('process-lock-admitted');
           await check();
           if (now() >= startupDeadline) fail('startup');
           if (!reason && beforeRelease) {
             captureStartup = Promise.resolve()
               .then(async () => {
                 if (!originalIdentity) throw new Error('Original execution identity unavailable');
+                await recordStartupPhase('output-binding-start');
                 originalOutput = await bindOriginalExecutionOutput({
                   directory: cwd,
                   identity: originalIdentity,
@@ -1187,6 +1225,7 @@ function originalExecutor(
                     }
                   },
                 });
+                await recordStartupPhase('output-binding-complete');
                 const admission: ExecutionCaptureAdmission = Object.freeze({
                   ...(stdinSnapshot ? { stdin: stdinSnapshot } : {}),
                   output: originalOutput.output,
@@ -1204,10 +1243,17 @@ function originalExecutor(
                   originalDeadlineMs: policy.originalDeadlineMs,
                   startupDeadlineMs: startupDeadline,
                 });
+                await recordStartupPhase('callback-start');
                 await beforeRelease(admission);
+                await recordStartupPhase('callback-complete');
               })
               .catch(async (error) => {
                 await retainStartupFailure('callback', error);
+                try {
+                  await recordStartupPhase('callback-refused');
+                } catch (persistence) {
+                  throw new AggregateError([error, persistence], 'Original startup phase evidence and callback failed');
+                }
                 throw error;
               });
             const startupDeadlineError = new Error('Original capture startup deadline exhausted');
@@ -1221,7 +1267,10 @@ function originalExecutor(
               ]);
             } catch (error) {
               fail('startup');
-              if (error === startupDeadlineError) await retainStartupFailure('deadline', error);
+              if (error === startupDeadlineError) {
+                await retainStartupFailure('deadline', error);
+                await recordStartupPhase('deadline-expired');
+              }
             } finally {
               if (startupTimer) clearTimeout(startupTimer);
             }
@@ -1435,6 +1484,7 @@ function originalExecutor(
     } finally {
       // Only the verified path above releases the claim. Errors retain it even
       // when readers and the original group closed but required receipts did not.
+      await startupPhaseLog?.close();
       await originalOutput?.close();
       await stdout.close();
       await stderr.close();

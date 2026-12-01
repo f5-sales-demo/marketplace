@@ -150,7 +150,7 @@ import {
   signalFreeTerraformExecutor,
   TerraformApplyHookParser2,
   validateIntent,
-} from './chunk-aha20zkq.js';
+} from './chunk-sh3791yx.js';
 
 var hash = (value) => createHash('sha256').update(value).digest('hex');
 function object(value) {
@@ -4325,6 +4325,8 @@ function createInstalledCaptureCoordinator(context, options) {
         schemaVersion: 1,
         kind: 'original-installed-capture-coordinator-event',
         phase,
+        observedMonotonicMs: linuxMonotonicMs(),
+        ...(actor ? { executionIdentity: actor.identity, startupDeadlineMs: actor.startupDeadlineMs } : {}),
         ...(name ? { stage: name } : {}),
         ...(error ? { errorType: error instanceof Error ? error.name : typeof error } : {}),
         owner: context.owner,
@@ -4453,6 +4455,7 @@ function createInstalledCaptureCoordinator(context, options) {
       before = callback;
       try {
         for (const stage of stageSet()) {
+          await record('starting', stage.name);
           await checkCallback(callback, 'before');
           await stage.worker.start(admission, callback);
           await checkCallback(callback, 'before');

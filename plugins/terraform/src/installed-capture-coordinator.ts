@@ -5,6 +5,7 @@ import {
 } from './installed-apply-controller';
 import type { InstalledCaptureContext } from './installed-capture-context';
 import type { InstalledGcpCapture } from './installed-runtime';
+import { linuxMonotonicMs } from './linux-clock';
 import { assertFinalReaderReserve, inspectFinalReaderReserve } from './reader-final-reserve';
 import type { ExecutionCaptureAdmission, FinalExecutionCapture } from './signal-free-executor';
 
@@ -54,6 +55,8 @@ export function createInstalledCaptureCoordinator(
         schemaVersion: 1,
         kind: 'original-installed-capture-coordinator-event',
         phase,
+        observedMonotonicMs: linuxMonotonicMs(),
+        ...(actor ? { executionIdentity: actor.identity, startupDeadlineMs: actor.startupDeadlineMs } : {}),
         ...(name ? { stage: name } : {}),
         ...(error ? { errorType: error instanceof Error ? error.name : typeof error } : {}),
         owner: context.owner,
@@ -182,6 +185,7 @@ export function createInstalledCaptureCoordinator(
       before = callback;
       try {
         for (const stage of stageSet()) {
+          await record('starting', stage.name);
           await checkCallback(callback, 'before');
           await stage.worker.start(admission, callback);
           await checkCallback(callback, 'before');
