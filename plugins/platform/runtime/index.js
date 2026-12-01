@@ -3212,6 +3212,7 @@ var _originalLoaderAlternatives, _hostKeys;
 var init_installed_gcp_invocation = __esm(() => {
   init_google_adc_session();
   init_prepared_creation_scope();
+  init_unreleased_gcp_create();
   _originalLoaderAlternatives = Object.freeze([
     'PYTHONPATH',
     'PYTHONHOME',
@@ -3909,6 +3910,7 @@ var init_installed_runtime_source_closure = __esm(() => {
   init_process_lock();
   init_closed_gcp_create_recovery();
   init_original_input_monitor();
+  init_unreleased_gcp_create();
 });
 
 // plugins/terraform/src/installed-terraform-executable.ts

@@ -18169,7 +18169,15 @@ var ordinaryArgs = [
 ];
 var equal2 = (a, b) => a.length === b.length && a.every((v, i) => v === b[i]);
 var actionAddress = /^-invoke=action\.[a-z][a-z0-9_]*\.[a-z][a-z0-9_]*(?:\["[a-z][a-z0-9_-]*"\])?$/;
-function owningArgs(args) {
+function owningArgs(args, absent = false) {
+  if (absent) {
+    if (
+      ordinaryArgs.some((expected) => equal2(args, expected)) ||
+      equal2(args, ['plan', '-input=false', '-lock=false', '-refresh=true', '-out=saved.tfplan', '-destroy'])
+    )
+      return;
+    throw new Error('Exact source-owned absent-state runner command required');
+  }
   if (equal2(args, applyArgs) || ordinaryArgs.some((expected) => equal2(args, expected)) || equal2(args, planArgs))
     return;
   if (
@@ -18182,6 +18190,17 @@ function owningArgs(args) {
 }
 function createInstalledGcpInvocationCompiler(input) {
   const directory = input.directory;
+  const absenceSource = input.absenceSource;
+  if (absenceSource) {
+    assertAbsentGcpCreateSource(
+      absenceSource,
+      absenceSource.owner,
+      absenceSource.deployment,
+      absenceSource.createReceipt,
+    );
+    if (absenceSource.originalInputs['deployment.json'].path !== join34(directory, 'deployment.json'))
+      throw new Error('Original absent-state compiler directory differs');
+  }
   const readPreparedScope = input.readPreparedCreationScope;
   if (readPreparedScope !== undefined && typeof readPreparedScope !== 'function')
     throw new Error('Trusted original prepared creation scope getter required');
@@ -18198,7 +18217,7 @@ function createInstalledGcpInvocationCompiler(input) {
     const args = [...request.args];
     const incoming = { ...request.env };
     if (request.cwd !== directory) throw new Error('Original installed execution directory changed');
-    owningArgs(args);
+    owningArgs(args, !!absenceSource);
     if (
       originalLoaderAlternatives.some((key) => incoming[key] !== undefined) ||
       googleCredentialAlternatives.some((key) => incoming[key] !== undefined)
@@ -24772,11 +24791,27 @@ async function closeInstalledOriginalRuntimeSources(input) {
   if (!Number.isSafeInteger(input.active) || input.active !== 0)
     throw new Error('Original installed executor remains in flight');
   const originalCreate = input.originalCreate;
+  const absenceSource = input.absenceSource;
+  if (absenceSource) {
+    if (!originalCreate) throw new Error('Original reader recovery required for absence verification closure');
+    assertAbsentGcpCreateSource(
+      absenceSource,
+      absenceSource.owner,
+      absenceSource.deployment,
+      absenceSource.createReceipt,
+    );
+    if (absenceSource.originalInputs['deployment.json'].path !== join46(input.executionDirectory, 'deployment.json'))
+      throw new Error('Original absence verification closure directory differs');
+  }
   if (originalCreate) {
     assertRecoveredClosedGcpCreateSource(originalCreate, input.executionDirectory);
     await originalCreate.assertIndependentClosure();
   }
-  const lockName = originalCreate ? '.terraform-cleanup-executor-lock' : '.terraform-executor-lock';
+  const lockName = absenceSource
+    ? '.terraform-absence-verification-executor-lock'
+    : originalCreate
+      ? '.terraform-cleanup-executor-lock'
+      : '.terraform-executor-lock';
   const monitors = [];
   try {
     for (const group of input.groups) {
@@ -25447,6 +25482,7 @@ function createInstalledRuntimeResolver(environment = process.env, options = {})
         executionDirectory,
         groups,
         ...(cleanupSource ? { originalCreate: cleanupSource } : {}),
+        ...(absenceSource ? { absenceSource } : {}),
         closeCapture: async () => {
           await capture?.closeAfterExecutorExit();
         },
@@ -25538,6 +25574,7 @@ function createInstalledRuntimeResolver(environment = process.env, options = {})
         compileInvocation = createInstalledGcpInvocationCompiler({
           directory: executionDirectory,
           environment: invocationEnvironment,
+          ...(absenceSource ? { absenceSource } : {}),
           ...(originalCreationQualified ? { readPreparedCreationScope: () => preparedCreationScope } : {}),
         });
         bindings.adc = (await owned(snapshotPath)).binding;

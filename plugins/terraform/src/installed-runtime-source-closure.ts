@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { assertExecutorProcessGroupAbsent } from '../../platform/src/ce/process-lock';
 import { assertRecoveredClosedGcpCreateSource, type ClosedGcpCreateRecovery } from './closed-gcp-create-recovery';
 import { monitorOriginalInputs, type OriginalInputBinding } from './original-input-monitor';
+import { type AbsentGcpCreateSource, assertAbsentGcpCreateSource } from './unreleased-gcp-create';
 
 export interface OriginalInstalledRuntimeGroup {
   readonly directory: string;
@@ -16,6 +17,7 @@ export async function closeInstalledOriginalRuntimeSources(input: {
   readonly executionDirectory: string;
   readonly groups: readonly OriginalInstalledRuntimeGroup[];
   readonly originalCreate?: ClosedGcpCreateRecovery;
+  readonly absenceSource?: AbsentGcpCreateSource;
   readonly closeCapture: () => Promise<void>;
   readonly retainCaptureSources?: () => Promise<void>;
   readonly retire: () => void;
@@ -23,11 +25,27 @@ export async function closeInstalledOriginalRuntimeSources(input: {
   if (!Number.isSafeInteger(input.active) || input.active !== 0)
     throw new Error('Original installed executor remains in flight');
   const originalCreate = input.originalCreate;
+  const absenceSource = input.absenceSource;
+  if (absenceSource) {
+    if (!originalCreate) throw new Error('Original reader recovery required for absence verification closure');
+    assertAbsentGcpCreateSource(
+      absenceSource,
+      absenceSource.owner,
+      absenceSource.deployment,
+      absenceSource.createReceipt,
+    );
+    if (absenceSource.originalInputs['deployment.json'].path !== join(input.executionDirectory, 'deployment.json'))
+      throw new Error('Original absence verification closure directory differs');
+  }
   if (originalCreate) {
     assertRecoveredClosedGcpCreateSource(originalCreate, input.executionDirectory);
     await originalCreate.assertIndependentClosure();
   }
-  const lockName = originalCreate ? '.terraform-cleanup-executor-lock' : '.terraform-executor-lock';
+  const lockName = absenceSource
+    ? '.terraform-absence-verification-executor-lock'
+    : originalCreate
+      ? '.terraform-cleanup-executor-lock'
+      : '.terraform-executor-lock';
   const monitors: Awaited<ReturnType<typeof monitorOriginalInputs>>[] = [];
   try {
     for (const group of input.groups) {

@@ -2,6 +2,7 @@ import { isAbsolute, join, resolve } from 'node:path';
 import { googleCredentialAlternatives } from './google-adc-session';
 import { consumePreparedCreationScope } from './prepared-creation-scope';
 import type { Invocation } from './runner';
+import { type AbsentGcpCreateSource, assertAbsentGcpCreateSource } from './unreleased-gcp-create';
 
 export const originalLoaderAlternatives = Object.freeze([
   'PYTHONPATH',
@@ -86,7 +87,15 @@ const ordinaryArgs = [
 ];
 const equal = (a: readonly string[], b: readonly string[]) => a.length === b.length && a.every((v, i) => v === b[i]);
 const actionAddress = /^-invoke=action\.[a-z][a-z0-9_]*\.[a-z][a-z0-9_]*(?:\["[a-z][a-z0-9_-]*"\])?$/;
-function owningArgs(args: readonly string[]) {
+function owningArgs(args: readonly string[], absent = false) {
+  if (absent) {
+    if (
+      ordinaryArgs.some((expected) => equal(args, expected)) ||
+      equal(args, ['plan', '-input=false', '-lock=false', '-refresh=true', '-out=saved.tfplan', '-destroy'])
+    )
+      return;
+    throw new Error('Exact source-owned absent-state runner command required');
+  }
   if (equal(args, applyArgs) || ordinaryArgs.some((expected) => equal(args, expected)) || equal(args, planArgs)) return;
   if (
     args.length === planArgs.length + 1 &&
@@ -105,10 +114,22 @@ function owningArgs(args: readonly string[]) {
 export function createInstalledGcpInvocationCompiler(input: {
   directory: string;
   environment: Record<string, string | undefined>;
+  readonly absenceSource?: AbsentGcpCreateSource;
   /** Source-owned getter, populated after capture.prepare. Never an invocation field. */
   readPreparedCreationScope?: () => unknown;
 }): (request: Invocation) => Invocation {
   const directory = input.directory;
+  const absenceSource = input.absenceSource;
+  if (absenceSource) {
+    assertAbsentGcpCreateSource(
+      absenceSource,
+      absenceSource.owner,
+      absenceSource.deployment,
+      absenceSource.createReceipt,
+    );
+    if (absenceSource.originalInputs['deployment.json'].path !== join(directory, 'deployment.json'))
+      throw new Error('Original absent-state compiler directory differs');
+  }
   const readPreparedScope = input.readPreparedCreationScope;
   if (readPreparedScope !== undefined && typeof readPreparedScope !== 'function')
     throw new Error('Trusted original prepared creation scope getter required');
@@ -125,7 +146,7 @@ export function createInstalledGcpInvocationCompiler(input: {
     const args = [...request.args];
     const incoming = { ...request.env };
     if (request.cwd !== directory) throw new Error('Original installed execution directory changed');
-    owningArgs(args);
+    owningArgs(args, !!absenceSource);
     if (
       originalLoaderAlternatives.some((key) => incoming[key] !== undefined) ||
       googleCredentialAlternatives.some((key) => incoming[key] !== undefined)

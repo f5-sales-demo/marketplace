@@ -457,6 +457,7 @@ export function createInstalledRuntimeResolver(
         executionDirectory,
         groups,
         ...(cleanupSource ? { originalCreate: cleanupSource } : {}),
+        ...(absenceSource ? { absenceSource } : {}),
         closeCapture: async () => {
           await capture?.closeAfterExecutorExit();
         },
@@ -552,6 +553,7 @@ export function createInstalledRuntimeResolver(
         compileInvocation = createInstalledGcpInvocationCompiler({
           directory: executionDirectory,
           environment: invocationEnvironment,
+          ...(absenceSource ? { absenceSource } : {}),
           ...(originalCreationQualified ? { readPreparedCreationScope: () => preparedCreationScope } : {}),
         });
         bindings.adc = (await owned(snapshotPath)).binding;

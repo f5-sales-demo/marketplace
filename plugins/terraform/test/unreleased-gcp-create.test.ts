@@ -8,11 +8,13 @@ import { assertExecutorProcessGroupAbsent } from '../../platform/src/ce/process-
 import { recoverClosedGcpCreateReaders, recoverOriginalGcpReaderGroups } from '../src/closed-gcp-create-recovery';
 import { durableAbsentGcpCreateSource } from '../src/durable-gcp-create-source';
 import { createInstalledCleanupExecutor } from '../src/installed-cleanup-executor';
+import { createInstalledGcpInvocationCompiler } from '../src/installed-gcp-invocation';
 import {
   createInstalledReaderInputRetention,
   installedCreateReaderReferenceName,
 } from '../src/installed-reader-input-retention';
 import { readOwnedInstalledInput } from '../src/installed-runtime';
+import { closeInstalledOriginalRuntimeSources } from '../src/installed-runtime-source-closure';
 import { linuxMonotonicMs } from '../src/linux-clock';
 import type { OriginalInputBinding } from '../src/original-input-monitor';
 import { createCeTerraformService } from '../src/service';
@@ -282,9 +284,51 @@ test('source-owned absence transport uses a separate read-only lock and retains 
         ),
       ).rejects.toThrow('read-only scope');
     }
+    const environment = {
+      PATH: '/usr/bin:/bin',
+      HOME: '/home/example',
+      GOOGLE_APPLICATION_CREDENTIALS: '/tmp/example-adc.json',
+      XCSH_API_URL: 'https://tenant.example.test',
+      XCSH_API_TOKEN: 'synthetic-token',
+    };
+    const compile = createInstalledGcpInvocationCompiler({
+      directory: f.directory,
+      environment,
+      absenceSource: absent,
+    });
+    const planArgs = ['plan', '-input=false', '-lock=false', '-refresh=true', '-out=saved.tfplan', '-destroy'];
+    const env = {
+      ...environment,
+      TF_CLI_CONFIG_FILE: join(f.directory, 'deployment.tfrc'),
+      TF_DATA_DIR: join(f.directory, '.terraform'),
+      TF_IN_AUTOMATION: '1',
+      TF_INPUT: '0',
+      TF_WORKSPACE: 'default',
+    };
+    expect(compile({ cwd: f.directory, args: planArgs, env }).args).toEqual(planArgs);
+    expect(() =>
+      compile({
+        cwd: f.directory,
+        args: ['apply', '-input=false', '-lock=true', '-lock-timeout=60s', 'saved.tfplan'],
+        env,
+      }),
+    ).toThrow();
     expect(releases).toBe(0);
     expect((await execute({ cwd: f.directory, args: ['version'], env: {} })).code).toBe(0);
     expect(releases).toBe(1);
+    let retired = false;
+    await closeInstalledOriginalRuntimeSources({
+      active: 0,
+      executionDirectory: f.directory,
+      groups: [],
+      originalCreate: closed,
+      absenceSource: absent,
+      closeCapture: async () => {},
+      retire: () => {
+        retired = true;
+      },
+    });
+    expect(retired).toBe(true);
     expect(await readFile(oldPath)).toEqual(oldFailure);
     expect(await readFile(join(f.directory, '.terraform-executor-lock/capture-unresolved.json'))).toEqual(f.failure);
     expect(await Bun.file(join(f.directory, 'terraform.tfstate')).exists()).toBe(false);
