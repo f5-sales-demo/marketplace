@@ -219,104 +219,126 @@ export async function publishSignedBootstrapGrant(
     ),
   );
   attempt.request = (await readOwnedInstalledInput(requestPath)).binding;
-  let closed = false;
-  const policy: SignalFreeExecutionPolicy = {
-    python: { path: python.path, sha256: python.sha256 },
-    executable: { path: python.path, sha256: python.sha256 },
-    originalStartMs: context.budget.start,
-    originalDeadlineMs: context.budget.deadline,
-    timeoutMs: 60000,
-    startupTimeoutMs: 15000,
-    maxOutputBytes: 16384,
-    assertOriginal: guard,
-    beforeRelease: async (admission) => {
-      await source.guard();
-      await retainBootstrapGrantFile(
-        original.directory,
-        `publisher-${nonce}-admission-entered.json`,
-        Buffer.from(
-          JSON.stringify({
-            schemaVersion: 1,
-            kind: 'original-bootstrap-publisher-admission-entered',
-            identity: admission.identity,
-            requestSha256: attempt.request?.sha256,
-            args: admission.args,
-            budget: context.budget,
-          }),
-        ),
-      );
-      await guard();
-      if (
-        admission.directory !== original.directory ||
-        JSON.stringify(admission.args) !== JSON.stringify(args) ||
-        admission.originalStartMs !== context.budget.start ||
-        admission.originalDeadlineMs !== context.budget.deadline
-      )
-        throw new Error('Original bootstrap publisher admission differs');
-      await retainBootstrapGrantFile(
-        original.directory,
-        `publisher-${nonce}-admission.json`,
-        Buffer.from(
-          JSON.stringify({
-            schemaVersion: 1,
-            kind: 'original-bootstrap-publisher-admission',
-            requestSha256: attempt.request?.sha256,
-            identity: admission.identity,
-            args,
-            budget: context.budget,
-          }),
-        ),
-      );
-      attempt.admission = (
-        await readOwnedInstalledInput(join(original.directory, `publisher-${nonce}-admission.json`))
-      ).binding;
-    },
-    finalCapture: async (capture) => {
-      await retainBootstrapGrantFile(
-        original.directory,
-        `publication-${nonce}.json`,
-        Buffer.from(JSON.stringify(capture)),
-      );
-      attempt.final = Object.freeze(structuredClone(capture));
-      attempt.capture = (await readOwnedInstalledInput(join(original.directory, `publication-${nonce}.json`))).binding;
-      if (
-        capture.actualExitCode !== 0 ||
-        !capture.originalGroupClosed ||
-        capture.signalsSent !== false ||
-        capture.reason
-      )
-        throw new Error('Original bootstrap publisher closure incomplete; reconcile without replay');
-      await guard();
-      closed = true;
-    },
-  };
-  const execute = factory ? factory(policy) : signalFreeTerraformExecutor(policy);
-  attempt.started = true;
-  let result: Awaited<ReturnType<typeof execute>>;
+  const outputInputs = await monitorOriginalInputs({ request: attempt.request, claim: attempt.claim });
   try {
-    result = await execute({
-      cwd: original.directory,
-      args,
-      env: { PATH: '/usr/bin:/bin' },
-    });
-  } finally {
-    attempt.terminal = true;
-    if (!factory && !attempt.final) {
-      const unspawned = await collectOriginalSignalFreeUnspawnedExecutions(execute);
-      if (unspawned.length === 1) attempt.unspawned = unspawned[0];
+    let closed = false;
+    const policy: SignalFreeExecutionPolicy = {
+      python: { path: python.path, sha256: python.sha256 },
+      executable: { path: python.path, sha256: python.sha256 },
+      originalStartMs: context.budget.start,
+      originalDeadlineMs: context.budget.deadline,
+      timeoutMs: 60000,
+      startupTimeoutMs: 15000,
+      maxOutputBytes: 16384,
+      assertOriginal: guard,
+      assertOriginalIdentity: guard,
+      assertFinalInputs: async () => {
+        await guard();
+        await outputInputs.assertOriginal();
+      },
+      // The publisher's stdout is bounded metadata. Verify its original request,
+      // claim, context inputs and directory without rereading the signing chain
+      // for every output prefix. Release and final capture keep full guards.
+      assertOutputIdentity: async () => {
+        await context.assertWithinDeadline();
+        await source.guard();
+        await outputInputs.assertOriginalIdentity();
+      },
+      beforeRelease: async (admission) => {
+        await outputInputs.assertOriginal();
+        await source.guard();
+        await retainBootstrapGrantFile(
+          original.directory,
+          `publisher-${nonce}-admission-entered.json`,
+          Buffer.from(
+            JSON.stringify({
+              schemaVersion: 1,
+              kind: 'original-bootstrap-publisher-admission-entered',
+              identity: admission.identity,
+              requestSha256: attempt.request?.sha256,
+              args: admission.args,
+              budget: context.budget,
+            }),
+          ),
+        );
+        await guard();
+        if (
+          admission.directory !== original.directory ||
+          JSON.stringify(admission.args) !== JSON.stringify(args) ||
+          admission.originalStartMs !== context.budget.start ||
+          admission.originalDeadlineMs !== context.budget.deadline
+        )
+          throw new Error('Original bootstrap publisher admission differs');
+        await retainBootstrapGrantFile(
+          original.directory,
+          `publisher-${nonce}-admission.json`,
+          Buffer.from(
+            JSON.stringify({
+              schemaVersion: 1,
+              kind: 'original-bootstrap-publisher-admission',
+              requestSha256: attempt.request?.sha256,
+              identity: admission.identity,
+              args,
+              budget: context.budget,
+            }),
+          ),
+        );
+        attempt.admission = (
+          await readOwnedInstalledInput(join(original.directory, `publisher-${nonce}-admission.json`))
+        ).binding;
+      },
+      finalCapture: async (capture) => {
+        await retainBootstrapGrantFile(
+          original.directory,
+          `publication-${nonce}.json`,
+          Buffer.from(JSON.stringify(capture)),
+        );
+        attempt.final = Object.freeze(structuredClone(capture));
+        attempt.capture = (
+          await readOwnedInstalledInput(join(original.directory, `publication-${nonce}.json`))
+        ).binding;
+        if (
+          capture.actualExitCode !== 0 ||
+          !capture.originalGroupClosed ||
+          capture.signalsSent !== false ||
+          capture.reason
+        )
+          throw new Error('Original bootstrap publisher closure incomplete; reconcile without replay');
+        await guard();
+        await outputInputs.assertOriginal();
+        closed = true;
+      },
+    };
+    const execute = factory ? factory(policy) : signalFreeTerraformExecutor(policy);
+    attempt.started = true;
+    let result: Awaited<ReturnType<typeof execute>>;
+    try {
+      result = await execute({
+        cwd: original.directory,
+        args,
+        env: { PATH: '/usr/bin:/bin' },
+      });
+    } finally {
+      attempt.terminal = true;
+      if (!factory && !attempt.final) {
+        const unspawned = await collectOriginalSignalFreeUnspawnedExecutions(execute);
+        if (unspawned.length === 1) attempt.unspawned = unspawned[0];
+      }
     }
+    await guard();
+    if (result.code !== 0 || !closed)
+      throw new Error('Original bootstrap publication uncertain; reconcile without replay');
+    const expected = JSON.stringify({
+      schemaVersion: 1,
+      kind: 'original-bootstrap-grant-published',
+      name: `grant-${nonce}.json`,
+      sha256,
+      executionAuthorized: false,
+    });
+    // The shipped Python writer emits exactly one bounded metadata record.
+    if (result.stdout.trim() !== expected) throw new Error('Original bootstrap publication receipt differs');
+    return Object.freeze({ name: `grant-${nonce}.json`, sha256 });
+  } finally {
+    outputInputs.close();
   }
-  await guard();
-  if (result.code !== 0 || !closed)
-    throw new Error('Original bootstrap publication uncertain; reconcile without replay');
-  const expected = JSON.stringify({
-    schemaVersion: 1,
-    kind: 'original-bootstrap-grant-published',
-    name: `grant-${nonce}.json`,
-    sha256,
-    executionAuthorized: false,
-  });
-  // The shipped Python writer emits exactly one bounded metadata record.
-  if (result.stdout.trim() !== expected) throw new Error('Original bootstrap publication receipt differs');
-  return Object.freeze({ name: `grant-${nonce}.json`, sha256 });
 }

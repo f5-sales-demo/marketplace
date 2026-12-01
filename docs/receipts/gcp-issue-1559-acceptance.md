@@ -5,6 +5,31 @@ Issue: <https://github.com/f5-sales-demo/marketplace/issues/1559>. Delivery: dra
 
 This continuation starts from candidate `66d48b9314cf6c6224078122e298b54821706920` and fetched main `687541f9`. The candidate has been reconciled in a fresh issue worktree. Full issue acceptance remains incomplete. Historical successes are attributed to their original receipts; they do not qualify this changed candidate.
 
+## Bootstrap publisher output guard repair on December 1 UTC
+
+The fresh original apply passed its 15-second startup gate in 12.174 seconds.
+Checkout preserved the provider-issued seven-day JWT expiry and consumed it
+using only the remaining original operation lease. The later filesystem
+publisher exceeded its separate 15-second startup gate: output binding
+completed at 12.585 seconds and its callback completed at 15.868 seconds.
+The publisher retained submitted false and exit 73. The parent create retained
+an unresolved completion; this campaign does not establish HA acceptance.
+
+Terraform 2.4.238 checks output prefixes against the admitted original request,
+claim, context inputs and publisher directory without repeating the complete
+signing guard. Full release and final input checks remain required. GCloud
+1.7.142 and Platform 6.3.76 carry the rebuilt runtime. No startup, command,
+freshness, operation or final-reserve deadline was extended.
+
+The failing-first regression uses the real local Linux publisher. It verifies
+that output reads do not repeat signer checks and that replacing an original
+request still refuses publication before submission. Validation: 84 source
+tests / 694 assertions, three typechecks, runtime builds, catalog and dependency
+checks passed. These tests do not establish cloud or guest acceptance.
+Original process closure, separately reviewed cleanup, fresh installed HA
+qualification and every later first-release gate remain required. PR #1698
+stays draft.
+
 ## Bootstrap checkout lease repair on December 1 UTC
 
 The committed installed candidate passed the unchanged 15-second startup gate:
@@ -24,11 +49,15 @@ regression verifies that a partly elapsed two-hour operation receives only its
 remaining lease, retains the issuer expiry, clears consumed token material and
 refuses replay. Validation: 75 source tests / 557 assertions and three typechecks.
 
-The failed live attempt requires owned cleanup. Its original unresolved
-completion and bootstrap claims remain unchanged; independent inspection
-verified physical process-group absence. Changed installed/live bootstrap,
-guest, health, traffic, cleanup and full first-release acceptance remain open.
-PR #1698 stays draft.
+The earlier failed scope was independently disposed through a separately
+reviewed, explicitly approved owning-engine cleanup exception. Two subsequent
+read-only rounds each verified 21 independent absences, an empty destroy plan
+and stable empty managed state. The original failure and claims remain
+unchanged. This does not qualify typed cleanup: the original reader reference
+was never published. Fresh checkout consumed the token with the original
+remaining lease, while publication failed at the later publisher startup gate.
+Guest, health, traffic, typed cleanup and full first-release acceptance remain
+open. PR #1698 stays draft.
 
 ## Startup output verification repair on December 1 UTC
 
