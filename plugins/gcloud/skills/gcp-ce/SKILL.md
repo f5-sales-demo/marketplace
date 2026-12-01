@@ -34,9 +34,15 @@ For cleanup, keep the original deployment intent and select
 `approvedPlanHash`. Include `engine=terraform` and
 `qualification=initial-terraform-ha` on every request. Recovery inspects
 original submissions without replay; partial cleanup requires a fresh review
-of surviving resources. Missing original state or reader evidence remains an
-explicit unavailable gate. This initial workflow does not establish public HA,
-health, routing, traffic or publication qualification.
+of surviving resources. When the original installed producer proves its native
+executor was never invoked, independently closed readers and immutable create
+inputs permit cleanup with absent state. Review the actual empty destroy plan
+and all 21 independent absences, then provide that exact cleanup approval.
+Completion and repeated recovery verify absence without submitting an apply;
+state appearance, changed authority, unresolved readers or a stale unconsumed
+review refuse cleanup. Missing source-issued proof remains unavailable. This
+initial workflow does not establish public HA, health, routing, traffic or
+publication qualification.
 
 For fresh deployments, resolve the latest Terraform CLI, Google provider and XC
 provider releases from their official catalogs. Verify the exact downloaded

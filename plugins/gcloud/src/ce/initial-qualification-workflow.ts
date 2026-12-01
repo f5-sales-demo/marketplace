@@ -29,6 +29,7 @@ import {
 } from './initial-qualification-cleanup';
 import { readInitialGcpCleanupAuthority } from './initial-qualification-cleanup-origin';
 import type { InitialGcpQualificationRuntime } from './initial-qualification-plan';
+import { runInitialGcpUnsubmittedCleanup } from './initial-unsubmitted-cleanup';
 import type { GcpCeIntent } from './types';
 
 export interface InitialGcpWorkflowRequest {
@@ -168,9 +169,10 @@ export function createInitialGcpQualificationWorkflow(services: Services) {
         const applied = await optional<CeImmutableRecord>(store, 'gcp-initial-applied-source-reference.json');
         const captured = await optional<CeImmutableRecord>(store, 'gcp-initial-captured-source-reference.json');
         const closed = await optional<CeImmutableRecord>(store, 'gcp-initial-closed-source-reference.json');
-        if ([applied, captured, closed].filter(Boolean).length > 1)
+        const unsubmitted = await optional<CeImmutableRecord>(store, 'gcp-initial-unsubmitted-source-reference.json');
+        if ([applied, captured, closed, unsubmitted].filter(Boolean).length > 1)
           throw new Error('Ambiguous original initial cleanup source');
-        if (!applied && !captured && !closed) {
+        if (!applied && !captured && !closed && !unsubmitted) {
           const path = join(store.directory, intent.deploymentName, 'plan-receipt.json');
           const file = await readOwnedInstalledInput(path, 65536);
           const monitor = await monitorOriginalInputs({ checkpoint: file.binding });
@@ -225,7 +227,6 @@ export function createInitialGcpQualificationWorkflow(services: Services) {
               'main.tf.json',
               '.terraform.lock.hcl',
               'deployment.tfrc',
-              'terraform.tfstate',
               'plan-receipt.json',
               'saved.tfplan',
             ].map(async (name) => [
@@ -248,6 +249,13 @@ export function createInitialGcpQualificationWorkflow(services: Services) {
         throw error;
       }
     })();
+    const stateFile = await readOwnedInstalledInput(join(directory, 'terraform.tfstate'), 16 * 1024 * 1024).catch(
+      (error) => {
+        if ((error as NodeJS.ErrnoException).code === 'ENOENT') return undefined;
+        throw error;
+      },
+    );
+    if (stateFile) files['terraform.tfstate'] = stateFile;
     const manifest = JSON.parse(files['deployment.json'].bytes.toString());
     const { configurationSha256, providerLockSha256, ...fields } = manifest;
     const deployment = {
@@ -260,9 +268,10 @@ export function createInitialGcpQualificationWorkflow(services: Services) {
     const applied = await optional<CeImmutableRecord>(store, 'gcp-initial-applied-source-reference.json');
     const captured = await optional<CeImmutableRecord>(store, 'gcp-initial-captured-source-reference.json');
     const closed = await optional<CeImmutableRecord>(store, 'gcp-initial-closed-source-reference.json');
-    if ([applied, captured, closed].filter(Boolean).length > 1)
+    const unsubmitted = await optional<CeImmutableRecord>(store, 'gcp-initial-unsubmitted-source-reference.json');
+    if ([applied, captured, closed, unsubmitted].filter(Boolean).length > 1)
       throw new Error('Ambiguous original initial cleanup source');
-    const originalReference = applied ?? closed ?? captured;
+    const originalReference = applied ?? closed ?? captured ?? unsubmitted;
     let execution: InstalledGcpCleanupExecution | undefined;
     let opened:
       | Awaited<ReturnType<typeof openInitialGcpAppliedCleanupRuntime>>
@@ -278,6 +287,32 @@ export function createInitialGcpQualificationWorkflow(services: Services) {
             })
           : await openCleanup(owner, deployment, review.savedPlan);
         const originalExecution = execution;
+        if (!stateFile || unsubmitted) {
+          if (applied || captured || closed || !execution.unsubmittedReference || !execution.readAbsentState)
+            throw new InitialGcpWorkflowUnavailable([
+              'original source-issued no-submission proof and absent-state verification',
+            ]);
+          if (!unsubmitted)
+            await store.write('gcp-initial-unsubmitted-source-reference.json', execution.unsubmittedReference);
+          const sources = await sourcesFor(intent, signal),
+            policy = await sources.policy();
+          await check();
+          return runInitialGcpUnsubmittedCleanup(
+            {
+              phase: input.phase as 'cleanup-plan' | 'cleanup-apply',
+              intent,
+              platform,
+              api,
+              execution,
+              review: reviewRecord,
+              approvedCreateHash: originalHash,
+              approvedCleanupHash: input.approvedPlanHash,
+              policy,
+            },
+            signal,
+          );
+        }
+
         const selectedExecution = {
           execute: execution.execute,
           openSession: async (...args: Parameters<InstalledGcpCleanupExecution['openSession']>) =>
