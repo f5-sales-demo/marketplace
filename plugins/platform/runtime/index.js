@@ -1847,6 +1847,203 @@ var init_closed_gcp_create_readers = __esm(() => {
   init_original_input_monitor();
 });
 
+// plugins/gcloud/src/ce/bounded-cleanup-observations.ts
+var _readConcurrency;
+var init_bounded_cleanup_observations = __esm(() => {
+  _readConcurrency = new WeakMap();
+});
+
+// plugins/gcloud/src/ce/request-reason.ts
+var init_request_reason = __esm(() => {
+  init_discovery();
+  init_validation();
+});
+
+// plugins/gcloud/src/ce/compute-plan.ts
+var init_compute_plan = __esm(() => {
+  init_discovery();
+  init_request_reason();
+  init_site_access();
+  init_validation();
+});
+
+// plugins/gcloud/src/ce/ownership.ts
+function validateGcpResourceSelector(resource) {
+  if (
+    !resource ||
+    typeof resource !== 'object' ||
+    Array.isArray(resource) ||
+    Object.keys(resource).some(
+      (key) => !['selfLink', 'kind', 'project', 'deploymentName', 'siteName', 'nodeName', 'engine'].includes(key),
+    )
+  )
+    throw new Error('Unexpected GCP ownership identity fields');
+  if (!/^[a-z][a-z0-9-]{4,28}[a-z0-9]$/.test(resource.project) || !['native', 'terraform'].includes(resource.engine))
+    throw new Error('Invalid GCP resource identity');
+  for (const name of [resource.deploymentName, resource.siteName, resource.nodeName].filter((x) => x !== undefined))
+    if (!/^[a-z][a-z0-9-]{0,62}$/.test(name)) throw new Error('Invalid GCP ownership binding');
+  const collection = GCP_RESOURCE_COLLECTIONS[resource.kind];
+  if (!collection) throw new Error('Unsupported GCP resource kind');
+  const prefix = `https://www.googleapis.com/compute/v1/projects/${resource.project}/`;
+  const suffix = resource.selfLink.slice(prefix.length);
+  if (
+    !resource.selfLink.startsWith(prefix) ||
+    !new RegExp(
+      `^${resource.kind === 'instance' || resource.kind === 'disk' ? 'zones/[a-z]+(?:-[a-z]+)+[0-9]-[a-z]' : resource.kind === 'subnetwork' || resource.kind === 'router' ? 'regions/[a-z]+(?:-[a-z]+)+[0-9]' : resource.kind === 'address' ? '(?:global|regions/[a-z]+(?:-[a-z]+)+[0-9])' : 'global'}/${collection}/[a-z][a-z0-9-]{0,62}$`,
+    ).test(suffix)
+  )
+    throw new Error('Resource must have an exact scoped selfLink');
+}
+function validateGcpResourceIdentity(resource) {
+  if (!resource || typeof resource !== 'object' || Array.isArray(resource))
+    throw new Error('Unexpected GCP ownership identity fields');
+  const { id, ...selector } = resource;
+  if (typeof id !== 'string' || !/^[1-9]\d{0,19}$/.test(id) || BigInt(id) > 18446744073709551615n)
+    throw new Error('Invalid GCP resource identity');
+  validateGcpResourceSelector(selector);
+}
+async function readGcpResourceInventory(store, scope) {
+  const ledger = await store.read('gcp-resources.json');
+  if (ledger?.schemaVersion !== 1 || !sameScope(ledger, scope) || !Array.isArray(ledger.resources))
+    throw new Error('GCP ownership ledger is unavailable');
+  const links = new Set();
+  for (const resource of ledger.resources) {
+    validateGcpResourceIdentity(resource);
+    if (!sameScope(resource, scope) || links.has(resource.selfLink))
+      throw new Error('GCP ledger contains mixed ownership or duplicate identities');
+    links.add(resource.selfLink);
+  }
+  return structuredClone(ledger.resources);
+}
+function sameScope(a, b) {
+  return a.project === b.project && a.deploymentName === b.deploymentName && a.engine === b.engine;
+}
+var GCP_RESOURCE_COLLECTIONS;
+var init_ownership = __esm(() => {
+  init_discovery();
+  GCP_RESOURCE_COLLECTIONS = {
+    instance: 'instances',
+    disk: 'disks',
+    network: 'networks',
+    subnetwork: 'subnetworks',
+    address: 'addresses',
+    firewall: 'firewalls',
+    router: 'routers',
+    route: 'routes',
+  };
+});
+
+// plugins/gcloud/src/ce/teardown-plan.ts
+var init_teardown_plan = __esm(() => {
+  init_discovery();
+  init_ownership();
+});
+
+// plugins/gcloud/src/ce/native-teardown.ts
+var init_native_teardown = __esm(() => {
+  init_discovery();
+  init_ownership();
+  init_teardown_plan();
+});
+
+// plugins/gcloud/src/ce/deployment-teardown.ts
+var init_deployment_teardown = __esm(() => {
+  init_process_lock();
+  init_compute_plan();
+  init_contract();
+  init_discovery();
+  init_native_teardown();
+  init_ownership();
+  init_teardown_plan();
+  init_terraform_ha_profile();
+  init_validation();
+});
+
+// plugins/gcloud/src/ce/terraform-public-ownership.ts
+function publicTerraformPlatformScope(intent) {
+  return intent.sites.flatMap((site) => [
+    { address: `xcsh_securemesh_site_v2.${site.name.replaceAll('-', '_')}`, siteName: site.name },
+    ...site.nodes.map((node) => ({
+      address: `xcsh_token.${node.name.replaceAll('-', '_')}`,
+      siteName: site.name,
+      tokenName: `${node.name}-token`,
+    })),
+  ]);
+}
+function publicTerraformAddresses(intent) {
+  return [
+    ...publicTerraformCloudScope(intent).map(
+      (resource) =>
+        `google_compute_${resource.kind}.${resource.selfLink.substring(resource.selfLink.lastIndexOf('/') + 1).replaceAll('-', '_')}`,
+    ),
+    ...publicTerraformPlatformScope(intent).map((resource) => resource.address),
+  ];
+}
+function publicTerraformCloudScope(intent) {
+  validateIntent(intent);
+  const prefix = `https://www.googleapis.com/compute/v1/projects/${intent.project}`;
+  const resources = intent.sites.flatMap((site) =>
+    site.nodes.flatMap((node) => [
+      {
+        kind: 'instance',
+        selfLink: `${prefix}/zones/${node.zone}/instances/${node.name}`,
+        siteName: site.name,
+        nodeName: node.name,
+      },
+      {
+        kind: 'disk',
+        selfLink: `${prefix}/zones/${node.zone}/disks/${node.name}`,
+        siteName: site.name,
+        nodeName: node.name,
+      },
+      ...node.interfaces.flatMap((nic) => [
+        { kind: 'network', selfLink: `${prefix}/global/networks/${nic.network}` },
+        { kind: 'subnetwork', selfLink: `${prefix}/regions/${intent.region}/subnetworks/${nic.subnet}` },
+      ]),
+    ]),
+  );
+  for (const site of intent.sites.filter((site) => site.nodes.length === 3))
+    for (const nic of site.nodes[0].interfaces)
+      for (const direction of ['ingress', 'egress'])
+        resources.push({
+          kind: 'firewall',
+          selfLink: `${prefix}/global/firewalls/${site.name}-ha-${nic.role}-${direction}`,
+        });
+  if (intent.schemaVersion === 2) {
+    const observer = gcpTerraformObserverIdentity(intent);
+    resources.push(
+      { kind: 'instance', selfLink: `${prefix}/zones/${observer.zone}/instances/${observer.name}` },
+      { kind: 'disk', selfLink: `${prefix}/zones/${observer.zone}/disks/${observer.name}` },
+      { kind: 'firewall', selfLink: `${prefix}/global/firewalls/${observer.firewallName}` },
+    );
+  }
+  return [...new Map(resources.map((resource) => [resource.selfLink, resource])).values()].map((resource) => ({
+    ...resource,
+    project: intent.project,
+    deploymentName: intent.deploymentName,
+    engine: 'terraform',
+  }));
+}
+var init_terraform_public_ownership = __esm(() => {
+  init_exec();
+  init_bounded_cleanup_observations();
+  init_deployment_teardown();
+  init_discovery();
+  init_observer_scope();
+  init_validation();
+});
+
+// plugins/gcloud/src/ce/capture-cleanup-state.ts
+var init_capture_cleanup_state = __esm(() => {
+  init_evidence_json();
+  init_discovery();
+  init_terraform_public_ownership();
+  init_validation();
+});
+
+// plugins/terraform/src/linux-clock.ts
+var init_linux_clock = () => {};
+
 // plugins/terraform/src/failure.ts
 function terraformFailureCategories(text) {
   const plain = Bun.stripANSI(text);
@@ -1866,6 +2063,11 @@ var init_failure = __esm(() => {
     ],
     ['state-lock', /Error (?:acquiring|releasing) the state lock/],
   ];
+});
+
+// plugins/terraform/src/installed-capture-context.ts
+var init_installed_capture_context = __esm(() => {
+  init_runner();
 });
 
 // plugins/terraform/src/runner.ts
@@ -2124,32 +2326,210 @@ var init_runner = __esm(() => {
   _executeTerraform = terraformExecutor(undefined, true);
 });
 
-// plugins/terraform/src/installed-capture-context.ts
-var init_installed_capture_context = __esm(() => {
-  init_runner();
-});
-
-// plugins/terraform/src/installed-reader-input-retention.ts
-var init_installed_reader_input_retention = __esm(() => {
-  init_discovery();
+// plugins/gcloud/src/ce/source-campaign-evidence.ts
+var init_source_campaign_evidence = __esm(() => {
   init_evidence_json();
-  init_installed_capture_context();
   init_installed_runtime();
   init_original_input_monitor();
+  init_discovery();
+  init_observer_scope();
+  init_terraform_public_ownership();
 });
 
-// plugins/gcloud/src/ce/request-reason.ts
-var init_request_reason = __esm(() => {
+// plugins/gcloud/src/ce/terraform-context.ts
+var init_terraform_context = __esm(() => {
+  init_discovery();
+});
+
+// plugins/gcloud/src/ce/captured-teardown-origin.ts
+var _issued2;
+var init_captured_teardown_origin = __esm(() => {
+  init_capture_cleanup_durable();
+  init_discovery();
+  init_source_campaign_evidence();
+  init_terraform_context();
+  _issued2 = new WeakMap();
+});
+
+// plugins/gcloud/skills/gcp-ce/references/byol-vm-contract.json
+var init_byol_vm_contract = () => {};
+
+// plugins/gcloud/src/ce/corporate-funding.ts
+var init_corporate_funding = __esm(() => {
   init_discovery();
   init_validation();
 });
 
-// plugins/gcloud/src/ce/compute-plan.ts
-var init_compute_plan = __esm(() => {
+// plugins/gcloud/src/ce/byol-terms.ts
+var init_byol_terms = __esm(() => {
+  init_byol_vm_contract();
+  init_contract();
+  init_corporate_funding();
   init_discovery();
-  init_request_reason();
+  init_validation();
+});
+
+// plugins/gcloud/src/ce/native-operation.ts
+var init_native_operation = __esm(() => {
+  init_discovery();
+  init_ownership();
+});
+
+// plugins/gcloud/src/ce/native-create-driver.ts
+var init_native_create_driver = __esm(() => {
+  init_compute_plan();
+  init_discovery();
+  init_native_operation();
+  init_ownership();
+});
+// plugins/gcloud/src/ce/bootstrap-checkout.ts
+var init_bootstrap_checkout = () => {};
+
+// plugins/gcloud/src/ce/bootstrap-issue.ts
+var init_bootstrap_issue = __esm(() => {
+  init_bootstrap_checkout();
+  init_discovery();
+});
+
+// plugins/gcloud/src/ce/native-create.ts
+var init_native_create = __esm(() => {
+  init_compute_plan();
+  init_discovery();
+  init_ownership();
+});
+
+// plugins/gcloud/src/ce/preflight-port.ts
+var init_preflight_port = __esm(() => {
+  init_validation();
+});
+
+// plugins/gcloud/src/ce/qualification-gates.ts
+var init_qualification_gates = __esm(() => {
+  init_discovery();
+});
+
+// plugins/gcloud/src/ce/native-deploy.ts
+var init_native_deploy = __esm(() => {
+  init_process_lock();
+  init_bootstrap_checkout();
+  init_bootstrap_issue();
+  init_byol_terms();
+  init_compute_plan();
+  init_contract();
+  init_corporate_funding();
+  init_discovery();
+  init_native_create();
+  init_native_create_driver();
+  init_preflight_port();
+  init_qualification_gates();
+});
+
+// plugins/gcloud/src/ce/planner.ts
+var init_planner = __esm(() => {
+  init_contract();
+  init_corporate_funding();
+  init_discovery();
+  init_types();
+  init_validation();
+});
+
+// plugins/gcloud/src/ce/policy.ts
+var init_policy = () => {};
+
+// plugins/gcloud/src/ce/preflight.ts
+var init_preflight = __esm(() => {
+  init_discovery();
+  init_validation();
+});
+
+// plugins/gcloud/src/ce/deployment-review.ts
+var init_deployment_review = __esm(() => {
+  init_process_lock();
+  init_byol_terms();
+  init_compute_plan();
+  init_contract();
+  init_corporate_funding();
+  init_deployment_teardown();
+  init_discovery();
+  init_native_create_driver();
+  init_native_deploy();
+  init_planner();
+  init_policy();
+  init_preflight();
+  init_preflight_port();
   init_site_access();
-  init_validation();
+  init_terraform_ha_profile();
+});
+
+// plugins/gcloud/src/ce/terraform-admission.ts
+var init_terraform_admission = __esm(() => {
+  init_discovery();
+});
+
+// plugins/gcloud/src/ce/terraform-teardown.ts
+var init_terraform_teardown = __esm(() => {
+  init_process_lock();
+  init_deployment_teardown();
+  init_discovery();
+  init_ownership();
+  init_terraform_admission();
+});
+
+// plugins/gcloud/src/ce/terraform-public.ts
+var init_terraform_public = __esm(() => {
+  init_process_lock();
+  init_deployment_review();
+  init_deployment_teardown();
+  init_discovery();
+  init_ownership();
+  init_terraform_context();
+  init_terraform_ha_profile();
+  init_terraform_public_ownership();
+  init_terraform_public_teardown();
+  init_terraform_teardown();
+});
+
+// plugins/gcloud/src/ce/terraform-public-teardown.ts
+var init_terraform_public_teardown = __esm(() => {
+  init_process_lock();
+  init_applied_source_teardown_origin();
+  init_bounded_cleanup_observations();
+  init_captured_teardown_origin();
+  init_deployment_teardown();
+  init_discovery();
+  init_terraform_context();
+  init_terraform_public();
+  init_terraform_public_ownership();
+  init_terraform_teardown();
+});
+
+// plugins/gcloud/src/ce/capture-cleanup-admission.ts
+var init_capture_cleanup_admission = __esm(() => {
+  init_process_lock();
+  init_evidence_json();
+  init_installed_runtime();
+  init_linux_clock();
+  init_original_input_monitor();
+  init_runner();
+  init_bounded_cleanup_observations();
+  init_capture_cleanup_state();
+  init_discovery();
+  init_terraform_public_ownership();
+  init_terraform_public_teardown();
+});
+
+// plugins/gcloud/src/ce/capture-cleanup-durable.ts
+var init_capture_cleanup_durable = __esm(() => {
+  init_deployment_store();
+  init_process_lock();
+  init_evidence_json();
+  init_installed_runtime();
+  init_original_input_monitor();
+  init_capture_cleanup_admission();
+  init_capture_cleanup_state();
+  init_discovery();
+  init_terraform_context();
+  init_terraform_public_teardown();
 });
 
 // plugins/gcloud/src/ce/terraform-public-artifacts.ts
@@ -2225,6 +2605,81 @@ var init_observer_plan = __esm(() => {
   init_validation();
   init_observer_scope();
 });
+
+// plugins/gcloud/src/ce/initial-qualification.ts
+var init_initial_qualification = __esm(() => {
+  init_contract();
+  init_deployment_review();
+  init_discovery();
+  init_observer_plan();
+  init_terraform_public_artifacts();
+  init_validation();
+});
+
+// plugins/gcloud/src/ce/initial-qualification-plan.ts
+var init_initial_qualification_plan = __esm(() => {
+  init_process_lock();
+  init_deployment_review();
+  init_discovery();
+  init_initial_qualification();
+  init_observer_plan();
+  init_planner();
+  init_request_reason();
+  init_terraform_context();
+  init_terraform_public_artifacts();
+  init_terraform_public_ownership();
+  init_terraform_public_teardown();
+  init_terraform_teardown();
+});
+
+// plugins/gcloud/src/ce/initial-qualification-apply.ts
+var init_initial_qualification_apply = __esm(() => {
+  init_process_lock();
+  init_deployment_review();
+  init_discovery();
+  init_initial_qualification();
+  init_initial_qualification_plan();
+  init_terraform_public_teardown();
+  init_terraform_teardown();
+});
+
+// plugins/gcloud/src/ce/initial-qualification-cleanup-origin.ts
+var _issued3;
+var init_initial_qualification_cleanup_origin = __esm(() => {
+  init_applied_source_cleanup_durable();
+  init_capture_cleanup_durable();
+  init_discovery();
+  init_initial_qualification_apply();
+  init_initial_qualification_plan();
+  init_terraform_context();
+  init_terraform_public_ownership();
+  init_terraform_public_teardown();
+  _issued3 = new WeakMap();
+});
+
+// plugins/terraform/src/installed-reader-input-retention.ts
+var init_installed_reader_input_retention = __esm(() => {
+  init_discovery();
+  init_evidence_json();
+  init_installed_capture_context();
+  init_installed_runtime();
+  init_original_input_monitor();
+});
+
+// plugins/terraform/src/durable-gcp-create-source.ts
+var _issued4;
+var init_durable_gcp_create_source = __esm(() => {
+  init_capture_cleanup_state();
+  init_discovery();
+  init_initial_qualification_cleanup_origin();
+  init_terraform_context();
+  init_deployment_store();
+  init_evidence_json();
+  init_installed_reader_input_retention();
+  init_installed_runtime();
+  init_original_input_monitor();
+  _issued4 = new WeakMap();
+});
 // plugins/terraform/src/gcp-insert-audit-query.ts
 var init_gcp_insert_audit_query = () => {};
 // plugins/terraform/src/gcp-observer-image-pin.ts
@@ -2249,9 +2704,6 @@ var init_google_adc_authentication = __esm(() => {
   init_gcp_observer_image_pin();
   _computeMaximum = 4 * 1024 * 1024;
 });
-
-// plugins/terraform/src/linux-clock.ts
-var init_linux_clock = () => {};
 
 // plugins/terraform/src/original-output-stream.ts
 var _maximumRetention, _prefixOrigins, _prefixReaders, _closedOutputInputs, _chunkOrigins, _completionOrigins;
@@ -2346,180 +2798,8 @@ var init_gcp_observer_image = __esm(() => {
   _installedImageScopes = new WeakMap();
 });
 
-// plugins/gcloud/src/ce/bounded-cleanup-observations.ts
-var _readConcurrency;
-var init_bounded_cleanup_observations = __esm(() => {
-  _readConcurrency = new WeakMap();
-});
-
-// plugins/gcloud/src/ce/ownership.ts
-function validateGcpResourceSelector(resource) {
-  if (
-    !resource ||
-    typeof resource !== 'object' ||
-    Array.isArray(resource) ||
-    Object.keys(resource).some(
-      (key) => !['selfLink', 'kind', 'project', 'deploymentName', 'siteName', 'nodeName', 'engine'].includes(key),
-    )
-  )
-    throw new Error('Unexpected GCP ownership identity fields');
-  if (!/^[a-z][a-z0-9-]{4,28}[a-z0-9]$/.test(resource.project) || !['native', 'terraform'].includes(resource.engine))
-    throw new Error('Invalid GCP resource identity');
-  for (const name of [resource.deploymentName, resource.siteName, resource.nodeName].filter((x) => x !== undefined))
-    if (!/^[a-z][a-z0-9-]{0,62}$/.test(name)) throw new Error('Invalid GCP ownership binding');
-  const collection = GCP_RESOURCE_COLLECTIONS[resource.kind];
-  if (!collection) throw new Error('Unsupported GCP resource kind');
-  const prefix = `https://www.googleapis.com/compute/v1/projects/${resource.project}/`;
-  const suffix = resource.selfLink.slice(prefix.length);
-  if (
-    !resource.selfLink.startsWith(prefix) ||
-    !new RegExp(
-      `^${resource.kind === 'instance' || resource.kind === 'disk' ? 'zones/[a-z]+(?:-[a-z]+)+[0-9]-[a-z]' : resource.kind === 'subnetwork' || resource.kind === 'router' ? 'regions/[a-z]+(?:-[a-z]+)+[0-9]' : resource.kind === 'address' ? '(?:global|regions/[a-z]+(?:-[a-z]+)+[0-9])' : 'global'}/${collection}/[a-z][a-z0-9-]{0,62}$`,
-    ).test(suffix)
-  )
-    throw new Error('Resource must have an exact scoped selfLink');
-}
-function validateGcpResourceIdentity(resource) {
-  if (!resource || typeof resource !== 'object' || Array.isArray(resource))
-    throw new Error('Unexpected GCP ownership identity fields');
-  const { id, ...selector } = resource;
-  if (typeof id !== 'string' || !/^[1-9]\d{0,19}$/.test(id) || BigInt(id) > 18446744073709551615n)
-    throw new Error('Invalid GCP resource identity');
-  validateGcpResourceSelector(selector);
-}
-async function readGcpResourceInventory(store, scope) {
-  const ledger = await store.read('gcp-resources.json');
-  if (ledger?.schemaVersion !== 1 || !sameScope(ledger, scope) || !Array.isArray(ledger.resources))
-    throw new Error('GCP ownership ledger is unavailable');
-  const links = new Set();
-  for (const resource of ledger.resources) {
-    validateGcpResourceIdentity(resource);
-    if (!sameScope(resource, scope) || links.has(resource.selfLink))
-      throw new Error('GCP ledger contains mixed ownership or duplicate identities');
-    links.add(resource.selfLink);
-  }
-  return structuredClone(ledger.resources);
-}
-function sameScope(a, b) {
-  return a.project === b.project && a.deploymentName === b.deploymentName && a.engine === b.engine;
-}
-var GCP_RESOURCE_COLLECTIONS;
-var init_ownership = __esm(() => {
-  init_discovery();
-  GCP_RESOURCE_COLLECTIONS = {
-    instance: 'instances',
-    disk: 'disks',
-    network: 'networks',
-    subnetwork: 'subnetworks',
-    address: 'addresses',
-    firewall: 'firewalls',
-    router: 'routers',
-    route: 'routes',
-  };
-});
-
-// plugins/gcloud/src/ce/teardown-plan.ts
-var init_teardown_plan = __esm(() => {
-  init_discovery();
-  init_ownership();
-});
-
-// plugins/gcloud/src/ce/native-teardown.ts
-var init_native_teardown = __esm(() => {
-  init_discovery();
-  init_ownership();
-  init_teardown_plan();
-});
-
-// plugins/gcloud/src/ce/deployment-teardown.ts
-var init_deployment_teardown = __esm(() => {
-  init_process_lock();
-  init_compute_plan();
-  init_contract();
-  init_discovery();
-  init_native_teardown();
-  init_ownership();
-  init_teardown_plan();
-  init_terraform_ha_profile();
-  init_validation();
-});
-
-// plugins/gcloud/src/ce/terraform-public-ownership.ts
-function publicTerraformPlatformScope(intent) {
-  return intent.sites.flatMap((site) => [
-    { address: `xcsh_securemesh_site_v2.${site.name.replaceAll('-', '_')}`, siteName: site.name },
-    ...site.nodes.map((node) => ({
-      address: `xcsh_token.${node.name.replaceAll('-', '_')}`,
-      siteName: site.name,
-      tokenName: `${node.name}-token`,
-    })),
-  ]);
-}
-function publicTerraformAddresses(intent) {
-  return [
-    ...publicTerraformCloudScope(intent).map(
-      (resource) =>
-        `google_compute_${resource.kind}.${resource.selfLink.substring(resource.selfLink.lastIndexOf('/') + 1).replaceAll('-', '_')}`,
-    ),
-    ...publicTerraformPlatformScope(intent).map((resource) => resource.address),
-  ];
-}
-function publicTerraformCloudScope(intent) {
-  validateIntent(intent);
-  const prefix = `https://www.googleapis.com/compute/v1/projects/${intent.project}`;
-  const resources = intent.sites.flatMap((site) =>
-    site.nodes.flatMap((node) => [
-      {
-        kind: 'instance',
-        selfLink: `${prefix}/zones/${node.zone}/instances/${node.name}`,
-        siteName: site.name,
-        nodeName: node.name,
-      },
-      {
-        kind: 'disk',
-        selfLink: `${prefix}/zones/${node.zone}/disks/${node.name}`,
-        siteName: site.name,
-        nodeName: node.name,
-      },
-      ...node.interfaces.flatMap((nic) => [
-        { kind: 'network', selfLink: `${prefix}/global/networks/${nic.network}` },
-        { kind: 'subnetwork', selfLink: `${prefix}/regions/${intent.region}/subnetworks/${nic.subnet}` },
-      ]),
-    ]),
-  );
-  for (const site of intent.sites.filter((site) => site.nodes.length === 3))
-    for (const nic of site.nodes[0].interfaces)
-      for (const direction of ['ingress', 'egress'])
-        resources.push({
-          kind: 'firewall',
-          selfLink: `${prefix}/global/firewalls/${site.name}-ha-${nic.role}-${direction}`,
-        });
-  if (intent.schemaVersion === 2) {
-    const observer = gcpTerraformObserverIdentity(intent);
-    resources.push(
-      { kind: 'instance', selfLink: `${prefix}/zones/${observer.zone}/instances/${observer.name}` },
-      { kind: 'disk', selfLink: `${prefix}/zones/${observer.zone}/disks/${observer.name}` },
-      { kind: 'firewall', selfLink: `${prefix}/global/firewalls/${observer.firewallName}` },
-    );
-  }
-  return [...new Map(resources.map((resource) => [resource.selfLink, resource])).values()].map((resource) => ({
-    ...resource,
-    project: intent.project,
-    deploymentName: intent.deploymentName,
-    engine: 'terraform',
-  }));
-}
-var init_terraform_public_ownership = __esm(() => {
-  init_exec();
-  init_bounded_cleanup_observations();
-  init_deployment_teardown();
-  init_discovery();
-  init_observer_scope();
-  init_validation();
-});
-
 // plugins/terraform/src/original-gcp-inventory-scope.ts
-var _issued2, _pending;
+var _issued5, _pending;
 var init_original_gcp_inventory_scope = __esm(() => {
   init_discovery();
   init_observer_scope();
@@ -2529,7 +2809,7 @@ var init_original_gcp_inventory_scope = __esm(() => {
   init_installed_runtime();
   init_original_input_monitor();
   init_runner();
-  _issued2 = new WeakMap();
+  _issued5 = new WeakMap();
   _pending = new WeakMap();
 });
 
@@ -2670,7 +2950,7 @@ var init_gcp_capture_source_pins = () => {};
 var init_gcp_observer_client_abi_pins = () => {};
 
 // plugins/terraform/src/original-access-reader-source.ts
-var _issued3, _ports, _collections, _collectionOpenings;
+var _issued6, _ports, _collections, _collectionOpenings;
 var init_original_access_reader_source = __esm(() => {
   init_installed_apply_controller();
   init_installed_runtime();
@@ -2678,7 +2958,7 @@ var init_original_access_reader_source = __esm(() => {
   init_original_reader_group_closure();
   init_reader_final_reserve();
   init_signal_free_executor();
-  _issued3 = new WeakMap();
+  _issued6 = new WeakMap();
   _ports = new WeakMap();
   _collections = new WeakMap();
   _collectionOpenings = new WeakSet();
@@ -3062,7 +3342,7 @@ var init_installed_xcsh_creation_reader = __esm(() => {
 });
 
 // plugins/terraform/src/xcsh-creation-body.ts
-var _issued4, _contexts, _providerProfiles, _callbacks2;
+var _issued7, _contexts, _providerProfiles, _callbacks2;
 var init_xcsh_creation_body = __esm(() => {
   init_security();
   init_installed_apply_controller();
@@ -3070,14 +3350,14 @@ var init_xcsh_creation_body = __esm(() => {
   init_installed_xcsh_creation_reader();
   init_linux_clock();
   init_prepared_creation_scope();
-  _issued4 = new WeakMap();
+  _issued7 = new WeakMap();
   _contexts = new WeakMap();
   _providerProfiles = new WeakMap();
   _callbacks2 = new WeakMap();
 });
 
 // plugins/terraform/src/gcp-preapply-bootstrap.ts
-var _issued5, _contextChecks, _callbackChecks, _siteAccessReads;
+var _issued8, _contextChecks, _callbackChecks, _siteAccessReads;
 var init_gcp_preapply_bootstrap = __esm(() => {
   init_discovery();
   init_site_access();
@@ -3085,13 +3365,11 @@ var init_gcp_preapply_bootstrap = __esm(() => {
   init_installed_version_profile();
   init_original_input_monitor();
   init_xcsh_creation_body();
-  _issued5 = new WeakMap();
+  _issued8 = new WeakMap();
   _contextChecks = new WeakMap();
   _callbackChecks = new WeakMap();
   _siteAccessReads = new WeakMap();
 });
-// plugins/gcloud/src/ce/bootstrap-checkout.ts
-var init_bootstrap_checkout = () => {};
 
 // plugins/terraform/src/gcp-preapply-checkout.ts
 var init_gcp_preapply_checkout = __esm(() => {
@@ -3193,6 +3471,7 @@ var init_closed_gcp_create_recovery = __esm(() => {
   init_discovery();
   init_process_lock();
   init_closed_gcp_create_readers();
+  init_durable_gcp_create_source();
   init_evidence_json();
   init_installed_reader_input_retention();
   init_installed_runtime();
@@ -3265,269 +3544,6 @@ var init_installed_runtime = __esm(() => {
   _retainedInspectionMonitors = new Map();
 });
 
-// plugins/gcloud/src/ce/capture-cleanup-state.ts
-var init_capture_cleanup_state = __esm(() => {
-  init_evidence_json();
-  init_discovery();
-  init_terraform_public_ownership();
-  init_validation();
-});
-
-// plugins/gcloud/src/ce/terraform-context.ts
-var init_terraform_context = __esm(() => {
-  init_discovery();
-});
-
-// plugins/gcloud/src/ce/capture-cleanup-durable.ts
-var init_capture_cleanup_durable = __esm(() => {
-  init_deployment_store();
-  init_process_lock();
-  init_evidence_json();
-  init_installed_runtime();
-  init_original_input_monitor();
-  init_capture_cleanup_admission();
-  init_capture_cleanup_state();
-  init_discovery();
-  init_terraform_context();
-  init_terraform_public_teardown();
-});
-
-// plugins/gcloud/src/ce/source-campaign-evidence.ts
-var init_source_campaign_evidence = __esm(() => {
-  init_evidence_json();
-  init_installed_runtime();
-  init_original_input_monitor();
-  init_discovery();
-  init_observer_scope();
-  init_terraform_public_ownership();
-});
-
-// plugins/gcloud/src/ce/captured-teardown-origin.ts
-var _issued6;
-var init_captured_teardown_origin = __esm(() => {
-  init_capture_cleanup_durable();
-  init_discovery();
-  init_source_campaign_evidence();
-  init_terraform_context();
-  _issued6 = new WeakMap();
-});
-
-// plugins/gcloud/skills/gcp-ce/references/byol-vm-contract.json
-var init_byol_vm_contract = () => {};
-
-// plugins/gcloud/src/ce/corporate-funding.ts
-var init_corporate_funding = __esm(() => {
-  init_discovery();
-  init_validation();
-});
-
-// plugins/gcloud/src/ce/byol-terms.ts
-var init_byol_terms = __esm(() => {
-  init_byol_vm_contract();
-  init_contract();
-  init_corporate_funding();
-  init_discovery();
-  init_validation();
-});
-
-// plugins/gcloud/src/ce/native-operation.ts
-var init_native_operation = __esm(() => {
-  init_discovery();
-  init_ownership();
-});
-
-// plugins/gcloud/src/ce/native-create-driver.ts
-var init_native_create_driver = __esm(() => {
-  init_compute_plan();
-  init_discovery();
-  init_native_operation();
-  init_ownership();
-});
-
-// plugins/gcloud/src/ce/bootstrap-issue.ts
-var init_bootstrap_issue = __esm(() => {
-  init_bootstrap_checkout();
-  init_discovery();
-});
-
-// plugins/gcloud/src/ce/native-create.ts
-var init_native_create = __esm(() => {
-  init_compute_plan();
-  init_discovery();
-  init_ownership();
-});
-
-// plugins/gcloud/src/ce/preflight-port.ts
-var init_preflight_port = __esm(() => {
-  init_validation();
-});
-
-// plugins/gcloud/src/ce/qualification-gates.ts
-var init_qualification_gates = __esm(() => {
-  init_discovery();
-});
-
-// plugins/gcloud/src/ce/native-deploy.ts
-var init_native_deploy = __esm(() => {
-  init_process_lock();
-  init_bootstrap_checkout();
-  init_bootstrap_issue();
-  init_byol_terms();
-  init_compute_plan();
-  init_contract();
-  init_corporate_funding();
-  init_discovery();
-  init_native_create();
-  init_native_create_driver();
-  init_preflight_port();
-  init_qualification_gates();
-});
-
-// plugins/gcloud/src/ce/planner.ts
-var init_planner = __esm(() => {
-  init_contract();
-  init_corporate_funding();
-  init_discovery();
-  init_types();
-  init_validation();
-});
-
-// plugins/gcloud/src/ce/policy.ts
-var init_policy = () => {};
-
-// plugins/gcloud/src/ce/preflight.ts
-var init_preflight = __esm(() => {
-  init_discovery();
-  init_validation();
-});
-
-// plugins/gcloud/src/ce/deployment-review.ts
-var init_deployment_review = __esm(() => {
-  init_process_lock();
-  init_byol_terms();
-  init_compute_plan();
-  init_contract();
-  init_corporate_funding();
-  init_deployment_teardown();
-  init_discovery();
-  init_native_create_driver();
-  init_native_deploy();
-  init_planner();
-  init_policy();
-  init_preflight();
-  init_preflight_port();
-  init_site_access();
-  init_terraform_ha_profile();
-});
-
-// plugins/gcloud/src/ce/terraform-admission.ts
-var init_terraform_admission = __esm(() => {
-  init_discovery();
-});
-
-// plugins/gcloud/src/ce/terraform-teardown.ts
-var init_terraform_teardown = __esm(() => {
-  init_process_lock();
-  init_deployment_teardown();
-  init_discovery();
-  init_ownership();
-  init_terraform_admission();
-});
-
-// plugins/gcloud/src/ce/terraform-public.ts
-var init_terraform_public = __esm(() => {
-  init_process_lock();
-  init_deployment_review();
-  init_deployment_teardown();
-  init_discovery();
-  init_ownership();
-  init_terraform_context();
-  init_terraform_ha_profile();
-  init_terraform_public_ownership();
-  init_terraform_public_teardown();
-  init_terraform_teardown();
-});
-
-// plugins/gcloud/src/ce/terraform-public-teardown.ts
-var init_terraform_public_teardown = __esm(() => {
-  init_process_lock();
-  init_applied_source_teardown_origin();
-  init_bounded_cleanup_observations();
-  init_captured_teardown_origin();
-  init_deployment_teardown();
-  init_discovery();
-  init_terraform_context();
-  init_terraform_public();
-  init_terraform_public_ownership();
-  init_terraform_teardown();
-});
-
-// plugins/gcloud/src/ce/capture-cleanup-admission.ts
-var init_capture_cleanup_admission = __esm(() => {
-  init_process_lock();
-  init_evidence_json();
-  init_installed_runtime();
-  init_linux_clock();
-  init_original_input_monitor();
-  init_runner();
-  init_bounded_cleanup_observations();
-  init_capture_cleanup_state();
-  init_discovery();
-  init_terraform_public_ownership();
-  init_terraform_public_teardown();
-});
-
-// plugins/gcloud/src/ce/initial-qualification.ts
-var init_initial_qualification = __esm(() => {
-  init_contract();
-  init_deployment_review();
-  init_discovery();
-  init_observer_plan();
-  init_terraform_public_artifacts();
-  init_validation();
-});
-
-// plugins/gcloud/src/ce/initial-qualification-plan.ts
-var init_initial_qualification_plan = __esm(() => {
-  init_process_lock();
-  init_deployment_review();
-  init_discovery();
-  init_initial_qualification();
-  init_observer_plan();
-  init_planner();
-  init_request_reason();
-  init_terraform_context();
-  init_terraform_public_artifacts();
-  init_terraform_public_ownership();
-  init_terraform_public_teardown();
-  init_terraform_teardown();
-});
-
-// plugins/gcloud/src/ce/initial-qualification-apply.ts
-var init_initial_qualification_apply = __esm(() => {
-  init_process_lock();
-  init_deployment_review();
-  init_discovery();
-  init_initial_qualification();
-  init_initial_qualification_plan();
-  init_terraform_public_teardown();
-  init_terraform_teardown();
-});
-
-// plugins/gcloud/src/ce/initial-qualification-cleanup-origin.ts
-var _issued7;
-var init_initial_qualification_cleanup_origin = __esm(() => {
-  init_applied_source_cleanup_durable();
-  init_capture_cleanup_durable();
-  init_discovery();
-  init_initial_qualification_apply();
-  init_initial_qualification_plan();
-  init_terraform_context();
-  init_terraform_public_ownership();
-  init_terraform_public_teardown();
-  _issued7 = new WeakMap();
-});
-
 // plugins/gcloud/src/ce/applied-source-cleanup-durable.ts
 var init_applied_source_cleanup_durable = __esm(() => {
   init_deployment_store();
@@ -3547,7 +3563,7 @@ var init_applied_source_cleanup_durable = __esm(() => {
 });
 
 // plugins/gcloud/src/ce/applied-source-teardown-origin.ts
-var _issued8;
+var _issued9;
 var init_applied_source_teardown_origin = __esm(() => {
   init_applied_source_cleanup_durable();
   init_discovery();
@@ -3555,7 +3571,7 @@ var init_applied_source_teardown_origin = __esm(() => {
   init_terraform_context();
   init_terraform_public_ownership();
   init_terraform_teardown();
-  _issued8 = new WeakMap();
+  _issued9 = new WeakMap();
 });
 
 // plugins/gcloud/src/ce/terraform-ha-profile.ts

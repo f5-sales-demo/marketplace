@@ -4,6 +4,7 @@ import type { CeOwner } from '../../platform/src/ce/runtime';
 import type { CeEventBus, CePlatformService } from '../../platform/src/ce/service';
 import { type ClosedGcpCreateReaders, readClosedGcpCreateReaderReference } from './closed-gcp-create-readers';
 import type { ClosedGcpCreateRecovery } from './closed-gcp-create-recovery';
+import type { InstalledGcpCleanupOrigin } from './durable-gcp-create-source';
 import type {
   GcpCampaignAccessBinding,
   GcpCampaignAccessRequest,
@@ -109,6 +110,13 @@ export interface TerraformSession {
   apply(receipt: PlanReceipt, env: Record<string, string | undefined>, signal?: AbortSignal): Promise<void>;
 }
 export interface CeTerraformService {
+  /** Reopen from existing immutable original authority; current destroy files cannot substitute for create. */
+  resumeGcpCleanupExecution?(
+    owner: CeOwner,
+    deployment: Deployment,
+    receipt: PlanReceipt,
+    original: InstalledGcpCleanupOrigin,
+  ): Promise<InstalledGcpCleanupExecution>;
   /** Installed source recovers its own closed original readers and executor; never tool-supplied callbacks. */
   openGcpCleanupExecution?(
     owner: CeOwner,
@@ -243,6 +251,20 @@ export function createCeTerraformService(
   return {
     ...(resolveRuntime
       ? {
+          resumeGcpCleanupExecution: async (
+            owner: CeOwner,
+            deployment: Deployment,
+            receipt: PlanReceipt,
+            original: InstalledGcpCleanupOrigin,
+          ) =>
+            openInstalledGcpCleanupExecution({
+              owner,
+              deployment,
+              receipt,
+              original,
+              platform: await platform(),
+              resolveRuntime: async (request) => freezeRuntime(await resolveRuntime(request)),
+            }),
           openGcpCleanupExecution: async (owner: CeOwner, deployment: Deployment, receipt: PlanReceipt) =>
             openInstalledGcpCleanupExecution({
               owner,

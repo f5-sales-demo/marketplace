@@ -5,6 +5,7 @@ import type { CeOwner } from '../../platform/src/ce/runtime';
 import type { CePlatformService } from '../../platform/src/ce/service';
 import { readClosedGcpCreateReaderReference } from './closed-gcp-create-readers';
 import { recoverClosedGcpCreateReaders } from './closed-gcp-create-recovery';
+import { type InstalledGcpCleanupOrigin, openDurableGcpCreateSource } from './durable-gcp-create-source';
 import { type GoogleAdcLease, openGoogleAdcSession } from './google-adc-session';
 import type { CaptureCleanupRecovery, Deployment, Executor, PlanReceipt } from './runner';
 import {
@@ -32,6 +33,7 @@ export async function openInstalledGcpCleanupExecution(input: {
   owner: CeOwner;
   deployment: Deployment;
   receipt: PlanReceipt;
+  original?: InstalledGcpCleanupOrigin;
   platform: CePlatformService;
   resolveRuntime(request: CeTerraformRuntimeRequest): Promise<CeTerraformRuntimeOptions>;
 }): Promise<InstalledGcpCleanupExecution> {
@@ -52,11 +54,35 @@ export async function openInstalledGcpCleanupExecution(input: {
     throw new Error('Original GCP creation owner required for installed cleanup');
   const store = await platform.storage(owner),
     directory = store.directory;
-  const source = await recoverClosedGcpCreateReaders({ store, owner, deployment, receipt });
+  const durable = input.original
+    ? await openDurableGcpCreateSource({
+        store,
+        owner,
+        deployment,
+        receipt,
+        original: input.original,
+        platform,
+      })
+    : undefined;
+  let source: Awaited<ReturnType<typeof recoverClosedGcpCreateReaders>>;
+  try {
+    source = await recoverClosedGcpCreateReaders({
+      store,
+      owner,
+      deployment,
+      receipt,
+      ...(durable ? { durable } : {}),
+    });
+  } catch (error) {
+    durable?.close();
+    throw error;
+  }
   let runtime: CeTerraformRuntimeOptions;
   let readerReference: CeImmutableRecord;
   try {
-    readerReference = await readClosedGcpCreateReaderReference({ store, owner, deployment, receipt, capture: source });
+    readerReference = durable
+      ? await source.readReference()
+      : await readClosedGcpCreateReaderReference({ store, owner, deployment, receipt, capture: source });
     runtime = await input.resolveRuntime({
       owner,
       deployment,

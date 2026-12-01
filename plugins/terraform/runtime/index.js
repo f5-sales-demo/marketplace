@@ -22,7 +22,7 @@ import {
   openInstalledGuestWorker2,
   openInstalledVmCapture2,
   scheduleInstalledBeforeGuestRound2,
-} from './chunk-4g6tth89.js';
+} from './chunk-2pr6jk33.js';
 import {
   acknowledgeOriginalApplyGroupClosure2,
   assertInstalledRuntime2,
@@ -81,6 +81,7 @@ import {
   joinOriginalGcpVmEvidence2,
   joinOriginalXcshCreationBody2,
   monitorOriginalInputs2,
+  openDurableGcpCreateSource,
   openGcpCeHostTrustReader2,
   openGcpCeWireKeyReader2,
   openGcpCloudSerialReader2,
@@ -147,7 +148,7 @@ import {
   TerraformApplyHookParser2,
   TerraformRunner,
   withFinalCheck,
-} from './chunk-hqvke0a8.js';
+} from './chunk-6gzs7fpr.js';
 
 var hash = (value) => createHash('sha256').update(value).digest('hex');
 var sha256 = /^[a-f0-9]{64}$/;
@@ -323,11 +324,35 @@ async function openInstalledGcpCleanupExecution(input) {
     throw new Error('Original GCP creation owner required for installed cleanup');
   const store = await platform.storage(owner),
     directory = store.directory;
-  const source = await recoverClosedGcpCreateReaders({ store, owner, deployment, receipt });
+  const durable = input.original
+    ? await openDurableGcpCreateSource({
+        store,
+        owner,
+        deployment,
+        receipt,
+        original: input.original,
+        platform,
+      })
+    : undefined;
+  let source;
+  try {
+    source = await recoverClosedGcpCreateReaders({
+      store,
+      owner,
+      deployment,
+      receipt,
+      ...(durable ? { durable } : {}),
+    });
+  } catch (error) {
+    durable?.close();
+    throw error;
+  }
   let runtime;
   let readerReference;
   try {
-    readerReference = await readClosedGcpCreateReaderReference({ store, owner, deployment, receipt, capture: source });
+    readerReference = durable
+      ? await source.readReference()
+      : await readClosedGcpCreateReaderReference({ store, owner, deployment, receipt, capture: source });
     runtime = await input.resolveRuntime({
       owner,
       deployment,
@@ -546,6 +571,15 @@ function createCeTerraformService(platform, options = {}) {
   return {
     ...(resolveRuntime
       ? {
+          resumeGcpCleanupExecution: async (owner, deployment, receipt, original) =>
+            openInstalledGcpCleanupExecution({
+              owner,
+              deployment,
+              receipt,
+              original,
+              platform: await platform(),
+              resolveRuntime: async (request) => freezeRuntime(await resolveRuntime(request)),
+            }),
           openGcpCleanupExecution: async (owner, deployment, receipt) =>
             openInstalledGcpCleanupExecution({
               owner,
