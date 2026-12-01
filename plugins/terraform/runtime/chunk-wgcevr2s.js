@@ -42,21 +42,188 @@ import {
 import { homedir as homedir3 } from 'node:os';
 import { dirname as dirname18, isAbsolute as isAbsolute21, join as join45, resolve as resolve21 } from 'node:path';
 
-// plugins/gcloud/src/ce/types.ts
-var GCP_CE_IMAGE_PROJECT = 'f5-7626-networks-public';
-var GCP_CE_OPERATIONS = [
-  'deploy',
-  'reconcile',
-  'start',
-  'stop',
-  'resize',
-  'update-network',
-  'replace-node',
-  'repair',
-  'upgrade',
-  'failover',
-  'teardown',
-];
+// plugins/gcloud/skills/gcp-ce/references/byol-vm-contract.json
+var byol_vm_contract_default = {
+  contractId: 'f5xc-gcp-byol-terms/v2',
+  publisherProject: 'f5-7626-networks-public',
+  billingService: 'f5-distributed-cloud-customer-edge.endpoints.f5-7626-networks-public.cloud.goog',
+  productUrl:
+    'https://console.cloud.google.com/marketplace/product/f5-7626-networks-public/f5-distributed-cloud-customer-edge',
+  configurationUrl:
+    'https://console.cloud.google.com/marketplace/vm/config/f5-7626-networks-public/f5-distributed-cloud-customer-edge',
+  productType: 'BYOL',
+  acceptanceMechanism: 'explicit-authorization-for-access-or-use',
+  evidence: {
+    source: 'Google Compute image/license APIs with retained authenticated product and launch-form observation',
+    imageVersion: 'f5xc-ce-crt-20261001-0155-multi-byol',
+    observedSeparatePurchaseOrConsentControl: false,
+    softwareLicenseAcquired: false,
+    deploymentSubmitted: false,
+    imageId: '7920901895741199928',
+    licenseId: '2214615995702558918',
+    licenseCode: '8535603005418881222',
+    licenseSelfLink:
+      'https://www.googleapis.com/compute/v1/projects/f5-7626-networks-public/global/licenses/cloud-marketplace-59c41a5addf4dd72-df1ebeb69c0ba664',
+  },
+  documents: [
+    {
+      role: 'google-marketplace',
+      url: 'https://cloud.google.com/terms/marketplace/launcher?hl=en_US',
+      version: 'November 13, 2025',
+      digestKind: 'normalized-current-legal-text',
+      sha256: 'sha256:0b7cc7b34a8cf50f1da72c4e73905b7d640e3084a3ee6599d768a73e5118e14a',
+    },
+    {
+      role: 'f5-platform',
+      url: 'https://www.f5.com/pdf/customer-support/eusa.pdf',
+      version: 'July 1, 2026',
+      digestKind: 'document-bytes',
+      sha256: 'sha256:48ca1f9f22f4b399213e723de36c9853ad767283645b0721e5b74452b3862b97',
+    },
+  ],
+};
+// plugins/gcloud/skills/gcp-ce/references/publisher-image-contract.json
+var publisher_image_contract_default = {
+  schemaVersion: 1,
+  contractId: 'f5xc-gcp-publisher-image/v1',
+  sourceImageId: '7555273030637947403',
+  sourceImageSelfLinkSha256: 'sha256:4b5ad8360a980ba1fa6b602411b5ae94a28926900833537f275608787f616c2c',
+  originalSourceProjectionSha256: 'sha256:87e2c195300ccc1aea4f40637332eb86db93c4ef6ffe6a39d4d374d7f1ef3e57',
+  supportedMachineTypes: ['n2-standard-8'],
+  guide: {
+    url: 'https://docs.cloud.f5.com/docs-v2/multi-cloud-network-connect/how-to/site-management/deploy-sms-gcp-clickops',
+    title: 'Deploy Secure Mesh Site v2 in GCP (ClickOps)',
+    version: '2026-11-24',
+    artifactUrl:
+      'https://downloads.volterra.io/releases/rhel/9/x86_64/images/securemeshV2/gcp/f5xc-ce-crt-20261001-0155-9.2026.27-20261106193142-multi.tar.gz',
+    publisherDeclaredMd5: '4e4440981c575ce0e9ed9154adc6d4d2',
+    softwareVersion: 'crt-20261001-0155',
+    osVersion: '9.2026.27',
+    buildId: '20261106193142',
+    architecture: 'X86_64',
+    recommendedDeployment: 'marketplace',
+    machineType: 'n2-standard-8',
+  },
+  qualification: {
+    providerMetadataSynthesized: false,
+    artifactByteEquivalenceVerified: false,
+    guestAcceptance: false,
+    executionAuthorized: false,
+    publicationQualified: false,
+  },
+};
+
+// plugins/gcloud/src/ce/publisher-image-support.ts
+var GCP_PUBLISHER_IMAGE_CONTRACT = {
+  ...publisher_image_contract_default,
+  image: {
+    id: byol_vm_contract_default.evidence.imageId,
+    name: byol_vm_contract_default.evidence.imageVersion,
+    selfLink: `https://www.googleapis.com/compute/v1/projects/${byol_vm_contract_default.publisherProject}/global/images/${byol_vm_contract_default.evidence.imageVersion}`,
+    licenses: [byol_vm_contract_default.evidence.licenseSelfLink],
+    status: 'READY',
+  },
+};
+function row(value) {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('Publisher image source malformed');
+  return value;
+}
+function numericId(value) {
+  if (typeof value !== 'string' || !/^[1-9][0-9]{0,19}$/.test(value) || BigInt(value) > 18446744073709551615n)
+    throw new Error('Exact original publisher image uint64 required');
+  return value;
+}
+function assertGcpPublisherImageSupportStructure(value, imageValue) {
+  const support = row(value),
+    image = row(imageValue);
+  const keys = [
+    'schemaVersion',
+    'kind',
+    'contractSha256',
+    'imageId',
+    'imageIdentitySha256',
+    'sourceImageId',
+    'sourceImageSelfLinkSha256',
+    'originalSourceProjectionSha256',
+    'reportedArchitecture',
+    'reportedArchitecturePresence',
+    'supportedArchitecture',
+    'supportedMachineTypes',
+    'guide',
+    'byteEquivalenceVerified',
+    'executionAuthorized',
+    'publicationQualified',
+    'supportHash',
+  ];
+  if (Object.keys(support).length !== keys.length || Object.keys(support).some((key) => !keys.includes(key)))
+    throw new Error('Stored publisher support shape differs');
+  const { supportHash, ...body } = support;
+  const identity = {
+    id: image.id,
+    name: image.name,
+    selfLink: image.selfLink,
+    licenses: image.licenses,
+    status: image.status,
+    reportedArchitecture: image.architecture ?? null,
+  };
+  const guide = row(support.guide);
+  const guideKeys = [
+    'url',
+    'title',
+    'version',
+    'artifactUrl',
+    'publisherDeclaredMd5',
+    'softwareVersion',
+    'osVersion',
+    'buildId',
+    'architecture',
+    'recommendedDeployment',
+    'machineType',
+  ];
+  const artifact =
+    /^https:\/\/downloads\.volterra\.io\/releases\/rhel\/9\/x86_64\/images\/securemeshV2\/gcp\/f5xc-ce-(crt-[0-9]{8}-[0-9]{4})-([0-9]+\.[0-9]{4}\.[0-9]+)-([0-9]{14})-multi\.tar\.gz$/.exec(
+      String(guide.artifactUrl),
+    );
+  if (
+    support.schemaVersion !== 1 ||
+    support.kind !== 'gcp-ce-publisher-image-support' ||
+    numericId(support.imageId) !== numericId(image.id) ||
+    numericId(support.sourceImageId) === support.imageId ||
+    support.imageIdentitySha256 !== fingerprint(identity) ||
+    support.reportedArchitecture !== identity.reportedArchitecture ||
+    !['absent', 'null', 'reported'].includes(String(support.reportedArchitecturePresence)) ||
+    (support.reportedArchitecturePresence === 'reported') !== (identity.reportedArchitecture !== null) ||
+    ![null, 'ARCHITECTURE_UNSPECIFIED', 'X86_64'].includes(identity.reportedArchitecture) ||
+    support.supportedArchitecture !== 'X86_64' ||
+    fingerprint(support.supportedMachineTypes) !== fingerprint(['n2-standard-8']) ||
+    support.byteEquivalenceVerified !== false ||
+    support.executionAuthorized !== false ||
+    support.publicationQualified !== false ||
+    [
+      'contractSha256',
+      'imageIdentitySha256',
+      'sourceImageSelfLinkSha256',
+      'originalSourceProjectionSha256',
+      'supportHash',
+    ].some((key) => !/^sha256:[a-f0-9]{64}$/.test(String(support[key]))) ||
+    Object.keys(guide).length !== guideKeys.length ||
+    Object.keys(guide).some((key) => !guideKeys.includes(key)) ||
+    guide.url !== GCP_PUBLISHER_IMAGE_CONTRACT.guide.url ||
+    guide.title !== GCP_PUBLISHER_IMAGE_CONTRACT.guide.title ||
+    !/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(String(guide.version)) ||
+    !/^[a-f0-9]{32}$/.test(String(guide.publisherDeclaredMd5)) ||
+    !artifact ||
+    artifact[1] !== guide.softwareVersion ||
+    artifact[2] !== guide.osVersion ||
+    artifact[3] !== guide.buildId ||
+    image.name !== `f5xc-ce-${guide.softwareVersion}-multi-byol` ||
+    guide.architecture !== 'X86_64' ||
+    guide.machineType !== 'n2-standard-8' ||
+    guide.recommendedDeployment !== 'marketplace' ||
+    supportHash !== fingerprint(body)
+  )
+    throw new Error('Stored original publisher support differs');
+}
 
 // plugins/gcloud/src/gcloud/types.ts
 var PROJECT_ID_PATTERN = /^[a-z][a-z0-9-]{4,28}[a-z0-9]$/;
@@ -191,6 +358,22 @@ function gcpTerraformObserverIdentity(intent) {
   };
 }
 
+// plugins/gcloud/src/ce/types.ts
+var GCP_CE_IMAGE_PROJECT = 'f5-7626-networks-public';
+var GCP_CE_OPERATIONS = [
+  'deploy',
+  'reconcile',
+  'start',
+  'stop',
+  'resize',
+  'update-network',
+  'replace-node',
+  'repair',
+  'upgrade',
+  'failover',
+  'teardown',
+];
+
 // plugins/gcloud/src/ce/validation.ts
 var NAME = /^[a-z][a-z0-9-]{0,61}[a-z0-9]$|^[a-z]$/;
 function validateScope(project, region) {
@@ -215,13 +398,11 @@ function validateImage(image) {
   name(image.name);
   if (!/^f5xc-ce(?:-crt|crt)-[a-z0-9-]+$/.test(image.name)) throw new Error('Image is not an F5 CE image');
   const expected = `https://www.googleapis.com/compute/v1/projects/${GCP_CE_IMAGE_PROJECT}/global/images/${image.name}`;
-  if (
-    !/^\d+$/.test(image.id) ||
-    image.selfLink !== expected ||
-    image.status !== 'READY' ||
-    image.architecture !== 'X86_64'
-  )
-    throw new Error('Image must pin an exact ready x86 F5-owned image identity');
+  if (!/^\d+$/.test(image.id) || image.selfLink !== expected || image.status !== 'READY')
+    throw new Error('Image must pin an exact ready F5-owned image identity');
+  if (image.publisherSupport !== undefined) assertGcpPublisherImageSupportStructure(image.publisherSupport, image);
+  else if (image.architecture !== 'X86_64')
+    throw new Error('Explicit publisher x86 metadata or original support evidence required');
   if (
     !Array.isArray(image.licenses) ||
     image.licenses.length === 0 ||
@@ -264,7 +445,7 @@ function validateIntent(intent) {
     'ingress',
     'routing',
   ]);
-  keys(intent.image, ['id', 'name', 'selfLink', 'licenses', 'architecture', 'status']);
+  keys(intent.image, ['id', 'name', 'selfLink', 'licenses', 'architecture', 'status', 'publisherSupport']);
   keys(intent.egress, ['mode', 'resource']);
   keys(intent.ingress, ['profile']);
   keys(intent.routing, ['profile', 'destinationCidrs']);
@@ -3951,8 +4132,8 @@ async function assertOriginalInstalledGcpFinalCloudReader(reader, callback) {
 }
 var hash4 = (raw) => createHash9('sha256').update(raw).digest('hex');
 var name2 = /^[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
-var numericId = /^[1-9][0-9]{0,19}$/;
-var uint64 = (value) => typeof value === 'string' && numericId.test(value) && BigInt(value) <= 18446744073709551615n;
+var numericId2 = /^[1-9][0-9]{0,19}$/;
+var uint64 = (value) => typeof value === 'string' && numericId2.test(value) && BigInt(value) <= 18446744073709551615n;
 var operationName2 = /^(?:[a-z](?:[-a-z0-9]{0,61}[a-z0-9])?|[1-9][0-9]{0,19})$/;
 var returnedOperationName = /^[a-z][a-z0-9-]{0,254}$/;
 var offset2 = /^(?:0|[1-9][0-9]{0,19})$/;
@@ -22132,6 +22313,7 @@ async function readGcpCapturedTeardownOrigin2(value, intent) {
   await original.assertOriginal();
   return Object.freeze({ original: original.original, owned: original.owned, contextHash: original.contextHash });
 }
+
 // plugins/gcloud/src/ce/terraform-admission.ts
 function admitGcpTerraformTransition(intent, receipt) {
   if (

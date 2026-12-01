@@ -882,29 +882,424 @@ var object = (value) => {
 // plugins/terraform/src/evidence-json.ts
 var init_evidence_json = () => {};
 
-// plugins/gcloud/src/ce/types.ts
-var GCP_CE_POLICY = 'f5xc-ce-automation-policy/v2',
-  GCP_CE_IMAGE_PROJECT = 'f5-7626-networks-public',
-  GCP_CE_OPERATIONS;
-var init_types = __esm(() => {
-  GCP_CE_OPERATIONS = [
-    'deploy',
-    'reconcile',
-    'start',
-    'stop',
-    'resize',
-    'update-network',
-    'replace-node',
-    'repair',
-    'upgrade',
-    'failover',
-    'teardown',
+// plugins/gcloud/skills/gcp-ce/references/byol-vm-contract.json
+var byol_vm_contract_default;
+var init_byol_vm_contract = __esm(() => {
+  byol_vm_contract_default = {
+    contractId: 'f5xc-gcp-byol-terms/v2',
+    publisherProject: 'f5-7626-networks-public',
+    billingService: 'f5-distributed-cloud-customer-edge.endpoints.f5-7626-networks-public.cloud.goog',
+    productUrl:
+      'https://console.cloud.google.com/marketplace/product/f5-7626-networks-public/f5-distributed-cloud-customer-edge',
+    configurationUrl:
+      'https://console.cloud.google.com/marketplace/vm/config/f5-7626-networks-public/f5-distributed-cloud-customer-edge',
+    productType: 'BYOL',
+    acceptanceMechanism: 'explicit-authorization-for-access-or-use',
+    evidence: {
+      source: 'Google Compute image/license APIs with retained authenticated product and launch-form observation',
+      imageVersion: 'f5xc-ce-crt-20261001-0155-multi-byol',
+      observedSeparatePurchaseOrConsentControl: false,
+      softwareLicenseAcquired: false,
+      deploymentSubmitted: false,
+      imageId: '7920901895741199928',
+      licenseId: '2214615995702558918',
+      licenseCode: '8535603005418881222',
+      licenseSelfLink:
+        'https://www.googleapis.com/compute/v1/projects/f5-7626-networks-public/global/licenses/cloud-marketplace-59c41a5addf4dd72-df1ebeb69c0ba664',
+    },
+    documents: [
+      {
+        role: 'google-marketplace',
+        url: 'https://cloud.google.com/terms/marketplace/launcher?hl=en_US',
+        version: 'November 13, 2025',
+        digestKind: 'normalized-current-legal-text',
+        sha256: 'sha256:0b7cc7b34a8cf50f1da72c4e73905b7d640e3084a3ee6599d768a73e5118e14a',
+      },
+      {
+        role: 'f5-platform',
+        url: 'https://www.f5.com/pdf/customer-support/eusa.pdf',
+        version: 'July 1, 2026',
+        digestKind: 'document-bytes',
+        sha256: 'sha256:48ca1f9f22f4b399213e723de36c9853ad767283645b0721e5b74452b3862b97',
+      },
+    ],
+  };
+});
+
+// plugins/gcloud/skills/gcp-ce/references/publisher-image-contract.json
+var publisher_image_contract_default;
+var init_publisher_image_contract = __esm(() => {
+  publisher_image_contract_default = {
+    schemaVersion: 1,
+    contractId: 'f5xc-gcp-publisher-image/v1',
+    sourceImageId: '7555273030637947403',
+    sourceImageSelfLinkSha256: 'sha256:4b5ad8360a980ba1fa6b602411b5ae94a28926900833537f275608787f616c2c',
+    originalSourceProjectionSha256: 'sha256:87e2c195300ccc1aea4f40637332eb86db93c4ef6ffe6a39d4d374d7f1ef3e57',
+    supportedMachineTypes: ['n2-standard-8'],
+    guide: {
+      url: 'https://docs.cloud.f5.com/docs-v2/multi-cloud-network-connect/how-to/site-management/deploy-sms-gcp-clickops',
+      title: 'Deploy Secure Mesh Site v2 in GCP (ClickOps)',
+      version: '2026-11-24',
+      artifactUrl:
+        'https://downloads.volterra.io/releases/rhel/9/x86_64/images/securemeshV2/gcp/f5xc-ce-crt-20261001-0155-9.2026.27-20261106193142-multi.tar.gz',
+      publisherDeclaredMd5: '4e4440981c575ce0e9ed9154adc6d4d2',
+      softwareVersion: 'crt-20261001-0155',
+      osVersion: '9.2026.27',
+      buildId: '20261106193142',
+      architecture: 'X86_64',
+      recommendedDeployment: 'marketplace',
+      machineType: 'n2-standard-8',
+    },
+    qualification: {
+      providerMetadataSynthesized: false,
+      artifactByteEquivalenceVerified: false,
+      guestAcceptance: false,
+      executionAuthorized: false,
+      publicationQualified: false,
+    },
+  };
+});
+
+// plugins/gcloud/src/ce/publisher-image-support.ts
+function row(value) {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('Publisher image source malformed');
+  return value;
+}
+function numericId(value) {
+  if (typeof value !== 'string' || !/^[1-9][0-9]{0,19}$/.test(value) || BigInt(value) > 18446744073709551615n)
+    throw new Error('Exact original publisher image uint64 required');
+  return value;
+}
+function imageIdentity(image, profile) {
+  const expected = profile.image;
+  if (
+    numericId(image.id) !== expected.id ||
+    image.name !== expected.name ||
+    image.selfLink !== expected.selfLink ||
+    image.status !== expected.status ||
+    fingerprint(image.licenses) !== fingerprint(expected.licenses) ||
+    ![undefined, null, 'ARCHITECTURE_UNSPECIFIED', 'X86_64'].includes(image.architecture)
+  )
+    throw new Error('Original publisher image identity or architecture differs');
+  return {
+    id: image.id,
+    name: image.name,
+    selfLink: image.selfLink,
+    licenses: image.licenses,
+    status: image.status,
+    reportedArchitecture: image.architecture ?? null,
+  };
+}
+async function readGcpPublisherGuideFacts(bytes) {
+  if (bytes.length > 4 * 1024 * 1024) throw new Error('Publisher guidance exceeds size limit');
+  let html;
+  try {
+    html = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+  } catch {
+    throw new Error('Publisher guidance encoding malformed');
+  }
+  let metadata = '';
+  await new HTMLRewriter()
+    .on('script#__NEXT_DATA__', {
+      text(text) {
+        metadata += text.text;
+      },
+    })
+    .transform(new Response(html))
+    .text();
+  let frontmatter;
+  try {
+    frontmatter = row(JSON.parse(metadata).props.pageProps.docData.frontmatter);
+  } catch {
+    throw new Error('Current publisher guidance metadata unavailable');
+  }
+  const cleaned = await new HTMLRewriter()
+    .on('script,style,head,header,nav,footer,aside', {
+      element(element) {
+        element.remove();
+      },
+    })
+    .on('p,h1,h2,h3,h4,li,pre,tr,td', {
+      element(element) {
+        element.after(' ');
+      },
+    })
+    .transform(new Response(html))
+    .text();
+  const text = [],
+    titles = [],
+    links = [];
+  await new HTMLRewriter()
+    .on('h1', {
+      text(chunk) {
+        titles.push(chunk.text);
+      },
+    })
+    .on('a[href]', {
+      element(element) {
+        const href = element.getAttribute('href');
+        if (href?.startsWith('https://downloads.volterra.io/')) links.push(href);
+      },
+    })
+    .onDocument({
+      text(chunk) {
+        text.push(chunk.text);
+      },
+    })
+    .transform(new Response(cleaned))
+    .text();
+  const content = text.join('').replace(/\s+/g, ' ').trim(),
+    title = titles.join('').trim();
+  const expectedTitle = GCP_PUBLISHER_IMAGE_CONTRACT.guide.title;
+  if (
+    title !== expectedTitle ||
+    frontmatter.title !== expectedTitle ||
+    typeof frontmatter.f5_updated_published_date !== 'string' ||
+    !/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(frontmatter.f5_updated_published_date) ||
+    !content.includes('F5 recommends this method to deploy your CE Site nodes.') ||
+    !content.includes('uses the default n2-standard-8 as an example')
+  )
+    throw new Error('Supported current GCP publisher guidance unavailable');
+  const artifacts = [...new Set(links)];
+  if (artifacts.length !== 1) throw new Error('Current publisher artifact is missing or ambiguous');
+  const artifactUrl = artifacts[0];
+  const match =
+    /^https:\/\/downloads\.volterra\.io\/releases\/rhel\/9\/x86_64\/images\/securemeshV2\/gcp\/f5xc-ce-(crt-[0-9]{8}-[0-9]{4})-([0-9]+\.[0-9]{4}\.[0-9]+)-([0-9]{14})-multi\.tar\.gz$/.exec(
+      artifactUrl,
+    );
+  const checksums = [
+    ...content.matchAll(/validate the integrity of the file using the MD5 checksum ([a-f0-9]{32})\b/g),
   ];
+  if (!match || checksums.length !== 1) throw new Error('Exact documented publisher artifact/checksum unavailable');
+  return {
+    url: GCP_PUBLISHER_IMAGE_CONTRACT.guide.url,
+    title,
+    version: frontmatter.f5_updated_published_date,
+    artifactUrl,
+    publisherDeclaredMd5: checksums[0][1],
+    softwareVersion: match[1],
+    osVersion: match[2],
+    buildId: match[3],
+    architecture: 'X86_64',
+    recommendedDeployment: 'marketplace',
+    machineType: 'n2-standard-8',
+  };
+}
+function supportBody(image, profile, presence) {
+  const identity = imageIdentity(image, profile);
+  if (!['absent', 'null', 'reported'].includes(presence))
+    throw new Error('Original reported architecture presence malformed');
+  if ((presence === 'reported') !== (identity.reportedArchitecture !== null))
+    throw new Error('Original reported architecture evidence differs');
+  return {
+    schemaVersion: 1,
+    kind: 'gcp-ce-publisher-image-support',
+    contractSha256: fingerprint(profile),
+    imageId: numericId(image.id),
+    imageIdentitySha256: fingerprint(identity),
+    sourceImageId: profile.sourceImageId,
+    sourceImageSelfLinkSha256: profile.sourceImageSelfLinkSha256,
+    originalSourceProjectionSha256: profile.originalSourceProjectionSha256,
+    reportedArchitecture: identity.reportedArchitecture,
+    reportedArchitecturePresence: presence,
+    supportedArchitecture: 'X86_64',
+    supportedMachineTypes: [...profile.supportedMachineTypes],
+    guide: structuredClone(profile.guide),
+    byteEquivalenceVerified: false,
+    executionAuthorized: false,
+    publicationQualified: false,
+  };
+}
+async function qualifyGcpPublisherImageSupport(
+  imageValue,
+  originalSourceValue,
+  document,
+  profile = GCP_PUBLISHER_IMAGE_CONTRACT,
+) {
+  const image = row(imageValue),
+    original = row(originalSourceValue);
+  imageIdentity(image, profile);
+  if (
+    numericId(image.sourceImageId) !== profile.sourceImageId ||
+    fingerprint(image.sourceImage) !== profile.sourceImageSelfLinkSha256 ||
+    numericId(original.id) !== profile.sourceImageId ||
+    original.selfLink !== image.sourceImage ||
+    original.status !== 'READY' ||
+    ![undefined, null, 'ARCHITECTURE_UNSPECIFIED', 'X86_64'].includes(original.architecture)
+  )
+    throw new Error('Original publisher source image join differs');
+  numericId(original.sourceImageId);
+  const projection = Object.fromEntries(
+    ['id', 'name', 'selfLink', 'sourceImage', 'sourceImageId', 'status'].map((key) => [key, original[key]]),
+  );
+  if (fingerprint(projection) !== profile.originalSourceProjectionSha256)
+    throw new Error('Original publisher source ancestry differs');
+  const facts = await readGcpPublisherGuideFacts(document);
+  if (
+    fingerprint(facts) !== fingerprint(profile.guide) ||
+    original.name !== `f5xc-ce-${facts.softwareVersion}-${facts.buildId}-multi` ||
+    typeof original.sourceImage !== 'string' ||
+    !original.sourceImage.endsWith(`/images/f5xc-ce-${facts.softwareVersion}-${facts.buildId}`)
+  )
+    throw new Error('Current documented artifact and original source build differ');
+  const presence = image.architecture === undefined ? 'absent' : image.architecture === null ? 'null' : 'reported';
+  const body = supportBody(image, profile, presence);
+  return { ...body, supportHash: fingerprint(body) };
+}
+function verifyGcpPublisherImageSupport(value, imageValue, profile = GCP_PUBLISHER_IMAGE_CONTRACT) {
+  const support = row(value),
+    image = row(imageValue);
+  const body = supportBody(image, profile, support.reportedArchitecturePresence);
+  const expected = { ...body, supportHash: fingerprint(body) };
+  if (fingerprint(support) !== fingerprint(expected)) throw new Error('Original publisher support proof differs');
+}
+function assertGcpPublisherImageSupportStructure(value, imageValue) {
+  const support = row(value),
+    image = row(imageValue);
+  const keys = [
+    'schemaVersion',
+    'kind',
+    'contractSha256',
+    'imageId',
+    'imageIdentitySha256',
+    'sourceImageId',
+    'sourceImageSelfLinkSha256',
+    'originalSourceProjectionSha256',
+    'reportedArchitecture',
+    'reportedArchitecturePresence',
+    'supportedArchitecture',
+    'supportedMachineTypes',
+    'guide',
+    'byteEquivalenceVerified',
+    'executionAuthorized',
+    'publicationQualified',
+    'supportHash',
+  ];
+  if (Object.keys(support).length !== keys.length || Object.keys(support).some((key) => !keys.includes(key)))
+    throw new Error('Stored publisher support shape differs');
+  const { supportHash, ...body } = support;
+  const identity = {
+    id: image.id,
+    name: image.name,
+    selfLink: image.selfLink,
+    licenses: image.licenses,
+    status: image.status,
+    reportedArchitecture: image.architecture ?? null,
+  };
+  const guide = row(support.guide);
+  const guideKeys = [
+    'url',
+    'title',
+    'version',
+    'artifactUrl',
+    'publisherDeclaredMd5',
+    'softwareVersion',
+    'osVersion',
+    'buildId',
+    'architecture',
+    'recommendedDeployment',
+    'machineType',
+  ];
+  const artifact =
+    /^https:\/\/downloads\.volterra\.io\/releases\/rhel\/9\/x86_64\/images\/securemeshV2\/gcp\/f5xc-ce-(crt-[0-9]{8}-[0-9]{4})-([0-9]+\.[0-9]{4}\.[0-9]+)-([0-9]{14})-multi\.tar\.gz$/.exec(
+      String(guide.artifactUrl),
+    );
+  if (
+    support.schemaVersion !== 1 ||
+    support.kind !== 'gcp-ce-publisher-image-support' ||
+    numericId(support.imageId) !== numericId(image.id) ||
+    numericId(support.sourceImageId) === support.imageId ||
+    support.imageIdentitySha256 !== fingerprint(identity) ||
+    support.reportedArchitecture !== identity.reportedArchitecture ||
+    !['absent', 'null', 'reported'].includes(String(support.reportedArchitecturePresence)) ||
+    (support.reportedArchitecturePresence === 'reported') !== (identity.reportedArchitecture !== null) ||
+    ![null, 'ARCHITECTURE_UNSPECIFIED', 'X86_64'].includes(identity.reportedArchitecture) ||
+    support.supportedArchitecture !== 'X86_64' ||
+    fingerprint(support.supportedMachineTypes) !== fingerprint(['n2-standard-8']) ||
+    support.byteEquivalenceVerified !== false ||
+    support.executionAuthorized !== false ||
+    support.publicationQualified !== false ||
+    [
+      'contractSha256',
+      'imageIdentitySha256',
+      'sourceImageSelfLinkSha256',
+      'originalSourceProjectionSha256',
+      'supportHash',
+    ].some((key) => !/^sha256:[a-f0-9]{64}$/.test(String(support[key]))) ||
+    Object.keys(guide).length !== guideKeys.length ||
+    Object.keys(guide).some((key) => !guideKeys.includes(key)) ||
+    guide.url !== GCP_PUBLISHER_IMAGE_CONTRACT.guide.url ||
+    guide.title !== GCP_PUBLISHER_IMAGE_CONTRACT.guide.title ||
+    !/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(String(guide.version)) ||
+    !/^[a-f0-9]{32}$/.test(String(guide.publisherDeclaredMd5)) ||
+    !artifact ||
+    artifact[1] !== guide.softwareVersion ||
+    artifact[2] !== guide.osVersion ||
+    artifact[3] !== guide.buildId ||
+    image.name !== `f5xc-ce-${guide.softwareVersion}-multi-byol` ||
+    guide.architecture !== 'X86_64' ||
+    guide.machineType !== 'n2-standard-8' ||
+    guide.recommendedDeployment !== 'marketplace' ||
+    supportHash !== fingerprint(body)
+  )
+    throw new Error('Stored original publisher support differs');
+}
+async function fetchGcpPublisherGuide(fetcher = fetch, signal) {
+  const bounded = signal ? AbortSignal.any([signal, AbortSignal.timeout(60000)]) : AbortSignal.timeout(60000);
+  bounded.throwIfAborted();
+  const url = GCP_PUBLISHER_IMAGE_CONTRACT.guide.url;
+  const response = await fetcher(url, {
+    redirect: 'error',
+    credentials: 'omit',
+    signal: bounded,
+    headers: { Accept: 'text/html' },
+  });
+  if (
+    !response.ok ||
+    !response.body ||
+    response.headers.get('content-type')?.split(';')[0].trim() !== 'text/html' ||
+    (response.url && response.url !== url)
+  )
+    throw new Error('Current publisher guidance source unavailable');
+  const reader = response.body.getReader(),
+    parts = [];
+  let size = 0;
+  try {
+    for (;;) {
+      bounded.throwIfAborted();
+      const { done, value } = await reader.read();
+      bounded.throwIfAborted();
+      if (done) break;
+      size += value.length;
+      if (size > 4 * 1024 * 1024) throw new Error('Publisher guidance exceeds size limit');
+      parts.push(value);
+    }
+  } finally {
+    await reader.cancel();
+    reader.releaseLock();
+  }
+  return Buffer.concat(parts);
+}
+var GCP_PUBLISHER_IMAGE_CONTRACT;
+var init_publisher_image_support = __esm(() => {
+  init_byol_vm_contract();
+  init_publisher_image_contract();
+  init_discovery();
+  GCP_PUBLISHER_IMAGE_CONTRACT = {
+    ...publisher_image_contract_default,
+    image: {
+      id: byol_vm_contract_default.evidence.imageId,
+      name: byol_vm_contract_default.evidence.imageVersion,
+      selfLink: `https://www.googleapis.com/compute/v1/projects/${byol_vm_contract_default.publisherProject}/global/images/${byol_vm_contract_default.evidence.imageVersion}`,
+      licenses: [byol_vm_contract_default.evidence.licenseSelfLink],
+      status: 'READY',
+    },
+  };
 });
 
 // plugins/gcloud/src/gcloud/types.ts
 var PROJECT_ID_PATTERN, ZONE_PATTERN, HELP_PATH_PATTERN;
-var init_types2 = __esm(() => {
+var init_types = __esm(() => {
   PROJECT_ID_PATTERN = /^[a-z][a-z0-9-]{4,28}[a-z0-9]$/;
   ZONE_PATTERN = /^[a-z]+-[a-z]+\d-[a-z]$/;
   HELP_PATH_PATTERN = /^[a-z][a-z0-9 -]*$/;
@@ -1052,6 +1447,26 @@ var init_observer_scope = __esm(() => {
   });
 });
 
+// plugins/gcloud/src/ce/types.ts
+var GCP_CE_POLICY = 'f5xc-ce-automation-policy/v2',
+  GCP_CE_IMAGE_PROJECT = 'f5-7626-networks-public',
+  GCP_CE_OPERATIONS;
+var init_types2 = __esm(() => {
+  GCP_CE_OPERATIONS = [
+    'deploy',
+    'reconcile',
+    'start',
+    'stop',
+    'resize',
+    'update-network',
+    'replace-node',
+    'repair',
+    'upgrade',
+    'failover',
+    'teardown',
+  ];
+});
+
 // plugins/gcloud/src/ce/validation.ts
 function validateScope(project, region) {
   if (!PROJECT_ID_PATTERN.test(project)) throw new Error('Invalid explicit GCP project');
@@ -1075,13 +1490,11 @@ function validateImage(image) {
   name(image.name);
   if (!/^f5xc-ce(?:-crt|crt)-[a-z0-9-]+$/.test(image.name)) throw new Error('Image is not an F5 CE image');
   const expected = `https://www.googleapis.com/compute/v1/projects/${GCP_CE_IMAGE_PROJECT}/global/images/${image.name}`;
-  if (
-    !/^\d+$/.test(image.id) ||
-    image.selfLink !== expected ||
-    image.status !== 'READY' ||
-    image.architecture !== 'X86_64'
-  )
-    throw new Error('Image must pin an exact ready x86 F5-owned image identity');
+  if (!/^\d+$/.test(image.id) || image.selfLink !== expected || image.status !== 'READY')
+    throw new Error('Image must pin an exact ready F5-owned image identity');
+  if (image.publisherSupport !== undefined) assertGcpPublisherImageSupportStructure(image.publisherSupport, image);
+  else if (image.architecture !== 'X86_64')
+    throw new Error('Explicit publisher x86 metadata or original support evidence required');
   if (
     !Array.isArray(image.licenses) ||
     image.licenses.length === 0 ||
@@ -1124,7 +1537,7 @@ function validateIntent(intent) {
     'ingress',
     'routing',
   ]);
-  keys(intent.image, ['id', 'name', 'selfLink', 'licenses', 'architecture', 'status']);
+  keys(intent.image, ['id', 'name', 'selfLink', 'licenses', 'architecture', 'status', 'publisherSupport']);
   keys(intent.egress, ['mode', 'resource']);
   keys(intent.ingress, ['profile']);
   keys(intent.routing, ['profile', 'destinationCidrs']);
@@ -1208,11 +1621,172 @@ function validateIntent(intent) {
 }
 var NAME;
 var init_validation = __esm(() => {
-  init_types2();
-  init_observer_scope();
-  init_site_access();
   init_types();
+  init_observer_scope();
+  init_publisher_image_support();
+  init_site_access();
+  init_types2();
   NAME = /^[a-z][a-z0-9-]{0,61}[a-z0-9]$|^[a-z]$/;
+});
+
+// plugins/gcloud/src/ce/preflight-port.ts
+function createGcpPreflightPort(api, project, fetcher = fetch, publisherProfile = GCP_PUBLISHER_IMAGE_CONTRACT) {
+  validateScope(project);
+  let credential;
+  const iam = `/cloudresourcemanager/v1/projects/${project}:testIamPermissions`;
+  const originals = new WeakMap();
+  const transport = async (path, body, signal) => {
+    const combined = signal ? AbortSignal.any([signal, AbortSignal.timeout(60000)]) : AbortSignal.timeout(60000);
+    combined.throwIfAborted();
+    if (!credential) {
+      const result = await api.exec('gcloud', ['auth', 'print-access-token', `--project=${project}`, '--quiet'], {
+        signal: combined,
+      });
+      if (result.exitCode !== 0 || !result.stdout.trim() || /\s/.test(result.stdout.trim()))
+        throw new Error('GCP preflight authentication unavailable');
+      credential = result.stdout.trim();
+    }
+    combined.throwIfAborted();
+    const url =
+      path === iam
+        ? `https://cloudresourcemanager.googleapis.com/v1/projects/${project}:testIamPermissions`
+        : `https://compute.googleapis.com${path}`;
+    const response = await fetcher(url, {
+      method: body ? 'POST' : 'GET',
+      redirect: 'error',
+      signal: combined,
+      headers: {
+        Accept: 'application/json',
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${credential}`,
+      },
+      ...(body ? { body: JSON.stringify(body) } : {}),
+    });
+    if (!response.ok || !response.body) throw new Error('GCP preflight source unavailable');
+    const reader = response.body.getReader(),
+      chunks = [];
+    let size = 0;
+    try {
+      for (;;) {
+        combined.throwIfAborted();
+        const { done, value } = await reader.read();
+        combined.throwIfAborted();
+        if (done) break;
+        size += value.length;
+        if (size > 4 * 1024 * 1024) throw new Error('GCP preflight response exceeds size limit');
+        chunks.push(value);
+      }
+    } finally {
+      await reader.cancel();
+      reader.releaseLock();
+    }
+    try {
+      return JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(Buffer.concat(chunks)));
+    } catch {
+      throw new Error('GCP preflight response malformed');
+    }
+  };
+  const request = async (path, body, signal) => {
+    const compute = `/compute/v1/projects/${project}`;
+    const publisher = '/compute/v1/projects/f5-7626-networks-public/global';
+    const suffix = path.startsWith(compute) ? path.slice(compute.length) : undefined;
+    const allowedCompute =
+      suffix !== undefined &&
+      /^(?:|\/regions\/[a-z]+(?:-[a-z]+)+\d|\/zones\/[a-z]+(?:-[a-z]+)+\d-[a-z](?:\/machineTypes\/[a-z][a-z0-9-]{0,62})?)$/.test(
+        suffix,
+      );
+    const allowedPublisher =
+      path.startsWith(publisher) && /^\/(?:images|licenses)\/[a-z][a-z0-9-]{0,62}$/.test(path.slice(publisher.length));
+    if (!allowedCompute && !allowedPublisher && path !== iam)
+      throw new Error('Preflight request escaped explicit project scope');
+    if ((path === iam) !== (body !== undefined)) throw new Error('Preflight request method differs');
+    const value = await transport(path, body, signal);
+    if (
+      path === publisherProfile.image.selfLink.replace('https://www.googleapis.com', '') &&
+      value &&
+      typeof value === 'object' &&
+      !Array.isArray(value)
+    )
+      originals.set(value, fingerprint(value));
+    return value;
+  };
+  return {
+    query: request,
+    async publisherSupport(originalImage, signal) {
+      signal?.throwIfAborted();
+      if (
+        !originalImage ||
+        typeof originalImage !== 'object' ||
+        !originals.has(originalImage) ||
+        originals.get(originalImage) !== fingerprint(originalImage)
+      )
+        throw new Error('Original owning public image observation required');
+      const image = originalImage;
+      if (
+        image.id !== publisherProfile.image.id ||
+        image.name !== publisherProfile.image.name ||
+        image.selfLink !== publisherProfile.image.selfLink ||
+        image.sourceImageId !== publisherProfile.sourceImageId ||
+        fingerprint(image.sourceImage) !== publisherProfile.sourceImageSelfLinkSha256
+      )
+        throw new Error('Qualified original source image reference differs');
+      if (typeof image.sourceImage !== 'string') throw new Error('Original source image URL missing');
+      const url = new URL(image.sourceImage);
+      if (
+        url.origin !== 'https://www.googleapis.com' ||
+        url.search ||
+        url.hash ||
+        !/^\/compute\/v1\/projects\/[a-z][a-z0-9-]+\/global\/images\/[a-z][a-z0-9-]+$/.test(url.pathname)
+      )
+        throw new Error('Original source image path malformed');
+      const source = await transport(url.pathname, undefined, signal);
+      if (originals.get(originalImage) !== fingerprint(originalImage))
+        throw new Error('Original image changed during source read');
+      const document = await fetchGcpPublisherGuide(fetcher, signal);
+      const support = await qualifyGcpPublisherImageSupport(image, source, document, publisherProfile);
+      if (originals.get(originalImage) !== fingerprint(originalImage))
+        throw new Error('Original image changed during publisher qualification');
+      return support;
+    },
+    async policy(requestedProject, constraint, signal) {
+      if (
+        requestedProject !== project ||
+        ![
+          'compute.vmExternalIpAccess',
+          'compute.trustedImageProjects',
+          'compute.requireShieldedVm',
+          'compute.restrictNonConfidentialComputing',
+          'compute.disableSerialPortAccess',
+        ].includes(constraint)
+      )
+        throw new Error('Preflight policy escaped explicit scope');
+      signal?.throwIfAborted();
+      const result = await api.exec(
+        'gcloud',
+        [
+          'org-policies',
+          'describe',
+          `constraints/${constraint}`,
+          `--project=${project}`,
+          '--effective',
+          '--format=json',
+        ],
+        { signal },
+      );
+      signal?.throwIfAborted();
+      if (result.exitCode !== 0) throw new Error('GCP effective policy unavailable');
+      try {
+        return JSON.parse(result.stdout);
+      } catch {
+        throw new Error('GCP effective policy malformed');
+      }
+    },
+  };
+}
+var init_preflight_port = __esm(() => {
+  init_discovery();
+  init_publisher_image_support();
+  init_validation();
 });
 
 // plugins/gcloud/src/ce/discovery.ts
@@ -1233,12 +1807,13 @@ function fingerprint(value) {
     .update(JSON.stringify(stable(value)))
     .digest('hex')}`;
 }
-function selectF5Images(rows) {
+function selectF5Images(rows, publisherProfile = GCP_PUBLISHER_IMAGE_CONTRACT) {
   if (!Array.isArray(rows)) throw new Error('Malformed image inventory');
   return rows
     .flatMap((image) => {
       try {
         validateImage(image);
+        if (image.publisherSupport) verifyGcpPublisherImageSupport(image.publisherSupport, image, publisherProfile);
         return [
           {
             id: image.id,
@@ -1247,6 +1822,7 @@ function selectF5Images(rows) {
             licenses: [...image.licenses],
             architecture: image.architecture,
             status: image.status,
+            ...(image.publisherSupport ? { publisherSupport: structuredClone(image.publisherSupport) } : {}),
           },
         ];
       } catch {
@@ -1255,7 +1831,14 @@ function selectF5Images(rows) {
     })
     .sort((a, b) => a.name.localeCompare(b.name));
 }
-async function discoverGcp(api, project, region, signal) {
+async function discoverGcp(
+  api,
+  project,
+  region,
+  signal,
+  publisherPortFactory = createGcpPreflightPort,
+  publisherProfile = GCP_PUBLISHER_IMAGE_CONTRACT,
+) {
   validateScope(project, region);
   const receipts = [];
   async function query(args) {
@@ -1271,17 +1854,65 @@ async function discoverGcp(api, project, region, signal) {
     });
     return value;
   }
-  const images = selectF5Images(
-    await query([
-      'compute',
-      'images',
-      'list',
-      `--project=${GCP_CE_IMAGE_PROJECT}`,
-      '--no-standard-images',
-      '--filter=name~^f5xc-ce',
-      '--format=json(id,name,selfLink,status,licenses,architecture)',
-    ]),
+  const rows = await query([
+    'compute',
+    'images',
+    'list',
+    `--project=${GCP_CE_IMAGE_PROJECT}`,
+    '--no-standard-images',
+    '--filter=name~^f5xc-ce',
+    '--format=json(id,name,selfLink,status,licenses,architecture,creationTimestamp)',
+  ]);
+  if (!Array.isArray(rows)) throw new Error('Malformed image inventory');
+  const imageSupportUnavailable = [];
+  const candidates = rows.filter(
+    (image) =>
+      typeof image.name === 'string' &&
+      /^f5xc-ce-crt-[0-9]{8}-[0-9]{4}-multi-byol$/.test(image.name) &&
+      image.status === 'READY',
   );
+  const dated = candidates.map((image) => ({ image, time: Date.parse(image.creationTimestamp ?? '') }));
+  const allDated = dated.every((entry) => Number.isFinite(entry.time));
+  const newest = allDated && dated.length ? Math.max(...dated.map((entry) => entry.time)) : undefined;
+  const latest = dated.filter((entry) => entry.time === newest);
+  const current = latest.length === 1 && latest[0].image.id === publisherProfile.image.id;
+  const selected = [];
+  for (const image of rows) {
+    if (image.architecture === 'X86_64' && !image.publisherSupport) {
+      selected.push(...selectF5Images([image], publisherProfile));
+      continue;
+    }
+    if (image.id !== publisherProfile.image.id || image.name !== publisherProfile.image.name) continue;
+    if (!current) {
+      imageSupportUnavailable.push({ imageId: publisherProfile.image.id, reason: 'publisher_profile_not_current' });
+      continue;
+    }
+    try {
+      signal?.throwIfAborted();
+      const port = publisherPortFactory(api, project);
+      const raw = await port.query(image.selfLink.replace('https://www.googleapis.com', ''), undefined, signal);
+      if (
+        !port.publisherSupport ||
+        ['id', 'name', 'selfLink', 'status', 'licenses'].some(
+          (key) => fingerprint(raw[key]) !== fingerprint(image[key]),
+        ) ||
+        (raw.architecture ?? null) !== (image.architecture ?? null)
+      )
+        throw new Error('Independent original image observation differs');
+      const support = await port.publisherSupport(raw, signal);
+      verifyGcpPublisherImageSupport(support, raw, publisherProfile);
+      selected.push(
+        ...selectF5Images(
+          [{ ...image, architecture: image.architecture ?? null, publisherSupport: support }],
+          publisherProfile,
+        ),
+      );
+    } catch {
+      signal?.throwIfAborted();
+      imageSupportUnavailable.push({ imageId: publisherProfile.image.id, reason: 'publisher_support_unavailable' });
+    }
+  }
+  const images = selected.sort((a, b) => a.name.localeCompare(b.name));
   const billing = await query([
     'billing',
     'projects',
@@ -1316,6 +1947,7 @@ async function discoverGcp(api, project, region, signal) {
     observedAt: new Date().toISOString(),
     receipts,
     images,
+    ...(imageSupportUnavailable.length ? { imageSupportUnavailable } : {}),
     machineTypes: machines.map((m) => ({
       name: m.name,
       zone: m.zone.split('/').at(-1) ?? '',
@@ -1336,7 +1968,9 @@ async function discoverGcp(api, project, region, signal) {
 }
 var init_discovery = __esm(() => {
   init_exec();
-  init_types();
+  init_preflight_port();
+  init_publisher_image_support();
+  init_types2();
   init_validation();
 });
 
@@ -9907,50 +10541,6 @@ var init_captured_teardown_origin = __esm(() => {
   issued5 = new WeakMap();
 });
 
-// plugins/gcloud/skills/gcp-ce/references/byol-vm-contract.json
-var byol_vm_contract_default;
-var init_byol_vm_contract = __esm(() => {
-  byol_vm_contract_default = {
-    contractId: 'f5xc-gcp-byol-terms/v2',
-    publisherProject: 'f5-7626-networks-public',
-    billingService: 'f5-distributed-cloud-customer-edge.endpoints.f5-7626-networks-public.cloud.goog',
-    productUrl:
-      'https://console.cloud.google.com/marketplace/product/f5-7626-networks-public/f5-distributed-cloud-customer-edge',
-    configurationUrl:
-      'https://console.cloud.google.com/marketplace/vm/config/f5-7626-networks-public/f5-distributed-cloud-customer-edge',
-    productType: 'BYOL',
-    acceptanceMechanism: 'explicit-authorization-for-access-or-use',
-    evidence: {
-      source: 'Google Compute image/license APIs with retained authenticated product and launch-form observation',
-      imageVersion: 'f5xc-ce-crt-20261001-0155-multi-byol',
-      observedSeparatePurchaseOrConsentControl: false,
-      softwareLicenseAcquired: false,
-      deploymentSubmitted: false,
-      imageId: '7920901895741199928',
-      licenseId: '2214615995702558918',
-      licenseCode: '8535603005418881222',
-      licenseSelfLink:
-        'https://www.googleapis.com/compute/v1/projects/f5-7626-networks-public/global/licenses/cloud-marketplace-59c41a5addf4dd72-df1ebeb69c0ba664',
-    },
-    documents: [
-      {
-        role: 'google-marketplace',
-        url: 'https://cloud.google.com/terms/marketplace/launcher?hl=en_US',
-        version: 'November 13, 2025',
-        digestKind: 'normalized-current-legal-text',
-        sha256: 'sha256:0b7cc7b34a8cf50f1da72c4e73905b7d640e3084a3ee6599d768a73e5118e14a',
-      },
-      {
-        role: 'f5-platform',
-        url: 'https://www.f5.com/pdf/customer-support/eusa.pdf',
-        version: 'July 1, 2026',
-        digestKind: 'document-bytes',
-        sha256: 'sha256:48ca1f9f22f4b399213e723de36c9853ad767283645b0721e5b74452b3862b97',
-      },
-    ],
-  };
-});
-
 // plugins/gcloud/src/ce/corporate-funding.ts
 import { createHash as createHash13 } from 'node:crypto';
 import { lstat as lstat10, readFile as readFile6 } from 'node:fs/promises';
@@ -11015,116 +11605,6 @@ var init_native_create = __esm(() => {
   init_ownership();
 });
 
-// plugins/gcloud/src/ce/preflight-port.ts
-function createGcpPreflightPort(api, project, fetcher = fetch) {
-  validateScope(project);
-  let credential;
-  const request = async (path, body, signal) => {
-    const compute = `/compute/v1/projects/${project}`;
-    const publisher = '/compute/v1/projects/f5-7626-networks-public/global';
-    const iam = `/cloudresourcemanager/v1/projects/${project}:testIamPermissions`;
-    const suffix = path.startsWith(compute) ? path.slice(compute.length) : undefined;
-    const allowedCompute =
-      suffix !== undefined &&
-      /^(?:|\/regions\/[a-z]+(?:-[a-z]+)+\d|\/zones\/[a-z]+(?:-[a-z]+)+\d-[a-z](?:\/machineTypes\/[a-z][a-z0-9-]{0,62})?)$/.test(
-        suffix,
-      );
-    const allowedPublisher =
-      path.startsWith(publisher) && /^\/(?:images|licenses)\/[a-z][a-z0-9-]{0,62}$/.test(path.slice(publisher.length));
-    if (!allowedCompute && !allowedPublisher && path !== iam)
-      throw new Error('Preflight request escaped explicit project scope');
-    if ((path === iam) !== (body !== undefined)) throw new Error('Preflight request method differs');
-    const combined = signal ? AbortSignal.any([signal, AbortSignal.timeout(60000)]) : AbortSignal.timeout(60000);
-    combined.throwIfAborted();
-    if (!credential) {
-      const result = await api.exec('gcloud', ['auth', 'print-access-token', `--project=${project}`, '--quiet'], {
-        signal: combined,
-      });
-      if (result.exitCode !== 0 || !result.stdout.trim() || /\s/.test(result.stdout.trim()))
-        throw new Error('GCP preflight authentication unavailable');
-      credential = result.stdout.trim();
-    }
-    combined.throwIfAborted();
-    const url =
-      path === iam
-        ? `https://cloudresourcemanager.googleapis.com/v1/projects/${project}:testIamPermissions`
-        : `https://compute.googleapis.com${path}`;
-    const response = await fetcher(url, {
-      method: body ? 'POST' : 'GET',
-      redirect: 'error',
-      signal: combined,
-      headers: {
-        Accept: 'application/json',
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${credential}`,
-      },
-      ...(body ? { body: JSON.stringify(body) } : {}),
-    });
-    if (!response.ok || !response.body) throw new Error('GCP preflight source unavailable');
-    const reader = response.body.getReader(),
-      chunks = [];
-    let size = 0;
-    try {
-      for (;;) {
-        combined.throwIfAborted();
-        const { done, value } = await reader.read();
-        combined.throwIfAborted();
-        if (done) break;
-        size += value.length;
-        if (size > 4 * 1024 * 1024) throw new Error('GCP preflight response exceeds size limit');
-        chunks.push(value);
-      }
-    } finally {
-      await reader.cancel();
-      reader.releaseLock();
-    }
-    try {
-      return JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(Buffer.concat(chunks)));
-    } catch {
-      throw new Error('GCP preflight response malformed');
-    }
-  };
-  return {
-    query: request,
-    async policy(requestedProject, constraint, signal) {
-      if (
-        requestedProject !== project ||
-        ![
-          'compute.vmExternalIpAccess',
-          'compute.trustedImageProjects',
-          'compute.requireShieldedVm',
-          'compute.restrictNonConfidentialComputing',
-          'compute.disableSerialPortAccess',
-        ].includes(constraint)
-      )
-        throw new Error('Preflight policy escaped explicit scope');
-      signal?.throwIfAborted();
-      const result = await api.exec(
-        'gcloud',
-        [
-          'org-policies',
-          'describe',
-          `constraints/${constraint}`,
-          `--project=${project}`,
-          '--effective',
-          '--format=json',
-        ],
-        { signal },
-      );
-      signal?.throwIfAborted();
-      if (result.exitCode !== 0) throw new Error('GCP effective policy unavailable');
-      try {
-        return JSON.parse(result.stdout);
-      } catch {
-        throw new Error('GCP effective policy malformed');
-      }
-    },
-  };
-}
-var init_preflight_port = __esm(() => {
-  init_validation();
-});
-
 // plugins/gcloud/src/ce/qualification-gates.ts
 function assertGcpLaunchGates(gates, reviewedHash) {
   if (
@@ -11413,7 +11893,7 @@ var init_planner = __esm(() => {
   init_contract();
   init_corporate_funding();
   init_discovery();
-  init_types();
+  init_types2();
   init_validation();
 });
 
@@ -11487,7 +11967,7 @@ function supportsGcpLaunchPreflight(intent) {
     )
   );
 }
-async function collectGcpLaunchPreflight(intent, port, signal) {
+async function collectGcpLaunchPreflight(intent, port, signal, publisherProfile = GCP_PUBLISHER_IMAGE_CONTRACT) {
   validateIntent(intent);
   if (!supportsGcpLaunchPreflight(intent)) throw new Error('Preflight requires the two-interface external-IP profile');
   signal?.throwIfAborted();
@@ -11573,13 +12053,25 @@ async function collectGcpLaunchPreflight(intent, port, signal) {
     const raw = await read('exact-image', () =>
       port.query(intent.image.selfLink.replace('https://www.googleapis.com', ''), undefined, signal),
     );
-    const result = { ...raw };
-    if (
-      result.architecture === 'X86_64' &&
-      ['id', 'name', 'selfLink', 'status', 'architecture', 'licenses'].every(
-        (key) => fingerprint(result[key]) === fingerprint(intent.image[key]),
-      )
-    )
+    const identityMatches =
+      ['id', 'name', 'selfLink', 'status', 'licenses'].every(
+        (key) => fingerprint(raw[key]) === fingerprint(intent.image[key]),
+      ) && (raw.architecture ?? null) === (intent.image.architecture ?? null);
+    if (identityMatches && intent.image.publisherSupport && port.publisherSupport) {
+      await attempt(async () => {
+        verifyGcpPublisherImageSupport(intent.image.publisherSupport, intent.image, publisherProfile);
+        const support = await port.publisherSupport?.(raw, signal);
+        verifyGcpPublisherImageSupport(support, raw, publisherProfile);
+        if (fingerprint(support) !== fingerprint(intent.image.publisherSupport))
+          throw new Error('Reviewed publisher support changed');
+        receipts.push({
+          source: 'publisher-image-support',
+          observedAt: new Date().toISOString(),
+          sha256: fingerprint(support),
+        });
+        checks.image = 'verified';
+      });
+    } else if (identityMatches && raw.architecture === 'X86_64' && !intent.image.publisherSupport)
       checks.image = 'verified';
     const licenses = [];
     for (const license of intent.image.licenses)
@@ -11623,6 +12115,7 @@ async function collectGcpLaunchPreflight(intent, port, signal) {
 var GCP_CREATE_PERMISSIONS;
 var init_preflight = __esm(() => {
   init_discovery();
+  init_publisher_image_support();
   init_validation();
   GCP_CREATE_PERMISSIONS = [
     'compute.instances.create',
@@ -18225,7 +18718,7 @@ function createGcloudComputeInstancesListTool(pi, makeApi = makeExecApi) {
 }
 var init_gcloud_compute_instances_list2 = __esm(() => {
   init_exec();
-  init_types2();
+  init_types();
   init_gcloud_compute_instances_list();
   init_shared();
 });
@@ -18509,7 +19002,7 @@ function createGcloudHelpTool(pi, makeApi = makeExecApi) {
   };
 }
 var init_gcloud_help2 = __esm(() => {
-  init_types2();
+  init_types();
   init_gcloud_help();
   init_shared();
 });
@@ -20008,7 +20501,19 @@ function inspectGcpCeIntentInput(value) {
     if (root.schemaVersion === 2 && (root.observer === undefined || root.observer === null))
       issue('intent.observer', 'required');
     for (const [field, fields] of [
-      ['image', ['id', 'name', 'selfLink', 'licenses', 'architecture', 'status']],
+      [
+        'image',
+        [
+          'id',
+          'name',
+          'selfLink',
+          'licenses',
+          'status',
+          ...(record2(root.image) && root.image.publisherSupport !== undefined
+            ? ['publisherSupport']
+            : ['architecture']),
+        ],
+      ],
       ['egress', ['mode']],
       ['ingress', ['profile']],
       ['routing', ['profile', 'destinationCidrs']],
@@ -22335,7 +22840,7 @@ var init_gcp_ce = __esm(() => {
   init_terraform_public_teardown();
   init_terraform_session();
   init_terraform_teardown();
-  init_types();
+  init_types2();
   init_validation();
   init_exec();
   init_shared();

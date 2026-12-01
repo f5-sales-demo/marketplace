@@ -69,7 +69,19 @@ export function inspectGcpCeIntentInput(value: unknown) {
     if (root.schemaVersion === 2 && (root.observer === undefined || root.observer === null))
       issue('intent.observer', 'required');
     for (const [field, fields] of [
-      ['image', ['id', 'name', 'selfLink', 'licenses', 'architecture', 'status']],
+      [
+        'image',
+        [
+          'id',
+          'name',
+          'selfLink',
+          'licenses',
+          'status',
+          ...(record(root.image) && root.image.publisherSupport !== undefined
+            ? ['publisherSupport']
+            : ['architecture']),
+        ],
+      ],
       ['egress', ['mode']],
       ['ingress', ['profile']],
       ['routing', ['profile', 'destinationCidrs']],

@@ -14,6 +14,31 @@ and retain the explicit engine. Fresh planning must not select an older tuple
 to avoid that gate. Existing deployments retain their exact stored inputs and
 owned recovery/teardown paths; do not rewrite their locks or historical receipts.
 
+## Current publisher image support
+
+Compute metadata and publisher support remain distinct. The current BYOL image
+has no reported architecture field. The
+[publisher image contract](publisher-image-contract.json) binds its original
+source identity and the current
+[F5 GCP deployment guide](https://docs.cloud.f5.com/docs-v2/multi-cloud-network-connect/how-to/site-management/deploy-sms-gcp-clickops).
+The guide explicitly identifies the x86_64 GCP artifact for the same software,
+OS and build, and recommends `n2-standard-8`.
+
+Discovery verifies that the qualified BYOL image is the latest published
+candidate. It independently reads the exact public image, its original source
+and current guidance. The source reader accepts only an observation issued by
+its owning port; copied or changed observations cannot widen Google scope.
+Google authorization is never sent to the publisher documentation endpoint.
+Preflight repeats qualification and compares the exact stored support.
+
+Reported architecture stays absent, null or unspecified. Publisher evidence
+does not establish downloaded artifact byte equivalence, registration, guest
+health, routing, traffic or publication. Original stored intent evidence remains
+readable for its owned cleanup; new admission requires the current contract.
+Changed identities, guidance, unsupported architecture or a newer unmatched
+candidate require requalification. The original unreadable parent-image
+observation remains preserved; this path does not retry that denied read.
+
 ## Archived configuration-v2 acceptance
 
 The following configuration-v2 profile and dated receipts document their

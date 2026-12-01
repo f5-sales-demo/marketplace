@@ -1,5 +1,6 @@
 import { PROJECT_ID_PATTERN } from '../gcloud/types';
 import { assertGcpTerraformObserverScope, gcpTerraformObserverIdentity } from './observer-scope';
+import { assertGcpPublisherImageSupportStructure } from './publisher-image-support';
 import { validateGcpSiteAccess } from './site-access';
 import { GCP_CE_IMAGE_PROJECT, GCP_CE_OPERATIONS, type GcpCeImage, type GcpCeIntent } from './types';
 
@@ -26,13 +27,11 @@ export function validateImage(image: GcpCeImage) {
   name(image.name);
   if (!/^f5xc-ce(?:-crt|crt)-[a-z0-9-]+$/.test(image.name)) throw new Error('Image is not an F5 CE image');
   const expected = `https://www.googleapis.com/compute/v1/projects/${GCP_CE_IMAGE_PROJECT}/global/images/${image.name}`;
-  if (
-    !/^\d+$/.test(image.id) ||
-    image.selfLink !== expected ||
-    image.status !== 'READY' ||
-    image.architecture !== 'X86_64'
-  )
-    throw new Error('Image must pin an exact ready x86 F5-owned image identity');
+  if (!/^\d+$/.test(image.id) || image.selfLink !== expected || image.status !== 'READY')
+    throw new Error('Image must pin an exact ready F5-owned image identity');
+  if (image.publisherSupport !== undefined) assertGcpPublisherImageSupportStructure(image.publisherSupport, image);
+  else if (image.architecture !== 'X86_64')
+    throw new Error('Explicit publisher x86 metadata or original support evidence required');
   if (
     !Array.isArray(image.licenses) ||
     image.licenses.length === 0 ||
@@ -75,7 +74,7 @@ export function validateIntent(intent: GcpCeIntent) {
     'ingress',
     'routing',
   ]);
-  keys(intent.image, ['id', 'name', 'selfLink', 'licenses', 'architecture', 'status']);
+  keys(intent.image, ['id', 'name', 'selfLink', 'licenses', 'architecture', 'status', 'publisherSupport']);
   keys(intent.egress, ['mode', 'resource']);
   keys(intent.ingress, ['profile']);
   keys(intent.routing, ['profile', 'destinationCidrs']);

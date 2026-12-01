@@ -1,4 +1,10 @@
 import { fingerprint } from './discovery';
+import {
+  GCP_PUBLISHER_IMAGE_CONTRACT,
+  type GcpPublisherImageContract,
+  type GcpPublisherImageSupport,
+  verifyGcpPublisherImageSupport,
+} from './publisher-image-support';
 import type { GcpCeIntent } from './types';
 import { validateIntent } from './validation';
 
@@ -33,6 +39,7 @@ export const GCP_CREATE_PERMISSIONS = [
 export interface GcpPreflightPort {
   query(path: string, body?: Record<string, unknown>, signal?: AbortSignal): Promise<unknown>;
   policy(project: string, constraint: string, signal?: AbortSignal): Promise<unknown>;
+  publisherSupport?(originalImage: unknown, signal?: AbortSignal): Promise<GcpPublisherImageSupport>;
 }
 type Gate = 'verified' | 'unavailable';
 function object(value: unknown): Record<string, unknown> {
@@ -74,7 +81,12 @@ export function supportsGcpLaunchPreflight(intent: GcpCeIntent): boolean {
   );
 }
 /** Direct source collection: raw IAM, policy and image responses never enter public plans. */
-export async function collectGcpLaunchPreflight(intent: GcpCeIntent, port: GcpPreflightPort, signal?: AbortSignal) {
+export async function collectGcpLaunchPreflight(
+  intent: GcpCeIntent,
+  port: GcpPreflightPort,
+  signal?: AbortSignal,
+  publisherProfile: GcpPublisherImageContract = GCP_PUBLISHER_IMAGE_CONTRACT,
+) {
   validateIntent(intent);
   if (!supportsGcpLaunchPreflight(intent)) throw new Error('Preflight requires the two-interface external-IP profile');
   signal?.throwIfAborted();
@@ -162,13 +174,25 @@ export async function collectGcpLaunchPreflight(intent: GcpCeIntent, port: GcpPr
     const raw = await read('exact-image', () =>
       port.query(intent.image.selfLink.replace('https://www.googleapis.com', ''), undefined, signal),
     );
-    const result: Record<string, unknown> = { ...raw };
-    if (
-      result.architecture === 'X86_64' &&
-      ['id', 'name', 'selfLink', 'status', 'architecture', 'licenses'].every(
-        (key) => fingerprint(result[key]) === fingerprint(intent.image[key as keyof typeof intent.image]),
-      )
-    )
+    const identityMatches =
+      ['id', 'name', 'selfLink', 'status', 'licenses'].every(
+        (key) => fingerprint(raw[key]) === fingerprint(intent.image[key as keyof typeof intent.image]),
+      ) && (raw.architecture ?? null) === (intent.image.architecture ?? null);
+    if (identityMatches && intent.image.publisherSupport && port.publisherSupport) {
+      await attempt(async () => {
+        verifyGcpPublisherImageSupport(intent.image.publisherSupport, intent.image, publisherProfile);
+        const support = await port.publisherSupport?.(raw, signal);
+        verifyGcpPublisherImageSupport(support, raw, publisherProfile);
+        if (fingerprint(support) !== fingerprint(intent.image.publisherSupport))
+          throw new Error('Reviewed publisher support changed');
+        receipts.push({
+          source: 'publisher-image-support',
+          observedAt: new Date().toISOString(),
+          sha256: fingerprint(support),
+        });
+        checks.image = 'verified';
+      });
+    } else if (identityMatches && raw.architecture === 'X86_64' && !intent.image.publisherSupport)
       checks.image = 'verified';
     const licenses = [];
     for (const license of intent.image.licenses)

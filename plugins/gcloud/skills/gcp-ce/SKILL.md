@@ -61,9 +61,15 @@ must not downgrade to an archived tuple to pass an unavailable gate.
    This registered tool supplies project-description capability; use its exact
    name when discovery requires clarification.
 2. Use `gcp_compute_discover` with the explicit region. Pin the exact F5 image ID,
-   selfLink, licenses and explicitly returned `X86_64` architecture. Missing, null
-   or `ARCHITECTURE_UNSPECIFIED` architecture does not qualify as x86; resolve
-   supported publisher evidence before deployment. Unknown IAM, organization
+   selfLink, licenses and architecture evidence. An explicit `X86_64` response
+   qualifies reported metadata. When metadata is absent, the current
+   `publisherSupport` binds the exact latest BYOL image, its original source
+   identity and the current F5 guide's x86_64 artifact and supported machine type.
+   Preflight independently repeats those reads. Keep reported architecture null
+   or unspecified; never replace it with an inferred value. This proves publisher
+   support, without claiming artifact byte equivalence or guest acceptance.
+   Changed sources, guidance or newer unmatched images keep admission unavailable.
+   Read [publisher image contract](references/publisher-image-contract.json). Unknown IAM, organization
    policy, capacity, NIC limits,
    quotas or legal acceptance cannot become a passing prerequisite.
    Use `gcp_marketplace_agreement` with the pinned schema-v1 intent. For the

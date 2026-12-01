@@ -53,7 +53,8 @@ export interface GcpCeImage {
   name: string;
   selfLink: string;
   licenses: string[];
-  architecture: string;
+  architecture: string | null;
+  publisherSupport?: import('./publisher-image-support').GcpPublisherImageSupport;
   status: string;
 }
 export interface GcpCeReceipt {
@@ -69,6 +70,10 @@ export interface GcpCeDiscovery {
   observedAt: string;
   receipts: GcpCeReceipt[];
   images: GcpCeImage[];
+  imageSupportUnavailable?: Array<{
+    imageId: string;
+    reason: 'publisher_support_unavailable' | 'publisher_profile_not_current';
+  }>;
   machineTypes: Array<{ name: string; zone: string; guestCpus: number; memoryMb: number }>;
   billingEnabled: boolean | null;
   enabledApis: string[];

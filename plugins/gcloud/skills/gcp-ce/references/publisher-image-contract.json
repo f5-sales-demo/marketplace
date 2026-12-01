@@ -1,0 +1,28 @@
+{
+  "schemaVersion": 1,
+  "contractId": "f5xc-gcp-publisher-image/v1",
+  "sourceImageId": "7555273030637947403",
+  "sourceImageSelfLinkSha256": "sha256:4b5ad8360a980ba1fa6b602411b5ae94a28926900833537f275608787f616c2c",
+  "originalSourceProjectionSha256": "sha256:87e2c195300ccc1aea4f40637332eb86db93c4ef6ffe6a39d4d374d7f1ef3e57",
+  "supportedMachineTypes": ["n2-standard-8"],
+  "guide": {
+    "url": "https://docs.cloud.f5.com/docs-v2/multi-cloud-network-connect/how-to/site-management/deploy-sms-gcp-clickops",
+    "title": "Deploy Secure Mesh Site v2 in GCP (ClickOps)",
+    "version": "2026-11-24",
+    "artifactUrl": "https://downloads.volterra.io/releases/rhel/9/x86_64/images/securemeshV2/gcp/f5xc-ce-crt-20261001-0155-9.2026.27-20261106193142-multi.tar.gz",
+    "publisherDeclaredMd5": "4e4440981c575ce0e9ed9154adc6d4d2",
+    "softwareVersion": "crt-20261001-0155",
+    "osVersion": "9.2026.27",
+    "buildId": "20261106193142",
+    "architecture": "X86_64",
+    "recommendedDeployment": "marketplace",
+    "machineType": "n2-standard-8"
+  },
+  "qualification": {
+    "providerMetadataSynthesized": false,
+    "artifactByteEquivalenceVerified": false,
+    "guestAcceptance": false,
+    "executionAuthorized": false,
+    "publicationQualified": false
+  }
+}
