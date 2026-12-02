@@ -17,6 +17,7 @@ from typing import TYPE_CHECKING, NoReturn, cast
 from uuid import uuid4
 
 from .guest_pty import (
+    PROC_STAT_MIN_FIELDS,
     ActorIdentity,
     ActorIdentityUnavailableError,
     pinned,
@@ -67,6 +68,7 @@ class ProviderAcquisition:
 
     witnesses: tuple[ProviderStderrPipe, ...]
     incomplete_pids: tuple[int, ...]
+    terminal_pids: tuple[int, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -499,6 +501,7 @@ class OriginalProviderCandidates:
             _reject("Original provider capture is retired")
         witnesses: list[ProviderStderrPipe] = []
         incomplete: list[int] = []
+        terminal: list[int] = []
         try:
             self.check_inputs()
             self.require_parent()
@@ -557,13 +560,39 @@ class OriginalProviderCandidates:
                     incomplete.append(pid)
                     continue
                 except ActorIdentityUnavailableError as error:
+                    snapshot = error.snapshot
+                    failed_raw = snapshot.get("kernelStat")
+                    failed_fields = (
+                        failed_raw[failed_raw.rfind(")") + 2 :].split()
+                        if isinstance(failed_raw, str)
+                        else []
+                    )
+                    same_terminal = (
+                        snapshot.get("pid") == pid
+                        and snapshot.get("uid") == os.getuid()
+                        and snapshot.get("state") in ("Z", "X")
+                        and len(failed_fields) >= PROC_STAT_MIN_FIELDS
+                        and failed_raw.split(" ", 1)[0] == str(pid)
+                        and failed_fields[0] == snapshot["state"]
+                        and failed_fields[1] == fields[1]
+                        and failed_fields[2] == fields[2]
+                        and failed_fields[19] == fields[19]
+                        and not any(
+                            isinstance(value, ProviderCandidate) and value.pid == pid
+                            for value in self.admitted.values()
+                        )
+                    )
                     try:
                         record(
                             self.root
                             / ("acquisition-" + uuid4().hex + ".private.json"),
                             {
                                 **prospective,
-                                "outcome": "identity-unavailable-before-issuance",
+                                "outcome": (
+                                    "terminal-before-issuance"
+                                    if same_terminal
+                                    else "identity-unavailable-before-issuance"
+                                ),
                                 "samplingComplete": False,
                                 "identityFailure": dict(error.snapshot),
                             },
@@ -573,6 +602,11 @@ class OriginalProviderCandidates:
                         raise ExceptionGroup(
                             message, [error, persistence_error]
                         ) from None
+                    if same_terminal:
+                        self.check_inputs()
+                        self.require_parent()
+                        terminal.append(pid)
+                        continue
                     raise
                 self.check_inputs()
                 self.require_parent()
@@ -594,7 +628,7 @@ class OriginalProviderCandidates:
         except Exception as error:
             self.failure(error)
             raise
-        return ProviderAcquisition(tuple(witnesses), tuple(incomplete))
+        return ProviderAcquisition(tuple(witnesses), tuple(incomplete), tuple(terminal))
 
     def capture_stderr(self, candidate: ProviderCandidate) -> ProviderStderrPipe:
         """Persist and issue an exact original provider/parent FIFO capability."""

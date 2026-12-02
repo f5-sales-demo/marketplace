@@ -2979,3 +2979,24 @@ before this existing timestamp check refused observer capture. Its twenty-one
 objects were independently disposed under the approved CLI exception, with two
 rounds of twenty-one absences, empty destroy and stable empty state. Full HA,
 health, traffic and typed cleanup acceptance remain open.
+
+## Provider exit before issuance: source verification, December 2
+
+The current campaign failed when a discovered original provider became a zombie
+before the monitor issued its first process or FIFO capability. The original
+failure and active Terraform invocation remain unchanged; this source check does
+not establish deployment or cloud cleanup acceptance.
+
+A cooperative EOF regression fails on the original source and passes the changed
+monitor. Terminal classification requires the original PID, owner, parent,
+process group and start tick to match the retained failed kernel read. It retains
+that read with incomplete sampling, issues no capability and preserves original
+input and parent checks. Previously issued capabilities, changed identities,
+stopped actors, access denials and persistence failures retain their refusal.
+
+Validation: 66 Python provider cases, 66 source and bridge cases with 295
+assertions, six packaged cases with 28 assertions, four catalog cases and all
+three plugin typechecks pass. Runtime source pins were rebuilt from the changed
+script; no startup, command, observation, operation, reserve or coverage limit
+changed. Installed and live acceptance remain pending original group closure,
+independent disposition and a fresh reviewed campaign.
