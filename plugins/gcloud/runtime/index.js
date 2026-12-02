@@ -1085,7 +1085,16 @@ async function readGcpPublisherGuideFacts(bytes) {
     machineType: 'n2-standard-8',
   };
 }
-function supportBody(image, profile, presence) {
+function assertPinnedPublisherGuideFacts(value, profile) {
+  const facts = row(value);
+  if (
+    typeof facts.version !== 'string' ||
+    !/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(facts.version) ||
+    fingerprint({ ...facts, version: profile.guide.version }) !== fingerprint(profile.guide)
+  )
+    throw new Error('Current documented artifact and original source build differ');
+}
+function supportBody(image, profile, presence, guide) {
   const identity = imageIdentity(image, profile);
   if (!['absent', 'null', 'reported'].includes(presence))
     throw new Error('Original reported architecture presence malformed');
@@ -1104,7 +1113,7 @@ function supportBody(image, profile, presence) {
     reportedArchitecturePresence: presence,
     supportedArchitecture: 'X86_64',
     supportedMachineTypes: [...profile.supportedMachineTypes],
-    guide: structuredClone(profile.guide),
+    guide: structuredClone(guide),
     byteEquivalenceVerified: false,
     executionAuthorized: false,
     publicationQualified: false,
@@ -1135,21 +1144,23 @@ async function qualifyGcpPublisherImageSupport(
   if (fingerprint(projection) !== profile.originalSourceProjectionSha256)
     throw new Error('Original publisher source ancestry differs');
   const facts = await readGcpPublisherGuideFacts(document);
+  assertPinnedPublisherGuideFacts(facts, profile);
   if (
-    fingerprint(facts) !== fingerprint(profile.guide) ||
     original.name !== `f5xc-ce-${facts.softwareVersion}-${facts.buildId}-multi` ||
     typeof original.sourceImage !== 'string' ||
     !original.sourceImage.endsWith(`/images/f5xc-ce-${facts.softwareVersion}-${facts.buildId}`)
   )
     throw new Error('Current documented artifact and original source build differ');
   const presence = image.architecture === undefined ? 'absent' : image.architecture === null ? 'null' : 'reported';
-  const body = supportBody(image, profile, presence);
+  const body = supportBody(image, profile, presence, facts);
   return { ...body, supportHash: fingerprint(body) };
 }
 function verifyGcpPublisherImageSupport(value, imageValue, profile = GCP_PUBLISHER_IMAGE_CONTRACT) {
   const support = row(value),
     image = row(imageValue);
-  const body = supportBody(image, profile, support.reportedArchitecturePresence);
+  const guide = support.guide;
+  assertPinnedPublisherGuideFacts(guide, profile);
+  const body = supportBody(image, profile, support.reportedArchitecturePresence, guide);
   const expected = { ...body, supportHash: fingerprint(body) };
   if (fingerprint(support) !== fingerprint(expected)) throw new Error('Original publisher support proof differs');
 }

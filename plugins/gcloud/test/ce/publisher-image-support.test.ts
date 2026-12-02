@@ -45,7 +45,7 @@ for (const fault of [
     if (fault === 'parent-id') f.source.sourceImageId = '790';
     if (fault === 'arm') (f.image as { architecture: string | null }).architecture = 'ARM64';
     if (fault === 'title') f.document = f.document.replaceAll(f.profile.guide.title, 'Unrelated guide');
-    if (fault === 'version') f.document = f.document.replace(f.profile.guide.version, '2000-01-01');
+    if (fault === 'version') f.document = f.document.replace(f.profile.guide.version, 'not-a-revision');
     if (fault === 'artifact-build')
       f.document = f.document.replace('20261106193142-multi.tar.gz', '20261107193142-multi.tar.gz');
     if (fault === 'checksum') f.document = f.document.replace(f.profile.guide.publisherDeclaredMd5, '0'.repeat(32));
@@ -92,4 +92,27 @@ test('stored publisher support rejects replacement, unknown fields and a differe
     expect(() => verifyGcpPublisherImageSupport(changed, f.image, f.profile)).toThrow();
   }
   expect(() => verifyGcpPublisherImageSupport(support, { ...f.image, id: '999' }, f.profile)).toThrow();
+});
+
+test('a current document revision is preserved while identical artifact and ancestry facts remain pinned', async () => {
+  const f = publisherFixture();
+  const document = f.document.replace(f.profile.guide.version, '2026-12-02');
+  const support = await qualifyGcpPublisherImageSupport(f.image, f.source, Buffer.from(document), f.profile);
+  expect(support.guide.version).toBe('2026-12-02');
+  expect(support.guide.artifactUrl).toBe(f.profile.guide.artifactUrl);
+  expect(support.guide.publisherDeclaredMd5).toBe(f.profile.guide.publisherDeclaredMd5);
+  expect(support.contractSha256).toBe(fingerprint(f.profile));
+  expect(support.reportedArchitecture).toBeNull();
+  expect(support.executionAuthorized).toBe(false);
+  expect(() => verifyGcpPublisherImageSupport(support, f.image, f.profile)).not.toThrow();
+  expect(() =>
+    verifyGcpPublisherImageSupport(
+      {
+        ...support,
+        guide: { ...support.guide, version: '2026-12-03' },
+      },
+      f.image,
+      f.profile,
+    ),
+  ).toThrow();
 });

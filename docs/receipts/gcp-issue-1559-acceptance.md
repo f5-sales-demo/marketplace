@@ -5,6 +5,22 @@ Issue: <https://github.com/f5-sales-demo/marketplace/issues/1559>. Delivery: dra
 
 This continuation starts from candidate `66d48b9314cf6c6224078122e298b54821706920` and fetched main `687541f9`. The candidate has been reconciled in a fresh issue worktree. Full issue acceptance remains incomplete. Historical successes are attributed to their original receipts; they do not qualify this changed candidate.
 
+## Observed publisher guide revision on December 2 UTC
+
+The current publisher guide changed its revision to December 2 while the
+original image ancestry, artifact URL, checksum, software, OS, build,
+architecture and machine facts stayed identical. Source qualification now
+compares those compatibility facts exactly and retains the actual observed
+guide revision in the support record and its hash. A changed revision with an
+unchanged support hash is refused. Fresh preflight still obtains the original
+image and publisher document through the owning source capability.
+
+The current native image and document inputs passed changed source qualification.
+Thirty-nine publisher and preflight tests / 171 assertions passed. Provider
+architecture remains absent, and byte equivalence, execution and publication
+claims remain false. Startup limits, signer release/final checks and the
+frozen operational-health profile are unchanged.
+
 ## Publisher polling repair on December 2 UTC
 
 The original apply passed its 15-second startup gate in 12.258 seconds.
