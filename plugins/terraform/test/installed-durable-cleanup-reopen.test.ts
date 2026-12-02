@@ -200,6 +200,11 @@ for (const kind of ['applied', 'captured', 'closed'] as const)
     }
   }, 60000);
 
+const changedPatchVersion = (version: string) => {
+  const [major, minor, patch] = version.split('.').map(Number);
+  return [major, minor, patch + 1].join('.');
+};
+
 for (const fault of [
   'origin-copy',
   'reader-replacement',
@@ -226,7 +231,11 @@ for (const fault of [
         await writeFile(replacement, await readFile(original.binding.path), { mode: 0o400 });
         await rename(replacement, original.binding.path);
       }
-      if (fault === 'terraform-version') f.deployment.terraformVersion = '1.17.3';
+      if (fault === 'terraform-version') {
+        const original = f.deployment.terraformVersion;
+        f.deployment.terraformVersion = changedPatchVersion(original);
+        expect(f.deployment.terraformVersion).not.toBe(original);
+      }
       if (fault === 'foreign-authority') f.original.approvedPlanHash = `sha256:${'0'.repeat(64)}`;
       if (fault === 'configuration')
         await writeFile(join(f.directory, 'main.tf.json'), '{"foreign":true}', { mode: 0o600 });
@@ -244,7 +253,9 @@ for (const fault of [
         const path = join(f.directory, 'terraform.tfstate'),
           state = JSON.parse(await readFile(path, 'utf8'));
         state.serial++;
-        state.terraform_version = '1.17.3';
+        const original = state.terraform_version;
+        state.terraform_version = changedPatchVersion(original);
+        expect(state.terraform_version).not.toBe(original);
         await writeFile(path, JSON.stringify(state), { mode: 0o600 });
       }
       if (fault === 'failed-mode') {
