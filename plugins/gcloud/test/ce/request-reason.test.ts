@@ -8,7 +8,7 @@ import { fingerprint } from '../../src/ce/discovery';
 import { assertGcpTerraformRequestReason, createGcpTerraformRequestReason } from '../../src/ce/request-reason';
 import { intent } from './fixtures';
 
-const versions = { google: '8.12.0', xcsh: '15.17.13', terraform: '1.17.2' };
+const versions = { google: '8.12.0', xcsh: '15.17.14', terraform: '1.17.2' };
 const scoped = () => {
   const i = intent();
   i.engine = 'terraform';

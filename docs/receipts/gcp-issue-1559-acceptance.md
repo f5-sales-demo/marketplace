@@ -5,6 +5,38 @@ Issue: <https://github.com/f5-sales-demo/marketplace/issues/1559>. Delivery: dra
 
 This continuation starts from candidate `66d48b9314cf6c6224078122e298b54821706920` and fetched main `687541f9`. The candidate has been reconciled in a fresh issue worktree. Full issue acceptance remains incomplete. Historical successes are attributed to their original receipts; they do not qualify this changed candidate.
 
+## Current XC provider and fixture cleanup qualification on December 2 UTC
+
+The preceding failed scope was independently disposed through its explicitly
+approved owning-engine cleanup. The actual cleanup exited zero. Two read-only
+verification rounds each observed 21 independent absences, an empty destroy
+plan and stable empty managed state. Original failed creation and reader
+markers remain unchanged; this does not qualify the unavailable typed path.
+
+The latest official catalog selects XC 15.17.14 with Terraform 1.17.2 and
+Google 8.12.0. Native initialization verified the XC signing key and generated
+the exact new provider lock. The token and Secure Mesh site schemas match the
+previously qualified mapping. The existing authenticated Google binary and
+lock block remain unchanged. This artifact verification declares no cloud
+resources and does not establish guest or HA acceptance.
+
+Current source admits only the new authenticated tuple and rejects the
+superseded lock and creation executable. The fixture-cleanup regression now
+runs one allocation case from each of its two test files, checks both cases
+executed, and verifies all temporary roots were removed. Its 30-second bound
+is unchanged; the ordinary full suite still owns every other test.
+
+Validation includes 24 focused tests / 67 assertions, the full GCloud suite
+with 942 passes and one existing native-lane skip, and corrected creation-reader
+and compiled bridge regressions with 22 passes / 97 assertions. Three
+typechecks, runtime builds, catalog and dependency checks passed. The broader
+Terraform suite finished with 1,415 passes and two failures. The stale reader
+fixture was corrected and its regression passed; the unchanged final-reserve
+test passed alone after a latched watcher event in the full run. The watcher
+cause remains unproven, and the original full run is not reported as green.
+Fresh installed HA, every networking and lifecycle profile, required CI/review,
+merge, publication and published installation remain open. PR #1698 stays draft.
+
 ## Bootstrap publisher output guard repair on December 1 UTC
 
 The fresh original apply passed its 15-second startup gate in 12.174 seconds.
@@ -15,7 +47,7 @@ completed at 12.585 seconds and its callback completed at 15.868 seconds.
 The publisher retained submitted false and exit 73. The parent create retained
 an unresolved completion; this campaign does not establish HA acceptance.
 
-Terraform 2.4.238 checks output prefixes against the admitted original request,
+Terraform 2.4.239 checks output prefixes against the admitted original request,
 claim, context inputs and publisher directory without repeating the complete
 signing guard. Full release and final input checks remain required. GCloud
 1.7.142 and Platform 6.3.76 carry the rebuilt runtime. No startup, command,

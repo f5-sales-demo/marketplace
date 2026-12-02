@@ -17,7 +17,7 @@ export interface GcpTerraformHaProfile {
   machineType: 'n2-standard-8';
   diskGiB: 80;
   imageIdentitySha256: string;
-  versions: { terraform: '1.17.2'; google: '8.12.0'; xcsh: '15.17.13' };
+  versions: { terraform: '1.17.2'; google: '8.12.0'; xcsh: '15.17.14' };
   providerLockSha256: string;
   operationalContractFingerprint: string;
   lifecycleEvidenceSha256: string;
@@ -39,7 +39,7 @@ export function qualifiedGcpTerraformHaProfile(value: unknown): value is GcpTerr
       fingerprint(['northamerica-northeast1-a', 'northamerica-northeast1-b', 'northamerica-northeast1-c']) &&
     p.machineType === 'n2-standard-8' &&
     p.diskGiB === 80 &&
-    fingerprint(p.versions) === fingerprint({ terraform: '1.17.2', google: '8.12.0', xcsh: '15.17.13' }) &&
+    fingerprint(p.versions) === fingerprint({ terraform: '1.17.2', google: '8.12.0', xcsh: '15.17.14' }) &&
     [p.imageIdentitySha256, p.providerLockSha256, p.operationalContractFingerprint, p.lifecycleEvidenceSha256].every(
       hash,
     )

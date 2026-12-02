@@ -21,7 +21,7 @@ import type { GcpCeIntent } from '../../src/ce/types';
 import { validateIntent } from '../../src/ce/validation';
 import { intent } from './fixtures';
 
-const versions = { terraform: '1.17.2', google: '8.12.0', xcsh: '15.17.13' };
+const versions = { terraform: '1.17.2', google: '8.12.0', xcsh: '15.17.14' };
 function key(byte: number) {
   return `ssh-ed25519 ${Buffer.concat([Buffer.from('0000000b7373682d6564323535313900000020', 'hex'), Buffer.alloc(32, byte)]).toString('base64')}`;
 }

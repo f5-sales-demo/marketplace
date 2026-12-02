@@ -12,7 +12,7 @@ export interface GcpSiteAccess {
 export const GCP_SITE_ACCESS_MAPPING = Object.freeze({
   schemaVersion: 1,
   provider: 'f5-sales-demo/xcsh',
-  version: '15.17.13',
+  version: '15.17.14',
   sourceSchemaSha256: '0ec08dc6886cf059a75db7462d33286ed24963536f09a96cde7d224ca28f2c30',
   credentials: 'admin_user_credentials.ssh_key',
   blockedServices: 'blocked_services.blocked_service',
@@ -26,7 +26,7 @@ export function resolveGcpSiteAccessMapping(providerVersion: string) {
 }
 export class GcpSiteAccessMappingUnavailable extends Error {
   constructor() {
-    super('Site SSH requires the two-interface external-IP Terraform HA profile and the current XC 15.17.13 mapping');
+    super('Site SSH requires the two-interface external-IP Terraform HA profile and the current XC 15.17.14 mapping');
   }
 }
 

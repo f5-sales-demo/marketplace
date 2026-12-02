@@ -41,7 +41,7 @@ PARENT_FIELDS = {"dev", "ino", "uid", "mode"}
 PINS = {
     "bootstrap": "aac3ade3f7d90fbf63e3ea0c46120a0cfbd159e1e503dde04721979507a1548b",
     "terraform": "dbfef0be43ba2117481be510d3b83a2d8cdfa6ae7ec69c5aeb04b3947956ff7e",
-    "xcsh": "ee7ae9f6f24c648aca6ba333133e022479a86b2f40679c5551235963fef4b71e",
+    "xcsh": "40a1455cd0a228fe9316081f5d7731006b909c4daf8d4252a1c4ef2f75ec9f64",
 }
 
 

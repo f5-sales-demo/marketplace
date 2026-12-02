@@ -63,7 +63,7 @@ export async function fixture(executorIdentity = parent) {
           'registry.terraform.io/f5-sales-demo/xcsh:CHANGELOG.md',
           'registry.terraform.io/f5-sales-demo/xcsh:LICENSE',
           'registry.terraform.io/f5-sales-demo/xcsh:README.md',
-          'registry.terraform.io/f5-sales-demo/xcsh:terraform-provider-xcsh_v15.17.13',
+          'registry.terraform.io/f5-sales-demo/xcsh:terraform-provider-xcsh_v15.17.14',
         ].map((name, index) => [
           name,
           binding(

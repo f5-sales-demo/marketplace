@@ -42,7 +42,7 @@ interface OriginalGcpPreapplyBootstrapEvidenceBase {
 }
 type OriginalGcpPreapplyBootstrapVersion = {
   readonly schemaVersion: 8;
-  readonly xcshProviderVersion: '15.17.13';
+  readonly xcshProviderVersion: '15.17.14';
 };
 export type OriginalGcpPreapplyBootstrapEvidence = OriginalGcpPreapplyBootstrapEvidenceBase &
   OriginalGcpPreapplyBootstrapVersion;
@@ -52,7 +52,7 @@ export function originalPreapplyBootstrapVersion(
   profile: InstalledGcpVersionProfile,
 ): OriginalGcpPreapplyBootstrapVersion {
   if (!isOriginalCreationScopeProfile(profile)) throw new Error('Original qualified preapply profile required');
-  return Object.freeze({ schemaVersion: 8, xcshProviderVersion: '15.17.13' });
+  return Object.freeze({ schemaVersion: 8, xcshProviderVersion: '15.17.14' });
 }
 
 const issued = new WeakMap<object, () => Promise<string>>();
@@ -61,7 +61,7 @@ const callbackChecks = new WeakMap<object, (callback: OriginalApplyCallbackConte
 export interface OriginalGcpSiteAccessConfiguration {
   readonly siteName: string;
   readonly siteUid: string;
-  readonly providerVersion: '15.17.13';
+  readonly providerVersion: '15.17.14';
   readonly publicKey: string;
   readonly settingsSha256: string;
   readonly commandsAuthorized: false;

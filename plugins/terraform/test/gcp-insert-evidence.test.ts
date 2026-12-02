@@ -314,7 +314,7 @@ test('absent first audit metadata reports the missing request reason while spars
 
 const currentBinding = {
   terraformVersion: '1.17.2',
-  providerLockSha256: '46a6676fe0c295df3502eeb9de8823316122f971a66d47caaadd8c8cb2fdfa0d',
+  providerLockSha256: '115e3eaecff046aaa85e2aa7fde5f1177b6a58c7baeb7ae7f2ed515b84e9a387',
 };
 
 test('authenticated current Google8.12 map-based insert projection preserves original bodies and grants no execution', () => {

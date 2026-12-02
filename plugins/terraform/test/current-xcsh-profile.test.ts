@@ -5,18 +5,18 @@ import {
   resolveInstalledXcshCreationExecutableProfile,
 } from '../src/installed-version-profile';
 
-const lock = '46a6676fe0c295df3502eeb9de8823316122f971a66d47caaadd8c8cb2fdfa0d';
+const lock = '115e3eaecff046aaa85e2aa7fde5f1177b6a58c7baeb7ae7f2ed515b84e9a387';
 const terraform = 'dbfef0be43ba2117481be510d3b83a2d8cdfa6ae7ec69c5aeb04b3947956ff7e';
 const google = '97cc25d78bb8fc4c4cccc0672af0cc776b1175e0f0a5cd6a67ba55f0380189f0';
-const xcsh = 'ee7ae9f6f24c648aca6ba333133e022479a86b2f40679c5551235963fef4b71e';
+const xcsh = '40a1455cd0a228fe9316081f5d7731006b909c4daf8d4252a1c4ef2f75ec9f64';
 
-describe('current signed XC 15.17.13 artifact profile', () => {
+describe('current signed XC 15.17.14 artifact profile', () => {
   test('resolves the exact current lock and independently verified executables', () => {
     const profile = resolveInstalledGcpVersionProfile({ terraformVersion: '1.17.2', providerLockSha256: lock });
     expect(profile).toMatchObject({
       terraformVersion: '1.17.2',
       googleVersion: '8.12.0',
-      xcshVersion: '15.17.13',
+      xcshVersion: '15.17.14',
       terraformSha256: terraform,
       googleProviderSha256: google,
       xcProviderSha256: xcsh,
@@ -25,7 +25,7 @@ describe('current signed XC 15.17.13 artifact profile', () => {
   });
   test('binds original creation to the current exact executable pair', () => {
     const profile = resolveInstalledXcshCreationExecutableProfile(terraform, xcsh);
-    expect(profile.xcshVersion).toBe('15.17.13');
+    expect(profile.xcshVersion).toBe('15.17.14');
     expect(profile.providerLockSha256).toBe(lock);
     expect(isOriginalCreationScopeProfile({ ...profile })).toBe(false);
     expect(() =>
@@ -34,12 +34,19 @@ describe('current signed XC 15.17.13 artifact profile', () => {
         '6b824230418d6acfda3b44c7e8def6dee3cfc03f25ca3f0766b6d5cf528c661d',
       ),
     ).toThrow();
+    expect(() =>
+      resolveInstalledXcshCreationExecutableProfile(
+        terraform,
+        'ee7ae9f6f24c648aca6ba333133e022479a86b2f40679c5551235963fef4b71e',
+      ),
+    ).toThrow();
     expect(() => resolveInstalledXcshCreationExecutableProfile('0'.repeat(64), xcsh)).toThrow();
   });
   test('rejects superseded and unknown locks', () => {
     for (const providerLockSha256 of [
       '18b715851e8ea176e7b0f11c270f2f0cd2c835a30d497e7676add5156eccfccc',
       '40fdb8634396951a615fe16eaeb575ce9ed0a6756bb15c4611c1c2e5fb5b8fee',
+      '46a6676fe0c295df3502eeb9de8823316122f971a66d47caaadd8c8cb2fdfa0d',
       '0'.repeat(64),
     ])
       expect(() => resolveInstalledGcpVersionProfile({ terraformVersion: '1.17.2', providerLockSha256 })).toThrow();

@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test';
 import type { PlanReceipt } from '../src/runner';
 import { TerraformApplyHookParser } from '../src/terraform-apply-hooks';
 
-const lock = '46a6676fe0c295df3502eeb9de8823316122f971a66d47caaadd8c8cb2fdfa0d';
+const lock = '115e3eaecff046aaa85e2aa7fde5f1177b6a58c7baeb7ae7f2ed515b84e9a387';
 const plan: PlanReceipt = {
   schemaVersion: 1,
   deploymentId: 'generic-current',

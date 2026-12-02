@@ -7,7 +7,7 @@ import {
 } from '../../src/ce/terraform-public-artifacts';
 
 test('new deployments use the current verified Terraform/provider tuple', () => {
-  expect(GCP_PUBLIC_TERRAFORM_ARTIFACTS.versions).toEqual({ terraform: '1.17.2', google: '8.12.0', xcsh: '15.17.13' });
+  expect(GCP_PUBLIC_TERRAFORM_ARTIFACTS.versions).toEqual({ terraform: '1.17.2', google: '8.12.0', xcsh: '15.17.14' });
 });
 test('current variants bind exact immutable lock bytes', () => {
   for (const current of [GCP_PUBLIC_TERRAFORM_ARTIFACTS, GCP_OBSERVER_TERRAFORM_ARTIFACTS]) {
