@@ -10,7 +10,7 @@ import {
   siteBindings,
   XCSH_PROVIDER_VERSION,
 } from './runtime-9q52v110.js';
-import { assessCeUpgradeTransition } from './runtime-91qqts2v.js';
+import { assessCeUpgradeTransition } from './runtime-cat4m87k.js';
 import { canonicalSha256 } from './runtime-wvre8ba5.js';
 
 function canonical(value) {

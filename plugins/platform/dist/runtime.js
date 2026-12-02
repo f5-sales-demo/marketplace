@@ -4,7 +4,7 @@ import {
   createCePlatformService,
   registerCePlatformService,
   requestTerraformResourceMutation,
-} from './runtime-a6ftx0jt.js';
+} from './runtime-8yhs0j0g.js';
 
 // plugins/platform/src/presentation.ts
 var record = (v) => (v !== null && typeof v === 'object' && !Array.isArray(v) ? v : {});
@@ -330,10 +330,10 @@ var factory = async (pi) => {
     return service;
   };
   if (typeof pi.registerTool !== 'function') return;
-  const { createF5xcCeV2SiteTool } = await import('./runtime-dyrf06pq.js');
-  const { createF5xcCeV2BootstrapTool } = await import('./runtime-h5e0vcs0.js');
-  const { createF5xcCeV2StatusTool } = await import('./runtime-4429za8j.js');
-  const { createF5xcCeV2CapabilitiesTool } = await import('./runtime-s7rk5qrw.js');
+  const { createF5xcCeV2SiteTool } = await import('./runtime-knst5eg7.js');
+  const { createF5xcCeV2BootstrapTool } = await import('./runtime-cm7a9jv3.js');
+  const { createF5xcCeV2StatusTool } = await import('./runtime-yh3g3c2n.js');
+  const { createF5xcCeV2CapabilitiesTool } = await import('./runtime-m5tk9m8z.js');
   pi.registerTool(presentTool2(createF5xcCeV2CapabilitiesTool(pi, makeService)));
   pi.registerTool(presentTool2(createF5xcCeV2SiteTool(pi, makeService)));
   pi.registerTool(presentTool2(createF5xcCeV2BootstrapTool(pi, makeService)));

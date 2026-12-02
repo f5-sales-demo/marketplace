@@ -3,6 +3,7 @@
 import { acquireProcessLock, loadAwsCheckpoint, loadAwsPlan, verifyAwsCePlan } from './runtime-2y1cjhxm.js';
 import { siteBindings, siteForNode } from './runtime-9q52v110.js';
 import { makeExecApi } from './runtime-30f0rzjf.js';
+import { awsPlatformService } from './runtime-69v87kt7.js';
 import {
   assertAwsTerraformDeploymentActive,
   awsTerraformFoundationDeployment,
@@ -10,10 +11,9 @@ import {
   collectAwsNetworkHealth,
   collectAwsTrafficProbe,
   withAwsTerraformLifecycle,
-} from './runtime-91qqts2v.js';
+} from './runtime-cat4m87k.js';
 import { scopedAwsApi } from './runtime-fex55vat.js';
 import { canonicalSha256, sha256Hex } from './runtime-wvre8ba5.js';
-import { awsPlatformService } from './runtime-xz4cbv7k.js';
 
 // plugins/aws/src/ce/failover-health.ts
 async function collectAwsFailoverBgpHealth(plan, checkpoint, nodeIndex, phase, api, signal) {

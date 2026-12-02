@@ -15,3 +15,5 @@ The current pinned publication has no qualified HA-operation entries, so HA muta
 Verified contracts snapshot constructor inputs and return detached provider objects. Later caller mutation cannot change authorization.
 
 This consumer protocol prepares separate HA qualification. Producer evidence/publication, exact-asset qualification before repinning, fresh installed/live consumption, physical SLI control, original freshness semantics, and complete UAT acceptance remain required. No source flag or normal-release publication substitutes for those receipts.
+
+Public site plans use creation qualification for create and lifecycle qualification for update. A planning check cannot use creation qualification to authorize an update, or require creation qualification for an independently qualified lifecycle operation. Execution retains its separate runtime and cleanup gates.

@@ -4,6 +4,7 @@
 // plugins/aws/src/ce/native-creation-reader.ts
 import { lstat, readdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { verifyAwsTerraformUpgrade } from './runtime-2wqszy60.js';
 import {
   acquireProcessLock,
   assertAwsAdminPrebootDevices,
@@ -12,9 +13,14 @@ import {
   saveAwsCheckpoint,
   verifyAwsCePlan,
 } from './runtime-2y1cjhxm.js';
-import { verifyAwsTerraformUpgrade } from './runtime-3q1skpth.js';
 import { AWS_CE_PROVIDER_LOCK_SHA256, siteBindings, siteForNode, siteTopology } from './runtime-9q52v110.js';
 import { AwsNotFoundError, detectAwsError, execAwsJson, makeExecApi } from './runtime-30f0rzjf.js';
+import {
+  awsPlatformService,
+  observeAwsResources,
+  validateInitialRegistrationRetirement,
+  verifyCeStoredSiteBinding,
+} from './runtime-69v87kt7.js';
 import {
   awsCeRevalidationDiagnostic,
   awsTerraformFoundationDeployment,
@@ -31,7 +37,7 @@ import {
   VerifiedUpgradeContract,
   withAwsNativeOperation,
   withAwsTerraformLifecycle,
-} from './runtime-91qqts2v.js';
+} from './runtime-cat4m87k.js';
 import { scopedAwsApi } from './runtime-fex55vat.js';
 import {
   evidencePasses,
@@ -48,12 +54,6 @@ import {
   verifyAwsWholeSitePowerPlan,
 } from './runtime-vpqep9a8.js';
 import { canonicalSha256, safeHexEqual, sha256Hex } from './runtime-wvre8ba5.js';
-import {
-  awsPlatformService,
-  observeAwsResources,
-  validateInitialRegistrationRetirement,
-  verifyCeStoredSiteBinding,
-} from './runtime-xz4cbv7k.js';
 
 // plugins/aws/src/ce/native-creation-projection.ts
 function projectAwsNativeInitialCreation(plan, checkpoints) {

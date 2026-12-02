@@ -7,6 +7,7 @@ import { readAwsTerraformInstanceBindings, readAwsTerraformWorkflowStatus } from
 import { acquireProcessLock, loadAwsCheckpoint, loadAwsPlan, verifyAwsCePlan } from './runtime-2y1cjhxm.js';
 import { siteBindings, staticAzRoutes } from './runtime-9q52v110.js';
 import { makeExecApi } from './runtime-30f0rzjf.js';
+import { awsPlatformService } from './runtime-69v87kt7.js';
 import {
   assertAwsTerraformDeploymentActive,
   awsTerraformFoundationDeployment,
@@ -17,7 +18,7 @@ import {
   loadAwsTerraformBrownfieldBinding,
   readAwsTrafficProbeEvidence,
   withAwsTerraformLifecycle,
-} from './runtime-91qqts2v.js';
+} from './runtime-cat4m87k.js';
 import { scopedAwsApi } from './runtime-fex55vat.js';
 import {
   buildAwsWholeSitePowerPlan,
@@ -44,7 +45,6 @@ import {
   verifyAwsWholeSitePowerPlan,
 } from './runtime-vpqep9a8.js';
 import { canonicalSha256 } from './runtime-wvre8ba5.js';
-import { awsPlatformService } from './runtime-xz4cbv7k.js';
 
 // plugins/aws/src/ce/whole-site-power-identities.ts
 var object = (value) => {

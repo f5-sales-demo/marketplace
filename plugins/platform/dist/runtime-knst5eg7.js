@@ -3,8 +3,13 @@
 
 // plugins/platform/src/tools/f5xc-ce-v2-site.ts
 import { createHash, timingSafeEqual } from 'node:crypto';
-import { createCePlatformService } from './runtime-a6ftx0jt.js';
-import { assertSafeName, assertSecretFree, PublicCeError, publicFailure } from './runtime-afkskas7.js';
+import {
+  assertSafeName,
+  assertSecretFree,
+  createCePlatformService,
+  PublicCeError,
+  publicFailure,
+} from './runtime-8yhs0j0g.js';
 
 function canonical(value) {
   if (Array.isArray(value)) return `[${value.map(canonical).join(',')}]`;
@@ -78,7 +83,8 @@ function createF5xcCeV2SiteTool(pi, makeService = () => createCePlatformService(
         const capability = await service.capabilities(params.platformContext);
         const plan = createSitePlan(params, capability.tenantOrigin);
         const runtime = await service.runtime(params.binding.owner.engine, params.platformContext);
-        if (params.config) runtime.contract.buildSite(params.config);
+        if (params.config)
+          runtime.contract.buildSite(params.config, params.action === 'create' ? 'creation' : 'lifecycle');
         if (params.action === 'read') {
           const site = await runtime.observeOwnedSite(params.binding, signal);
           const siteUid = site.system_metadata?.uid;

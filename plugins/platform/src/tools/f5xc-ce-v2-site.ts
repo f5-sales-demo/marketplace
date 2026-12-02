@@ -97,7 +97,8 @@ export function createF5xcCeV2SiteTool(
         const capability = await service.capabilities(params.platformContext);
         const plan = createSitePlan(params, capability.tenantOrigin);
         const runtime = await service.runtime(params.binding.owner.engine, params.platformContext);
-        if (params.config) runtime.contract.buildSite(params.config);
+        if (params.config)
+          runtime.contract.buildSite(params.config, params.action === 'create' ? 'creation' : 'lifecycle');
         if (params.action === 'read') {
           const site = await runtime.observeOwnedSite(params.binding, signal);
           const siteUid = (site.system_metadata as Record<string, unknown> | undefined)?.uid;

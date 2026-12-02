@@ -5,7 +5,7 @@ import {
   CeContractFailure,
   createCePlatformService,
   ReleaseContractFailure,
-} from './runtime-a6ftx0jt.js';
+} from './runtime-8yhs0j0g.js';
 
 // plugins/platform/src/tools/f5xc-ce-v2-capabilities.ts
 function createF5xcCeV2CapabilitiesTool(pi, makeService = () => createCePlatformService()) {

@@ -6749,12 +6749,50 @@ class CeRuntime {
 // plugins/platform/src/ce/verified-contract.ts
 import { createHash as createHash10 } from 'node:crypto';
 
+// plugins/platform/src/ce/security.ts
+var SAFE_NAME = /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,62}$/;
+var FORBIDDEN_KEY = /(?:^|_)(?:token|secret|password|credential|private_?key|custom_?data|user_?data)(?:$|_)/i;
+var SENSITIVE_VALUE = /(?:APIToken|Bearer)\s+\S+|f5xc-ce:\/\//i;
+function containsControlCharacters(value) {
+  return Array.from(value).some((character) => {
+    const code = character.charCodeAt(0);
+    return code < 32 || code === 127;
+  });
+}
+class PublicCeError extends Error {}
+function assertSafeName(value, label) {
+  if (!SAFE_NAME.test(value))
+    throw new PublicCeError(`${label} must contain only letters, numbers, dots, underscores, and hyphens`);
+}
+function assertSecretFree(value, path = 'config') {
+  if (typeof value === 'string') {
+    if (containsControlCharacters(value)) throw new PublicCeError(`${path} contains control characters`);
+    if (SENSITIVE_VALUE.test(value)) throw new PublicCeError(`${path} contains credential-shaped data`);
+    return;
+  }
+  if (Array.isArray(value)) {
+    value.forEach((item, index) => {
+      assertSecretFree(item, `${path}[${index}]`);
+    });
+    return;
+  }
+  if (!value || typeof value !== 'object') return;
+  for (const [key, item] of Object.entries(value)) {
+    if (FORBIDDEN_KEY.test(key)) throw new PublicCeError(`${path}.${key} is not allowed in a secret-free CE plan`);
+    assertSecretFree(item, `${path}.${key}`);
+  }
+}
+function publicFailure(error, fallback) {
+  return error instanceof PublicCeError ? error.message : fallback;
+}
+
 // plugins/platform/src/ce/aws-ha-contract.ts
 function object19(value) {
   return value && typeof value === 'object' && !Array.isArray(value) ? value : {};
 }
 function requireAwsHaOperationContract(provider, operation) {
-  if (!['creation', 'replacement', 'lifecycle'].includes(operation)) throw Error('AWS HA operation is unsupported');
+  if (!['creation', 'replacement', 'lifecycle'].includes(operation))
+    throw new PublicCeError('AWS HA operation is unsupported');
   const single = object19(provider.node_configuration);
   const invariants = object19(single.invariants);
   if (
@@ -6763,7 +6801,7 @@ function requireAwsHaOperationContract(provider, operation) {
     invariants.node_count !== 1 ||
     invariants.interface_count !== 2
   )
-    throw Error('The single-node AWS rebuild contract must remain unchanged; it cannot qualify HA');
+    throw new PublicCeError('The single-node AWS rebuild contract must remain unchanged; it cannot qualify HA');
   const entry = object19(object19(provider.ha_operations)[operation]);
   const scope = object19(entry.scope),
     qualification = object19(entry.qualification);
@@ -6780,7 +6818,7 @@ function requireAwsHaOperationContract(provider, operation) {
     !/^[a-f0-9]{40}$/.test(String(qualification.source_commit ?? '')) ||
     !/^[a-f0-9]{64}$/.test(String(qualification.evidence_receipt_sha256 ?? ''))
   )
-    throw Error(`Published AWS HA ${operation} qualification is unavailable`);
+    throw new PublicCeError(`Published AWS HA ${operation} qualification is unavailable`);
 }
 
 // plugins/platform/src/ce/contract-auth.ts
@@ -8412,10 +8450,14 @@ function requestTerraformResourceMutation(bus, contextName, tenantOrigin) {
 
 export {
   acquireProcessLock,
+  assertSafeName,
+  assertSecretFree,
   CeContextFailure,
   CeContractFailure,
   createCePlatformService,
+  PublicCeError,
   parseGeneratedInterfaceUid,
+  publicFailure,
   ReleaseContractFailure,
   registerCePlatformService,
   requestTerraformResourceMutation,

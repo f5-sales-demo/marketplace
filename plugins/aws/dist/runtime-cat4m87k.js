@@ -44,17 +44,6 @@ import {
 } from './runtime-9q52v110.js';
 import { AwsNotFoundError, detectAwsError } from './runtime-30f0rzjf.js';
 import { renderAwsCeCloudInit } from './runtime-51esc45k.js';
-import { scopedAwsApi } from './runtime-fex55vat.js';
-import {
-  awsCeObservationRegion,
-  canonicalSha256,
-  fingerprintObservation,
-  fingerprintOwnedResources,
-  matchesObservationFingerprint,
-  matchesOwnedResourceFingerprint,
-  resourceConfiguration,
-  safeHexEqual,
-} from './runtime-wvre8ba5.js';
 import {
   awsHaOperationForIntent,
   CE_API_RELEASE,
@@ -67,7 +56,18 @@ import {
   parseSoftwareTargets,
   parseUpgradePrechecks,
   projectReplaceSnapshot,
-} from './runtime-xz4cbv7k.js';
+} from './runtime-69v87kt7.js';
+import { scopedAwsApi } from './runtime-fex55vat.js';
+import {
+  awsCeObservationRegion,
+  canonicalSha256,
+  fingerprintObservation,
+  fingerprintOwnedResources,
+  matchesObservationFingerprint,
+  matchesOwnedResourceFingerprint,
+  resourceConfiguration,
+  safeHexEqual,
+} from './runtime-wvre8ba5.js';
 
 function projectInsideHttpListener(spec, schemas, validate) {
   if (!spec || typeof spec !== 'object' || Array.isArray(spec)) throw new Error('Malformed HTTP listener response');

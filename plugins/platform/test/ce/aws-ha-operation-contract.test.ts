@@ -255,3 +255,99 @@ test('HA replacement and lifecycle gates reject before reads or mutation', async
   await expect(runtime.deleteSite(binding)).rejects.toThrow('lifecycle');
   expect(requests).toBe(0);
 });
+
+test('public HA site planning qualifies each action independently on both engines', async () => {
+  const { Type } = await import('@sinclair/typebox');
+  const { CeRuntime } = await import('../../src/ce/runtime');
+  const { createF5xcCeV2SiteTool } = await import('../../src/tools/f5xc-ce-v2-site');
+  type Service = import('../../src/ce/service').CePlatformService;
+  type ToolApi = import('../../src/types').PlatformToolApi;
+  type Intent = import('../../src/ce/wire-site').WireSiteIntent;
+  for (const engine of ['native', 'terraform'] as const)
+    for (const qualified of ['creation', 'lifecycle'] as const)
+      for (const action of ['create', 'update'] as const) {
+        const binding = {
+          owner: { deploymentId: 'ha-public', engine, provider: 'aws' as const, account: 'demo', region: 'us-east-1' },
+          siteName: 'ha-public',
+          nodes: ['ce-1', 'ce-2', 'ce-3'],
+        };
+        const config: Intent = {
+          schemaVersion: 2,
+          provider: 'aws',
+          haMode: 'three-node',
+          settings: {},
+          nodes: binding.nodes.map((hostname, index) => ({
+            hostname,
+            interfaces: [
+              {
+                name: 'slo',
+                ethernet_interface: { device: 'ens5', mac: `02:00:00:00:0${index + 1}:01` },
+                network_option: { site_local_network: {} },
+                dhcp_client: {},
+              },
+              {
+                name: 'sli',
+                ethernet_interface: { device: 'ens6', mac: `02:00:00:00:0${index + 1}:02` },
+                network_option: { site_local_inside_network: {} },
+                dhcp_client: {},
+              },
+            ],
+          })),
+        };
+        let requests = 0;
+        const runtime = new CeRuntime(
+          contract(data([qualified])),
+          engine,
+          'https://tenant.test',
+          'test-credential',
+          async () => {
+            requests++;
+            throw Error('Planning cannot request site mutation');
+          },
+        );
+        const service = {
+          capabilities: async () => ({ tenantOrigin: 'https://tenant.test' }),
+          runtime: async () => runtime,
+        } as unknown as Service;
+        const saved: string[] = [];
+        const tool = createF5xcCeV2SiteTool({ typebox: { Type } } as unknown as ToolApi, () => service);
+        const result = await tool.execute(
+          'public-ha-action',
+          {
+            action,
+            namespace: 'system',
+            siteName: binding.siteName,
+            binding,
+            config,
+            ...(action === 'update'
+              ? { expectedUid: 'fixture-site-uid', expectedResourceVersion: 'fixture-version' }
+              : {}),
+          },
+          undefined,
+          undefined,
+          {
+            hasUI: false,
+            ui: { confirm: async () => false },
+            sessionManager: {
+              getSessionId: () => 'fixture-public-ha-session',
+              saveArtifact: async (content) => {
+                saved.push(content);
+                return 'fixture-plan-artifact';
+              },
+            },
+          },
+        );
+        const eligible = qualified === (action === 'create' ? 'creation' : 'lifecycle');
+        expect(result.isError === true).toBe(!eligible);
+        expect(saved).toHaveLength(eligible ? 1 : 0);
+        if (!eligible)
+          expect(JSON.stringify(result.content)).toContain(
+            `Published AWS HA ${action === 'create' ? 'creation' : 'lifecycle'} qualification is unavailable`,
+          );
+        if (eligible) {
+          expect(JSON.parse(saved[0]).plan.action).toBe(action);
+          expect(JSON.parse(saved[0]).plan.binding.owner.engine).toBe(engine);
+        }
+        expect(requests).toBe(0);
+      }
+});
