@@ -1,7 +1,7 @@
 // biome-ignore-all lint: Generated Bun bundle; lint the source modules instead.
 // @bun
 import { saveAwsDiscovery } from './runtime-2y1cjhxm.js';
-import { awsPlatformService, discoverAwsCompute } from './runtime-1606qjqh.js';
+import { awsPlatformService, discoverAwsCompute } from './runtime-xz4cbv7k.js';
 import './runtime-fex55vat.js';
 import { makeExecApi } from './runtime-30f0rzjf.js';
 

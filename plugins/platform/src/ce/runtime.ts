@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import type { AwsHaOperation } from './aws-ha-contract';
 import { type ExpectedBgpSession, parseBgpSessions } from './bgp-evidence';
 import { parseBgpRoutePaths, parseBgpRoutes } from './bgp-route-evidence';
 import { type ExpectedBgpServiceTable, parseBgpServiceMembership } from './bgp-service-membership';
@@ -461,6 +462,7 @@ export class CeRuntime {
   ) {
     binding = structuredClone(binding);
     this.#binding(binding, true);
+    this.requireAwsHaBinding(binding, 'lifecycle');
     if (typeof expectedSiteUid !== 'string' || !expectedSiteUid.trim())
       throw new Error('Exact logical site identity is required for upgrade');
     const request = contract.build({ siteName: binding.siteName, ...structuredClone(target) });
@@ -623,6 +625,8 @@ export class CeRuntime {
     signal?: AbortSignal,
   ): Promise<void> {
     this.#binding(binding, true);
+    this.requireAwsHaBinding(binding, 'creation');
+    this.requireAwsHaBinding(binding, 'lifecycle');
     if (
       intent.provider !== binding.owner.provider ||
       !subset(
@@ -648,6 +652,7 @@ export class CeRuntime {
     signal?: AbortSignal,
   ): Promise<void> {
     this.#binding(binding, true);
+    this.requireAwsHaBinding(binding, 'lifecycle');
     if (
       intent.provider !== binding.owner.provider ||
       !subset(
@@ -659,7 +664,7 @@ export class CeRuntime {
     const before = await this.observeOwnedSite(binding, signal);
     if (object(before.system_metadata).uid !== expected.uid || before.resource_version !== expected.resourceVersion)
       throw new Error('Site UID or resource version changed; replan required');
-    const desired = this.contract.buildSite(intent);
+    const desired = this.contract.buildSite(intent, 'lifecycle');
     const original = object(object(object(before.spec)[binding.owner.provider]).not_managed).node_list as Json[];
     const nodes = object(object(desired[binding.owner.provider]).not_managed).node_list as Json[];
     for (const node of nodes)
@@ -694,6 +699,8 @@ export class CeRuntime {
     signal?: AbortSignal,
   ): Promise<Json> {
     this.#binding(binding, true);
+    this.requireAwsHaBinding(binding, 'replacement');
+    this.requireAwsHaBinding(binding, 'lifecycle');
     const devices = await this.observeAwsGuestDevices(binding, instances, expected, signal);
     if (devices.status !== 'observed') throw new Error('Replacement guest interface inventory is unavailable');
     const before = await this.observeOwnedSite(binding, signal);
@@ -741,6 +748,9 @@ export class CeRuntime {
     signal?: AbortSignal,
   ): Promise<void> {
     this.#binding(binding, true);
+    this.requireAwsHaBinding(binding, 'replacement');
+    this.requireAwsHaBinding(binding, 'creation');
+    this.requireAwsHaBinding(binding, 'lifecycle');
     const request = object(preparation.request);
     if (
       binding.owner.provider !== 'aws' ||
@@ -811,6 +821,8 @@ export class CeRuntime {
     this.#binding(binding, true);
     if (adminSshPublicKey !== undefined && (binding.owner.provider !== 'aws' || binding.nodes.length !== 1))
       throw new Error('Administrator Mesh reservation requires one AWS node');
+    this.requireAwsHaBinding(binding, 'creation');
+    this.requireAwsHaBinding(binding, 'lifecycle');
     const administrator = ceInitialAdminSettings(adminSshPublicKey);
     if (![1, 3].includes(binding.nodes.length)) throw new Error('A site reservation needs one or three intended nodes');
     if (
@@ -922,8 +934,11 @@ export class CeRuntime {
       throw new Error('Terraform F5 state service is unavailable');
     await this.resourceMutation(owner, '/api/config/terraform-f5-cancel', { method: 'CANCEL_UNSUBMITTED' }, signal);
   }
-  requireAwsHaContract(): void {
-    this.contract.requireAwsHaNodeConfiguration();
+  requireAwsHaContract(operation: AwsHaOperation = 'creation'): void {
+    this.contract.requireAwsHaOperation(operation);
+  }
+  private requireAwsHaBinding(binding: SiteBinding, operation: AwsHaOperation): void {
+    if (binding.owner.provider === 'aws' && binding.nodes.length === 3) this.requireAwsHaContract(operation);
   }
   async observeAwsGuestDevices(
     binding: SiteBinding,
@@ -1019,6 +1034,7 @@ export class CeRuntime {
     signal?: AbortSignal,
   ): Promise<void> {
     this.#binding(binding, true);
+    this.requireAwsHaBinding(binding, 'lifecycle');
     if (expected.some((item) => !Number.isInteger(item.mtu) || item.mtu < 576 || item.mtu > 8000))
       throw new Error('Explicit supported interface MTU is required');
     const devices = await this.observeAwsGuestDevices(binding, instances, expected, signal);
@@ -1302,6 +1318,7 @@ export class CeRuntime {
     },
   ): Promise<void> {
     this.#binding(binding, true);
+    this.requireAwsHaBinding(binding, 'lifecycle');
     if (binding.owner.provider !== 'aws' || interfaces.some((item) => !binding.nodes.includes(item.node)))
       throw new Error('AWS routing interface and site ownership differ');
     this.#owned(await this.observeSite(binding, signal), binding);
@@ -1673,6 +1690,7 @@ export class CeRuntime {
     const intent = structuredClone(input);
     const { binding, siteUid, name, spec, attemptId } = intent;
     this.#binding(binding, true);
+    this.requireAwsHaBinding(binding, 'lifecycle');
     if (
       this.engine !== expectedEngine ||
       (expectedEngine === 'terraform' && !this.resourceMutation) ||
@@ -1821,6 +1839,7 @@ export class CeRuntime {
     const snapshot = structuredClone(input),
       { binding, siteUid, name, uid, resourceVersion, spec, attemptId } = snapshot;
     this.#binding(binding, true);
+    this.requireAwsHaBinding(binding, 'lifecycle');
     if (
       this.engine !== expectedEngine ||
       (expectedEngine === 'terraform' && !this.resourceMutation) ||
@@ -1954,6 +1973,7 @@ export class CeRuntime {
   ): Promise<void> {
     const { binding } = snapshot;
     this.#binding(binding, true);
+    this.requireAwsHaBinding(binding, 'lifecycle');
     if (
       binding.owner.provider !== 'aws' ||
       snapshot.contractFingerprint !== this.contract.fingerprint ||
@@ -2040,6 +2060,7 @@ export class CeRuntime {
     signal?: AbortSignal,
   ): Promise<void> {
     this.#binding(binding, true);
+    this.requireAwsHaBinding(binding, 'lifecycle');
     if (
       !['bgp', 'bgp_routing_policy', 'external_connector'].includes(resource.kind) ||
       !safeName.test(resource.name) ||
@@ -2073,6 +2094,7 @@ export class CeRuntime {
   }
   async deleteSite(binding: SiteBinding, signal?: AbortSignal): Promise<void> {
     this.#binding(binding, true);
+    this.requireAwsHaBinding(binding, 'lifecycle');
     let site: Json;
     try {
       site = await this.observeSite(binding, signal);
@@ -2086,6 +2108,7 @@ export class CeRuntime {
   /** Teardown mutation bound to the recorded logical UID, with ambiguous-response readback. */
   async deleteSiteExact(binding: SiteBinding, expectedUid: string, signal?: AbortSignal) {
     this.#binding(binding, true);
+    this.requireAwsHaBinding(binding, 'lifecycle');
     signal?.throwIfAborted();
     if (typeof expectedUid !== 'string' || !expectedUid.trim()) throw new Error('Exact site UID required for deletion');
     const source = this.#sitePath(binding);
@@ -2338,6 +2361,8 @@ export class CeRuntime {
     signal?: AbortSignal,
   ): Promise<string> {
     this.#binding(binding, true);
+    this.requireAwsHaBinding(binding, 'creation');
+    this.requireAwsHaBinding(binding, 'lifecycle');
     if (!binding.nodes.includes(node) || !safeName.test(tokenName))
       throw new Error('Bootstrap node is not in this site');
     const bootstrap = this.contract.bootstrapQuery(binding.owner.provider);
@@ -2410,6 +2435,7 @@ export class CeRuntime {
     expectedUid?: string,
   ): Promise<void> {
     this.#binding(binding, true);
+    this.requireAwsHaBinding(binding, 'lifecycle');
     if (!binding.nodes.includes(node) || !safeName.test(tokenName)) throw new Error('Bootstrap identity mismatch');
     const path = `/api/register/namespaces/system/tokens/${tokenName}`;
     let token: Json;
@@ -3026,6 +3052,7 @@ export class CeRuntime {
     binding = structuredClone(binding);
     identity = structuredClone(identity);
     this.#binding(binding, true);
+    this.requireAwsHaBinding(binding, 'lifecycle');
     validateInitialRegistrationRetirement(binding, identity);
     const path = `/api/register/namespaces/system/registrations/${identity.name}`;
     const instances = { [identity.node]: identity.instanceId };
@@ -3075,6 +3102,8 @@ export class CeRuntime {
     expectedInstances = structuredClone(expectedInstances);
     admittedNodes = [...admittedNodes];
     this.#binding(binding, true);
+    this.requireAwsHaBinding(binding, 'creation');
+    this.requireAwsHaBinding(binding, 'lifecycle');
     const observation = await this.observeRegistrations(binding, expectedInstances, signal, admittedNodes);
     if (!Array.isArray(observation.nodes)) return observation;
     for (const value of observation.nodes) {

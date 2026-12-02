@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { type AwsHaOperation, requireAwsHaOperationContract } from './aws-ha-contract';
 import { componentCatalogPath, componentCatalogRequest } from './component-catalog';
 import { componentStatusPath, componentStatusRequest } from './component-status';
 import { forwardingRoutePath, forwardingRouteRequest, forwardingRouteSchemas } from './forwarding-route';
@@ -82,11 +83,11 @@ export class VerifiedCeContract {
     registrationDeletionApi?: Json,
   ) {
     this.publication = publication;
-    this.#contract = contract;
-    this.#schemas = schemas;
+    this.#contract = structuredClone(contract);
+    this.#schemas = structuredClone(schemas);
     this.#readOnlyOperationalApi = readOnlyOperationalApi ? structuredClone(readOnlyOperationalApi) : undefined;
     this.#registrationDeletionApi = registrationDeletionApi ? structuredClone(registrationDeletionApi) : undefined;
-    this.#validate = createWireValidator(schemas);
+    this.#validate = createWireValidator(this.#schemas);
     if (networking) {
       this.#routing = routingValidators(networking.network, networking.marketplace);
       this.#routingSchemas = networking;
@@ -425,17 +426,12 @@ export class VerifiedCeContract {
       throw new Error(`Verified ${providerName} BGP route observation mapping is unavailable`);
     return `/api/operate/namespaces/system/sites/${siteName}/ver/bgp_routes`;
   }
-  buildSite(intent: WireSiteIntent): Json {
-    if (intent.provider === 'aws' && intent.haMode === 'three-node') this.requireAwsHaNodeConfiguration();
+  buildSite(intent: WireSiteIntent, operation: AwsHaOperation = 'creation'): Json {
+    if (intent.provider === 'aws' && intent.haMode === 'three-node') this.requireAwsHaOperation(operation);
     return buildWireSite(intent, this.#schemas);
   }
-  requireAwsHaNodeConfiguration(): void {
-    const configuration = object(this.provider('aws').node_configuration);
-    const invariants = object(configuration.invariants);
-    if (configuration.availability !== 'evidence_backed' || invariants.ha !== 'enabled' || invariants.node_count !== 3)
-      throw new Error(
-        'Published AWS node configuration requires one non-HA node; qualify and publish three-node support before HA mutation',
-      );
+  requireAwsHaOperation(operation: AwsHaOperation): void {
+    requireAwsHaOperationContract(this.provider('aws'), operation);
   }
   validateSite(spec: unknown): void {
     this.#validate(spec);

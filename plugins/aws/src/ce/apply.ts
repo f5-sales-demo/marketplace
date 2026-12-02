@@ -1,5 +1,6 @@
 import { chmod, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { awsHaOperationForIntent } from '../../../platform/src/ce/aws-ha-contract';
 import { VerifiedIngressContract } from '../../../platform/src/ce/ingress-contract';
 import {
   type CeReplacementVersions,
@@ -707,7 +708,11 @@ export async function executeAwsCeApply(
   if (plan.intent.operation === 'deploy') validateAwsCeAddressing(plan.intent);
   const f5Capabilities = await platform.capabilities(plan.intent.platformContext);
   const runtime = await platform.runtime(plan.engine, plan.intent.platformContext);
-  if (siteBindings(plan).some(({ site }) => site.nodeIndexes.length === 3)) runtime.requireAwsHaContract();
+  if (siteBindings(plan).some(({ site }) => site.nodeIndexes.length === 3)) {
+    const operation = awsHaOperationForIntent(plan.intent.operation);
+    runtime.requireAwsHaContract(operation);
+    if (operation !== 'lifecycle') runtime.requireAwsHaContract('lifecycle');
+  }
   if (plan.routing.profile === 'tgw-connect') runtime.requireAwsRoutingContract();
   const storage = await platform.storage({
     deploymentId: plan.deploymentName,

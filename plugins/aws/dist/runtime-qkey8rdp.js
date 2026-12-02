@@ -5,6 +5,8 @@
 import { randomUUID } from 'node:crypto';
 import { readAwsTerraformInstanceBindings, readAwsTerraformWorkflowStatus } from './runtime-0wsacvvh.js';
 import { acquireProcessLock, loadAwsCheckpoint, loadAwsPlan, verifyAwsCePlan } from './runtime-2y1cjhxm.js';
+import { siteBindings, staticAzRoutes } from './runtime-9q52v110.js';
+import { makeExecApi } from './runtime-30f0rzjf.js';
 import {
   assertAwsTerraformDeploymentActive,
   awsTerraformFoundationDeployment,
@@ -15,10 +17,7 @@ import {
   loadAwsTerraformBrownfieldBinding,
   readAwsTrafficProbeEvidence,
   withAwsTerraformLifecycle,
-} from './runtime-9cr8k963.js';
-import { siteBindings, staticAzRoutes } from './runtime-9q52v110.js';
-import { makeExecApi } from './runtime-30f0rzjf.js';
-import { awsPlatformService } from './runtime-1606qjqh.js';
+} from './runtime-91qqts2v.js';
 import { scopedAwsApi } from './runtime-fex55vat.js';
 import {
   buildAwsWholeSitePowerPlan,
@@ -45,6 +44,7 @@ import {
   verifyAwsWholeSitePowerPlan,
 } from './runtime-vpqep9a8.js';
 import { canonicalSha256 } from './runtime-wvre8ba5.js';
+import { awsPlatformService } from './runtime-xz4cbv7k.js';
 
 // plugins/aws/src/ce/whole-site-power-identities.ts
 var object = (value) => {

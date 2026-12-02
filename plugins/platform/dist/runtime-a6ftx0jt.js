@@ -4364,6 +4364,7 @@ class CeRuntime {
   async submitUpgrade(binding, contract, target, expectedSiteUid, onMutationBoundary, signal) {
     binding = structuredClone(binding);
     this.#binding(binding, true);
+    this.requireAwsHaBinding(binding, 'lifecycle');
     if (typeof expectedSiteUid !== 'string' || !expectedSiteUid.trim())
       throw new Error('Exact logical site identity is required for upgrade');
     const request = contract.build({ siteName: binding.siteName, ...structuredClone(target) });
@@ -4490,6 +4491,8 @@ class CeRuntime {
   }
   async ensureSite(binding, intent, checkpoint, signal) {
     this.#binding(binding, true);
+    this.requireAwsHaBinding(binding, 'creation');
+    this.requireAwsHaBinding(binding, 'lifecycle');
     if (
       intent.provider !== binding.owner.provider ||
       !subset(
@@ -4509,6 +4512,7 @@ class CeRuntime {
   }
   async replaceSite(binding, intent, expected, checkpoint, signal) {
     this.#binding(binding, true);
+    this.requireAwsHaBinding(binding, 'lifecycle');
     if (
       intent.provider !== binding.owner.provider ||
       !subset(
@@ -4520,7 +4524,7 @@ class CeRuntime {
     const before = await this.observeOwnedSite(binding, signal);
     if (object18(before.system_metadata).uid !== expected.uid || before.resource_version !== expected.resourceVersion)
       throw new Error('Site UID or resource version changed; replan required');
-    const desired = this.contract.buildSite(intent);
+    const desired = this.contract.buildSite(intent, 'lifecycle');
     const original = object18(object18(object18(before.spec)[binding.owner.provider]).not_managed).node_list;
     const nodes = object18(object18(desired[binding.owner.provider]).not_managed).node_list;
     for (const node of nodes)
@@ -4549,6 +4553,8 @@ class CeRuntime {
   }
   async prepareAwsSiteReplacement(binding, instances, expected, signal) {
     this.#binding(binding, true);
+    this.requireAwsHaBinding(binding, 'replacement');
+    this.requireAwsHaBinding(binding, 'lifecycle');
     const devices = await this.observeAwsGuestDevices(binding, instances, expected, signal);
     if (devices.status !== 'observed') throw new Error('Replacement guest interface inventory is unavailable');
     const before = await this.observeOwnedSite(binding, signal);
@@ -4590,6 +4596,9 @@ class CeRuntime {
   }
   async ensureAwsPreparedSite(binding, preparation, checkpoint, signal) {
     this.#binding(binding, true);
+    this.requireAwsHaBinding(binding, 'replacement');
+    this.requireAwsHaBinding(binding, 'creation');
+    this.requireAwsHaBinding(binding, 'lifecycle');
     const request = object18(preparation.request);
     if (
       binding.owner.provider !== 'aws' ||
@@ -4653,6 +4662,8 @@ class CeRuntime {
     this.#binding(binding, true);
     if (adminSshPublicKey !== undefined && (binding.owner.provider !== 'aws' || binding.nodes.length !== 1))
       throw new Error('Administrator Mesh reservation requires one AWS node');
+    this.requireAwsHaBinding(binding, 'creation');
+    this.requireAwsHaBinding(binding, 'lifecycle');
     const administrator = ceInitialAdminSettings(adminSshPublicKey);
     if (![1, 3].includes(binding.nodes.length)) throw new Error('A site reservation needs one or three intended nodes');
     if (
@@ -4755,8 +4766,11 @@ class CeRuntime {
       throw new Error('Terraform F5 state service is unavailable');
     await this.resourceMutation(owner, '/api/config/terraform-f5-cancel', { method: 'CANCEL_UNSUBMITTED' }, signal);
   }
-  requireAwsHaContract() {
-    this.contract.requireAwsHaNodeConfiguration();
+  requireAwsHaContract(operation = 'creation') {
+    this.contract.requireAwsHaOperation(operation);
+  }
+  requireAwsHaBinding(binding, operation) {
+    if (binding.owner.provider === 'aws' && binding.nodes.length === 3) this.requireAwsHaContract(operation);
   }
   async observeAwsGuestDevices(binding, expectedInstances, expected, signal) {
     if (binding.owner.provider !== 'aws') throw new Error('AWS registration inventory requires AWS ownership');
@@ -4825,6 +4839,7 @@ class CeRuntime {
   }
   async ensureAwsInterfaceMtu(binding, instances, expected, checkpoint, signal) {
     this.#binding(binding, true);
+    this.requireAwsHaBinding(binding, 'lifecycle');
     if (expected.some((item) => !Number.isInteger(item.mtu) || item.mtu < 576 || item.mtu > 8000))
       throw new Error('Explicit supported interface MTU is required');
     const devices = await this.observeAwsGuestDevices(binding, instances, expected, signal);
@@ -5063,6 +5078,7 @@ class CeRuntime {
   }
   async ensureAwsRouting(binding, localAsn, remoteAsn, interfaces, deniedExportPrefixes, checkpoint, signal, rebind) {
     this.#binding(binding, true);
+    this.requireAwsHaBinding(binding, 'lifecycle');
     if (binding.owner.provider !== 'aws' || interfaces.some((item) => !binding.nodes.includes(item.node)))
       throw new Error('AWS routing interface and site ownership differ');
     this.#owned(await this.observeSite(binding, signal), binding);
@@ -5374,6 +5390,7 @@ class CeRuntime {
     const intent = structuredClone(input);
     const { binding, siteUid, name, spec, attemptId } = intent;
     this.#binding(binding, true);
+    this.requireAwsHaBinding(binding, 'lifecycle');
     if (
       this.engine !== expectedEngine ||
       (expectedEngine === 'terraform' && !this.resourceMutation) ||
@@ -5477,6 +5494,7 @@ class CeRuntime {
     const snapshot = structuredClone(input),
       { binding, siteUid, name, uid, resourceVersion, spec, attemptId } = snapshot;
     this.#binding(binding, true);
+    this.requireAwsHaBinding(binding, 'lifecycle');
     if (
       this.engine !== expectedEngine ||
       (expectedEngine === 'terraform' && !this.resourceMutation) ||
@@ -5589,6 +5607,7 @@ class CeRuntime {
   async replacePowerRouting(snapshot, desired, checkpoint, signal) {
     const { binding } = snapshot;
     this.#binding(binding, true);
+    this.requireAwsHaBinding(binding, 'lifecycle');
     if (
       binding.owner.provider !== 'aws' ||
       snapshot.contractFingerprint !== this.contract.fingerprint ||
@@ -5671,6 +5690,7 @@ class CeRuntime {
   }
   async deleteRouting(binding, resource, signal) {
     this.#binding(binding, true);
+    this.requireAwsHaBinding(binding, 'lifecycle');
     if (
       !['bgp', 'bgp_routing_policy', 'external_connector'].includes(resource.kind) ||
       !safeName2.test(resource.name) ||
@@ -5704,6 +5724,7 @@ class CeRuntime {
   }
   async deleteSite(binding, signal) {
     this.#binding(binding, true);
+    this.requireAwsHaBinding(binding, 'lifecycle');
     let site;
     try {
       site = await this.observeSite(binding, signal);
@@ -5716,6 +5737,7 @@ class CeRuntime {
   }
   async deleteSiteExact(binding, expectedUid, signal) {
     this.#binding(binding, true);
+    this.requireAwsHaBinding(binding, 'lifecycle');
     signal?.throwIfAborted();
     if (typeof expectedUid !== 'string' || !expectedUid.trim()) throw new Error('Exact site UID required for deletion');
     const source = this.#sitePath(binding);
@@ -5942,6 +5964,8 @@ class CeRuntime {
   }
   async bootstrap(binding, node, tokenName, persistIssuedToken, signal) {
     this.#binding(binding, true);
+    this.requireAwsHaBinding(binding, 'creation');
+    this.requireAwsHaBinding(binding, 'lifecycle');
     if (!binding.nodes.includes(node) || !safeName2.test(tokenName))
       throw new Error('Bootstrap node is not in this site');
     const bootstrap = this.contract.bootstrapQuery(binding.owner.provider);
@@ -5996,6 +6020,7 @@ class CeRuntime {
   }
   async #deleteBootstrapToken(binding, node, tokenName, signal, expectedUid) {
     this.#binding(binding, true);
+    this.requireAwsHaBinding(binding, 'lifecycle');
     if (!binding.nodes.includes(node) || !safeName2.test(tokenName)) throw new Error('Bootstrap identity mismatch');
     const path = `/api/register/namespaces/system/tokens/${tokenName}`;
     let token;
@@ -6582,6 +6607,7 @@ class CeRuntime {
     binding = structuredClone(binding);
     identity = structuredClone(identity);
     this.#binding(binding, true);
+    this.requireAwsHaBinding(binding, 'lifecycle');
     validateInitialRegistrationRetirement(binding, identity);
     const path = `/api/register/namespaces/system/registrations/${identity.name}`;
     const instances = { [identity.node]: identity.instanceId };
@@ -6625,6 +6651,8 @@ class CeRuntime {
     expectedInstances = structuredClone(expectedInstances);
     admittedNodes = [...admittedNodes];
     this.#binding(binding, true);
+    this.requireAwsHaBinding(binding, 'creation');
+    this.requireAwsHaBinding(binding, 'lifecycle');
     const observation = await this.observeRegistrations(binding, expectedInstances, signal, admittedNodes);
     if (!Array.isArray(observation.nodes)) return observation;
     for (const value of observation.nodes) {
@@ -6718,11 +6746,47 @@ class CeRuntime {
   }
 }
 
+// plugins/platform/src/ce/verified-contract.ts
+import { createHash as createHash10 } from 'node:crypto';
+
+// plugins/platform/src/ce/aws-ha-contract.ts
+function object19(value) {
+  return value && typeof value === 'object' && !Array.isArray(value) ? value : {};
+}
+function requireAwsHaOperationContract(provider, operation) {
+  if (!['creation', 'replacement', 'lifecycle'].includes(operation)) throw Error('AWS HA operation is unsupported');
+  const single = object19(provider.node_configuration);
+  const invariants = object19(single.invariants);
+  if (
+    single.availability !== 'evidence_backed' ||
+    invariants.ha !== 'disabled' ||
+    invariants.node_count !== 1 ||
+    invariants.interface_count !== 2
+  )
+    throw Error('The single-node AWS rebuild contract must remain unchanged; it cannot qualify HA');
+  const entry = object19(object19(provider.ha_operations)[operation]);
+  const scope = object19(entry.scope),
+    qualification = object19(entry.qualification);
+  if (
+    entry.availability !== 'evidence_backed' ||
+    entry.operation !== operation ||
+    scope.site_count !== 1 ||
+    scope.node_count !== 3 ||
+    scope.interface_count !== 6 ||
+    JSON.stringify(scope.interface_roles) !== JSON.stringify(['slo', 'sli']) ||
+    scope.interface_role_cardinality !== 'exactly_one_each_per_node' ||
+    qualification.status !== 'qualified' ||
+    qualification.profile !== `aws-ha-${operation}` ||
+    !/^[a-f0-9]{40}$/.test(String(qualification.source_commit ?? '')) ||
+    !/^[a-f0-9]{64}$/.test(String(qualification.evidence_receipt_sha256 ?? ''))
+  )
+    throw Error(`Published AWS HA ${operation} qualification is unavailable`);
+}
+
 // plugins/platform/src/ce/contract-auth.ts
 import { execFileSync } from 'node:child_process';
-// plugins/platform/src/ce/verified-contract.ts
 // plugins/platform/src/ce/verified-api-release.ts
-import { createHash as createHash8, createHash as createHash10 } from 'node:crypto';
+import { createHash as createHash8 } from 'node:crypto';
 
 function existingContractCredential(env = process.env) {
   const configured = env.GH_TOKEN || env.GITHUB_TOKEN;
@@ -6771,13 +6835,13 @@ var tag = 'v12.3.0';
 var commit = '7f61de00a1048a801c4be6bea9c462803fd1e3ae';
 var digest2 = 'sha256:91411ef102ecdb5564f7d3b188407c7d1468d6f9949ca4e5634e420ed1dca8b5';
 var assetUrl = `https://github.com/${repository}/releases/download/${tag}/openapi.json`;
-function object19(value) {
+function object20(value) {
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('Malformed CE API contract');
   return value;
 }
 function parse(bytes) {
   try {
-    return object19(JSON.parse(Buffer.from(bytes).toString('utf8')));
+    return object20(JSON.parse(Buffer.from(bytes).toString('utf8')));
   } catch {
     throw new Error('Malformed CE API contract JSON');
   }
@@ -6839,10 +6903,10 @@ async function verifyPublishedCeApi(fetcher, signal) {
     typeof release.body === 'string' ? [...release.body.matchAll(/^<!-- publication-receipt:(.+) -->$/gm)] : [];
   if (matches.length !== 1) throw new Error('CE API publication receipt is missing or ambiguous');
   const receipt = parse(Buffer.from(matches[0][1]));
-  if (receipt.commit !== commit || receipt.version !== '12.3.0' || object19(receipt.assets)['openapi.json'] !== digest2)
+  if (receipt.commit !== commit || receipt.version !== '12.3.0' || object20(receipt.assets)['openapi.json'] !== digest2)
     throw new Error('CE API publication receipt differs from the pinned contract');
   const assets = Array.isArray(release.assets)
-    ? release.assets.map(object19).filter((asset) => asset.name === 'openapi.json')
+    ? release.assets.map(object20).filter((asset) => asset.name === 'openapi.json')
     : [];
   if (assets.length !== 1 || assets[0].digest !== digest2 || assets[0].browser_download_url !== assetUrl)
     throw new Error('CE API schema asset binding differs from the pinned contract');
@@ -6896,67 +6960,67 @@ class ReleaseContractFailure extends Error {
             : 'public_contract_provenance';
   }
 }
-function object20(value, label) {
+function object21(value, label) {
   if (!value || typeof value !== 'object' || Array.isArray(value)) fail(`${label} is malformed`);
   return value;
 }
 function parseKvmImageResolution(openapi) {
-  const api = object20(openapi, 'KVM image resolution OpenAPI');
-  const paths = object20(api.paths, 'KVM image resolution paths');
+  const api = object21(openapi, 'KVM image resolution OpenAPI');
+  const paths = object21(api.paths, 'KVM image resolution paths');
   const endpoint = '/api/maurice/software_os_version';
-  const operation = object20(
-    object20(paths[endpoint], 'KVM image resolution path').post,
+  const operation = object21(
+    object21(paths[endpoint], 'KVM image resolution path').post,
     'KVM image resolution operation',
   );
   const operationId = 'ves.io.schema.virtual_appliance.SoftwareVersionOsImageCustomApi.GetImage';
-  const requestRef = object20(
-    object20(
-      object20(operation.requestBody, 'KVM image resolution request').content,
+  const requestRef = object21(
+    object21(
+      object21(operation.requestBody, 'KVM image resolution request').content,
       'KVM image resolution request content',
     )['application/json'],
     'KVM image resolution request JSON',
   ).schema;
-  const responseRef = object20(
-    object20(
-      object20(object20(operation.responses, 'KVM image resolution responses')['200'], 'KVM image resolution response')
+  const responseRef = object21(
+    object21(
+      object21(object21(operation.responses, 'KVM image resolution responses')['200'], 'KVM image resolution response')
         .content,
       'KVM image resolution response content',
     )['application/json'],
     'KVM image resolution response JSON',
   ).schema;
-  const schemas = object20(
-    object20(api.components, 'KVM image resolution components').schemas,
+  const schemas = object21(
+    object21(api.components, 'KVM image resolution components').schemas,
     'KVM image resolution schemas',
   );
-  const request = object20(
-    object20(schemas.virtual_applianceGetImageRequest, 'KVM image resolution request schema').properties,
+  const request = object21(
+    object21(schemas.virtual_applianceGetImageRequest, 'KVM image resolution request schema').properties,
     'KVM image resolution request properties',
   );
-  const uids = object20(request.uids, 'KVM image resolution UIDs');
-  const images = object20(
-    object20(
-      object20(schemas.virtual_applianceGetImageResponse, 'KVM image resolution response schema').properties,
+  const uids = object21(request.uids, 'KVM image resolution UIDs');
+  const images = object21(
+    object21(
+      object21(schemas.virtual_applianceGetImageResponse, 'KVM image resolution response schema').properties,
       'KVM image resolution response properties',
     ).images,
     'KVM image resolution images',
   );
-  const image = object20(
-    object20(images.additionalProperties, 'KVM image resolution image').properties,
+  const image = object21(
+    object21(images.additionalProperties, 'KVM image resolution image').properties,
     'KVM image resolution image fields',
   );
-  const link = object20(image.download_image_link, 'KVM image resolution link');
-  const checksum = object20(image.image_md5_sum, 'KVM image resolution checksum');
-  const error = object20(image.error_description, 'KVM image resolution error');
+  const link = object21(image.download_image_link, 'KVM image resolution link');
+  const checksum = object21(image.image_md5_sum, 'KVM image resolution checksum');
+  const error = object21(image.error_description, 'KVM image resolution error');
   if (
     operation.operationId !== operationId ||
-    object20(requestRef, 'KVM image resolution request reference').$ref !==
+    object21(requestRef, 'KVM image resolution request reference').$ref !==
       '#/components/schemas/virtual_applianceGetImageRequest' ||
-    object20(responseRef, 'KVM image resolution response reference').$ref !==
+    object21(responseRef, 'KVM image resolution response reference').$ref !==
       '#/components/schemas/virtual_applianceGetImageResponse' ||
     uids.type !== 'array' ||
     uids.uniqueItems !== true ||
     uids.minItems !== 1 ||
-    object20(uids.items, 'KVM image resolution UID item').type !== 'string' ||
+    object21(uids.items, 'KVM image resolution UID item').type !== 'string' ||
     typeof uids.description !== 'string' ||
     !uids.description.includes('owner_view.kind equal to securemesh_site_v2') ||
     !uids.description.includes('owner_view.uid to the exact Secure Mesh Site v2 configuration UID') ||
@@ -6990,14 +7054,14 @@ function parseKvmImageResolution(openapi) {
 }
 
 // plugins/platform/src/ce/wire-replace.ts
-var object21 = (value) => {
+var object22 = (value) => {
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('Malformed replacement schema');
   return value;
 };
 function projectReplaceSnapshot(value, schemas, root, ignoredRootFields = []) {
   function shape(value, depth = 0) {
     if (depth > 50) throw new Error('Replacement schema nesting exceeds limit');
-    const schema = object21(value);
+    const schema = object22(value);
     let resolved = {};
     if (schema.$ref) {
       if (typeof schema.$ref !== 'string' || !schema.$ref.startsWith('#/components/schemas/'))
@@ -7018,7 +7082,7 @@ function projectReplaceSnapshot(value, schemas, root, ignoredRootFields = []) {
     return {
       ...resolved,
       ...schema,
-      ...(schema.properties ? { properties: { ...resolved.properties, ...object21(schema.properties) } } : {}),
+      ...(schema.properties ? { properties: { ...resolved.properties, ...object22(schema.properties) } } : {}),
     };
   }
   function project(value, schemaValue, top = false) {
@@ -7034,12 +7098,12 @@ function projectReplaceSnapshot(value, schemas, root, ignoredRootFields = []) {
     }
     if (value && typeof value === 'object') {
       if (schema.properties === undefined && schema.additionalProperties === undefined) return structuredClone(value);
-      const properties = object21(schema.properties ?? {});
+      const properties = object22(schema.properties ?? {});
       const result = {};
       for (const [key, item] of Object.entries(value)) {
         const canonicalKey = Object.hasOwn(properties, key)
           ? key
-          : Object.keys(properties).find((name) => object21(properties[name])['x-f5xc-wire-name'] === key);
+          : Object.keys(properties).find((name) => object22(properties[name])['x-f5xc-wire-name'] === key);
         if (canonicalKey === undefined) {
           if (top && ignoredRootFields.includes(key)) continue;
           if (schema.additionalProperties === true) {
@@ -7053,7 +7117,7 @@ function projectReplaceSnapshot(value, schemas, root, ignoredRootFields = []) {
           }
           throw new Error('GET snapshot contains an unsupported replacement field');
         }
-        const wireName = object21(properties[canonicalKey])['x-f5xc-wire-name'];
+        const wireName = object22(properties[canonicalKey])['x-f5xc-wire-name'];
         const outputKey = typeof wireName === 'string' ? wireName : canonicalKey;
         if (Object.hasOwn(result, outputKey)) throw new Error('Duplicate canonical and wire field aliases');
         const projected = project(item, properties[canonicalKey]);
@@ -7063,7 +7127,7 @@ function projectReplaceSnapshot(value, schemas, root, ignoredRootFields = []) {
     }
     return structuredClone(value);
   }
-  return object21(project(value, schemas[root], true));
+  return object22(project(value, schemas[root], true));
 }
 
 // plugins/platform/src/ce/wire-routing.ts
@@ -7388,7 +7452,7 @@ var defaults = {
   disable_url_categorization: {},
   local_vrf: { default_config: {}, default_sli_config: {} },
 };
-function object22(value) {
+function object23(value) {
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('Invalid SMSv2 site identity');
   return value;
 }
@@ -7408,7 +7472,7 @@ function withDefaultConnectivity(item) {
   const result = structuredClone(item);
   const choices = ['site_to_site_connectivity_interface_enabled', 'site_to_site_connectivity_interface_disabled'];
   if (!choices.some((key) => Object.hasOwn(result, key))) {
-    const network = object22(result.network_option);
+    const network = object23(result.network_option);
     result[Object.hasOwn(network, 'site_local_network') ? choices[0] : choices[1]] = {};
   }
   return result;
@@ -7435,7 +7499,7 @@ function buildWireSite(intent, schemas) {
     const interfaceNames = new Set();
     const interfaces = node.interfaces.map(withDefaultConnectivity);
     const roles = interfaces.map((item) => {
-      const ethernet = object22(item.ethernet_interface);
+      const ethernet = object23(item.ethernet_interface);
       if (typeof ethernet.mac !== 'string' || !macs.test(ethernet.mac) || identities.has(ethernet.mac))
         throw new Error('SMSv2 MAC identity is missing, malformed or duplicated');
       identities.add(ethernet.mac);
@@ -7447,7 +7511,7 @@ function buildWireSite(intent, schemas) {
       if (typeof item.name !== 'string' || !names.test(item.name) || interfaceNames.has(item.name))
         throw new Error('SMSv2 interface names must be unique');
       interfaceNames.add(item.name);
-      const network = object22(item.network_option);
+      const network = object23(item.network_option);
       const addressing = ['dhcp_client', 'static_ip', 'no_ipv4_address'].filter((key) => Object.hasOwn(item, key));
       if (addressing.length !== 1) throw new Error('SMSv2 interface addressing must be explicit');
       return {
@@ -7469,7 +7533,7 @@ function buildWireSite(intent, schemas) {
     layout = current;
     wireNodes.push({ ...node, interfaces });
   }
-  const settings = object22(intent.settings);
+  const settings = object23(intent.settings);
   const protectedFields = [
     'aws',
     'azure',
@@ -7490,7 +7554,7 @@ function buildWireSite(intent, schemas) {
   if (protectedFields.some((field) => Object.hasOwn(settings, field)))
     throw new Error('Site settings cannot replace provider, HA or management identity');
   const spec = { ...structuredClone(defaults), ...structuredClone(settings) };
-  const root = object22(schemas.viewssecuremesh_site_v2CreateSpecType);
+  const root = object23(schemas.viewssecuremesh_site_v2CreateSpecType);
   for (const [key, value] of Object.entries(root)) {
     if (!key.startsWith('x-ves-oneof-field-')) continue;
     const group = typeof value === 'string' ? JSON.parse(value) : value;
@@ -7517,13 +7581,13 @@ function buildWireSite(intent, schemas) {
 var hash3 = (bytes) => `sha256:${createHash10('sha256').update(bytes).digest('hex')}`;
 var commitPattern = /^[0-9a-f]{40}$/;
 var digestPattern = /^sha256:[0-9a-f]{64}$/;
-function object23(value) {
+function object24(value) {
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('Invalid verified CE contract');
   return value;
 }
 function parse2(bytes) {
   try {
-    return object23(JSON.parse(Buffer.from(bytes).toString('utf8')));
+    return object24(JSON.parse(Buffer.from(bytes).toString('utf8')));
   } catch {
     throw new Error('Malformed CE contract artifact');
   }
@@ -7562,11 +7626,11 @@ class VerifiedCeContract {
     this.fingerprint = fingerprint;
     this.kvmImageResolution = kvmImageResolution;
     this.publication = publication;
-    this.#contract = contract;
-    this.#schemas = schemas;
+    this.#contract = structuredClone(contract);
+    this.#schemas = structuredClone(schemas);
     this.#readOnlyOperationalApi = readOnlyOperationalApi ? structuredClone(readOnlyOperationalApi) : undefined;
     this.#registrationDeletionApi = registrationDeletionApi ? structuredClone(registrationDeletionApi) : undefined;
-    this.#validate = createWireValidator(schemas);
+    this.#validate = createWireValidator(this.#schemas);
     if (networking) {
       this.#routing = routingValidators(networking.network, networking.marketplace);
       this.#routingSchemas = networking;
@@ -7574,20 +7638,20 @@ class VerifiedCeContract {
   }
   registrationDeletionRequest(name) {
     const path = '/api/register/namespaces/{namespace}/registrations/{name}';
-    const operation = object23(object23(object23(this.#registrationDeletionApi).paths)[path]).delete;
-    const definition = object23(operation);
+    const operation = object24(object24(object24(this.#registrationDeletionApi).paths)[path]).delete;
+    const definition = object24(operation);
     const parameters = definition.parameters;
     if (
       !/^r-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(name) ||
       definition.operationId !== 'ves.io.schema.registration.CustomAPI.Delete' ||
       !Array.isArray(parameters) ||
-      !Object.hasOwn(object23(definition.responses), '200')
+      !Object.hasOwn(object24(definition.responses), '200')
     )
       throw new Error('Pinned registration deletion operation is unavailable or differs');
     if (
-      (definition.requestBody && object23(definition.requestBody).required === true) ||
+      (definition.requestBody && object24(definition.requestBody).required === true) ||
       parameters
-        .map(object23)
+        .map(object24)
         .some(
           (parameter) =>
             parameter.required === true &&
@@ -7601,11 +7665,11 @@ class VerifiedCeContract {
       ['fail_if_referred', 'query', 'boolean'],
     ]) {
       const matches = parameters
-        .map(object23)
+        .map(object24)
         .filter((parameter) => parameter.name === key && parameter.in === location);
       if (
         matches.length !== 1 ||
-        object23(matches[0].schema).type !== type ||
+        object24(matches[0].schema).type !== type ||
         (location === 'path' && matches[0].required !== true)
       )
         throw new Error('Pinned registration deletion parameters differ');
@@ -7626,8 +7690,8 @@ class VerifiedCeContract {
       read('smsv2-contract-manifest.json'),
       read('smsv2-evidence-receipt.json'),
     ]);
-    const release = object23(manifest.release);
-    const bindings = object23(manifest.assets);
+    const release = object24(manifest.release);
+    const bindings = object24(manifest.assets);
     if (
       manifest.schema_version !== 1 ||
       release.commit !== CE_API_RELEASE.commit ||
@@ -7638,7 +7702,7 @@ class VerifiedCeContract {
       bindings['smsv2-evidence-receipt.json'] !== publishedAssets['smsv2-evidence-receipt.json']
     )
       throw new Error('Published SMSv2 contract binding is invalid');
-    const schemas = object23(object23(api.components).schemas);
+    const schemas = object24(object24(api.components).schemas);
     return new VerifiedCeContract(
       CE_API_RELEASE.commit,
       publishedAssets['smsv2-contract-manifest.json'],
@@ -7658,10 +7722,10 @@ class VerifiedCeContract {
       },
       {
         paths: {
-          [componentStatusPath]: object23(api.paths)[componentStatusPath],
-          [componentCatalogPath]: object23(api.paths)[componentCatalogPath],
-          [forwardingRoutePath]: object23(api.paths)[forwardingRoutePath],
-          [nodeHealthPath]: object23(api.paths)[nodeHealthPath],
+          [componentStatusPath]: object24(api.paths)[componentStatusPath],
+          [componentCatalogPath]: object24(api.paths)[componentCatalogPath],
+          [forwardingRoutePath]: object24(api.paths)[forwardingRoutePath],
+          [nodeHealthPath]: object24(api.paths)[nodeHealthPath],
         },
         components: {
           schemas: {
@@ -7676,7 +7740,7 @@ class VerifiedCeContract {
       },
       {
         paths: {
-          '/api/register/namespaces/{namespace}/registrations/{name}': object23(api.paths)[
+          '/api/register/namespaces/{namespace}/registrations/{name}': object24(api.paths)[
             '/api/register/namespaces/{namespace}/registrations/{name}'
           ],
         },
@@ -7733,7 +7797,7 @@ class VerifiedCeContract {
       throw new Error('Pinned routing replacement contract and exact identity are required');
     const schemas = kind === 'external_connector' ? this.#routingSchemas.marketplace : this.#routingSchemas.network;
     const metadata = projectReplaceSnapshot(snapshot.metadata, schemas, 'schemaObjectReplaceMetaType');
-    metadata.labels = { ...object23(metadata.labels), 'xcsh-ce-site-uid': siteUid };
+    metadata.labels = { ...object24(metadata.labels), 'xcsh-ce-site-uid': siteUid };
     const request = { metadata, spec: structuredClone(desiredSpec), resource_version: snapshot.resource_version };
     createWireValidator(schemas, `${kind}ReplaceRequest`)(request);
     return request;
@@ -7757,9 +7821,9 @@ class VerifiedCeContract {
     this.bgpRoutesPath(providerName, 'contract-check');
   }
   azureRouteServerEbgpMultihop() {
-    const azure = object23(object23(this.#contract.providers).azure);
-    const capability = object23(azure.route_server_ebgp_multihop);
-    const source = object23(capability.source);
+    const azure = object24(object24(this.#contract.providers).azure);
+    const capability = object24(azure.route_server_ebgp_multihop);
+    const source = object24(capability.source);
     const schemaPaths = source.schema_paths;
     if (
       capability.availability !== 'unavailable' ||
@@ -7793,11 +7857,11 @@ class VerifiedCeContract {
     throw new Error(`Azure Route Server eBGP multihop is ${capability.availability}: ${capability.reason}`);
   }
   configurationPath(providerName, siteName) {
-    const provider = object23(object23(this.#contract.providers)[providerName]);
-    const observation = object23(object23(provider.runtime).configuration);
-    const mappings = object23(observation.response_mappings);
-    const normalization = object23(observation.normalization);
-    const nullability = object23(observation.nullability);
+    const provider = object24(object24(this.#contract.providers)[providerName]);
+    const observation = object24(object24(provider.runtime).configuration);
+    const mappings = object24(observation.response_mappings);
+    const normalization = object24(observation.normalization);
+    const nullability = object24(observation.nullability);
     const expectedMappings = {
       interfaces: 'interface_list[]',
       mac: 'ethernet_interface.mac',
@@ -7828,11 +7892,11 @@ class VerifiedCeContract {
     return `/api/config/namespaces/system/securemesh_site_v2s/${siteName}`;
   }
   bgpPeersPath(providerName, siteName) {
-    const provider = object23(object23(this.#contract.providers)[providerName]);
-    const runtime = object23(provider.runtime);
-    const observation = object23(runtime.bgp_peers);
-    const mappings = object23(observation.response_mappings);
-    const peerAddress = object23(mappings.peer_address);
+    const provider = object24(object24(this.#contract.providers)[providerName]);
+    const runtime = object24(provider.runtime);
+    const observation = object24(runtime.bgp_peers);
+    const mappings = object24(observation.response_mappings);
+    const peerAddress = object24(mappings.peer_address);
     if (
       observation.method !== 'GET' ||
       observation.path !== '/api/operate/namespaces/{namespace}/sites/{site}/ver/bgp_peers' ||
@@ -7850,16 +7914,16 @@ class VerifiedCeContract {
       mappings.received_prefix_count !== 'ver[].peer[].received_prefix_count' ||
       mappings.advertised_prefix_count !== 'ver[].peer[].advertised_prefix_count' ||
       mappings.state_changed_at !== 'ver[].peer[].up_down_timestamp' ||
-      object23(observation.normalization).node !== 'configured_hostname_or_fqdn' ||
+      object24(observation.normalization).node !== 'configured_hostname_or_fqdn' ||
       JSON.stringify(observation.correlation) !== JSON.stringify(['canonical_node', 'peer_address'])
     )
       throw new Error(`Verified ${providerName} BGP observation mapping is unavailable`);
     return `/api/operate/namespaces/system/sites/${siteName}/ver/bgp_peers`;
   }
   bgpRoutesPath(providerName, siteName) {
-    const provider = object23(object23(this.#contract.providers)[providerName]);
-    const observation = object23(object23(provider.runtime).bgp_routes);
-    const mappings = object23(observation.response_mappings);
+    const provider = object24(object24(this.#contract.providers)[providerName]);
+    const observation = object24(object24(provider.runtime).bgp_routes);
+    const mappings = object24(observation.response_mappings);
     if (
       observation.method !== 'GET' ||
       observation.path !== '/api/operate/namespaces/{namespace}/sites/{site}/ver/bgp_routes' ||
@@ -7878,23 +7942,18 @@ class VerifiedCeContract {
           'ver[].ri_table[].rt_table[].imported[].subnet',
           'ver[].ri_table[].rt_table[].exported[].subnet',
         ]) ||
-      object23(observation.normalization).node !== 'configured_hostname_or_fqdn' ||
+      object24(observation.normalization).node !== 'configured_hostname_or_fqdn' ||
       JSON.stringify(observation.correlation) !== JSON.stringify(['canonical_node'])
     )
       throw new Error(`Verified ${providerName} BGP route observation mapping is unavailable`);
     return `/api/operate/namespaces/system/sites/${siteName}/ver/bgp_routes`;
   }
-  buildSite(intent) {
-    if (intent.provider === 'aws' && intent.haMode === 'three-node') this.requireAwsHaNodeConfiguration();
+  buildSite(intent, operation = 'creation') {
+    if (intent.provider === 'aws' && intent.haMode === 'three-node') this.requireAwsHaOperation(operation);
     return buildWireSite(intent, this.#schemas);
   }
-  requireAwsHaNodeConfiguration() {
-    const configuration = object23(this.provider('aws').node_configuration);
-    const invariants = object23(configuration.invariants);
-    if (configuration.availability !== 'evidence_backed' || invariants.ha !== 'enabled' || invariants.node_count !== 3)
-      throw new Error(
-        'Published AWS node configuration requires one non-HA node; qualify and publish three-node support before HA mutation',
-      );
+  requireAwsHaOperation(operation) {
+    requireAwsHaOperationContract(this.provider('aws'), operation);
   }
   validateSite(spec) {
     this.#validate(spec);
@@ -7929,20 +7988,20 @@ class VerifiedCeContract {
       resource_version: snapshot.resource_version,
     };
     for (const provider of ['aws', 'azure']) {
-      const original = object23(snapshot.spec)[provider];
-      const projected = object23(request.spec)[provider];
+      const original = object24(snapshot.spec)[provider];
+      const projected = object24(request.spec)[provider];
       if (!original || !projected) continue;
-      const originalNodes = object23(original.not_managed ?? {}).node_list;
-      const projectedNodes = object23(projected.not_managed ?? {}).node_list;
+      const originalNodes = object24(original.not_managed ?? {}).node_list;
+      const projectedNodes = object24(projected.not_managed ?? {}).node_list;
       for (const node of projectedNodes ?? [])
         for (const iface of node.interface_list) {
-          const ethernet = object23(iface.ethernet_interface);
+          const ethernet = object24(iface.ethernet_interface);
           const observed = originalNodes
             ?.find((item) => item.hostname === node.hostname)
             ?.interface_list?.find(
               (item) =>
-                object23(item.ethernet_interface).mac === ethernet.mac &&
-                object23(item.ethernet_interface).device === ethernet.device,
+                object24(item.ethernet_interface).mac === ethernet.mac &&
+                object24(item.ethernet_interface).device === ethernet.device,
             );
           for (const field of ['is_primary', 'is_management'])
             if (typeof observed?.[field] === 'boolean') iface[field] = observed[field];
@@ -7953,28 +8012,28 @@ class VerifiedCeContract {
   }
   validateObservedSiteReplace(snapshot, request) {
     if (
-      object23(snapshot.metadata).name !== object23(request.metadata).name ||
-      object23(snapshot.metadata).namespace !== object23(request.metadata).namespace ||
+      object24(snapshot.metadata).name !== object24(request.metadata).name ||
+      object24(snapshot.metadata).namespace !== object24(request.metadata).namespace ||
       !snapshot.resource_version ||
       request.resource_version !== snapshot.resource_version
     )
       throw new Error('Replacement snapshot identity or resource version differs');
     for (const provider of ['aws', 'azure']) {
-      const before = object23(snapshot.spec)[provider];
-      const after = object23(request.spec)[provider];
+      const before = object24(snapshot.spec)[provider];
+      const after = object24(request.spec)[provider];
       if (!before && !after) continue;
       if (!before || !after) throw new Error('Replacement provider identity differs');
-      const original = object23(before.not_managed ?? {}).node_list;
-      const nodes = object23(after.not_managed ?? {}).node_list;
+      const original = object24(before.not_managed ?? {}).node_list;
+      const nodes = object24(after.not_managed ?? {}).node_list;
       for (const node of nodes ?? [])
         for (const iface of node.interface_list) {
-          const ethernet = object23(iface.ethernet_interface);
+          const ethernet = object24(iface.ethernet_interface);
           const observed = original
             ?.find((item) => item.hostname === node.hostname)
             ?.interface_list?.find(
               (item) =>
-                object23(item.ethernet_interface).mac === ethernet.mac &&
-                object23(item.ethernet_interface).device === ethernet.device,
+                object24(item.ethernet_interface).mac === ethernet.mac &&
+                object24(item.ethernet_interface).device === ethernet.device,
             );
           if (!observed) throw new Error('Replacement physical interface identity differs');
           for (const field of ['is_primary', 'is_management'])
@@ -7984,18 +8043,18 @@ class VerifiedCeContract {
     createWireValidator(
       this.#schemas,
       'securemesh_site_v2ReplaceRequest',
-      object23(snapshot.spec).aws !== undefined || object23(snapshot.spec).azure !== undefined,
+      object24(snapshot.spec).aws !== undefined || object24(snapshot.spec).azure !== undefined,
     )(request);
   }
   validateSiteReplace(request) {
     createWireValidator(this.#schemas, 'securemesh_site_v2ReplaceRequest')(request);
   }
   provider(name) {
-    return structuredClone(object23(object23(this.#contract.providers)[name]));
+    return structuredClone(object24(object24(this.#contract.providers)[name]));
   }
   bootstrapQuery(name) {
-    const provider = object23(object23(this.#contract.providers)[name]);
-    const bootstrap = object23(provider.bootstrap);
+    const provider = object24(object24(this.#contract.providers)[name]);
+    const bootstrap = object24(provider.bootstrap);
     if (
       bootstrap.mode !== 'site_bound_jwt_cloud_init' ||
       bootstrap.headless_checkout !== 'available' ||
@@ -8005,8 +8064,8 @@ class VerifiedCeContract {
       Array.isArray(bootstrap.cloud_init)
     )
       throw new Error(`Verified ${name} headless bootstrap capability is unavailable`);
-    const cloudInit = object23(bootstrap.cloud_init);
-    const query = object23(cloudInit.query_fields);
+    const cloudInit = object24(bootstrap.cloud_init);
+    const query = object24(cloudInit.query_fields);
     if (
       cloudInit.method !== 'GET' ||
       cloudInit.path !== '/api/register/namespaces/system/get-cloud-init-config' ||
@@ -8020,7 +8079,7 @@ class VerifiedCeContract {
     return { provider: name, enableManagementNetwork: false };
   }
   get api() {
-    return structuredClone(object23(this.#contract.api));
+    return structuredClone(object24(this.#contract.api));
   }
 }
 

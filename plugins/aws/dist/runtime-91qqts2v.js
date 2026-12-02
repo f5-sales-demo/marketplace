@@ -44,18 +44,6 @@ import {
 } from './runtime-9q52v110.js';
 import { AwsNotFoundError, detectAwsError } from './runtime-30f0rzjf.js';
 import { renderAwsCeCloudInit } from './runtime-51esc45k.js';
-import {
-  CE_API_RELEASE,
-  CeApiError,
-  createWireValidator,
-  discoverAwsCompute,
-  loadPublishedCeApi,
-  observeAwsResources,
-  parseGeneratedInterfaceUid,
-  parseSoftwareTargets,
-  parseUpgradePrechecks,
-  projectReplaceSnapshot,
-} from './runtime-1606qjqh.js';
 import { scopedAwsApi } from './runtime-fex55vat.js';
 import {
   awsCeObservationRegion,
@@ -67,6 +55,19 @@ import {
   resourceConfiguration,
   safeHexEqual,
 } from './runtime-wvre8ba5.js';
+import {
+  awsHaOperationForIntent,
+  CE_API_RELEASE,
+  CeApiError,
+  createWireValidator,
+  discoverAwsCompute,
+  loadPublishedCeApi,
+  observeAwsResources,
+  parseGeneratedInterfaceUid,
+  parseSoftwareTargets,
+  parseUpgradePrechecks,
+  projectReplaceSnapshot,
+} from './runtime-xz4cbv7k.js';
 
 function projectInsideHttpListener(spec, schemas, validate) {
   if (!spec || typeof spec !== 'object' || Array.isArray(spec)) throw new Error('Malformed HTTP listener response');
@@ -3975,7 +3976,11 @@ async function executeAwsCeApply(input, ctx, api, platform, fetcher = fetch, sig
   if (plan.intent.operation === 'deploy') validateAwsCeAddressing(plan.intent);
   const f5Capabilities = await platform.capabilities(plan.intent.platformContext);
   const runtime = await platform.runtime(plan.engine, plan.intent.platformContext);
-  if (siteBindings(plan).some(({ site }) => site.nodeIndexes.length === 3)) runtime.requireAwsHaContract();
+  if (siteBindings(plan).some(({ site }) => site.nodeIndexes.length === 3)) {
+    const operation = awsHaOperationForIntent(plan.intent.operation);
+    runtime.requireAwsHaContract(operation);
+    if (operation !== 'lifecycle') runtime.requireAwsHaContract('lifecycle');
+  }
   if (plan.routing.profile === 'tgw-connect') runtime.requireAwsRoutingContract();
   const storage = await platform.storage({
     deploymentId: plan.deploymentName,
@@ -8312,8 +8317,11 @@ async function executeAwsCeTerraformApplyUnlocked(
   if (
     plan.intent.topology.nodeCount === 3 &&
     (!plan.intent.topology.sites || plan.intent.topology.sites.some((site) => site.nodeIndexes.length === 3))
-  )
-    runtime.requireAwsHaContract();
+  ) {
+    const operation = awsHaOperationForIntent(plan.intent.operation);
+    runtime.requireAwsHaContract(operation);
+    if (operation !== 'lifecycle') runtime.requireAwsHaContract('lifecycle');
+  }
   const storage = await platform.storage({
     deploymentId: plan.deploymentName,
     engine: 'terraform',

@@ -1713,6 +1713,11 @@ class CeApiError extends Error {
   }
 }
 
+// plugins/platform/src/ce/aws-ha-contract.ts
+function awsHaOperationForIntent(operation) {
+  return operation === 'deploy' ? 'creation' : operation === 'replace-node' ? 'replacement' : 'lifecycle';
+}
+
 // plugins/platform/src/ce/contract-auth.ts
 import { execFileSync } from 'node:child_process';
 // plugins/platform/src/ce/verified-api-release.ts
@@ -2057,6 +2062,7 @@ function awsPlatformService(pi, signal) {
 }
 
 export {
+  awsHaOperationForIntent,
   awsPlatformService,
   CE_API_RELEASE,
   CeApiError,

@@ -7,8 +7,8 @@ import { createHash, randomUUID, randomUUID as randomUUID2 } from 'node:crypto';
 import { chmod, lstat, mkdir, readdir, readFile, realpath, rename, unlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { isAbsolute, join, join as join2, resolve, sep } from 'node:path';
+import { acquireProcessLock, createCePlatformService } from './runtime-a6ftx0jt.js';
 import { assertSafeName, PublicCeError, publicFailure } from './runtime-afkskas7.js';
-import { acquireProcessLock, createCePlatformService } from './runtime-amf1hky8.js';
 
 var SAFE_ID = /^[a-zA-Z0-9._-]{1,128}$/;
 function defaultBootstrapRoot() {

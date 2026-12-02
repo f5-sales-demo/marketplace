@@ -3,8 +3,8 @@
 
 // plugins/platform/src/tools/f5xc-ce-v2-site.ts
 import { createHash, timingSafeEqual } from 'node:crypto';
+import { createCePlatformService } from './runtime-a6ftx0jt.js';
 import { assertSafeName, assertSecretFree, PublicCeError, publicFailure } from './runtime-afkskas7.js';
-import { createCePlatformService } from './runtime-amf1hky8.js';
 
 function canonical(value) {
   if (Array.isArray(value)) return `[${value.map(canonical).join(',')}]`;

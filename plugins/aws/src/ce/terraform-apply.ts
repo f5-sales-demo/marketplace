@@ -1,3 +1,4 @@
+import { awsHaOperationForIntent } from '../../../platform/src/ce/aws-ha-contract';
 import { VerifiedIngressContract } from '../../../platform/src/ce/ingress-contract';
 import { CeApiError } from '../../../platform/src/ce/runtime';
 import type { CePlatformService } from '../../../platform/src/ce/service';
@@ -71,8 +72,11 @@ async function executeAwsCeTerraformApplyUnlocked(
   if (
     plan.intent.topology.nodeCount === 3 &&
     (!plan.intent.topology.sites || plan.intent.topology.sites.some((site) => site.nodeIndexes.length === 3))
-  )
-    runtime.requireAwsHaContract();
+  ) {
+    const operation = awsHaOperationForIntent(plan.intent.operation);
+    runtime.requireAwsHaContract(operation);
+    if (operation !== 'lifecycle') runtime.requireAwsHaContract('lifecycle');
+  }
   const storage = await platform.storage({
     deploymentId: plan.deploymentName,
     engine: 'terraform',
