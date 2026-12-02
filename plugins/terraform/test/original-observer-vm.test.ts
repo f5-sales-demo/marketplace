@@ -115,3 +115,70 @@ test('observer VM evidence rejects metadata drift between original capture and t
     ).rejects.toThrow();
   });
 }, 60000);
+
+for (const location of [
+  'inside-before-operation',
+  'async-after-response',
+  'before-request',
+  'after-completion',
+] as const) {
+  test(`observer VM creation uses the original POST interval: ${location}`, async () => {
+    let requestStartedAt = 0;
+    await withObserverInsert(
+      async (input) => {
+        const creation =
+          location === 'before-request'
+            ? requestStartedAt - 1
+            : location === 'after-completion'
+              ? requestStartedAt + 401
+              : requestStartedAt + (location === 'async-after-response' ? 300 : 64);
+        input.vm.creationTimestamp = new Date(creation).toISOString();
+        input.disk.creationTimestamp = new Date(Math.min(creation, requestStartedAt + 32)).toISOString();
+        input.operation.status = 'DONE';
+        input.operation.endTime = new Date(requestStartedAt + 400).toISOString();
+        const identity = await observer.collectOriginalGcpObserverInsertIdentity(input);
+        const pending = observer.collectOriginalGcpObserverVmEvidence({
+          identity,
+          callback: input.callback,
+          reader: input.cloudReader,
+        });
+        if (location === 'inside-before-operation' || location === 'async-after-response') {
+          const view = await observer.readOriginalGcpObserverVmEvidence(await pending);
+          expect(view.instanceId).toBe(input.vm.id as string);
+          expect(Date.parse(String(input.operation.insertTime)) - creation).toBe(
+            location === 'inside-before-operation' ? 64 : -172,
+          );
+        } else {
+          await expect(pending).rejects.toThrow();
+        }
+      },
+      (_request, operation) => {
+        requestStartedAt = Date.parse(String(operation.insertTime));
+        operation.insertTime = new Date(requestStartedAt + 128).toISOString();
+      },
+      undefined,
+      undefined,
+      false,
+      {
+        prepareTrace: async (_context, trace) => {
+          let response = false;
+          const rewrite = (text: string) =>
+            text
+              .split('\n')
+              .filter(Boolean)
+              .map((line) => {
+                const row = JSON.parse(line);
+                if (String(row['@message']).includes('Google API Response Details:')) response = true;
+                row['@timestamp'] = new Date(requestStartedAt + (response ? 256 : 0)).toISOString();
+                return JSON.stringify(row);
+              })
+              .join('\n') + '\n';
+          const prefix = rewrite(trace.prefix);
+          const tail = trace.tail ? rewrite(trace.tail) : '';
+          await Bun.sleep(Math.max(1, requestStartedAt + 402 - Date.now()));
+          return { prefix, tail };
+        },
+      },
+    );
+  }, 60000);
+}

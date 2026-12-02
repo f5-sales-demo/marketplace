@@ -13,6 +13,7 @@ import {
   type openGcpCloudSerialReader,
 } from './gcp-cloud-serial-reader';
 import { type OriginalGoogleHttpResponseObservation, readOriginalGoogleHttpResponseSource } from './gcp-http-rpc-trace';
+import { assertGcpInsertCreationInterval } from './gcp-insert-interval';
 import type { OriginalGcpObserverImageEvidence, openGcpObserverImageReader } from './gcp-observer-image';
 import {
   assertOriginalInstalledGcpFinalImageReader,
@@ -89,6 +90,8 @@ export interface OriginalGcpObserverInsertInput {
   readonly image: OriginalGcpObserverImageEvidence;
 }
 interface ObserverView {
+  readonly httpRequestStartedAt: number;
+  readonly httpResponseFinishedAt: number;
   readonly schemaVersion: 1 | 2;
   readonly priorBeforeExpiryRetained?: true;
   readonly finalImageSourceBound?: true;
@@ -408,6 +411,8 @@ export async function collectOriginalGcpObserverInsertIdentity(input: OriginalGc
         firewallAddress,
         operationId: op.id,
         operationName: op.name,
+        httpRequestStartedAt: source.httpRequestStartedAt,
+        httpResponseFinishedAt: source.httpResponseFinishedAt,
         targetId: op.targetId === undefined ? null : (op.targetId as string),
         status: op.status as string,
         planSha256: plan.receipt.planSha256,
@@ -568,6 +573,7 @@ export async function collectOriginalGcpObserverVmEvidence(input: OriginalGcpObs
         diskPath = `${zonePath}/disks/${identity.name}`,
         vmPath = `${zonePath}/instances/${identity.name}`;
       const labels = object(request.labels);
+      assertGcpInsertCreationInterval(identity, vm.creationTimestamp, op, instance.finishedAt);
       if (
         operation.operationId !== identity.operationId ||
         operation.operationName !== identity.operationName ||
@@ -582,7 +588,6 @@ export async function collectOriginalGcpObserverVmEvidence(input: OriginalGcpObs
         Date.parse(op.insertTime) < vmRow.evidence.startedAt ||
         Date.parse(d.creationTimestamp) < diskRow.evidence.startedAt ||
         Date.parse(d.creationTimestamp) > Date.parse(vm.creationTimestamp) ||
-        Date.parse(vm.creationTimestamp) < Date.parse(op.insertTime) ||
         Date.parse(vm.creationTimestamp) > instance.finishedAt ||
         vm.canIpForward !== false ||
         vm.deletionProtection !== false ||

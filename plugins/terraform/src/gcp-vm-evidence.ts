@@ -20,6 +20,7 @@ import {
   readOriginalEarlyGcpInsertIdentity,
   readOriginalGcpInsertSourceBodies,
 } from './gcp-insert-evidence';
+import { assertGcpInsertCreationInterval } from './gcp-insert-interval';
 import type { OriginalApplyCallbackContext } from './installed-apply-controller';
 import {
   assertOriginalApplyGcpInventoryCallback,
@@ -126,11 +127,13 @@ function corroborateVmBodies(
   opRaw: Buffer,
   instance: OriginalGcpVm,
   vmRaw: Buffer,
+  interval: { readonly httpRequestStartedAt: number; readonly httpResponseFinishedAt: number },
 ) {
   const initial = decodeEvidenceObject(absentRaw),
     op = decodeEvidenceObject(opRaw),
     vm = decodeEvidenceObject(vmRaw);
   const absentError = object(initial.error);
+  assertGcpInsertCreationInterval(interval, vm.creationTimestamp, op, instance.finishedAt);
   if (
     absent.present !== false ||
     absentError.code !== 404 ||
@@ -153,7 +156,6 @@ function corroborateVmBodies(
     vm.name !== source.nodeName ||
     !isEvidenceRfc3339(vm.creationTimestamp) ||
     Date.parse(op.insertTime) < absent.startedAt ||
-    Date.parse(vm.creationTimestamp) < Date.parse(op.insertTime) ||
     Date.parse(vm.creationTimestamp) > instance.finishedAt ||
     (vm.serviceAccounts !== undefined && (!Array.isArray(vm.serviceAccounts) || vm.serviceAccounts.length))
   )
@@ -311,6 +313,7 @@ export async function joinOriginalGcpVmEvidence(input: OriginalGcpVmJoinInput) {
     retained[1].raw,
     instance,
     retained[2].raw,
+    bodies,
   );
   // The baseline's issuer preserves its original timestamps and bytes. Current
   // operation and VM observations retain the five-minute freshness requirement.
@@ -642,6 +645,7 @@ export async function collectOriginalEarlyGcpVmEvidence(input: OriginalEarlyGcpV
         op.raw,
         instance,
         vm.raw,
+        current.bodies,
       );
       const latest = await reader.instance(identity.zone, identity.nodeName);
       if (!latest.present || latest.value.id !== instance.value.id)

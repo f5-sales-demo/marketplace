@@ -2580,6 +2580,9 @@ var init_gcp_http_rpc_trace = __esm(() => {
   _maximumDump = 4 * 1024 * 1024;
 });
 
+// plugins/terraform/src/gcp-insert-interval.ts
+var init_gcp_insert_interval = () => {};
+
 // plugins/terraform/src/gcp-observer-image.ts
 var _originalReaders, _installedImageScopes;
 var init_gcp_observer_image = __esm(() => {
@@ -2634,6 +2637,7 @@ var init_gcp_observer_insert_evidence = __esm(() => {
   init_evidence_json();
   init_gcp_cloud_serial_reader();
   init_gcp_http_rpc_trace();
+  init_gcp_insert_interval();
   init_gcp_observer_image();
   init_gcp_observer_image_pin();
   init_installed_apply_controller();
@@ -2969,6 +2973,7 @@ var init_gcp_vm_evidence = __esm(() => {
   init_evidence_json();
   init_gcp_cloud_serial_reader();
   init_gcp_insert_evidence();
+  init_gcp_insert_interval();
   init_installed_initial_inventory();
   init_installed_runtime();
   init_original_input_monitor();

@@ -277,6 +277,8 @@ export type OriginalEarlyGcpInsertIdentity = Readonly<
   }
 >;
 export interface OriginalEarlyGcpInsertBodyView {
+  readonly httpRequestStartedAt: number;
+  readonly httpResponseFinishedAt: number;
   readonly requestBody: string;
   readonly responseBody: string;
   readonly requestBodySha256: string;
@@ -378,6 +380,8 @@ export async function collectOriginalEarlyGcpInsertIdentity(input: {
   earlyBodyOrigins.set(candidate, async () => {
     await verify();
     const bodies = Object.freeze({
+      httpRequestStartedAt: response.httpRequestStartedAt,
+      httpResponseFinishedAt: response.httpResponseFinishedAt,
       requestBody: response.requestBody,
       responseBody: response.responseBody,
       requestBodySha256: response.requestBodySha256,

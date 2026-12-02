@@ -383,3 +383,21 @@ test('instance-name selection cannot be applied to unverified request shapes or 
     expect(() => new GoogleHttpRpcTraceParser({ ...scope, instanceName })).toThrow();
   expect(() => new GoogleHttpRpcTraceParser({ ...scope, instanceName: 'example-node' })).toThrow();
 });
+
+test('an original HTTP response cannot precede its paired request timestamp', () => {
+  const parser = new GoogleHttpRpcTraceParser(scope);
+  let response = false;
+  const inverted =
+    complete
+      .trimEnd()
+      .split('\n')
+      .map((line) => {
+        const record = JSON.parse(line);
+        if (String(record['@message']).includes('Google API Response Details:')) response = true;
+        if (response) record['@timestamp'] = '2026-11-08T23:59:59.999Z';
+        return JSON.stringify(record);
+      })
+      .join('\n') + '\n';
+  expect(() => parser.push(Buffer.from(inverted))).toThrow(/timestamp/);
+  expect(() => parser.finish()).toThrow();
+});

@@ -52,6 +52,11 @@ export async function withEarlyVmFixture(
     completeTraceBeforeExit?: boolean;
     prepareIntent?: (intent: GcpCeIntent, store: CeDeploymentStore) => Promise<void>;
     prepare?: (context: InstalledCaptureContext, store: CeDeploymentStore, state: EarlyVmFixtureState) => Promise<void>;
+    prepareTrace?: (
+      context: InstalledCaptureContext,
+      state: EarlyVmFixtureState,
+      trace: { prefix: string; tail: string },
+    ) => Promise<{ prefix: string; tail: string }>;
   } = {},
 ) {
   const binding = latest
@@ -250,9 +255,10 @@ export async function withEarlyVmFixture(
           });
         const last = lines.pop();
         if (!last) throw new Error('Original served fixture line required');
-        return options.completeTraceBeforeExit
+        const trace = options.completeTraceBeforeExit
           ? { prefix: `${[...lines, last].join('\n')}\n`, tail: '' }
           : { prefix: `${lines.join('\n')}\n`, tail: `${last}\n` };
+        return options.prepareTrace ? options.prepareTrace(context, state, trace) : trace;
       },
       expectedOutcome,
       undefined,

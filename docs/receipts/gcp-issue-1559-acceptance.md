@@ -2961,3 +2961,21 @@ assertions. A partial live campaign was independently disposed with twenty
 deletes, twenty-one absences in each of two read-only rounds, empty destroy
 plans and stable empty managed state. That CLI exception does not establish
 typed cleanup or full HA acceptance.
+
+### Original VM insertion time correlation
+
+Google can record VM creation before it records the insertion operation. The
+original HTTP request and response timestamps now remain private source
+evidence. Observer and CE readers join that request, the matching operation
+and immutable VM identity, with creation bounded by the original request and
+observed or recorded operation completion. Asynchronous insertion remains
+valid; malformed or inverted timestamps and resource/body/identity drift still
+refuse. Source regressions cover creation before operation logging, asynchronous
+completion and both invalid boundaries. Original callbacks, collectors and
+startup, operation, reserve and freshness limits remain unchanged.
+
+The live campaign created all twenty-one resources and three bootstrap grants
+before this existing timestamp check refused observer capture. Its twenty-one
+objects were independently disposed under the approved CLI exception, with two
+rounds of twenty-one absences, empty destroy and stable empty state. Full HA,
+health, traffic and typed cleanup acceptance remain open.

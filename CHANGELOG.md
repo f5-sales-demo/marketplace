@@ -21,7 +21,7 @@ and this project adheres to
 - **`salesforce`** v3.0.0 discovers reviewed private org configuration, reuses valid authentication, pins verified user/org scope and reports generic owner-or-team pipeline with separate currencies and product values. Requires xcsh 25.1.0 (#1941).
   Breaking change: embedded organization aliases, custom-field/product assumptions and inferred renewal/quota rules are removed; optional business mappings require confirmation.
 
-- **`gcloud`** v1.7.149 connects explicit initial Terraform HA
+- **`gcloud`** v1.7.150 connects explicit initial Terraform HA
   tools to reviewed apply and typed cleanup.
   Cleanup failures retain their original causes privately and return a fixed
   refusal with an evidence digest for diagnosis. Original invocations whose native
@@ -55,7 +55,11 @@ and this project adheres to
   Discovery and preflight require explicit publisher architecture instead of
   inferring x86 identity from missing metadata; license observations remain separate.
 
-- **`terraform`** v2.4.246 refreshes original targets after reader completion during grant publication and retains incomplete coverage refusals. It keeps bootstrap startup polling on original admitted input identities while preserving full signer checks at release and final capture.
+- **`terraform`** v2.4.247 binds observer and CE creation times to their original insert requests
+  and matching operation/VM identities, including asynchronous completion. It refreshes original
+  targets after reader completion during grant publication and retains incomplete coverage refusals.
+  It keeps bootstrap startup polling on original admitted input identities while preserving full
+  signer checks at release and final capture.
   It selects authenticated Terraform 1.17.3 and XC 15.17.14 with their exact executable identities and native provider lock.
   User setup preserves the reviewed previous default while selecting current cached bytes for new deployments.
   It verifies bootstrap publisher output identities without repeating signer guards, preserves full release/final checks and refuses replaced original requests. It binds original bootstrap checkout to the remaining monotonic operation lease, preserves the provider-issued JWT expiry and refuses replay after uncertain consumption.
@@ -76,7 +80,7 @@ and this project adheres to
   captures remain preserved and repeated creation inspection stays unreplaying.
   Actual installed/live qualification remains required.
 
-- **`platform`** v6.3.83 refreshes the shared GCP image verification, closed-create
+- **`platform`** v6.3.84 refreshes the shared GCP image verification, closed-create
   cleanup and original-authority bundle (#1559).
   Shared state admission resolves the ordinary home alias to private canonical
   storage, preserves the original route, and continues to refuse explicit aliases.

@@ -113,7 +113,12 @@ export function capture(
 ) {
   const row = (message: string, fields = {}) =>
     `${JSON.stringify({
-      '@timestamp': '2026-11-10T10:00:00Z',
+      '@timestamp':
+        response &&
+        typeof response === 'object' &&
+        typeof (response as { insertTime?: unknown }).insertTime === 'string'
+          ? (response as { insertTime: string }).insertTime
+          : '2026-11-10T10:00:00Z',
       '@level': 'debug',
       '@module': `provider.terraform-provider-google_v${googleVersion}_x5`,
       '@message': message,
@@ -153,9 +158,10 @@ export function sourceJoinFixture(
   googleVersion = '8.12.0',
   request = requestFixture(),
   planSha256 = scope.planSha256,
+  originalOperation = operationFixture(),
 ) {
   const insert = inspectOriginalGcpInsertBodies(
-    capture(request, operationFixture(), versionBinding, googleVersion, planSha256),
+    capture(request, originalOperation, versionBinding, googleVersion, planSha256),
     versionBinding,
   );
   const providerPath = `/example/provider/terraform-provider-google_v${googleVersion}_x5`;
@@ -278,7 +284,9 @@ export async function vmJoinFixture(
   request = requestFixture(),
   planSha256 = scope.planSha256,
 ) {
-  const input = sourceJoinFixture(versionBinding, googleVersion, request, planSha256);
+  const insertedAt = Date.now() + 100;
+  const originalOperation = { ...operationFixture(), insertTime: new Date(insertedAt).toISOString() };
+  const input = sourceJoinFixture(versionBinding, googleVersion, request, planSha256, originalOperation);
   const source = joinOriginalGcpInsertSource(
     ['8.11.0', '8.12.0'].includes(googleVersion)
       ? { ...input, window: { ...input.window, schemaVersion: 4, kind: 'original-provider-stderr-verified-window' } }
@@ -286,7 +294,7 @@ export async function vmJoinFixture(
   );
   if (source.targetId === null) throw new Error('Original numeric fixture target required');
   const initial = request;
-  const created = new Date(Date.now() - 500).toISOString();
+  const created = originalOperation.insertTime;
   const vm = {
     id: source.targetId,
     name: node,
@@ -303,7 +311,7 @@ export async function vmJoinFixture(
     })),
     ...change,
   };
-  const op = { ...operationFixture(), insertTime: new Date(Date.now() - 1000).toISOString(), status: 'DONE' };
+  const op = { ...originalOperation, status: 'DONE' };
   const replies: unknown[] = [{ error: { code: 404, errors: [{ reason: 'notFound' }] } }, op, vm, vm];
   const root = await mkdtemp(join(tmpdir(), 'gcp-vm-join-'));
   const fetcher = (async (url: string | URL | Request) => {
@@ -324,10 +332,7 @@ export async function vmJoinFixture(
     const value = replies.shift();
     if (!value && path === `/compute/v1/projects/${project}/zones/${zone}/instances/${node}`) return Response.json(vm);
     if (!value) throw new Error('Unexpected scoped fixture read');
-    if (value === op) {
-      op.insertTime = new Date(Date.now()).toISOString();
-      vm.creationTimestamp = op.insertTime;
-    }
+    if (value === op) await Bun.sleep(Math.max(0, insertedAt - Date.now()));
     return Response.json(value, { status: (value as { error?: { code: number } }).error?.code ?? 200 });
   }) as typeof fetch;
   const reader = await openGcpCloudSerialReader(

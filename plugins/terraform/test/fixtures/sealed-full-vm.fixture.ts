@@ -1,7 +1,11 @@
 /** Actual baseline/callback/cloud-reader issuers; completed HTTP/UI/provider records below are explicitly simulated. */
 import { createHash } from 'node:crypto';
 import { GoogleHttpRpcTraceParser } from '../../src/gcp-http-rpc-trace';
-import { inspectOriginalGcpInsertBodies, joinOriginalGcpInsertSource } from '../../src/gcp-insert-evidence';
+import {
+  inspectOriginalGcpInsertBodies,
+  joinOriginalGcpInsertSource,
+  readOriginalEarlyGcpInsertBodies,
+} from '../../src/gcp-insert-evidence';
 import type { OriginalGcpVmJoinInput } from '../../src/gcp-vm-evidence';
 import type { EarlyVmFixtureInput } from './early-gcp-vm.fixture';
 import { scope, sourceJoinFixture, traceFixture } from './gcp-insert.fixture';
@@ -15,6 +19,7 @@ export async function fullVmFixture(input: EarlyVmFixtureInput) {
   const googleVersion = '8.12.0';
   const { identity, callback, reader } = input;
   const template = sourceJoinFixture(selectedBinding, googleVersion);
+  const originalInterval = await readOriginalEarlyGcpInsertBodies(identity);
   const parser = new GoogleHttpRpcTraceParser(
     {
       ...scope,
@@ -23,13 +28,26 @@ export async function fullVmFixture(input: EarlyVmFixtureInput) {
     },
     selectedBinding,
   );
+  let responseTimestamp = false;
   const [response] = parser.push(
     Buffer.from(
       traceFixture(
         input.state.request as unknown as Parameters<typeof traceFixture>[0],
         input.state.operation as unknown as Parameters<typeof traceFixture>[1],
         googleVersion,
-      ).replaceAll('us-central1-a', identity.zone),
+      )
+        .replaceAll('us-central1-a', identity.zone)
+        .trimEnd()
+        .split('\n')
+        .map((line) => {
+          const row = JSON.parse(line);
+          if (String(row['@message']).includes('Google API Response Details:')) responseTimestamp = true;
+          row['@timestamp'] = new Date(
+            responseTimestamp ? originalInterval.httpResponseFinishedAt : originalInterval.httpRequestStartedAt,
+          ).toISOString();
+          return JSON.stringify(row);
+        })
+        .join('\n') + '\n',
     ),
   );
   parser.finish();

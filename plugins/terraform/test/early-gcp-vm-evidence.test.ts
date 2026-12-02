@@ -86,3 +86,67 @@ test('initial baseline and current VM observations retain distinct freshness sem
   const result = await runIsolatedClockFixture('early-gcp-vm-clock.fixture.ts');
   expect(result.exitCode).toBe(0);
 }, 180000);
+
+for (const location of [
+  'inside-before-operation',
+  'async-after-response',
+  'before-request',
+  'after-completion',
+] as const) {
+  test(`CE VM creation uses the original POST interval: ${location}`, async () => {
+    let requestStartedAt = 0;
+    await withEarlyVmFixture(
+      async (input) => {
+        input.state.operation.status = 'DONE';
+        input.state.operation.endTime = new Date(requestStartedAt + 400).toISOString();
+        const pending = evidence.collectOriginalEarlyGcpVmEvidence(input);
+        if (location === 'inside-before-operation' || location === 'async-after-response') {
+          const packet = await pending;
+          if (!packet) throw new Error('Original interval VM required');
+          const view = await evidence.readOriginalEarlyGcpVmEvidence(packet);
+          expect(view.instanceId).toBe(String(input.state.operation.targetId));
+          expect(
+            Date.parse(String(input.state.operation.insertTime)) - Date.parse(String(input.state.vm.creationTimestamp)),
+          ).toBe(location === 'inside-before-operation' ? 64 : -172);
+        } else await expect(pending).rejects.toThrow();
+      },
+      undefined,
+      undefined,
+      false,
+      {
+        prepare: async (_context, _store, state) => {
+          requestStartedAt = Date.parse(String(state.operation.insertTime));
+          state.operation.insertTime = new Date(requestStartedAt + 128).toISOString();
+          state.vm.creationTimestamp = new Date(
+            requestStartedAt +
+              (location === 'before-request'
+                ? -1
+                : location === 'after-completion'
+                  ? 401
+                  : location === 'async-after-response'
+                    ? 300
+                    : 64),
+          ).toISOString();
+        },
+        prepareTrace: async (_context, _state, trace) => {
+          let response = false;
+          const rewrite = (text: string) =>
+            text
+              .split('\n')
+              .filter(Boolean)
+              .map((line) => {
+                const row = JSON.parse(line);
+                if (String(row['@message']).includes('Google API Response Details:')) response = true;
+                row['@timestamp'] = new Date(requestStartedAt + (response ? 256 : 0)).toISOString();
+                return JSON.stringify(row);
+              })
+              .join('\n') + '\n';
+          const prefix = rewrite(trace.prefix);
+          const tail = trace.tail ? rewrite(trace.tail) : '';
+          await Bun.sleep(Math.max(1, requestStartedAt + 402 - Date.now()));
+          return { prefix, tail };
+        },
+      },
+    );
+  }, 60000);
+}

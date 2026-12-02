@@ -48,6 +48,8 @@ export interface GoogleHttpRpcTraceCandidate {
 }
 /** Private controller evidence; never part of a tool result or legacy candidate. */
 export interface OriginalGoogleHttpRpcBodies extends GoogleHttpRpcTraceCandidate {
+  readonly httpRequestStartedAt: number;
+  readonly httpResponseFinishedAt: number;
   readonly schemaVersion: 1;
   readonly kind: 'original-google-http-rpc-bodies';
   /** Existing forwarded JSON body framing is retained; record hashes bind the exact log bytes. */
@@ -56,6 +58,8 @@ export interface OriginalGoogleHttpRpcBodies extends GoogleHttpRpcTraceCandidate
   readonly responseBody: string;
 }
 export interface OriginalGoogleHttpRpcSource {
+  readonly httpRequestStartedAt: number;
+  readonly httpResponseFinishedAt: number;
   readonly directory: string;
   readonly schemaVersion: 1;
   readonly kind: 'original-google-http-rpc-source';
@@ -107,6 +111,7 @@ interface ActiveRpc {
   receivedHash: string;
 }
 interface Dump {
+  startedAt: number;
   kind: 'request' | 'response';
   marker: boolean;
   lines: string[];
@@ -114,6 +119,7 @@ interface Dump {
   hash: Hash;
 }
 interface HttpRequest {
+  startedAt: number;
   method: string;
   url: string;
   bodyHash: string;
@@ -122,6 +128,7 @@ interface HttpRequest {
   matching: boolean;
 }
 interface Transaction {
+  finishedAt: number;
   request: HttpRequest;
   status: number;
   body: string;
@@ -333,7 +340,14 @@ export class GoogleHttpRpcTraceParser {
       const kind = found[1] === 'Request' ? 'request' : 'response';
       if ((kind === 'request' && this.#pending) || (kind === 'response' && !this.#pending))
         throw new Error('Unpaired original HTTP transaction');
-      this.#dump = { kind, marker: true, lines: [], bytes: 0, hash: createHash('sha256').update(raw).update('\n') };
+      this.#dump = {
+        kind,
+        startedAt: Date.parse(timestamp),
+        marker: true,
+        lines: [],
+        bytes: 0,
+        hash: createHash('sha256').update(raw).update('\n'),
+      };
       return;
     }
     const dump = this.#dump;
@@ -350,7 +364,7 @@ export class GoogleHttpRpcTraceParser {
       return;
     }
     if (message === ending) {
-      this.#completeDump(dump);
+      this.#completeDump(dump, Date.parse(timestamp));
       this.#dump = undefined;
       return;
     }
@@ -413,6 +427,8 @@ export class GoogleHttpRpcTraceParser {
         ...candidate,
         schemaVersion: 1 as const,
         kind: 'original-google-http-rpc-bodies' as const,
+        httpRequestStartedAt: transaction.request.startedAt,
+        httpResponseFinishedAt: transaction.finishedAt,
         googleProviderVersion: this.#googleVersion,
         requestBody: transaction.request.body,
         responseBody: transaction.body,
@@ -454,6 +470,8 @@ export class GoogleHttpRpcTraceParser {
           return Object.freeze({
             schemaVersion: 1,
             kind: 'original-google-http-rpc-source',
+            httpRequestStartedAt: bodies.httpRequestStartedAt,
+            httpResponseFinishedAt: bodies.httpResponseFinishedAt,
             executor: original.identity,
             directory: original.directory,
             planSha256: bodies.planSha256,
@@ -485,6 +503,8 @@ export class GoogleHttpRpcTraceParser {
     const response: OriginalGoogleHttpResponseObservation = Object.freeze({
       schemaVersion: 1,
       kind: 'original-google-http-response-observation',
+      httpRequestStartedAt: transaction.request.startedAt,
+      httpResponseFinishedAt: transaction.finishedAt,
       rpcRequestId: active.id,
       rpc: this.#scope.rpc,
       resourceType: this.#scope.resourceType,
@@ -522,6 +542,8 @@ export class GoogleHttpRpcTraceParser {
         return Object.freeze({
           schemaVersion: 1,
           kind: 'original-google-http-response-source',
+          httpRequestStartedAt: response.httpRequestStartedAt,
+          httpResponseFinishedAt: response.httpResponseFinishedAt,
           executor: prefix.identity,
           directory: prefix.directory,
           planSha256: response.planSha256,
@@ -542,7 +564,9 @@ export class GoogleHttpRpcTraceParser {
     });
     this.#responses.push(response);
   }
-  #completeDump(dump: Dump) {
+  #completeDump(dump: Dump, finishedAt: number) {
+    if (!Number.isSafeInteger(finishedAt) || finishedAt < dump.startedAt)
+      throw new Error('Original HTTP dump timestamp ordering differs');
     const parsed = headers(dump.lines),
       recordsHash = dump.hash.digest('hex');
     if (dump.kind === 'request') {
@@ -564,6 +588,7 @@ export class GoogleHttpRpcTraceParser {
       }
       if (matching && (this.#matched || this.#matches)) throw new Error('Replayed matching original HTTP request');
       this.#pending = {
+        startedAt: dump.startedAt,
         method: line[1],
         url: url.href,
         matching,
@@ -575,9 +600,11 @@ export class GoogleHttpRpcTraceParser {
     }
     const status = /^HTTP\/(?:1\.0|1\.1|2\.0) ([1-5][0-9]{2})(?: .*)?$/.exec(dump.lines[0]);
     if (!status || !this.#pending) throw new Error('Original HTTP response identity required');
+    if (finishedAt < this.#pending.startedAt) throw new Error('Original HTTP response timestamp precedes its request');
     const bodyHash = jsonBody(parsed.body, parsed.values.get('content-type')?.[0], true);
     if (this.#pending.matching) {
       const transaction = {
+        finishedAt,
         request: this.#pending,
         status: Number(status[1]),
         bodyHash,

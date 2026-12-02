@@ -5027,6 +5027,7 @@ class GoogleHttpRpcTraceParser2 {
         throw new Error('Unpaired original HTTP transaction');
       this.#dump = {
         kind,
+        startedAt: Date.parse(timestamp),
         marker: true,
         lines: [],
         bytes: 0,
@@ -5052,7 +5053,7 @@ class GoogleHttpRpcTraceParser2 {
       return;
     }
     if (message === ending) {
-      this.#completeDump(dump);
+      this.#completeDump(dump, Date.parse(timestamp));
       this.#dump = undefined;
       return;
     }
@@ -5123,6 +5124,8 @@ class GoogleHttpRpcTraceParser2 {
         ...candidate,
         schemaVersion: 1,
         kind: 'original-google-http-rpc-bodies',
+        httpRequestStartedAt: transaction.request.startedAt,
+        httpResponseFinishedAt: transaction.finishedAt,
         googleProviderVersion: this.#googleVersion,
         requestBody: transaction.request.body,
         responseBody: transaction.body,
@@ -5158,6 +5161,8 @@ class GoogleHttpRpcTraceParser2 {
           return Object.freeze({
             schemaVersion: 1,
             kind: 'original-google-http-rpc-source',
+            httpRequestStartedAt: bodies.httpRequestStartedAt,
+            httpResponseFinishedAt: bodies.httpResponseFinishedAt,
             executor: original.identity,
             directory: original.directory,
             planSha256: bodies.planSha256,
@@ -5189,6 +5194,8 @@ class GoogleHttpRpcTraceParser2 {
     const response = Object.freeze({
       schemaVersion: 1,
       kind: 'original-google-http-response-observation',
+      httpRequestStartedAt: transaction.request.startedAt,
+      httpResponseFinishedAt: transaction.finishedAt,
       rpcRequestId: active.id,
       rpc: this.#scope.rpc,
       resourceType: this.#scope.resourceType,
@@ -5226,6 +5233,8 @@ class GoogleHttpRpcTraceParser2 {
         return Object.freeze({
           schemaVersion: 1,
           kind: 'original-google-http-response-source',
+          httpRequestStartedAt: response.httpRequestStartedAt,
+          httpResponseFinishedAt: response.httpResponseFinishedAt,
           executor: prefix.identity,
           directory: prefix.directory,
           planSha256: response.planSha256,
@@ -5246,7 +5255,9 @@ class GoogleHttpRpcTraceParser2 {
     });
     this.#responses.push(response);
   }
-  #completeDump(dump) {
+  #completeDump(dump, finishedAt) {
+    if (!Number.isSafeInteger(finishedAt) || finishedAt < dump.startedAt)
+      throw new Error('Original HTTP dump timestamp ordering differs');
     const parsed = headers(dump.lines),
       recordsHash = dump.hash.digest('hex');
     if (dump.kind === 'request') {
@@ -5268,6 +5279,7 @@ class GoogleHttpRpcTraceParser2 {
       }
       if (matching && (this.#matched || this.#matches)) throw new Error('Replayed matching original HTTP request');
       this.#pending = {
+        startedAt: dump.startedAt,
         method: line[1],
         url: url.href,
         matching,
@@ -5279,9 +5291,11 @@ class GoogleHttpRpcTraceParser2 {
     }
     const status = /^HTTP\/(?:1\.0|1\.1|2\.0) ([1-5][0-9]{2})(?: .*)?$/.exec(dump.lines[0]);
     if (!status || !this.#pending) throw new Error('Original HTTP response identity required');
+    if (finishedAt < this.#pending.startedAt) throw new Error('Original HTTP response timestamp precedes its request');
     const bodyHash = jsonBody(parsed.body, parsed.values.get('content-type')?.[0], true);
     if (this.#pending.matching) {
       const transaction = {
+        finishedAt,
         request: this.#pending,
         status: Number(status[1]),
         bodyHash,
@@ -5336,6 +5350,32 @@ class GoogleHttpRpcTraceParser2 {
       applyRpcQualified: false,
       originalInsertQualified: false,
     });
+  }
+}
+
+// plugins/terraform/src/gcp-insert-interval.ts
+function assertGcpInsertCreationInterval(interval, creationTimestamp, operation, observedFinishedAt) {
+  const { httpRequestStartedAt: start, httpResponseFinishedAt: finish } = interval;
+  if (
+    !Number.isSafeInteger(start) ||
+    !Number.isSafeInteger(finish) ||
+    finish < start ||
+    finish - start > 60000 ||
+    !Number.isSafeInteger(observedFinishedAt) ||
+    observedFinishedAt < finish ||
+    !isEvidenceRfc3339(creationTimestamp) ||
+    !isEvidenceRfc3339(operation.insertTime)
+  )
+    throw new Error('Original completed HTTP insert interval required');
+  const created = Date.parse(creationTimestamp),
+    inserted = Date.parse(operation.insertTime);
+  if (created < start || created > observedFinishedAt || inserted < start || inserted > finish)
+    throw new Error('Original VM creation and operation logging differ from the insert interval');
+  if (operation.endTime !== undefined) {
+    if (!isEvidenceRfc3339(operation.endTime)) throw new Error('Original insert completion timestamp required');
+    const completed = Date.parse(operation.endTime);
+    if (completed < inserted || completed > observedFinishedAt || created > completed)
+      throw new Error('Original VM creation differs from the insert completion interval');
   }
 }
 
@@ -6623,6 +6663,8 @@ async function collectOriginalGcpObserverInsertIdentity2(input) {
         firewallAddress,
         operationId: op.id,
         operationName: op.name,
+        httpRequestStartedAt: source.httpRequestStartedAt,
+        httpResponseFinishedAt: source.httpResponseFinishedAt,
         targetId: op.targetId === undefined ? null : op.targetId,
         status: op.status,
         planSha256: plan.receipt.planSha256,
@@ -6745,6 +6787,7 @@ async function collectOriginalGcpObserverVmEvidence2(input) {
         diskPath = `${zonePath}/disks/${identity.name}`,
         vmPath = `${zonePath}/instances/${identity.name}`;
       const labels = object4(request.labels);
+      assertGcpInsertCreationInterval(identity, vm.creationTimestamp, op, instance.finishedAt);
       if (
         operation.operationId !== identity.operationId ||
         operation.operationName !== identity.operationName ||
@@ -6759,7 +6802,6 @@ async function collectOriginalGcpObserverVmEvidence2(input) {
         Date.parse(op.insertTime) < vmRow.evidence.startedAt ||
         Date.parse(d.creationTimestamp) < diskRow.evidence.startedAt ||
         Date.parse(d.creationTimestamp) > Date.parse(vm.creationTimestamp) ||
-        Date.parse(vm.creationTimestamp) < Date.parse(op.insertTime) ||
         Date.parse(vm.creationTimestamp) > instance.finishedAt ||
         vm.canIpForward !== false ||
         vm.deletionProtection !== false ||
@@ -12998,6 +13040,8 @@ async function collectOriginalEarlyGcpInsertIdentity2(input) {
   earlyBodyOrigins.set(candidate, async () => {
     await verify();
     const bodies = Object.freeze({
+      httpRequestStartedAt: response.httpRequestStartedAt,
+      httpResponseFinishedAt: response.httpResponseFinishedAt,
       requestBody: response.requestBody,
       responseBody: response.responseBody,
       requestBodySha256: response.requestBodySha256,
@@ -13400,11 +13444,12 @@ function machineResourceLink(value) {
     throw new Error('Original reviewed VM machine type link scope differs');
   return url.pathname.slice('/compute/v1/'.length);
 }
-function corroborateVmBodies(source, requestBody, absent, absentRaw, operation, opRaw, instance, vmRaw) {
+function corroborateVmBodies(source, requestBody, absent, absentRaw, operation, opRaw, instance, vmRaw, interval) {
   const initial = decodeEvidenceObject(absentRaw),
     op = decodeEvidenceObject(opRaw),
     vm = decodeEvidenceObject(vmRaw);
   const absentError = object10(initial.error);
+  assertGcpInsertCreationInterval(interval, vm.creationTimestamp, op, instance.finishedAt);
   if (
     absent.present !== false ||
     absentError.code !== 404 ||
@@ -13427,7 +13472,6 @@ function corroborateVmBodies(source, requestBody, absent, absentRaw, operation, 
     vm.name !== source.nodeName ||
     !isEvidenceRfc3339(vm.creationTimestamp) ||
     Date.parse(op.insertTime) < absent.startedAt ||
-    Date.parse(vm.creationTimestamp) < Date.parse(op.insertTime) ||
     Date.parse(vm.creationTimestamp) > instance.finishedAt ||
     (vm.serviceAccounts !== undefined && (!Array.isArray(vm.serviceAccounts) || vm.serviceAccounts.length))
   )
@@ -13570,6 +13614,7 @@ async function joinOriginalGcpVmEvidence2(input) {
     retained[1].raw,
     instance,
     retained[2].raw,
+    bodies,
   );
   await readAbsence();
   for (const record of records) {
@@ -13801,6 +13846,7 @@ async function collectOriginalEarlyGcpVmEvidence2(input) {
         op.raw,
         instance,
         vm.raw,
+        current.bodies,
       );
       const latest = await reader.instance(identity.zone, identity.nodeName);
       if (!latest.present || latest.value.id !== instance.value.id)
