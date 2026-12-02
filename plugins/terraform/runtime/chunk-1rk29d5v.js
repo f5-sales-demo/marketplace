@@ -93,7 +93,7 @@ var publisher_image_contract_default = {
   guide: {
     url: 'https://docs.cloud.f5.com/docs-v2/multi-cloud-network-connect/how-to/site-management/deploy-sms-gcp-clickops',
     title: 'Deploy Secure Mesh Site v2 in GCP (ClickOps)',
-    version: '2026-11-24',
+    version: '2026-12-01',
     artifactUrl:
       'https://downloads.volterra.io/releases/rhel/9/x86_64/images/securemeshV2/gcp/f5xc-ce-crt-20261001-0155-9.2026.27-20261106193142-multi.tar.gz',
     publisherDeclaredMd5: '4e4440981c575ce0e9ed9154adc6d4d2',

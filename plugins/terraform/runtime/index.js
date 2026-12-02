@@ -120,7 +120,7 @@ import {
   requestPlatform,
   resolveInstalledGcpVersionProfile,
   TerraformApplyHookParser2,
-} from './chunk-08ctsqyv.js';
+} from './chunk-1rk29d5v.js';
 import {
   assertInstalledGcpSshClientSetup,
   collectInstalledCeInsertWitnesses2,
@@ -141,7 +141,7 @@ import {
   openInstalledGuestWorker2,
   openInstalledVmCapture2,
   scheduleInstalledBeforeGuestRound2,
-} from './chunk-dh7ga7z2.js';
+} from './chunk-hgmg6awt.js';
 
 // plugins/terraform/src/installed-access-preparation.ts
 class GcpCapturePreparationUnavailable extends Error {

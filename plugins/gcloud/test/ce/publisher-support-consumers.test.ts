@@ -101,7 +101,7 @@ test('changed documents or original identities retain the image gate while licen
 test('stored original intent remains structurally readable while a different current contract refuses new admission', async () => {
   const f = await fixture();
   const current = structuredClone(f.profile);
-  current.guide.version = '2026-12-01';
+  current.guide.version = '2099-01-01';
   expect(() => validateIntent(f.i)).not.toThrow();
   expect(selectF5Images([f.image], current)).toEqual([]);
   expect((await collectGcpLaunchPreflight(f.i, f.port, undefined, current)).checks.image).toBe('unavailable');

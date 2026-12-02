@@ -5,6 +5,22 @@ Issue: <https://github.com/f5-sales-demo/marketplace/issues/1559>. Delivery: dra
 
 This continuation starts from candidate `66d48b9314cf6c6224078122e298b54821706920` and fetched main `687541f9`. The candidate has been reconciled in a fresh issue worktree. Full issue acceptance remains incomplete. Historical successes are attributed to their original receipts; they do not qualify this changed candidate.
 
+## Current publisher guide revision on December 2 UTC
+
+Actual installed discovery excluded the F5 image when the current guide
+revision no longer matched its pinned contract. Independent native image
+ancestry and document reads found one changed field: the guide revision moved
+from November 24 to December 1. Artifact URL, checksum, software, OS, build,
+architecture and machine facts remained identical.
+
+The current contract now binds that exact revision. Previous guidance and
+the original discovery refusal remain attributed to their original evidence.
+Reported image architecture remains absent; supported architecture still
+requires exact publisher and ancestry qualification. This refresh establishes
+no byte equivalence, guest health or HA acceptance. Publisher and preflight
+regressions passed 38 tests / 163 assertions. Ruff formatting and 37 installer
+tests plus four subtests passed; the original formatting CI failure is retained.
+
 ## Current Terraform artifact qualification on December 2 UTC
 
 A later official catalog read selected Terraform 1.17.3 while Google 8.12.0

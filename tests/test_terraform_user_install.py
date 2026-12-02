@@ -388,6 +388,7 @@ if __name__ == "__main__":
             )
         )
 
+
 def test_latest_release_preserves_reviewed_previous_default(tmp_path: Path) -> None:
     """New deployments select current bytes while the original default keeps its identity."""
     raw = fixture()

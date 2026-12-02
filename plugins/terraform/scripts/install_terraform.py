@@ -22,7 +22,9 @@ VERSION = "1.17.3"
 ARCHIVE_SHA256 = "c020da3e2b9e6ab1484119034bfe4233aa2b1669fc10e2455edded020ccd0510"
 BINARY_SHA256 = "1adb12a74e822f9e41db5716c1b07e361bd488aaf984d5bb6b315ec07b2b7525"
 # This identity only permits preserving an existing default; it never selects execution.
-PRESERVED_DEFAULT_SHA256 = "dbfef0be43ba2117481be510d3b83a2d8cdfa6ae7ec69c5aeb04b3947956ff7e"
+PRESERVED_DEFAULT_SHA256 = (
+    "dbfef0be43ba2117481be510d3b83a2d8cdfa6ae7ec69c5aeb04b3947956ff7e"
+)
 URL = f"https://releases.hashicorp.com/terraform/{VERSION}/terraform_{VERSION}_linux_amd64.zip"
 MAXIMUM = 128 * 1024 * 1024
 DOWNLOAD_TIMEOUT = 60
