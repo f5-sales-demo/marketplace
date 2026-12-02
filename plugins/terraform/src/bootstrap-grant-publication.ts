@@ -222,6 +222,11 @@ export async function publishSignedBootstrapGrant(
   const outputInputs = await monitorOriginalInputs({ request: attempt.request, claim: attempt.claim });
   try {
     let closed = false;
+    const assertPublisherIdentity = async () => {
+      await context.assertWithinDeadline();
+      await source.guard();
+      await outputInputs.assertOriginalIdentity();
+    };
     const policy: SignalFreeExecutionPolicy = {
       python: { path: python.path, sha256: python.sha256 },
       executable: { path: python.path, sha256: python.sha256 },
@@ -231,7 +236,10 @@ export async function publishSignedBootstrapGrant(
       startupTimeoutMs: 15000,
       maxOutputBytes: 16384,
       assertOriginal: guard,
-      assertOriginalIdentity: guard,
+      // Polling retains every admitted context/provider identity, the original
+      // request and claim, and the source directory. Full signer checks remain
+      // mandatory before release and during final capture.
+      assertOriginalIdentity: assertPublisherIdentity,
       assertFinalInputs: async () => {
         await guard();
         await outputInputs.assertOriginal();
@@ -239,11 +247,7 @@ export async function publishSignedBootstrapGrant(
       // The publisher's stdout is bounded metadata. Verify its original request,
       // claim, context inputs and directory without rereading the signing chain
       // for every output prefix. Release and final capture keep full guards.
-      assertOutputIdentity: async () => {
-        await context.assertWithinDeadline();
-        await source.guard();
-        await outputInputs.assertOriginalIdentity();
-      },
+      assertOutputIdentity: assertPublisherIdentity,
       beforeRelease: async (admission) => {
         await outputInputs.assertOriginal();
         await source.guard();

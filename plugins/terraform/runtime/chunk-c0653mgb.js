@@ -26190,6 +26190,11 @@ async function publishSignedBootstrapGrant(context, original, nonce, raw, guard,
   const outputInputs = await monitorOriginalInputs2({ request: attempt.request, claim: attempt.claim });
   try {
     let closed = false;
+    const assertPublisherIdentity = async () => {
+      await context.assertWithinDeadline();
+      await source.guard();
+      await outputInputs.assertOriginalIdentity();
+    };
     const policy = {
       python: { path: python.path, sha256: python.sha256 },
       executable: { path: python.path, sha256: python.sha256 },
@@ -26199,16 +26204,12 @@ async function publishSignedBootstrapGrant(context, original, nonce, raw, guard,
       startupTimeoutMs: 15000,
       maxOutputBytes: 16384,
       assertOriginal: guard,
-      assertOriginalIdentity: guard,
+      assertOriginalIdentity: assertPublisherIdentity,
       assertFinalInputs: async () => {
         await guard();
         await outputInputs.assertOriginal();
       },
-      assertOutputIdentity: async () => {
-        await context.assertWithinDeadline();
-        await source.guard();
-        await outputInputs.assertOriginalIdentity();
-      },
+      assertOutputIdentity: assertPublisherIdentity,
       beforeRelease: async (admission) => {
         await outputInputs.assertOriginal();
         await source.guard();

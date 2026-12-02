@@ -5,6 +5,23 @@ Issue: <https://github.com/f5-sales-demo/marketplace/issues/1559>. Delivery: dra
 
 This continuation starts from candidate `66d48b9314cf6c6224078122e298b54821706920` and fetched main `687541f9`. The candidate has been reconciled in a fresh issue worktree. Full issue acceptance remains incomplete. Historical successes are attributed to their original receipts; they do not qualify this changed candidate.
 
+## Publisher polling repair on December 2 UTC
+
+The original apply passed its 15-second startup gate in 12.258 seconds.
+Its bootstrap publisher produced the native bootstrap record after 131 ms;
+the parent observed it at 9.001 seconds while polling through the full signer
+guard. The callback finished at 16.230 seconds, so that publisher retained
+submitted false and exit 73. Original failures remain unchanged.
+
+The changed source uses the same admitted identity checks for polling and
+output reads: original context and provider inputs, request, claim and source
+directory. Full signer checks remain mandatory before release and final
+capture. Native local regressions preserve slow signer checks and refuse
+request, claim and context-input replacements. The tests passed 48 cases /
+283 assertions across six files. Original startup, command, operation and
+final-reserve limits remain unchanged. Installed and live HA qualification
+remain separate requirements.
+
 ## Current publisher guide revision on December 2 UTC
 
 Actual installed discovery excluded the F5 image when the current guide

@@ -6,13 +6,15 @@ import {
   ownOriginalBootstrapPublisherDirectory,
   publishSignedBootstrapGrant,
 } from '../src/bootstrap-grant-publication';
+import { linuxMonotonicMs } from '../src/linux-clock';
+import { OriginalInputMonitorError } from '../src/original-input-monitor';
 import { readOriginalExecutionPrefix } from '../src/original-output-stream';
 import { signalFreeTerraformExecutor } from '../src/signal-free-executor';
 import { withApplyInventory } from './fixtures/original-apply-inventory.fixture';
 
-for (const replaced of [false, true])
+for (const replaced of [false, 'request', 'claim', 'context'] as const)
   test(`bootstrap publisher output checks preserve original identities without repeating signer guards: replaced=${replaced}`, async () => {
-    await withApplyInventory(
+    const fixture = withApplyInventory(
       async ({ before }) => {
         const context = before.original;
         const plan = await context.readOriginalPlanSource?.();
@@ -31,9 +33,13 @@ for (const replaced of [false, true])
         });
         let fullGuardChecks = 0,
           prefixChecks = 0,
+          pollChecks = 0,
           requestRefused = false;
+        const fullGuardTimes: number[] = [];
         const guard = async () => {
           fullGuardChecks++;
+          fullGuardTimes.push(linuxMonotonicMs());
+          if (!replaced) await Bun.sleep(1000);
           await context.assertInputs();
           await context.assertWithinDeadline();
         };
@@ -52,7 +58,7 @@ for (const replaced of [false, true])
               expect(policy.timeoutMs).toBe(60000);
               expect(policy.originalStartMs).toBe(context.budget.start);
               expect(policy.originalDeadlineMs).toBe(context.budget.deadline);
-              return signalFreeTerraformExecutor({
+              const execute = signalFreeTerraformExecutor({
                 ...policy,
                 beforeRelease: async (admission) => {
                   try {
@@ -64,9 +70,20 @@ for (const replaced of [false, true])
                     }
                     expect(fullGuardChecks).toBe(prior);
                     if (replaced) {
-                      const raw = await readFile(request);
-                      await rename(request, `${request}.original`);
-                      await writeFile(request, raw, { mode: 0o400, flag: 'wx' });
+                      if (replaced === 'context') {
+                        const input = Object.values(context.inputs).find(
+                          (binding) => binding.path === join(context.executionDirectory, 'main.tf.json'),
+                        );
+                        if (!input) throw new Error('Original task-owned context input required');
+                        const raw = await readFile(input.path);
+                        await writeFile(input.path, Buffer.concat([raw, Buffer.from(' ')]));
+                      } else {
+                        const path = replaced === 'claim' ? join(directory, `claim-${nonce}.json`) : request;
+                        const raw = await readFile(path);
+                        await rename(path, `${path}.original`);
+                        await writeFile(path, raw, { mode: 0o400, flag: 'wx' });
+                      }
+                      await expect(policy.assertOriginalIdentity?.()).rejects.toThrow();
                       await expect(readOriginalExecutionPrefix(admission.output)).rejects.toThrow();
                       requestRefused = true;
                       throw new Error('Deliberately refuse replaced original request');
@@ -78,6 +95,15 @@ for (const replaced of [false, true])
                   }
                 },
               });
+              return async (request) => {
+                const prior = fullGuardChecks;
+                for (let index = 0; index < 3; index++) {
+                  await policy.assertOriginalIdentity?.();
+                  pollChecks++;
+                }
+                expect(fullGuardChecks).toBe(prior);
+                return execute(request);
+              };
             },
           },
         );
@@ -86,13 +112,25 @@ for (const replaced of [false, true])
           expect((await publication).name).toBe(`grant-${nonce}.json`);
           if (callbackFailure) throw callbackFailure;
         }
+        expect(pollChecks).toBe(3);
         expect(prefixChecks).toBe(3);
-        expect(requestRefused).toBe(replaced);
+        expect(requestRefused).toBe(!!replaced);
         expect(fullGuardChecks).toBeGreaterThan(3);
         for (const name of await readdir(join(directory, 'executor-diagnostics'))) {
           const capture = JSON.parse(
             await readFile(join(directory, 'executor-diagnostics', name, 'completion.private.json'), 'utf8'),
           );
+          const phases = (
+            await readFile(join(directory, 'executor-diagnostics', name, 'startup-phases.private.jsonl'), 'utf8')
+          )
+            .trim()
+            .split('\n')
+            .map((line) => JSON.parse(line));
+          const spawned = phases.find((phase) => phase.phase === 'native-spawn');
+          const ready = phases.find((phase) => phase.phase === 'bootstrap-ready');
+          expect(
+            fullGuardTimes.filter((time) => time >= spawned.startupStartedMs && time < ready.observedMonotonicMs),
+          ).toEqual([]);
           expect(capture.originalGroupClosed).toBe(true);
           expect(capture.signalsSent).toBe(false);
           expect(capture.submitted).toBe(!replaced);
@@ -110,4 +148,6 @@ for (const replaced of [false, true])
       undefined,
       true,
     );
+    if (replaced === 'context') await expect(fixture).rejects.toBeInstanceOf(OriginalInputMonitorError);
+    else await fixture;
   }, 120000);
