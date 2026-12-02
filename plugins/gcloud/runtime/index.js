@@ -22779,13 +22779,27 @@ async function openPublicTerraformRuntime(platform, api, intent, signal, install
       environment,
     };
   } catch (error) {
-    return withTerraformSession(session, async () => {
-      throw error;
-    });
+    try {
+      return await withTerraformSession(session, async () => {
+        throw error;
+      });
+    } catch (outcome) {
+      const failure =
+        outcome instanceof InitialGcpPlanUnavailable
+          ? outcome
+          : new InitialGcpPlanUnavailable('terraform-runtime', outcome);
+      try {
+        failure.failureEvidence ??= await retainInitialGcpPlanFailure(store, failure, fingerprint(intent));
+      } catch (persistence) {
+        throw new AggregateError([outcome, persistence], 'Original runtime failure and private retention unresolved');
+      }
+      throw failure;
+    }
   }
 }
 var init_terraform_public_runtime = __esm(() => {
   init_discovery();
+  init_initial_plan_diagnostics();
   init_request_reason();
   init_site_access();
   init_terraform_context();

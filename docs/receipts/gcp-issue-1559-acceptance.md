@@ -5,6 +5,19 @@ Issue: <https://github.com/f5-sales-demo/marketplace/issues/1559>. Delivery: dra
 
 This continuation starts from candidate `66d48b9314cf6c6224078122e298b54821706920` and fetched main `687541f9`. The candidate has been reconciled in a fresh issue worktree. Full issue acceptance remains incomplete. Historical successes are attributed to their original receipts; they do not qualify this changed candidate.
 
+## Original runtime verification failure evidence on December 2 UTC
+
+The next original plan refused its Terraform runtime prerequisite before
+execution. Native ADC verification succeeded, but the public runtime path
+closed its session and returned only the generic stage. The detailed original
+runtime and possible closure causes were not retained for the operator.
+
+The changed path uses the existing bounded private failure writer after the
+original closure attempt and returns its immutable digest through the existing
+stage error. It retains both errors when closure also fails and grants no
+execution authority. Focused regressions passed 24 tests / 155 assertions.
+Actual runtime diagnosis and fresh installed/live acceptance remain required.
+
 ## Observed publisher guide revision on December 2 UTC
 
 The current publisher guide changed its revision to December 2 while the

@@ -1,5 +1,6 @@
 import { afterEach, expect, test } from 'bun:test';
-import { mkdir, mkdtemp, realpath, rm } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
+import { mkdir, mkdtemp, readFile, realpath, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { CeDeploymentStore } from '../../../platform/src/ce/deployment-store';
@@ -7,6 +8,7 @@ import type { CeOwner } from '../../../platform/src/ce/runtime';
 import type { CePlatformService } from '../../../platform/src/ce/service';
 import type { Deployment } from '../../../terraform/src/runner';
 import type { CeTerraformService, TerraformSession } from '../../../terraform/src/service';
+import { InitialGcpPlanUnavailable } from '../../src/ce/initial-plan-diagnostics';
 import { assertGcpTerraformRequestReason } from '../../src/ce/request-reason';
 import { GCP_PUBLIC_TERRAFORM_ARTIFACTS } from '../../src/ce/terraform-public-artifacts';
 import { openPublicTerraformRuntime } from '../../src/ce/terraform-public-runtime';
@@ -70,7 +72,7 @@ async function fixture() {
       throw new Error('Unexpected cloud CLI');
     },
   } as unknown as GcloudExecApi;
-  return { i, opened, service, platform, api };
+  return { i, opened, service, platform, api, session };
 }
 
 test('new public sessions persist one reviewed provider reason and resume it without regeneration', async () => {
@@ -143,3 +145,35 @@ test('caller intent mutation during storage acquisition cannot redirect the orig
   const inputs = (await runtime.store.read('gcp-terraform-session-inputs.json')) as { inputs: GcpTerraformInputs };
   assertGcpTerraformRequestReason(inputs.inputs.requestReason, original, '8.12.0');
 });
+
+for (const closureFails of [false, true])
+  test(`runtime verification failures retain the original cause before planner admission: closure=${closureFails}`, async () => {
+    const f = await fixture();
+    const original = new Error('native ADC source verification failed');
+    f.session.googleAdcEnvironment = async () => {
+      throw original;
+    };
+    if (closureFails)
+      f.session.closeGoogleAdc = async () => {
+        throw new Error('original runtime closure failed');
+      };
+    let caught: unknown;
+    try {
+      await openPublicTerraformRuntime(f.platform, f.api, f.i, undefined, f.service);
+    } catch (error) {
+      caught = error;
+    }
+    expect(caught).toBeInstanceOf(InitialGcpPlanUnavailable);
+    const failure = caught as InitialGcpPlanUnavailable;
+    expect(failure.stage).toBe('terraform-runtime');
+    expect(failure.failureEvidence).toBeDefined();
+    const record = failure.failureEvidence;
+    if (!record) throw new Error('Original private failure record required');
+    const bytes = await readFile(record.binding.path);
+    expect(createHash('sha256').update(bytes).digest('hex')).toBe(record.binding.sha256);
+    const evidence = JSON.parse(bytes.toString('utf8'));
+    expect(evidence.executionAuthorized).toBe(false);
+    expect(JSON.stringify(evidence.cause)).toContain(original.message);
+    if (closureFails) expect(JSON.stringify(evidence.cause)).toContain('original runtime closure failed');
+    expect(f.opened).toHaveLength(1);
+  });

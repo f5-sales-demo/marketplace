@@ -3,6 +3,7 @@ import type { CeTerraformService } from '../../../terraform/src/service';
 import { withTerraformSession } from '../../../terraform/src/session-lifetime';
 import type { GcloudExecApi } from '../gcloud/exec';
 import { fingerprint } from './discovery';
+import { InitialGcpPlanUnavailable, retainInitialGcpPlanFailure } from './initial-plan-diagnostics';
 import { assertGcpTerraformRequestReason, createGcpTerraformRequestReason } from './request-reason';
 import { assertGcpSiteAccessProfile } from './site-access';
 import { publicTerraformContextHash } from './terraform-context';
@@ -114,8 +115,21 @@ export async function openPublicTerraformRuntime(
       environment,
     };
   } catch (error) {
-    return withTerraformSession(session, async () => {
-      throw error;
-    });
+    try {
+      return await withTerraformSession(session, async () => {
+        throw error;
+      });
+    } catch (outcome) {
+      const failure =
+        outcome instanceof InitialGcpPlanUnavailable
+          ? outcome
+          : new InitialGcpPlanUnavailable('terraform-runtime', outcome);
+      try {
+        failure.failureEvidence ??= await retainInitialGcpPlanFailure(store, failure, fingerprint(intent));
+      } catch (persistence) {
+        throw new AggregateError([outcome, persistence], 'Original runtime failure and private retention unresolved');
+      }
+      throw failure;
+    }
   }
 }
