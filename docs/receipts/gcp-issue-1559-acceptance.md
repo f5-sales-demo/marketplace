@@ -2948,3 +2948,16 @@ records immediate stable selection, current artifact/SDK coupling, failing-first
 source and compiled verification, and completed current source suites.
 Prior installation and live receipts retain their original attribution.
 Current installed/live acceptance and all original delivery gates remain open.
+
+### Bootstrap reader completion during grant publication
+
+The original reader can finish while a grant publisher still uses an earlier
+target snapshot. The coordinator now reads a fresh target snapshot after original reader completion
+before reporting incomplete grant coverage. Grant reuse, reader failures, input
+identity checks and the original operation, startup and reserve limits remain
+enforced. Direct and coordinated HA regressions fail on the prior implementation
+and pass after the repair; all fourteen bootstrap-stage cases pass with 149
+assertions. A partial live campaign was independently disposed with twenty
+deletes, twenty-one absences in each of two read-only rounds, empty destroy
+plans and stable empty managed state. That CLI exception does not establish
+typed cleanup or full HA acceptance.

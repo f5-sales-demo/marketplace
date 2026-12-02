@@ -361,6 +361,10 @@ export async function openInstalledBootstrapCapture(
               await guard();
               if (linuxMonotonicMs() >= ready.windowDeadlineMs)
                 throw new Error('Original bootstrap target window incomplete');
+              // A publisher can outlive the snapshot that supplied its node.
+              // Admit one fresh snapshot after the original reader completes.
+              const completedBeforeTargets = terminal;
+              if (completedBeforeTargets) await reader?.completed;
               const targets = await reader?.availableTargets();
               for (const node of nodes) {
                 if (grants.has(node.nodeName)) continue;
@@ -380,7 +384,7 @@ export async function openInstalledBootstrapCapture(
               if (grants.size !== nodes.length) {
                 if (terminal) {
                   await reader?.completed;
-                  throw new Error('Original bootstrap reader completed without all grants');
+                  if (completedBeforeTargets) throw new Error('Original bootstrap reader completed without all grants');
                 }
                 await Bun.sleep(25);
               }

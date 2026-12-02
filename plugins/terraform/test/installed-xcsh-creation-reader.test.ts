@@ -1590,12 +1590,16 @@ for (const stageVariant of [
   'coordinated-published',
   'coordinated-reader-startup',
   'coordinated-ha',
+  'ha-terminal',
+  'coordinated-ha-terminal',
   'coordinated-uncertain',
   'final-token-replacement',
 ] as const) {
   const coordinated = stageVariant.startsWith('coordinated-');
-  const stageCase =
-    stageVariant === 'final-token-replacement'
+  const terminalRace = stageVariant.endsWith('ha-terminal');
+  const stageCase = terminalRace
+    ? 'ha'
+    : stageVariant === 'final-token-replacement'
       ? 'published'
       : coordinated
         ? stageVariant.slice('coordinated-'.length)
@@ -1628,6 +1632,7 @@ for (const stageVariant of [
         const allowTargets = Promise.withResolvers<void>();
         const published = Promise.withResolvers<void>();
         const remaining = Promise.withResolvers<void>();
+        const readerExited = Promise.withResolvers<void>();
         const extra =
           stageCase === 'ha'
             ? Array.from({ length: 2 }, (_, index) => ({
@@ -1729,7 +1734,7 @@ for (const stageVariant of [
               },
             ),
         };
-        const readerFactory = fakeExecutor(async (value, _request, directory) => {
+        const originalReaderFactory = fakeExecutor(async (value, _request, directory) => {
           await allowTargets.promise;
           const base = (value.receipts as Record<string, unknown>[])[0];
           value.targetCount = 2;
@@ -1773,6 +1778,11 @@ for (const stageVariant of [
           }
           await release.promise;
         });
+        const readerFactory: typeof originalReaderFactory = (policy) => async (invocation) => {
+          const outcome = await originalReaderFactory(policy)(invocation);
+          readerExited.resolve();
+          return outcome;
+        };
         const publisherFactory = (policy: SignalFreeExecutionPolicy) => async (invocation: Invocation) => {
           publications++;
           const child = Bun.spawn([process.env.CE_TEST_PYTHON ?? 'python3', ...invocation.args], {
@@ -1786,6 +1796,14 @@ for (const stageVariant of [
             child.exited,
           ]);
           if (code) throw new Error(`Offline publication fixture failed: ${stderr}`);
+          if (terminalRace && publications === 1) {
+            // The original reader publishes its remaining targets and exits while
+            // the first grant publisher still owns the coordinator's old snapshot.
+            remaining.resolve();
+            release.resolve();
+            await readerExited.promise;
+            await Bun.sleep(100);
+          }
           await policy.finalCapture({ actualExitCode: 0, originalGroupClosed: true, signalsSent: false } as never);
           if (stageCase === 'uncertain') throw new Error('uncertain stage publication after rename');
           remaining.resolve();
@@ -1898,57 +1916,60 @@ for (const stageVariant of [
           }
           await expect(controller.start(admission)).rejects.toThrow('claimed');
         } finally {
-          allowTargets.resolve();
-          remaining.resolve();
-          release.resolve();
-          const began = linuxMonotonicMs();
-          const finished = {
-            identity,
-            pid: identity.pid,
-            actualExitCode: 0,
-            originalGroupClosed: true,
-            signalsSent: false,
-            originalDeadlineMs: context.budget.deadline,
-            invocationStartedMs: context.budget.start,
-            finalStartedMs: began,
-            finalDeadlineMs: began + 300000,
-            stdoutPath: admission.stdoutPath,
-            stderrPath: admission.stderrPath,
-            submitted: true,
-          } as import('../src/signal-free-executor').FinalExecutionCapture;
-          const reserve = admitFinalReaderReserve({
-            identity,
-            originalStartMs: context.budget.start,
-            originalDeadlineMs: context.budget.deadline,
-            finalStartedMs: began,
-            finalDeadlineMs: began + 300000,
-            assertOriginal: context.assertInputs,
-          });
-          if (stageCase === 'published' || stageCase === 'ha') {
-            await controller.finalCapture(finished, reserve);
-            expect(finalCallback).toBeDefined();
-            if (finalCallback) {
-              const finalBootstrap = await worker.refreshBootstrap('example-node', finalCallback);
-              const { assertOriginalGcpPreapplyBootstrapCallback } = await import('../src/gcp-preapply-bootstrap');
-              await assertOriginalGcpPreapplyBootstrapCallback(finalBootstrap, finalCallback);
-              if (stageVariant === 'final-token-replacement') {
-                token.spec.content = jwt.replace(/.$/, jwt.endsWith('A') ? 'B' : 'A');
-                await expect(worker.refreshBootstrap('example-node', finalCallback)).rejects.toThrow('changed');
-                token.spec.content = jwt;
-                await expect(worker.refreshBootstrap('example-node', finalCallback)).rejects.toThrow('retired');
+          try {
+            allowTargets.resolve();
+            remaining.resolve();
+            release.resolve();
+            const began = linuxMonotonicMs();
+            const finished = {
+              identity,
+              pid: identity.pid,
+              actualExitCode: 0,
+              originalGroupClosed: true,
+              signalsSent: false,
+              originalDeadlineMs: context.budget.deadline,
+              invocationStartedMs: context.budget.start,
+              finalStartedMs: began,
+              finalDeadlineMs: began + 300000,
+              stdoutPath: admission.stdoutPath,
+              stderrPath: admission.stderrPath,
+              submitted: true,
+            } as import('../src/signal-free-executor').FinalExecutionCapture;
+            const reserve = admitFinalReaderReserve({
+              identity,
+              originalStartMs: context.budget.start,
+              originalDeadlineMs: context.budget.deadline,
+              finalStartedMs: began,
+              finalDeadlineMs: began + 300000,
+              assertOriginal: context.assertInputs,
+            });
+            if (stageCase === 'published' || stageCase === 'ha') {
+              await controller.finalCapture(finished, reserve);
+              expect(finalCallback).toBeDefined();
+              if (finalCallback) {
+                const finalBootstrap = await worker.refreshBootstrap('example-node', finalCallback);
+                const { assertOriginalGcpPreapplyBootstrapCallback } = await import('../src/gcp-preapply-bootstrap');
+                await assertOriginalGcpPreapplyBootstrapCallback(finalBootstrap, finalCallback);
+                if (stageVariant === 'final-token-replacement') {
+                  token.spec.content = jwt.replace(/.$/, jwt.endsWith('A') ? 'B' : 'A');
+                  await expect(worker.refreshBootstrap('example-node', finalCallback)).rejects.toThrow('changed');
+                  token.spec.content = jwt;
+                  await expect(worker.refreshBootstrap('example-node', finalCallback)).rejects.toThrow('retired');
+                }
               }
+              expect(publications).toBe(1 + extra.length);
+            } else await expect(controller.finalCapture(finished, reserve)).rejects.toThrow();
+            if (stageCase === 'reader-startup' || (coordinated && stageCase === 'uncertain')) {
+              await expect(controller.closeAfterExecutorExit()).rejects.toThrow();
+              expect(events.some((event) => event.phase === 'final-failed')).toBe(true);
+              if (coordinated) expect(events.some((event) => event.phase === 'final-refused')).toBe(true);
+            } else {
+              await controller.closeAfterExecutorExit();
+              expect(events.some((event) => event.phase === 'closed')).toBe(true);
             }
-            expect(publications).toBe(1 + extra.length);
-          } else await expect(controller.finalCapture(finished, reserve)).rejects.toThrow();
-          if (stageCase === 'reader-startup' || (coordinated && stageCase === 'uncertain')) {
-            await expect(controller.closeAfterExecutorExit()).rejects.toThrow();
-            expect(events.some((event) => event.phase === 'final-failed')).toBe(true);
-            if (coordinated) expect(events.some((event) => event.phase === 'final-refused')).toBe(true);
-          } else {
-            await controller.closeAfterExecutorExit();
-            expect(events.some((event) => event.phase === 'closed')).toBe(true);
+          } finally {
+            await rm(root, { recursive: true });
           }
-          await rm(root, { recursive: true });
         }
       },
       true,

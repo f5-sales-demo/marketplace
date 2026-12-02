@@ -1144,6 +1144,8 @@ async function openInstalledBootstrapCapture2(input, options = {}) {
               await guard();
               if (linuxMonotonicMs() >= ready.windowDeadlineMs)
                 throw new Error('Original bootstrap target window incomplete');
+              const completedBeforeTargets = terminal;
+              if (completedBeforeTargets) await reader?.completed;
               const targets = await reader?.availableTargets();
               for (const node of nodes) {
                 if (grants.has(node.nodeName)) continue;
@@ -1163,7 +1165,7 @@ async function openInstalledBootstrapCapture2(input, options = {}) {
               if (grants.size !== nodes.length) {
                 if (terminal) {
                   await reader?.completed;
-                  throw new Error('Original bootstrap reader completed without all grants');
+                  if (completedBeforeTargets) throw new Error('Original bootstrap reader completed without all grants');
                 }
                 await Bun.sleep(25);
               }
