@@ -103,7 +103,7 @@ export async function fixture(
   };
   const store = await CeDeploymentStore.open(root, owner);
   await prepareIntent?.(intent, store);
-  const configurationText = configuration?.(intent) ?? '{"terraform":{"required_version":"= 1.17.2"}}';
+  const configurationText = configuration?.(intent) ?? '{"terraform":{"required_version":"= 1.17.3"}}';
   const requestReason = JSON.parse(configurationText)?.provider?.google?.[0]?.request_reason;
   await store.write('gcp-terraform-input-identity.json', {
     intent,
@@ -190,7 +190,7 @@ export async function fixture(
     deploymentId: owner.deploymentId,
     engine: 'terraform',
     scope: { cloud: 'gcp', account: intent.project, region: intent.region },
-    terraformVersion: '1.17.2',
+    terraformVersion: '1.17.3',
     configuration: configurationText,
     providerLock,
     backendIdentity: `local:${owner.deploymentId}`,
@@ -226,7 +226,7 @@ export async function fixture(
         // native gated child still runs only the real qualified fixture Python.
         let symbolicTerraform: (typeof inputs)[string] | undefined;
         const sourceProfile = sourceCaptureInputs
-          ? resolveInstalledGcpVersionProfile({ terraformVersion: '1.17.2', providerLockSha256: hash(providerLock) })
+          ? resolveInstalledGcpVersionProfile({ terraformVersion: '1.17.3', providerLockSha256: hash(providerLock) })
           : undefined;
         if (sourceCaptureInputs) {
           if (!sourceProfile) throw new Error('Original source fixture profile required');
@@ -357,11 +357,11 @@ export async function fixture(
         code: 0,
         stdout:
           request.args[0] === 'version'
-            ? JSON.stringify({ terraform_version: '1.17.2' })
+            ? JSON.stringify({ terraform_version: '1.17.3' })
             : request.args[0] === 'show'
               ? JSON.stringify({
                   format_version: '1.2',
-                  terraform_version: '1.17.2',
+                  terraform_version: '1.17.3',
                   complete: true,
                   errored: false,
                   applyable: true, // codespell:ignore applyable -- exact Terraform JSON field

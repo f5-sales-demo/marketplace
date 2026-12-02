@@ -266,7 +266,7 @@ test('unpaired dump markers are incomplete framing, not ignorable provider diagn
 
 test('current forwarded module refuses superseded streams and changed bindings', () => {
   const binding = {
-    terraformVersion: '1.17.2',
+    terraformVersion: '1.17.3',
     providerLockSha256: '115e3eaecff046aaa85e2aa7fde5f1177b6a58c7baeb7ae7f2ed515b84e9a387',
   };
   const parser = new GoogleHttpRpcTraceParser(scope, binding);
@@ -360,7 +360,7 @@ test('same-zone HA insert traces select the original reviewed node name without 
     return rpc('Received request', fields) + req + response('{"id":"123"}') + rpc('Served request', fields);
   };
   const binding = {
-    terraformVersion: '1.17.2',
+    terraformVersion: '1.17.3',
     providerLockSha256: '115e3eaecff046aaa85e2aa7fde5f1177b6a58c7baeb7ae7f2ed515b84e9a387',
   };
   const parser = new GoogleHttpRpcTraceParser(input, binding);

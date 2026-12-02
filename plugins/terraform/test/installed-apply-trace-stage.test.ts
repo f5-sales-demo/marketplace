@@ -233,7 +233,7 @@ async function campaign(
         })}\n`;
       const ui = (type: string, extra: object = {}) =>
         row('original fixture UI', { type, ...extra }, 'terraform.ui', 'info');
-      let stdout = ui('version', { terraform: '1.17.2', ui: '1.3' });
+      let stdout = ui('version', { terraform: '1.17.3', ui: '1.3' });
       let stderr =
         row('starting plugin', { path: providerPath, args: [providerPath] }) +
         row('plugin started', { path: providerPath, pid: 3456 });
@@ -330,7 +330,7 @@ async function campaign(
       for (const site of intent.sites) for (const node of site.nodes) ceNames.add(node.name);
       const resources = fixtureDeclarations(intent);
       return JSON.stringify({
-        terraform: { required_version: '= 1.17.2' },
+        terraform: { required_version: '= 1.17.3' },
         provider: { google: [{ request_reason: reason.reason }] },
         resource: resources,
       });

@@ -4,12 +4,12 @@ import * as profiles from '../src/installed-version-profile';
 
 const python = process.env.CE_TEST_PYTHON ?? 'python3';
 const bootstrap = 'aac3ade3f7d90fbf63e3ea0c46120a0cfbd159e1e503dde04721979507a1548b';
-const terraform = 'dbfef0be43ba2117481be510d3b83a2d8cdfa6ae7ec69c5aeb04b3947956ff7e';
+const terraform = '1adb12a74e822f9e41db5716c1b07e361bd488aaf984d5bb6b315ec07b2b7525';
 const xcsh = '40a1455cd0a228fe9316081f5d7731006b909c4daf8d4252a1c4ef2f75ec9f64';
 const google = '97cc25d78bb8fc4c4cccc0672af0cc776b1175e0f0a5cd6a67ba55f0380189f0';
 const current = () =>
   profiles.resolveInstalledGcpVersionProfile({
-    terraformVersion: '1.17.2',
+    terraformVersion: '1.17.3',
     providerLockSha256: '115e3eaecff046aaa85e2aa7fde5f1177b6a58c7baeb7ae7f2ed515b84e9a387',
   });
 

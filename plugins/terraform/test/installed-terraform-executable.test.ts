@@ -9,14 +9,14 @@ import type { OriginalInputBinding } from '../src/original-input-monitor';
 const digest = 'a'.repeat(64);
 const input = (path: string, sha256 = digest): OriginalInputBinding => ({ path, sha256 });
 test('requested version chooses its original cached input over a different ambient executable', () => {
-  const cached = input('/example/versions/1.17.2/terraform');
+  const cached = input('/example/versions/1.17.3/terraform');
   expect(selectPinnedTerraformInput(digest, cached, input('/example/bin/terraform', 'b'.repeat(64)))).toBe(cached);
 });
 test('a corrupt cache cannot fall through to an ambient executable, even one matching the expected digest', () => {
   expect(() =>
     selectPinnedTerraformInput(
       digest,
-      input('/example/versions/1.17.2/terraform', 'b'.repeat(64)),
+      input('/example/versions/1.17.3/terraform', 'b'.repeat(64)),
       input('/example/bin/terraform'),
     ),
   ).toThrow('cached');
@@ -41,7 +41,7 @@ test('an unsafe existing cache root cannot fall through when its version file is
     const bytes = Buffer.from('source fixture only');
     await writeFile(join(bin, 'terraform'), bytes, { mode: 0o755 });
     const profile = {
-      terraformVersion: '1.17.2' as const,
+      terraformVersion: '1.17.3' as const,
       terraformSha256: createHash('sha256').update(bytes).digest('hex'),
     };
     await expect(

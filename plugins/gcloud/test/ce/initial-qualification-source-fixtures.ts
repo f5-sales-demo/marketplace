@@ -67,7 +67,7 @@ export async function initialCleanupSourceFixture(successful = false) {
     deploymentId: f.i.deploymentName,
     engine: 'terraform',
     scope: { cloud: 'gcp', account: f.i.project, region: f.i.region },
-    terraformVersion: '1.17.2',
+    terraformVersion: '1.17.3',
     configuration: JSON.stringify(configuration.configuration),
     providerLock: saved.inputs.providerLock,
     backendIdentity: f.receipt.backendIdentity,
@@ -76,7 +76,7 @@ export async function initialCleanupSourceFixture(successful = false) {
   const directory = join(f.store.directory, f.i.deploymentName);
   const state = {
     version: 4,
-    terraform_version: '1.17.2',
+    terraform_version: '1.17.3',
     lineage: 'original-initial-fixture',
     serial: 1,
     outputs: {},
@@ -151,11 +151,11 @@ export async function initialCleanupSourceFixture(successful = false) {
   let interruptCleanup = false;
   const execute = async (request: { args: string[] }) => {
     commands.push(request.args);
-    if (request.args[0] === 'version') return { code: 0, stdout: JSON.stringify({ terraform_version: '1.17.2' }) };
+    if (request.args[0] === 'version') return { code: 0, stdout: JSON.stringify({ terraform_version: '1.17.3' }) };
     if (request.args[0] === 'plan') {
       planned = {
         format_version: '1.2',
-        terraform_version: '1.17.2',
+        terraform_version: '1.17.3',
         errored: false,
         complete: true,
         [['apply', 'able'].join('')]: true,
@@ -197,7 +197,7 @@ export async function initialCleanupSourceFixture(successful = false) {
         code: 0,
         stdout: JSON.stringify({
           format_version: '1.0',
-          terraform_version: '1.17.2',
+          terraform_version: '1.17.3',
           values: {
             root_module: {
               resources: state.resources.map((r) => ({

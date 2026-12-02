@@ -156,7 +156,7 @@ test('a fresh Bun process restores initial authority and the actual shared sessi
       'const owner={provider:"gcp",engine:"terraform",account:p.intent.project,region:p.intent.region,deploymentId:p.intent.deploymentName};',
       'const store=await CeDeploymentStore.open(p.root,owner);',
       'const commands=[];',
-      'const execute=async invocation=>{commands.push(invocation.args);if(invocation.args[0]==="version")return {code:0,stdout:JSON.stringify({terraform_version:"1.17.2"})};throw new Error("Unexpected source execution");};',
+      'const execute=async invocation=>{commands.push(invocation.args);if(invocation.args[0]==="version")return {code:0,stdout:JSON.stringify({terraform_version:"1.17.3"})};throw new Error("Unexpected source execution");};',
       'const platform={storage:async()=>store,gcpObservations:async()=>({terraformEnvironment:async()=>p.environment,teardown:async(_site,token)=>p.platformResponses[token]})};',
       'const api={exec:async(_command,args)=>{const value=p.responses[JSON.stringify(args)];if(!value)throw new Error("Unbound source read");return value;}};',
       'const {createCeTerraformService}=await import(' +

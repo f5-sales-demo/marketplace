@@ -32,7 +32,7 @@ const line = (type: string, fields = {}) =>
     type,
     ...fields,
   })}\n`;
-const version = line('version', { terraform: '1.17.2', ui: '1.3' });
+const version = line('version', { terraform: '1.17.3', ui: '1.3' });
 const event = (type: string, hook = {}) => line(type, { hook: { resource, action: 'create', ...hook } });
 const bytes = (s: string) => Buffer.from(s);
 const start = event('apply_start');
@@ -80,7 +80,7 @@ test('serialized original hooks refuse concurrent starts, replay and foreign res
 test('unsupported versions, non-UI producers, malformed JSON, invalid UTF-8 and oversized lines refuse', () => {
   for (const raw of [
     bytes(start),
-    bytes(version.replace('1.17.2', '1.16.5')),
+    bytes(version.replace('1.17.3', '1.16.5')),
     bytes(version.replace('1.3', '1.2')),
     bytes(version.replace('terraform.ui', 'provider.google')),
     bytes('{bad}\n'),
@@ -266,11 +266,11 @@ test('reviewed deferred data-source hooks preserve data mode and cannot imperson
 });
 
 test('current UI binds exact lock and refuses superseded or mixed headers', () => {
-  const binding = { terraformVersion: '1.17.2', providerLockSha256: plan.providerLockSha256 };
+  const binding = { terraformVersion: '1.17.3', providerLockSha256: plan.providerLockSha256 };
   const parser = new TerraformApplyHookParser(plan, binding);
   expect(parser.push(bytes(version + start + complete))).toHaveLength(2);
   expect(parser.finish().streamComplete).toBe(true);
-  expect(() => new TerraformApplyHookParser(plan, binding).push(bytes(version.replace('1.17.2', '1.16.6')))).toThrow();
+  expect(() => new TerraformApplyHookParser(plan, binding).push(bytes(version.replace('1.17.3', '1.16.6')))).toThrow();
   expect(() => new TerraformApplyHookParser({ ...plan, providerLockSha256: 'a'.repeat(64) }, binding)).toThrow();
   expect(() => new TerraformApplyHookParser(plan, { ...binding, terraformVersion: '1.17.1' })).toThrow();
 });

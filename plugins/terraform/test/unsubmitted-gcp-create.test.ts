@@ -32,9 +32,9 @@ async function fixture(native = false, copied = false, concurrent = false) {
     engine: 'terraform',
     deploymentId: owner.deploymentId,
     scope: { cloud: 'gcp', account: owner.account, region: owner.region },
-    terraformVersion: '1.17.2',
+    terraformVersion: '1.17.3',
     backendIdentity: 'local:example',
-    configuration: '{"terraform":{"required_version":"= 1.17.2"}}',
+    configuration: '{"terraform":{"required_version":"= 1.17.3"}}',
     providerLock: '# synthetic locked provider',
   };
   const producer = createInstalledGcpCreateSubmission({ store, owner, deployment });

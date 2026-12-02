@@ -28,7 +28,7 @@ import {
 type Identity = ExecutionCaptureAdmission['identity'];
 type Json = Record<string, unknown>;
 const hash = (raw: Uint8Array) => createHash('sha256').update(raw).digest('hex');
-const terraformHash = 'dbfef0be43ba2117481be510d3b83a2d8cdfa6ae7ec69c5aeb04b3947956ff7e';
+const terraformHash = '1adb12a74e822f9e41db5716c1b07e361bd488aaf984d5bb6b315ec07b2b7525';
 const origins = new WeakMap<object, () => Promise<Buffer>>();
 const openings = new WeakSet<object>();
 const targetOrigins = new WeakMap<object, () => Promise<Buffer>>();

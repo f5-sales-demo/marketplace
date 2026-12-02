@@ -21,7 +21,7 @@ const version = Buffer.from(
     '@module': 'terraform.ui',
     '@timestamp': '2026-11-28T00:00:00Z',
     type: 'version',
-    terraform: '1.17.2',
+    terraform: '1.17.3',
     ui: '1.3',
   }) + '\n',
 );
@@ -35,7 +35,7 @@ test('generic current hook candidates accept a non-GCP reviewed lock and grant n
   });
 });
 test('explicit GCP binding still requires the exact current reviewed lock', () => {
-  expect(() => new TerraformApplyHookParser(plan, { terraformVersion: '1.17.2', providerLockSha256: lock })).toThrow();
+  expect(() => new TerraformApplyHookParser(plan, { terraformVersion: '1.17.3', providerLockSha256: lock })).toThrow();
   expect(
     () =>
       new TerraformApplyHookParser(
@@ -48,6 +48,6 @@ test('explicit GCP binding still requires the exact current reviewed lock', () =
 test('generic current hook parser rejects malformed reviewed locks and superseded headers', () => {
   expect(() => new TerraformApplyHookParser({ ...plan, providerLockSha256: 'not-a-hash' })).toThrow();
   expect(() =>
-    new TerraformApplyHookParser(plan).push(Buffer.from(version.toString().replace('1.17.2', '1.16.6'))),
+    new TerraformApplyHookParser(plan).push(Buffer.from(version.toString().replace('1.17.3', '1.16.6'))),
   ).toThrow();
 });

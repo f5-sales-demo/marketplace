@@ -6,15 +6,15 @@ import {
 } from '../src/installed-version-profile';
 
 const lock = '115e3eaecff046aaa85e2aa7fde5f1177b6a58c7baeb7ae7f2ed515b84e9a387';
-const terraform = 'dbfef0be43ba2117481be510d3b83a2d8cdfa6ae7ec69c5aeb04b3947956ff7e';
+const terraform = '1adb12a74e822f9e41db5716c1b07e361bd488aaf984d5bb6b315ec07b2b7525';
 const google = '97cc25d78bb8fc4c4cccc0672af0cc776b1175e0f0a5cd6a67ba55f0380189f0';
 const xcsh = '40a1455cd0a228fe9316081f5d7731006b909c4daf8d4252a1c4ef2f75ec9f64';
 
 describe('current signed XC 15.17.14 artifact profile', () => {
   test('resolves the exact current lock and independently verified executables', () => {
-    const profile = resolveInstalledGcpVersionProfile({ terraformVersion: '1.17.2', providerLockSha256: lock });
+    const profile = resolveInstalledGcpVersionProfile({ terraformVersion: '1.17.3', providerLockSha256: lock });
     expect(profile).toMatchObject({
-      terraformVersion: '1.17.2',
+      terraformVersion: '1.17.3',
       googleVersion: '8.12.0',
       xcshVersion: '15.17.14',
       terraformSha256: terraform,
@@ -42,6 +42,20 @@ describe('current signed XC 15.17.14 artifact profile', () => {
     ).toThrow();
     expect(() => resolveInstalledXcshCreationExecutableProfile('0'.repeat(64), xcsh)).toThrow();
   });
+  test('refuses the previous Terraform executable even with current providers', () => {
+    expect(() =>
+      resolveInstalledXcshCreationExecutableProfile(
+        'dbfef0be43ba2117481be510d3b83a2d8cdfa6ae7ec69c5aeb04b3947956ff7e',
+        xcsh,
+      ),
+    ).toThrow();
+    expect(() =>
+      resolveInstalledGcpVersionProfile({
+        terraformVersion: '1.17.2',
+        providerLockSha256: lock,
+      }),
+    ).toThrow();
+  });
   test('rejects superseded and unknown locks', () => {
     for (const providerLockSha256 of [
       '18b715851e8ea176e7b0f11c270f2f0cd2c835a30d497e7676add5156eccfccc',
@@ -49,6 +63,6 @@ describe('current signed XC 15.17.14 artifact profile', () => {
       '46a6676fe0c295df3502eeb9de8823316122f971a66d47caaadd8c8cb2fdfa0d',
       '0'.repeat(64),
     ])
-      expect(() => resolveInstalledGcpVersionProfile({ terraformVersion: '1.17.2', providerLockSha256 })).toThrow();
+      expect(() => resolveInstalledGcpVersionProfile({ terraformVersion: '1.17.3', providerLockSha256 })).toThrow();
   });
 });

@@ -30,7 +30,7 @@ const fixture = () => {
     },
     plan: {
       format_version: '1.2',
-      terraform_version: '1.17.2',
+      terraform_version: '1.17.3',
       planned_values: { root_module: { resources: [structuredClone(data), managed] as [typeof data, typeof managed] } },
     },
     identity: {
@@ -46,13 +46,13 @@ const fixture = () => {
     },
     state: {
       format_version: '1.0',
-      terraform_version: '1.17.2',
+      terraform_version: '1.17.3',
       values: { root_module: { resources: [data, managed] as [typeof data, typeof managed] } },
     },
   };
 };
 const run = (f: ReturnType<typeof fixture>, operation?: 'destroy') =>
-  projectReviewedDataSources(f.configuration, f.plan, f.identity, f.state, '1.17.2', operation);
+  projectReviewedDataSources(f.configuration, f.plan, f.identity, f.state, '1.17.3', operation);
 test('compiled read-only data projection joins configuration, original saved plan and raw state without claiming ownership', () => {
   const f = fixture(),
     original = structuredClone(f);
@@ -196,7 +196,7 @@ test('image omission retains explicitly selected receipt data for the existing s
     ],
   };
   expect(
-    projectReviewedDataSources(configuration, plan, identity, state, '1.17.2', undefined, [selected.address]),
+    projectReviewedDataSources(configuration, plan, identity, state, '1.17.3', undefined, [selected.address]),
   ).toEqual({ ...state, values: { root_module: { resources: [f.state.values.root_module.resources[1], selected] } } });
 });
 
@@ -354,7 +354,7 @@ function priorOnlyFixture() {
 test('unchanged image in original prior state is verified against saved literal configuration without rewriting evidence', () => {
   const f = priorOnlyFixture();
   const before = structuredClone(f);
-  expect(projectReviewedDataSources(f.configuration, f.plan, f.identity, f.state, '1.17.2')).toEqual({
+  expect(projectReviewedDataSources(f.configuration, f.plan, f.identity, f.state, '1.17.3')).toEqual({
     ...f.state,
     values: { root_module: { resources: [f.state.values.root_module.resources[1]] } },
   });
@@ -478,11 +478,11 @@ for (const [name, change] of priorRefusals)
   test(`prior-only image refuses ${name}`, () => {
     const f = priorOnlyFixture();
     change(f);
-    expect(() => projectReviewedDataSources(f.configuration, f.plan, f.identity, f.state, '1.17.2')).toThrow();
+    expect(() => projectReviewedDataSources(f.configuration, f.plan, f.identity, f.state, '1.17.3')).toThrow();
   });
 
 test('prior-only image refuses a provider configuration declared in a foreign module', () => {
   const f = priorOnlyFixture();
   Object.assign(f.plan.configuration.provider_config.google, { module_address: 'module.foreign' });
-  expect(() => projectReviewedDataSources(f.configuration, f.plan, f.identity, f.state, '1.17.2')).toThrow();
+  expect(() => projectReviewedDataSources(f.configuration, f.plan, f.identity, f.state, '1.17.3')).toThrow();
 });

@@ -24,7 +24,7 @@ export async function closedCreateReaderFixture() {
     deploymentId: owner.deploymentId,
     engine: 'terraform' as const,
     scope: { cloud: 'gcp' as const, account: owner.account, region: owner.region },
-    terraformVersion: '1.17.2',
+    terraformVersion: '1.17.3',
     configuration: '{}',
     providerLock: '# synthetic lock',
     backendIdentity: 'local:example',

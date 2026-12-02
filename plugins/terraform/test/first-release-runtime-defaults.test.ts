@@ -29,13 +29,13 @@ const row = (version: string) =>
   );
 test('default hook parsing uses current version and bound GCP requires its exact plan lock', () => {
   const parser = new TerraformApplyHookParser(plan);
-  parser.push(row('1.17.2'));
+  parser.push(row('1.17.3'));
   expect(parser.finish().streamComplete).toBe(true);
   expect(
     () =>
       new TerraformApplyHookParser(
         { ...plan, providerLockSha256: 'c'.repeat(64) },
-        { terraformVersion: '1.17.2', providerLockSha256: plan.providerLockSha256 },
+        { terraformVersion: '1.17.3', providerLockSha256: plan.providerLockSha256 },
       ),
   ).toThrow();
   expect(() => new TerraformApplyHookParser(plan).push(row('1.16.6'))).toThrow();

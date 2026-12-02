@@ -490,7 +490,7 @@ test.skipIf(!process.env.CE_TEST_TERRAFORM)(
       createHash('sha256')
         .update(await readFile(binary))
         .digest('hex'),
-    ).toBe('dbfef0be43ba2117481be510d3b83a2d8cdfa6ae7ec69c5aeb04b3947956ff7e');
+    ).toBe('1adb12a74e822f9e41db5716c1b07e361bd488aaf984d5bb6b315ec07b2b7525');
     const execute = async (args: string[]) => {
       const child = Bun.spawn([binary, ...args], {
         cwd: directory,

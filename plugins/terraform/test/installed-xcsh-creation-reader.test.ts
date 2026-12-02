@@ -101,8 +101,8 @@ async function scoped(
     deploymentId: 'ce-bridge-test',
     engine: 'terraform',
     scope: { cloud: 'gcp', account: 'example-project', region: 'us-central1' },
-    terraformVersion: '1.17.2',
-    configuration: '{"terraform":{"required_version":"= 1.17.2"}}',
+    terraformVersion: '1.17.3',
+    configuration: '{"terraform":{"required_version":"= 1.17.3"}}',
     providerLock: '# fixture lock',
     backendIdentity: 'local:ce-bridge-test',
   };
@@ -141,7 +141,7 @@ async function scoped(
               ),
           terraform: await fakeBinding(
             join(request.cwd, 'terraform.fixture'),
-            'dbfef0be43ba2117481be510d3b83a2d8cdfa6ae7ec69c5aeb04b3947956ff7e',
+            '1adb12a74e822f9e41db5716c1b07e361bd488aaf984d5bb6b315ec07b2b7525',
           ),
           adc: (await readOwnedInstalledInput(adc)).binding,
           platform: (await readOwnedInstalledInput(platform)).binding,
@@ -230,11 +230,11 @@ async function scoped(
         code: 0,
         stdout:
           request.args[0] === 'version'
-            ? JSON.stringify({ terraform_version: '1.17.2' })
+            ? JSON.stringify({ terraform_version: '1.17.3' })
             : request.args[0] === 'show'
               ? JSON.stringify({
                   format_version: '1.2',
-                  terraform_version: '1.17.2',
+                  terraform_version: '1.17.3',
                   complete: true,
                   errored: false,
                   applyable: true, // codespell:ignore applyable -- exact Terraform JSON field
@@ -916,7 +916,7 @@ for (const providerVersion of ['15.17.14'] as const) {
               disks: [{ boot: true, autoDelete: true, initializeParams: { sourceImage: 'example-reviewed-image' } }],
             };
             const version = {
-              terraformVersion: '1.17.2',
+              terraformVersion: '1.17.3',
               providerLockSha256: '115e3eaecff046aaa85e2aa7fde5f1177b6a58c7baeb7ae7f2ed515b84e9a387',
             };
             const cloud = await auditJoinFixture(undefined, version, '8.12.0', request, value.planSha256);

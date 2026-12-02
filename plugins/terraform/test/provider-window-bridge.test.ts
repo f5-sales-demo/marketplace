@@ -31,7 +31,7 @@ for (const mode of [
     const python = await realpath(process.env.CE_TEST_PYTHON ?? Bun.which('python3') ?? '');
     const executable = { path: python, sha256: hash(await readFile(python)) };
     const binding = {
-      terraformVersion: '1.17.2',
+      terraformVersion: '1.17.3',
       providerLockSha256: '115e3eaecff046aaa85e2aa7fde5f1177b6a58c7baeb7ae7f2ed515b84e9a387',
     };
     const providerPath = '/example/terraform-provider-google_v8.12.0_x5';

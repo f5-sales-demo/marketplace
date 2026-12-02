@@ -128,7 +128,7 @@ async function fixture(
     platform: originalGcpBootstrapSource,
     binding,
     receipt: plan,
-    terraformVersion: '1.17.2',
+    terraformVersion: '1.17.3',
     environment: {},
     site: siteBody,
     token: tokenBody,

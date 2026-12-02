@@ -38,7 +38,7 @@ function fixture(key = publicKey()): GcpCeIntent {
     initialAccess: { schemaVersion: 1 as const, profile: 'site-ssh-sli' as const, publicKey: key },
   });
 }
-const versions = { terraform: '1.17.2', google: '8.12.0', xcsh: '15.17.14' };
+const versions = { terraform: '1.17.3', google: '8.12.0', xcsh: '15.17.14' };
 
 it('accepts a versioned Site key intent without changing its owning engine', () => {
   const i = fixture();

@@ -8,7 +8,7 @@ function fixture() {
     executionId: 'refresh-fixture',
     configurationSha256: hash(1),
     savedPlanSha256: hash(2),
-    terraformSha256: 'dbfef0be43ba2117481be510d3b83a2d8cdfa6ae7ec69c5aeb04b3947956ff7e',
+    terraformSha256: '1adb12a74e822f9e41db5716c1b07e361bd488aaf984d5bb6b315ec07b2b7525',
     providerSha256: '97cc25d78bb8fc4c4cccc0672af0cc776b1175e0f0a5cd6a67ba55f0380189f0',
     adcSha256: hash(5),
     accountSha256: hash(6),

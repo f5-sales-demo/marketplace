@@ -15,7 +15,7 @@ afterEach(async () => {
 });
 const hash = (value: Uint8Array | string) => createHash('sha256').update(value).digest('hex');
 const binding = {
-  terraformVersion: '1.17.2',
+  terraformVersion: '1.17.3',
   providerLockSha256: '115e3eaecff046aaa85e2aa7fde5f1177b6a58c7baeb7ae7f2ed515b84e9a387',
 };
 const plan: PlanReceipt = {
@@ -47,7 +47,7 @@ const line = (type: string, fields: object = {}) =>
     type,
     ...fields,
   })}\n`;
-const version = line('version', { terraform: '1.17.2', ui: '1.3' });
+const version = line('version', { terraform: '1.17.3', ui: '1.3' });
 const start = line('apply_start', { hook: { resource, action: 'create' } });
 const complete = line('apply_complete', {
   hook: {

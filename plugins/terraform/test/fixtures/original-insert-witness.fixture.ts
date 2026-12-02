@@ -23,7 +23,7 @@ import { fixture as windowFixture } from '../installed-provider-reader-fixture';
 import { operationFixture, requestFixture, scope, sourceJoinFixture, traceFixture } from './gcp-insert.fixture';
 
 export const currentBinding = {
-  terraformVersion: '1.17.2',
+  terraformVersion: '1.17.3',
   providerLockSha256: '115e3eaecff046aaa85e2aa7fde5f1177b6a58c7baeb7ae7f2ed515b84e9a387',
 };
 const roots: string[] = [];
@@ -63,7 +63,7 @@ export async function withInsertWitnesses(
     deploymentId: 'example-deployment',
     engine: 'terraform',
     scope: { cloud: 'gcp', account: 'example-project', region: 'us-central1' },
-    terraformVersion: '1.17.2',
+    terraformVersion: '1.17.3',
     configuration,
     providerLock: GCP_PUBLIC_TERRAFORM_ARTIFACTS.providerLock,
     backendIdentity: 'local:example-deployment',
@@ -79,11 +79,11 @@ export async function withInsertWitnesses(
           code: 0,
           stdout:
             request.args[0] === 'version'
-              ? JSON.stringify({ terraform_version: '1.17.2' })
+              ? JSON.stringify({ terraform_version: '1.17.3' })
               : request.args[0] === 'show'
                 ? JSON.stringify({
                     format_version: '1.2',
-                    terraform_version: '1.17.2',
+                    terraform_version: '1.17.3',
                     complete: true,
                     errored: false,
                     applyable: true,
@@ -196,7 +196,7 @@ export async function withInsertWitnesses(
           const begin = timestampMode === 'late-start' ? 1150 : 900,
             end = timestampMode === 'early-complete' ? 1050 : windowMode === 'single' ? 1200 : 70100;
           const stdout =
-            ui(0, 'version', { terraform: '1.17.2', ui: '1.3' }) +
+            ui(0, 'version', { terraform: '1.17.3', ui: '1.3' }) +
             ui(begin, 'apply_start', { hook: { resource, action: 'create' } }) +
             ui(end, 'apply_complete', {
               hook: {

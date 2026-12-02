@@ -38,7 +38,7 @@ export interface EarlyVmFixtureInput {
   store: CeDeploymentStore;
 }
 const retainedBinding = {
-  terraformVersion: '1.17.2',
+  terraformVersion: '1.17.3',
   providerLockSha256: '115e3eaecff046aaa85e2aa7fde5f1177b6a58c7baeb7ae7f2ed515b84e9a387',
 };
 export async function withEarlyVmFixture(
@@ -56,7 +56,7 @@ export async function withEarlyVmFixture(
 ) {
   const binding = latest
     ? {
-        terraformVersion: '1.17.2',
+        terraformVersion: '1.17.3',
         providerLockSha256: '115e3eaecff046aaa85e2aa7fde5f1177b6a58c7baeb7ae7f2ed515b84e9a387',
       }
     : retainedBinding;

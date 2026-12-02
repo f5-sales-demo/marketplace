@@ -108,7 +108,7 @@ async function fixture() {
   const input = {
     binding,
     receipt,
-    terraformVersion: '1.17.2',
+    terraformVersion: '1.17.3',
     environment: {},
     site: siteBody,
     token: tokenBody,
@@ -474,7 +474,7 @@ it('compiled apply hook parser refuses source authority for plain UI bytes', asy
   expect(typeof runtime.TerraformApplyHookParser).toBe('function');
   expect(typeof runtime.readOriginalTerraformApplyHookSource).toBe('function');
   const binding = {
-    terraformVersion: '1.17.2',
+    terraformVersion: '1.17.3',
     providerLockSha256: '115e3eaecff046aaa85e2aa7fde5f1177b6a58c7baeb7ae7f2ed515b84e9a387',
   };
   const parser = new runtime.TerraformApplyHookParser(
@@ -504,7 +504,7 @@ it('compiled apply hook parser refuses source authority for plain UI bytes', asy
     `${JSON.stringify({ '@level': 'info', '@module': 'terraform.ui', '@message': 'synthetic compiled UI', '@timestamp': '2026-11-15T00:00:00Z', type, ...fields })}\n`;
   const values = parser.push(
     Buffer.from(
-      line('version', { terraform: '1.17.2', ui: '1.3' }) +
+      line('version', { terraform: '1.17.3', ui: '1.3' }) +
         line('apply_start', { hook: { resource, action: 'create' } }) +
         line('apply_complete', { hook: { resource, action: 'create', elapsed_seconds: 0 } }),
     ),

@@ -19,9 +19,9 @@ var gcp_capture_source_pins_default = {
     'guest_final_budget.py': 'cdc8265b79abf561cae68b345557733a72f7b7d10c5527c22800daf93be066c9',
     'guest_entrypoint.py': '2f87c6ca08ffd3709d7facd891c05c6747fb87e7ca6ceb4f301bc305468b5a5a',
     'gcp_provider_process.py': '2e8828b8907d344cd7f302d9a6c46957293ec8845719e1d39b1f06e98ed7ac00',
-    'gcp_provider_reader.py': 'a1e43ca24c4d66c3f70b73f0eb021d3fd2847226b54ee6c8096de046f7ee4194',
+    'gcp_provider_reader.py': '4d6627c5efc0810d4aafc21ed14a1761f91d669da94d9d298243111280283688',
     'xcsh_creation_observer.py': '6ebd1f53ef6e1ae69c41533a6930351fca4e3a0d928d46fb6d3f0ea0fb918b5b',
-    'xcsh_creation_reader.py': '97da076fa57f89df552bfc1789a6e2a20b37cd5ea5b31610de784076e1c83d9e',
+    'xcsh_creation_reader.py': '4fbb5af823dc072431b090cf0e86d64a7e1c8748bb642d6046884712a09532b4',
     'publish_bootstrap_grant.py': '6309afaebcd31730e750d14fb03d12afff5b83e3b9f06f765f1c1178d156ab9a',
   },
 };
@@ -2439,7 +2439,7 @@ import {
 // plugins/gcloud/src/ce/terraform-public-artifacts.ts
 var GCP_PUBLIC_TERRAFORM_ARTIFACTS = {
   configurationVersion: 2,
-  versions: { terraform: '1.17.2', google: '8.12.0', xcsh: '15.17.14' },
+  versions: { terraform: '1.17.3', google: '8.12.0', xcsh: '15.17.14' },
   providerLock: `# This file is maintained automatically by "terraform init".
 # Manual edits may be lost in future updates.
 
@@ -4772,11 +4772,11 @@ import { createHash as createHash10 } from 'node:crypto';
 
 // plugins/terraform/src/installed-version-profile.ts
 var CURRENT_INSTALLED_GCP_VERSION_PROFILE = Object.freeze({
-  terraformVersion: '1.17.2',
+  terraformVersion: '1.17.3',
   googleVersion: '8.12.0',
   xcshVersion: '15.17.14',
   providerLockSha256: '115e3eaecff046aaa85e2aa7fde5f1177b6a58c7baeb7ae7f2ed515b84e9a387',
-  terraformSha256: 'dbfef0be43ba2117481be510d3b83a2d8cdfa6ae7ec69c5aeb04b3947956ff7e',
+  terraformSha256: '1adb12a74e822f9e41db5716c1b07e361bd488aaf984d5bb6b315ec07b2b7525',
   googleProviderSha256: '97cc25d78bb8fc4c4cccc0672af0cc776b1175e0f0a5cd6a67ba55f0380189f0',
   xcProviderSha256: '40a1455cd0a228fe9316081f5d7731006b909c4daf8d4252a1c4ef2f75ec9f64',
 });
@@ -16381,7 +16381,7 @@ import { dirname as dirname13, join as join30 } from 'node:path';
 import { isDeepStrictEqual as isDeepStrictEqual2 } from 'node:util';
 
 var hash24 = (raw) => createHash35('sha256').update(raw).digest('hex');
-var terraformHash = 'dbfef0be43ba2117481be510d3b83a2d8cdfa6ae7ec69c5aeb04b3947956ff7e';
+var terraformHash = '1adb12a74e822f9e41db5716c1b07e361bd488aaf984d5bb6b315ec07b2b7525';
 var origins20 = new WeakMap();
 var openings = new WeakSet();
 var targetOrigins = new WeakMap();
@@ -24974,7 +24974,7 @@ async function privateOwnedDirectory(path) {
     throw new Error('Original owned Terraform version cache directory required');
 }
 async function resolveInstalledTerraformExecutable(profile, environment = process.env) {
-  if (profile.terraformVersion !== '1.17.2' || !/^[a-f0-9]{64}$/.test(profile.terraformSha256))
+  if (profile.terraformVersion !== '1.17.3' || !/^[a-f0-9]{64}$/.test(profile.terraformSha256))
     throw new Error('Original Terraform executable profile required');
   const root = installedTerraformVersionsDirectory(environment);
   if (!isAbsolute19(root) || resolve19(root) !== root)

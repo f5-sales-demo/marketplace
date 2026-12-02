@@ -50,8 +50,8 @@ async function fixture(
     deploymentId: 'ce-scope-test',
     engine: 'terraform',
     scope: { cloud: 'gcp', account: 'example-project', region: 'us-central1' },
-    terraformVersion: '1.17.2',
-    configuration: '{"terraform":{"required_version":"= 1.17.2"}}',
+    terraformVersion: '1.17.3',
+    configuration: '{"terraform":{"required_version":"= 1.17.3"}}',
     providerLock: '# original lock',
     backendIdentity: 'local:ce-scope-test',
   };
@@ -150,11 +150,11 @@ async function fixture(
         code: 0,
         stdout:
           request.args[0] === 'version'
-            ? JSON.stringify({ terraform_version: '1.17.2' })
+            ? JSON.stringify({ terraform_version: '1.17.3' })
             : request.args[0] === 'show'
               ? JSON.stringify({
                   format_version: '1.2',
-                  terraform_version: '1.17.2',
+                  terraform_version: '1.17.3',
                   complete: true,
                   errored: false,
                   applyable: true, // codespell:ignore applyable -- exact Terraform JSON field

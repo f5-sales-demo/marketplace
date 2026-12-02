@@ -4,7 +4,7 @@ import { resolve } from 'node:path';
 const python = process.env.CE_TEST_PYTHON ?? Bun.which('python3') ?? '';
 if (!python) throw new Error('Qualified Python prerequisite required');
 const bootstrap = 'aac3ade3f7d90fbf63e3ea0c46120a0cfbd159e1e503dde04721979507a1548b';
-const terraform = 'dbfef0be43ba2117481be510d3b83a2d8cdfa6ae7ec69c5aeb04b3947956ff7e';
+const terraform = '1adb12a74e822f9e41db5716c1b07e361bd488aaf984d5bb6b315ec07b2b7525';
 function select(script: string, functionName: string, providerRole: string, provider: string, tf = terraform) {
   const code =
     'import importlib.util,json,sys\ns=importlib.util.spec_from_file_location("reader",sys.argv[1]);m=importlib.util.module_from_spec(s);sys.modules[s.name]=m;s.loader.exec_module(m)\nprint(json.dumps(getattr(m,sys.argv[2])(json.loads(sys.argv[3]))))';

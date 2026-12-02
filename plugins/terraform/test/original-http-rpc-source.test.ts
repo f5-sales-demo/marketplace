@@ -10,7 +10,7 @@ import { type ExecutionCaptureAdmission, signalFreeTerraformExecutor } from '../
 import { capture, operationFixture, requestFixture, scope, traceFixture } from './fixtures/gcp-insert.fixture';
 
 const binding = {
-  terraformVersion: '1.17.2',
+  terraformVersion: '1.17.3',
   providerLockSha256: '115e3eaecff046aaa85e2aa7fde5f1177b6a58c7baeb7ae7f2ed515b84e9a387',
 };
 const roots: string[] = [];

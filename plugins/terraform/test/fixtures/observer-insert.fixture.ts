@@ -71,7 +71,7 @@ export async function withObserverInsert(
     operation: Json | undefined;
   let parser: GoogleHttpRpcTraceParser | undefined;
   const binding = {
-    terraformVersion: '1.17.2',
+    terraformVersion: '1.17.3',
     providerLockSha256: '115e3eaecff046aaa85e2aa7fde5f1177b6a58c7baeb7ae7f2ed515b84e9a387',
   };
   await withApplyInventory(

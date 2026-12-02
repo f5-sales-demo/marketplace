@@ -29,7 +29,7 @@ export async function appliedSourceDurableFixture() {
     engine: 'terraform' as const,
     deploymentId: f.i.deploymentName,
     scope: { cloud: 'gcp' as const, account: f.i.project, region: f.i.region },
-    terraformVersion: '1.17.2',
+    terraformVersion: '1.17.3',
     configuration: config.toString(),
     providerLock: lock.toString(),
     backendIdentity: f.receipt.backendIdentity,

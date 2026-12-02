@@ -5,6 +5,24 @@ Issue: <https://github.com/f5-sales-demo/marketplace/issues/1559>. Delivery: dra
 
 This continuation starts from candidate `66d48b9314cf6c6224078122e298b54821706920` and fetched main `687541f9`. The candidate has been reconciled in a fresh issue worktree. Full issue acceptance remains incomplete. Historical successes are attributed to their original receipts; they do not qualify this changed candidate.
 
+## Current Terraform artifact qualification on December 2 UTC
+
+A later official catalog read selected Terraform 1.17.3 while Google 8.12.0
+and XC 15.17.14 remained unchanged. Native vendor signature verification
+confirmed the pinned vendor key and archive checksum. The Linux executable
+reported 1.17.3. Native read-only initialization reused the authenticated
+provider packages and retained the exact current lock bytes.
+
+Current source binds new deployments to the new Terraform executable.
+Installation may preserve the reviewed previous default without selecting
+that executable for current deployments. The original failed creation inputs,
+executables and collector evidence remain unchanged. The current candidate
+passed 87 Python tests and four subtests, 23 artifact tests / 68 assertions,
+and 138 reader and bootstrap tests / 789 assertions. Three typechecks, the
+runtime build, catalog and dependency checks passed. Installed and live
+qualification remain required. The earlier full Terraform run and its
+unproven watcher failure remain separately attributed.
+
 ## Current XC provider and fixture cleanup qualification on December 2 UTC
 
 The preceding failed scope was independently disposed through its explicitly

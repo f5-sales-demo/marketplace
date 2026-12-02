@@ -41,7 +41,7 @@ export async function resolveInstalledTerraformExecutable(
   },
   environment: Record<string, string | undefined> = process.env,
 ) {
-  if (profile.terraformVersion !== '1.17.2' || !/^[a-f0-9]{64}$/.test(profile.terraformSha256))
+  if (profile.terraformVersion !== '1.17.3' || !/^[a-f0-9]{64}$/.test(profile.terraformSha256))
     throw new Error('Original Terraform executable profile required');
   const root = installedTerraformVersionsDirectory(environment);
   if (!isAbsolute(root) || resolve(root) !== root)

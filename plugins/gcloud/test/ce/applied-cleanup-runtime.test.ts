@@ -60,7 +60,7 @@ async function fixture() {
     platform,
     execute: (async (request) => {
       commands.push(request);
-      if (request.args[0] === 'version') return { code: 0, stdout: JSON.stringify({ terraform_version: '1.17.2' }) };
+      if (request.args[0] === 'version') return { code: 0, stdout: JSON.stringify({ terraform_version: '1.17.3' }) };
       throw new Error('Unqualified fixture command');
     }) as Executor,
   };
@@ -230,7 +230,7 @@ test('successful cleanup refreshes the selected credential for real shared-runne
       code: 0,
       stdout: JSON.stringify(
         request.args[0] === 'version'
-          ? { terraform_version: '1.17.2' }
+          ? { terraform_version: '1.17.3' }
           : { result: { sensitive: false, type: 'string', value: 'original-output' } },
       ),
     };
@@ -258,7 +258,7 @@ test('successful cleanup discards execution output and permanently refuses the s
   f.args.execute = async (request) => {
     commands.push(request.args[0]);
     f.change('context');
-    return { code: 0, stdout: JSON.stringify({ terraform_version: '1.17.2' }) };
+    return { code: 0, stdout: JSON.stringify({ terraform_version: '1.17.3' }) };
   };
   const opened = await openGcpAppliedCleanupRuntime(f.args);
   try {

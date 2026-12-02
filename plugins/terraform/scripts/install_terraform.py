@@ -18,9 +18,11 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import NoReturn
 
-VERSION = "1.17.2"
-ARCHIVE_SHA256 = "e6f16b2f0b137ee5729caa8c4e79a3bae4ee261acd198a1fcfa8584a6296605b"
-BINARY_SHA256 = "dbfef0be43ba2117481be510d3b83a2d8cdfa6ae7ec69c5aeb04b3947956ff7e"
+VERSION = "1.17.3"
+ARCHIVE_SHA256 = "c020da3e2b9e6ab1484119034bfe4233aa2b1669fc10e2455edded020ccd0510"
+BINARY_SHA256 = "1adb12a74e822f9e41db5716c1b07e361bd488aaf984d5bb6b315ec07b2b7525"
+# This identity only permits preserving an existing default; it never selects execution.
+PRESERVED_DEFAULT_SHA256 = "dbfef0be43ba2117481be510d3b83a2d8cdfa6ae7ec69c5aeb04b3947956ff7e"
 URL = f"https://releases.hashicorp.com/terraform/{VERSION}/terraform_{VERSION}_linux_amd64.zip"
 MAXIMUM = 128 * 1024 * 1024
 DOWNLOAD_TIMEOUT = 60
@@ -234,7 +236,7 @@ def original_default_path(path: Path) -> Path:
         _fail("Existing Terraform differs; preserve its original path")
     resolved = path.resolve(strict=True)
     raw = read_owned_binary(resolved)
-    if sha(raw) != BINARY_SHA256:
+    if sha(raw) not in {BINARY_SHA256, PRESERVED_DEFAULT_SHA256}:
         _fail("Existing Terraform differs; preserve its original path")
     after = path.lstat()
     keys = ("st_dev", "st_ino", "st_uid", "st_nlink", "st_mtime_ns", "st_ctime_ns")
@@ -317,7 +319,10 @@ def install(
     if original_exists:
         # Verify the current default without copying or admitting superseded binaries.
         original_source = original_default_path(original)
-        if sha(read_owned_binary(original_source)) != BINARY_SHA256:
+        if sha(read_owned_binary(original_source)) not in {
+            BINARY_SHA256,
+            PRESERVED_DEFAULT_SHA256,
+        }:
             _fail(
                 "Existing Terraform differs; preserve it and review the current installation"
             )

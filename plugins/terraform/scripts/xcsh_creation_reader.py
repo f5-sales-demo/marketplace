@@ -40,7 +40,7 @@ FILE_FIELDS = {"dev", "ino", "uid", "nlink", "mode", "size", "mtimeNs", "ctimeNs
 PARENT_FIELDS = {"dev", "ino", "uid", "mode"}
 PINS = {
     "bootstrap": "aac3ade3f7d90fbf63e3ea0c46120a0cfbd159e1e503dde04721979507a1548b",
-    "terraform": "dbfef0be43ba2117481be510d3b83a2d8cdfa6ae7ec69c5aeb04b3947956ff7e",
+    "terraform": "1adb12a74e822f9e41db5716c1b07e361bd488aaf984d5bb6b315ec07b2b7525",
     "xcsh": "40a1455cd0a228fe9316081f5d7731006b909c4daf8d4252a1c4ef2f75ec9f64",
 }
 

@@ -55,7 +55,7 @@ async function fixture() {
     deploymentId: f.i.deploymentName,
     engine: 'terraform',
     scope: { cloud: 'gcp', account: f.i.project, region: f.i.region },
-    terraformVersion: '1.17.2',
+    terraformVersion: '1.17.3',
     configuration: '{}',
     providerLock: '# Synthetic source fixture',
     backendIdentity: `local:${f.i.deploymentName}`,
@@ -65,7 +65,7 @@ async function fixture() {
   const manifest = JSON.parse(await readFile(join(directory, 'deployment.json'), 'utf8'));
   const state = {
     version: 4,
-    terraform_version: '1.17.2',
+    terraform_version: '1.17.3',
     lineage: 'original-gcp-source',
     serial: 1,
     outputs: {},
@@ -145,7 +145,7 @@ async function fixture() {
       commands.push(request.args);
       const rendered = {
         format_version: '1.0',
-        terraform_version: '1.17.2',
+        terraform_version: '1.17.3',
         values: {
           root_module: {
             resources: state.resources.map((row) => ({
@@ -160,7 +160,7 @@ async function fixture() {
       };
       return {
         code: 0,
-        stdout: JSON.stringify(request.args[0] === 'version' ? { terraform_version: '1.17.2' } : rendered),
+        stdout: JSON.stringify(request.args[0] === 'version' ? { terraform_version: '1.17.3' } : rendered),
       };
     },
   };

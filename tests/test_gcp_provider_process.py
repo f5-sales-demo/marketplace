@@ -465,7 +465,7 @@ def test_current_reader_admits_only_the_current_executable_tuple():
 def test_current_reader_admits_the_exact_terraform1172_google812_tuple():
     current = {
         "bootstrap": "aac3ade3f7d90fbf63e3ea0c46120a0cfbd159e1e503dde04721979507a1548b",
-        "terraform": "dbfef0be43ba2117481be510d3b83a2d8cdfa6ae7ec69c5aeb04b3947956ff7e",
+        "terraform": "1adb12a74e822f9e41db5716c1b07e361bd488aaf984d5bb6b315ec07b2b7525",
         "provider": "97cc25d78bb8fc4c4cccc0672af0cc776b1175e0f0a5cd6a67ba55f0380189f0",
     }
     assert (
@@ -491,7 +491,7 @@ def test_terraform1172_reader_mapping_does_not_adopt_google810_or_xcsh():
                 {
                     "bootstrap": {"sha256": reader.PINS["bootstrap"]},
                     "terraform": {
-                        "sha256": "dbfef0be43ba2117481be510d3b83a2d8cdfa6ae7ec69c5aeb04b3947956ff7e"
+                        "sha256": "1adb12a74e822f9e41db5716c1b07e361bd488aaf984d5bb6b315ec07b2b7525"
                     },
                     "provider": {"sha256": provider},
                 }

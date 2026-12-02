@@ -27,7 +27,7 @@ for (const mode of ['complete', 'copied-body', 'copied-ui', 'copied-rpc', 'copie
       epoch = 0;
     const providerPath = '/example/terraform-provider-google_v8.12.0_x5';
     const binding = {
-      terraformVersion: '1.17.2',
+      terraformVersion: '1.17.3',
       providerLockSha256: '115e3eaecff046aaa85e2aa7fde5f1177b6a58c7baeb7ae7f2ed515b84e9a387',
     };
     const hooks: ReturnType<TerraformApplyHookParser['pushOriginal']>[number][] = [];
@@ -182,7 +182,7 @@ for (const mode of ['complete', 'copied-body', 'copied-ui', 'copied-rpc', 'copie
             '@module': 'terraform.ui',
             '@level': 'info',
             type: 'version',
-            terraform: '1.17.2',
+            terraform: '1.17.3',
             ui: '1.3',
           });
           const ordered = [...plan.resources.filter((value) => value.address !== resource.address), resource];

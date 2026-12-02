@@ -37,18 +37,18 @@ def fixture(extra=None):
 
 class UserInstallTests(unittest.TestCase):
     def test_normal_setup_selects_authenticated_latest_terraform(self):
-        assert installer.VERSION == "1.17.2"
+        assert installer.VERSION == "1.17.3"
         assert (
             installer.ARCHIVE_SHA256
-            == "e6f16b2f0b137ee5729caa8c4e79a3bae4ee261acd198a1fcfa8584a6296605b"
+            == "c020da3e2b9e6ab1484119034bfe4233aa2b1669fc10e2455edded020ccd0510"
         )
         assert (
             installer.BINARY_SHA256
-            == "dbfef0be43ba2117481be510d3b83a2d8cdfa6ae7ec69c5aeb04b3947956ff7e"
+            == "1adb12a74e822f9e41db5716c1b07e361bd488aaf984d5bb6b315ec07b2b7525"
         )
         assert (
             installer.URL
-            == "https://releases.hashicorp.com/terraform/1.17.2/terraform_1.17.2_linux_amd64.zip"
+            == "https://releases.hashicorp.com/terraform/1.17.3/terraform_1.17.3_linux_amd64.zip"
         )
 
     def test_wrong_archive_refuses_before_creating_target(self):
@@ -168,7 +168,7 @@ class UserInstallTests(unittest.TestCase):
             ):
                 target = Path(directory) / "bin"
                 target.mkdir(mode=0o700)
-                latest = target.parent / "share/xcsh/terraform/versions/1.17.2"
+                latest = target.parent / "share/xcsh/terraform/versions/1.17.3"
                 latest.mkdir(mode=0o700, parents=True)
                 other = latest / "other"
                 other.write_bytes(b"corrupt")
@@ -387,3 +387,35 @@ if __name__ == "__main__":
                 ]
             )
         )
+
+def test_latest_release_preserves_reviewed_previous_default(tmp_path: Path) -> None:
+    """New deployments select current bytes while the original default keeps its identity."""
+    raw = fixture()
+    previous = b"reviewed-previous-default"
+    current = b"fixture-only-executable"
+    target = tmp_path / "bin"
+    target.mkdir(mode=0o700)
+    original = target / "terraform"
+    original.write_bytes(previous)
+    original.chmod(0o755)
+    before = original.stat()
+    with (
+        patch.object(installer, "ARCHIVE_SHA256", hashlib.sha256(raw).hexdigest()),
+        patch.object(installer, "BINARY_SHA256", hashlib.sha256(current).hexdigest()),
+        patch.object(
+            installer,
+            "PRESERVED_DEFAULT_SHA256",
+            hashlib.sha256(previous).hexdigest(),
+            create=True,
+        ),
+    ):
+        result = installer.install(raw, target)
+        assert original.read_bytes() == previous
+        assert original.stat() == before
+        assert result["defaultChanged"] is False
+        cached = installer.versions_directory(target) / installer.VERSION / "terraform"
+        assert cached.read_bytes() == current
+        assert installer.inspect_installation(target)["executable"] == str(cached)
+        cached.write_bytes(previous)
+        with pytest.raises(ValueError, match="checksum differs"):
+            installer.inspect_installation(target)

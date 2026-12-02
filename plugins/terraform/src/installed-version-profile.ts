@@ -1,10 +1,10 @@
 /** Current authenticated artifact identities; process/live qualification remains separate. */
 export const CURRENT_INSTALLED_GCP_VERSION_PROFILE = Object.freeze({
-  terraformVersion: '1.17.2',
+  terraformVersion: '1.17.3',
   googleVersion: '8.12.0',
   xcshVersion: '15.17.14',
   providerLockSha256: '115e3eaecff046aaa85e2aa7fde5f1177b6a58c7baeb7ae7f2ed515b84e9a387',
-  terraformSha256: 'dbfef0be43ba2117481be510d3b83a2d8cdfa6ae7ec69c5aeb04b3947956ff7e',
+  terraformSha256: '1adb12a74e822f9e41db5716c1b07e361bd488aaf984d5bb6b315ec07b2b7525',
   googleProviderSha256: '97cc25d78bb8fc4c4cccc0672af0cc776b1175e0f0a5cd6a67ba55f0380189f0',
   xcProviderSha256: '40a1455cd0a228fe9316081f5d7731006b909c4daf8d4252a1c4ef2f75ec9f64',
 } as const);
