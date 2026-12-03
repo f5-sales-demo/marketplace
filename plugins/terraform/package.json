@@ -1,6 +1,6 @@
 {
   "name": "@f5-sales-demo/xcsh-terraform",
-  "version": "2.4.253",
+  "version": "2.4.255",
   "description": "Isolated Terraform lifecycle execution with immutable saved plans and deployment ownership",
   "license": "Apache-2.0",
   "main": "src/index.ts",
@@ -10,7 +10,7 @@
   },
   "xcsh": {
     "name": "Terraform",
-    "version": "2.4.253",
+    "version": "2.4.255",
     "extensions": [
       "extensions/integration.ts",
       "runtime/index.js"
@@ -27,7 +27,8 @@
     "@types/tar-stream": "3.1.5",
     "bun-types": "1.4.5",
     "typescript-compiler": "npm:typescript@7.0.2",
-    "typescript": "7.0.2"
+    "typescript": "7.0.2",
+    "google-auth-library": "11.3.4"
   },
   "overrides": {
     "google-auth-library": "11.3.4"

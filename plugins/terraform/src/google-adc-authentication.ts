@@ -1,4 +1,7 @@
 import { createHash } from 'node:crypto';
+import { Readable } from 'node:stream';
+import { finished } from 'node:stream/promises';
+import { UserRefreshClient } from 'google-auth-library';
 import { decodeEvidenceObject } from './evidence-json';
 import {
   compileGcpInsertAuditQuery,
@@ -30,12 +33,25 @@ export class GoogleAdcAuthenticationHttpError extends Error {
 function decode(raw: Uint8Array): Json {
   return decodeEvidenceObject(raw);
 }
+async function boundedClosure(closing: Promise<void>, signal: AbortSignal) {
+  let abort: () => void = () => {};
+  const stopped = new Promise<never>((_resolve, reject) => {
+    abort = () => reject(new Error('Google ADC authentication closure deadline exceeded'));
+    if (signal.aborted) abort();
+    else signal.addEventListener('abort', abort, { once: true });
+  });
+  try {
+    await Promise.race([closing, stopped]);
+  } finally {
+    signal.removeEventListener('abort', abort);
+  }
+}
 
 /** Authenticate an original authorized-user snapshot. This produces evidence, never an execution grant. */
 async function authenticateGoogleAdcSession(
   input: GoogleAdcAuthenticationRequest,
   signal?: AbortSignal,
-  fetcher: typeof fetch = fetch,
+  fetcher?: typeof fetch,
 ) {
   const credentialBytes = Buffer.from(input.credentialBytes);
   const { project, accountSha256, audienceSha256, assertOriginal } = input;
@@ -81,32 +97,73 @@ async function authenticateGoogleAdcSession(
       throw new Error('Original Google ADC authentication inputs changed');
     }
   };
+  const client = new UserRefreshClient({
+    clientId: credential.client_id as string,
+    clientSecret: credential.client_secret as string,
+    refreshToken: credential.refresh_token as string,
+    transporterOptions: { ...(fetcher ? { fetchImplementation: fetcher } : {}) },
+  });
   const read = async (url: string, options: RequestInit) => {
     await guard();
     let value: Json | undefined;
     let failure: unknown;
     try {
       const bounded = signal ? AbortSignal.any([signal, AbortSignal.timeout(60000)]) : AbortSignal.timeout(60000);
-      const response = await fetcher(url, { ...options, redirect: 'error', signal: bounded });
-      if (!response.ok) throw new GoogleAdcAuthenticationHttpError(response.status);
-      if (!response.body) throw new Error('Google ADC authentication response is malformed');
-      const reader = response.body.getReader();
-      const chunks: Uint8Array[] = [];
-      let size = 0;
+      const response = await client.transporter.request<
+        AsyncIterable<Uint8Array> & {
+          destroy?: () => void;
+          cancel?: () => Promise<void>;
+        }
+      >({
+        url,
+        method: options.method as 'GET' | 'POST',
+        headers: new Headers(options.headers),
+        ...(options.body === undefined ? {} : { data: options.body }),
+        responseType: 'stream',
+        redirect: 'error',
+        maxRedirects: 0,
+        retry: false,
+        timeout: 60000,
+        signal: bounded,
+        validateStatus: () => true,
+      });
+      const body = response.data;
       try {
-        for (;;) {
+        if (response.status < 200 || response.status >= 300)
+          throw new GoogleAdcAuthenticationHttpError(response.status);
+        if (!body || typeof body[Symbol.asyncIterator] !== 'function')
+          throw new Error('Google ADC authentication response is malformed');
+        const chunks: Uint8Array[] = [];
+        let size = 0;
+        for await (const chunk of body) {
           bounded.throwIfAborted();
-          const { value: chunk, done } = await reader.read();
-          if (done) break;
           size += chunk.length;
           if (size > maximum) throw new Error('Google ADC authentication response exceeds bound');
           chunks.push(chunk);
         }
+        value = decode(Buffer.concat(chunks));
+      } catch (error) {
+        failure =
+          error instanceof GoogleAdcAuthenticationHttpError
+            ? error
+            : new Error('Google ADC authentication transport failed');
       } finally {
-        await reader.cancel().catch(() => undefined);
-        reader.releaseLock();
+        try {
+          if (body instanceof Readable) {
+            const closed = finished(body, { cleanup: true }).catch((error) => {
+              if ((error as NodeJS.ErrnoException).code !== 'ERR_STREAM_PREMATURE_CLOSE') throw error;
+            });
+            body.destroy();
+            await boundedClosure(closed, bounded);
+          } else if (typeof body?.cancel === 'function') await boundedClosure(body.cancel(), bounded);
+        } catch {
+          const closure = new Error('Google ADC authentication stream closure failed');
+          failure = failure
+            ? new AggregateError([failure, closure], 'Google ADC authentication request and closure failed')
+            : closure;
+          value = undefined;
+        }
       }
-      value = decode(Buffer.concat(chunks));
     } catch (error) {
       // Transport errors may include the token-inspection URL. Never expose them.
       failure =
@@ -208,7 +265,7 @@ async function authenticateGoogleAdcSession(
 export async function authenticateGoogleAdc(
   input: GoogleAdcAuthenticationRequest,
   signal?: AbortSignal,
-  fetcher: typeof fetch = fetch,
+  fetcher?: typeof fetch,
 ) {
   return (await authenticateGoogleAdcSession(input, signal, fetcher)).receipt;
 }
@@ -243,9 +300,10 @@ const serialOffset = (value: string) =>
 export async function openGoogleAdcComputeReader(
   input: GoogleAdcAuthenticationRequest,
   signal?: AbortSignal,
-  fetcher: typeof fetch = fetch,
+  fetcher?: typeof fetch,
 ) {
   const original = Object.freeze({ ...input, credentialBytes: Buffer.from(input.credentialBytes) });
+  const computeFetcher = fetcher ?? fetch;
   let session = await authenticateGoogleAdcSession(original, signal, fetcher);
   let refreshing: Promise<typeof session> | undefined;
   const guard = async () => {
@@ -286,7 +344,7 @@ export async function openGoogleAdcComputeReader(
     let truncated = false;
     try {
       const bounded = combined ? AbortSignal.any([combined, AbortSignal.timeout(60_000)]) : AbortSignal.timeout(60_000);
-      const response = await fetcher(url, {
+      const response = await computeFetcher(url, {
         method: body === undefined ? 'GET' : 'POST',
         redirect: 'error',
         signal: bounded,

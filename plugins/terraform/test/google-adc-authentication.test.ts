@@ -184,3 +184,74 @@ test('duplicate authenticated principal fields cannot reach project inspection',
   await expect(authenticateGoogleAdc(request(), undefined, fetcher)).rejects.toThrow();
   expect(n.calls).toHaveLength(2);
 });
+
+test('authentication requests use the actual Google SDK transport metadata while retaining original scopes', async () => {
+  const n = network();
+  await authenticateGoogleAdc(request(), undefined, n.fetcher);
+  for (const call of n.calls) {
+    const headers = new Headers(call.options?.headers);
+    expect(headers.get('x-goog-api-client')).toContain('gl-node/');
+    expect(headers.get('user-agent')).toContain('google-api-nodejs-client');
+  }
+});
+
+test('original HTTP status and stream closure failure are retained without tokens or implicit retry', async () => {
+  let calls = 0;
+  const failedClose = (async (_url: string | URL | Request, _options?: RequestInit) => {
+    calls++;
+    return new Response(
+      new ReadableStream({
+        cancel() {
+          throw new Error('private-source-close');
+        },
+      }),
+      { status: 429 },
+    );
+  }) as typeof fetch;
+  const error = await authenticateGoogleAdc(request(), undefined, failedClose).catch((value) => value);
+  expect(error).toBeInstanceOf(AggregateError);
+  expect(error.errors[0].status).toBe(429);
+  expect(error.errors[1].message).toBe('Google ADC authentication stream closure failed');
+  expect(String(error)).not.toContain('private-source-close');
+  expect(calls).toBe(1);
+});
+test('authentication bounds streaming bytes before inspection and closes the original response', async () => {
+  let calls = 0;
+  let closed = false;
+  const oversized = (async (_url: string | URL | Request, _options?: RequestInit) => {
+    calls++;
+    return new Response(
+      new ReadableStream({
+        pull(controller) {
+          controller.enqueue(new Uint8Array(16384));
+        },
+        cancel() {
+          closed = true;
+        },
+      }),
+      { status: 200 },
+    );
+  }) as typeof fetch;
+  await expect(authenticateGoogleAdc(request(), undefined, oversized)).rejects.toThrow();
+  expect(calls).toBe(1);
+  expect(closed).toBe(true);
+});
+
+test('an unresolved authentication response closure cannot extend the owning deadline', async () => {
+  const pending = (async (_url: string | URL | Request, _options?: RequestInit) =>
+    new Response(
+      new ReadableStream({
+        cancel() {
+          return new Promise<void>(() => {});
+        },
+      }),
+      { status: 429 },
+    )) as typeof fetch;
+  const error = await authenticateGoogleAdc(request(), AbortSignal.timeout(10), pending).catch((value) => value);
+  expect(error).toBeInstanceOf(AggregateError);
+  const retained = error.errors.flatMap((value: Error) => (value instanceof AggregateError ? value.errors : [value]));
+  expect(retained.some((value: { status?: number }) => value.status === 429)).toBe(true);
+  expect(retained.some((value: Error) => value.message === 'Google ADC authentication stream closure failed')).toBe(
+    true,
+  );
+});
