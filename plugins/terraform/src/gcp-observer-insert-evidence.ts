@@ -263,6 +263,7 @@ export async function collectOriginalGcpObserverInsertIdentity(input: OriginalGc
     diskAddress = `google_compute_disk.${key}`,
     firewallAddress = `google_compute_firewall.${firewallKey}`;
   const originalImageTimestamp = image.creationTimestamp;
+  let refusedCause: unknown;
   let refused = false,
     beforeExpired = false;
   let finalImage: { callback: OriginalApplyCallbackContext; reader: ImageReader } | undefined;
@@ -277,7 +278,7 @@ export async function collectOriginalGcpObserverInsertIdentity(input: OriginalGc
     return false;
   };
   const verify = async (final?: OriginalApplyCallbackContext): Promise<Readonly<ObserverView>> => {
-    if (refused) throw new Error('Original observer insertion reference retired');
+    if (refused) throw new Error('Original observer insertion reference retired', { cause: refusedCause });
     if (!final && beforeExpired) throw new Error('Original before observer insertion reference expired');
     try {
       const current = final ?? callback;
@@ -429,14 +430,17 @@ export async function collectOriginalGcpObserverInsertIdentity(input: OriginalGc
       });
     } catch (error) {
       if (!final && expiry(error)) beforeExpired = true;
-      else refused = true;
+      else {
+        refusedCause = error;
+        refused = true;
+      }
       throw error;
     }
   };
   const bindFinalImage = async (final: OriginalApplyCallbackContext, reader: unknown) => {
     await assertOriginalApplyGcpInventoryCallback(baseline, final);
     await assertOriginalInstalledGcpFinalImageReader(reader, context, final);
-    if (refused) throw new Error('Original observer insertion reference retired');
+    if (refused) throw new Error('Original observer insertion reference retired', { cause: refusedCause });
     if (final.phase !== 'after' || final.original !== context || final.nonce !== callback.nonce)
       throw new Error('Original observer final image callback differs');
     if (finalImage && (finalImage.callback !== final || finalImage.reader !== reader))

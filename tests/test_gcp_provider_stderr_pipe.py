@@ -914,3 +914,40 @@ def test_denied_descriptor_and_persistence_errors_both_survive(original):
     assert persistence in captured.value.exceptions
     assert monitor.retired
     assert not monitor.admitted
+
+
+def test_default_polling_observes_short_rpc_tail_before_original_exit(
+    original, monkeypatch
+):
+    """A provider's real terminal transition must not hide a short RPC tail."""
+    monitor, command, row, _ = original
+    tick = [1000]
+    exited = [False]
+
+    def advance(seconds):
+        if exited[0]:
+            tick[0] = 46000
+            return
+        tick[0] += round(seconds * 1000)
+        if tick[0] >= 1220:
+            command("zombie")
+            exited[0] = True
+
+    monkeypatch.setattr(reader.time, "sleep", advance)
+    result = reader.capture_stderr_window(
+        monitor,
+        deadline=100000,
+        verify=lambda: None,
+        emit=lambda _value: None,
+        clock=lambda: tick[0],
+    )
+    observation = next(
+        item
+        for item in result["observations"]
+        if item["candidate"]["pid"] == row["child"]
+    )
+    assert observation["firstObservedMs"] <= 1180
+    assert observation["lastObservedMs"] >= 1200
+    assert observation["lastObservedMs"] < 1220
+    assert result["windowDeadlineMs"] == 46000
+    assert result["samplingWindowComplete"]

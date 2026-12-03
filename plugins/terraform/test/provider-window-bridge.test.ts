@@ -40,6 +40,7 @@ for (const mode of [
     const windowRoots: string[] = [];
     let admission: ExecutionCaptureAdmission | undefined;
     let failure: unknown;
+    let epochForEvidence = 0;
     const start = linuxMonotonicMs();
     const execute = signalFreeTerraformExecutor({
       python: executable,
@@ -51,6 +52,7 @@ for (const mode of [
         try {
           admission = original;
           const epoch = Date.now();
+          epochForEvidence = epoch;
           for (const [index, offset] of [0, mode === 'gap' ? 45000 : mode === 'one-ms-gap' ? 44900 : 30000].entries()) {
             const run = await fixture(original.identity);
             windowRoots.push(run.context.executionDirectory);
@@ -119,7 +121,18 @@ for (const mode of [
           binding,
         };
         if (['gap', 'one-ms-gap', 'clock', 'changed-start', 'changed-fifo', 'outside', 'copied'].includes(mode)) {
-          await expect(corroborateOriginalGoogleRpcProvider(input)).rejects.toThrow();
+          const refused = await corroborateOriginalGoogleRpcProvider(input).catch((error) => error);
+          expect(refused).toBeInstanceOf(Error);
+          if (['gap', 'one-ms-gap', 'outside'].includes(mode)) {
+            expect(refused.message).toBe('Original RPC temporal interval is outside independent provider observations');
+            const evidence = JSON.parse(refused.cause.message);
+            expect(evidence.kind).toBe('original-rpc-temporal-coverage');
+            expect(evidence.rpcRequestId).toBe('11111111-2222-3333-4444-555555555555');
+            expect(evidence.receivedEpochMs).toBe(epochForEvidence + 1000);
+            expect(evidence.servedEpochMs).toBe(epochForEvidence + (mode === 'outside' ? 80000 : 70000));
+            if (mode === 'one-ms-gap')
+              expect(evidence.coverage[1].lowerEpochMs - evidence.coverage[0].upperEpochMs).toBe(1);
+          }
           return;
         }
         const result = await corroborateOriginalGoogleRpcProvider(input);

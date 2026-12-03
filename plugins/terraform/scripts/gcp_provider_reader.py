@@ -453,7 +453,7 @@ def capture_stderr_window(
     verify: Callable[[], None],
     emit: Callable[[dict[str, object]], None],
     clock: Callable[[], int] = lambda: time.monotonic_ns() // 1000000,
-    pause: Callable[[], None] = lambda: time.sleep(0.25),
+    pause: Callable[[], None] = lambda: time.sleep(0.01),
 ) -> ProviderWindowResult:
     """Retain a fixed45s sampling window with an independently fixed command end."""
     started = clock()

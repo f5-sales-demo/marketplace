@@ -79,8 +79,13 @@ test('observer insertion remains bound to the actual final callback and rejects 
     undefined,
     async (final) => {
       expect((await observer.readOriginalGcpObserverInsertIdentity(identity, final)).role).toBe('observer');
-      await expect(observer.readOriginalGcpObserverInsertIdentity(identity, { ...final })).rejects.toThrow();
-      await expect(observer.readOriginalGcpObserverInsertIdentity(identity, final)).rejects.toThrow('retired');
+      const firstFailure = await observer
+        .readOriginalGcpObserverInsertIdentity(identity, { ...final })
+        .catch((error) => error);
+      expect(firstFailure).toBeInstanceOf(Error);
+      const retired = await observer.readOriginalGcpObserverInsertIdentity(identity, final).catch((error) => error);
+      expect(retired.message).toContain('retired');
+      expect(retired.cause).toBe(firstFailure);
     },
   );
 }, 60000);

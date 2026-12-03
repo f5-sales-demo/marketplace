@@ -82,8 +82,21 @@ export async function corroborateOriginalGoogleRpcProvider(input: {
     !coverage.some(
       (window) => source.receivedEpochMs >= window.lowerEpochMs && source.servedEpochMs <= window.upperEpochMs,
     )
-  )
-    throw new Error('Original RPC temporal interval is outside independent provider observations');
+  ) {
+    const evidence = new Error(
+      JSON.stringify({
+        schemaVersion: 1,
+        kind: 'original-rpc-temporal-coverage',
+        rpcRequestId: rpc.rpcRequestId,
+        providerPid: rpc.providerPid,
+        receivedEpochMs: source.receivedEpochMs,
+        servedEpochMs: source.servedEpochMs,
+        coverage,
+      }),
+    );
+    evidence.name = 'OriginalRpcTemporalCoverageEvidence';
+    throw new Error('Original RPC temporal interval is outside independent provider observations', { cause: evidence });
+  }
   // Recheck original files and inputs after comparing all windows. A successful
   // early read cannot excuse replacement during later corroboration.
   for (const window of windows) {

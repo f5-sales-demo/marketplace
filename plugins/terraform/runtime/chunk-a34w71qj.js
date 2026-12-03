@@ -19,7 +19,7 @@ var gcp_capture_source_pins_default = {
     'guest_final_budget.py': 'cdc8265b79abf561cae68b345557733a72f7b7d10c5527c22800daf93be066c9',
     'guest_entrypoint.py': '2f87c6ca08ffd3709d7facd891c05c6747fb87e7ca6ceb4f301bc305468b5a5a',
     'gcp_provider_process.py': 'aac2bae4dc1806b697d1511fc577d92a297b00016f94b1b5c3348a2aed3941eb',
-    'gcp_provider_reader.py': '4d6627c5efc0810d4aafc21ed14a1761f91d669da94d9d298243111280283688',
+    'gcp_provider_reader.py': '12e5890030f466af3bcf85c12595ce88464060bd93618bdebe13f4e7ed90646e',
     'xcsh_creation_observer.py': '6ebd1f53ef6e1ae69c41533a6930351fca4e3a0d928d46fb6d3f0ea0fb918b5b',
     'xcsh_creation_reader.py': '4fbb5af823dc072431b090cf0e86d64a7e1c8748bb642d6046884712a09532b4',
     'publish_bootstrap_grant.py': '6309afaebcd31730e750d14fb03d12afff5b83e3b9f06f765f1c1178d156ab9a',
@@ -6589,6 +6589,7 @@ async function collectOriginalGcpObserverInsertIdentity2(input) {
     diskAddress = `google_compute_disk.${key}`,
     firewallAddress = `google_compute_firewall.${firewallKey}`;
   const originalImageTimestamp = image.creationTimestamp;
+  let refusedCause;
   let refused = false,
     beforeExpired = false;
   let finalImage;
@@ -6603,7 +6604,7 @@ async function collectOriginalGcpObserverInsertIdentity2(input) {
     return false;
   };
   const verify = async (final) => {
-    if (refused) throw new Error('Original observer insertion reference retired');
+    if (refused) throw new Error('Original observer insertion reference retired', { cause: refusedCause });
     if (!final && beforeExpired) throw new Error('Original before observer insertion reference expired');
     try {
       const current = final ?? callback;
@@ -6752,14 +6753,17 @@ async function collectOriginalGcpObserverInsertIdentity2(input) {
       });
     } catch (error) {
       if (!final && expiry(error)) beforeExpired = true;
-      else refused = true;
+      else {
+        refusedCause = error;
+        refused = true;
+      }
       throw error;
     }
   };
   const bindFinalImage = async (final, reader) => {
     await assertOriginalApplyGcpInventoryCallback2(baseline, final);
     await assertOriginalInstalledGcpFinalImageReader2(reader, context, final);
-    if (refused) throw new Error('Original observer insertion reference retired');
+    if (refused) throw new Error('Original observer insertion reference retired', { cause: refusedCause });
     if (final.phase !== 'after' || final.original !== context || final.nonce !== callback.nonce)
       throw new Error('Original observer final image callback differs');
     if (finalImage && (finalImage.callback !== final || finalImage.reader !== reader))
@@ -12368,8 +12372,21 @@ async function corroborateOriginalGoogleRpcProvider(input) {
     !coverage.some(
       (window) => source.receivedEpochMs >= window.lowerEpochMs && source.servedEpochMs <= window.upperEpochMs,
     )
-  )
-    throw new Error('Original RPC temporal interval is outside independent provider observations');
+  ) {
+    const evidence = new Error(
+      JSON.stringify({
+        schemaVersion: 1,
+        kind: 'original-rpc-temporal-coverage',
+        rpcRequestId: rpc.rpcRequestId,
+        providerPid: rpc.providerPid,
+        receivedEpochMs: source.receivedEpochMs,
+        servedEpochMs: source.servedEpochMs,
+        coverage,
+      }),
+    );
+    evidence.name = 'OriginalRpcTemporalCoverageEvidence';
+    throw new Error('Original RPC temporal interval is outside independent provider observations', { cause: evidence });
+  }
   for (const window of windows) {
     await readOriginalInstalledProviderWindow2(window);
     await readOriginalInstalledProviderWindowClock2(window);
