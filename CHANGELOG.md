@@ -10,6 +10,8 @@ and this project adheres to
 
 ## [Unreleased]
 
+- Provider capture retains the same terminal identity and persistence checks through typed helper functions. Split Python regression modules remain in the packaged test entry point; repository lint limits remain unchanged (#1559).
+
 - Observer reads accept the documented output-only metadata discriminator while preserving exact metadata item and ownership checks. Capture-locked cleanup inspection uses the same owning environment as normal Terraform execution; original failed locks and replay protections remain intact (#1559).
 
 - Original provider discovery retains a matching process exit before capability issuance as private terminal evidence. It grants no live process or pipe capability; changed identities, denied reads, stopped actors, changed inputs and issued capability loss still refuse (#1559).
@@ -25,7 +27,7 @@ and this project adheres to
 - **`salesforce`** v3.0.0 discovers reviewed private org configuration, reuses valid authentication, pins verified user/org scope and reports generic owner-or-team pipeline with separate currencies and product values. Requires xcsh 25.1.0 (#1941).
   Breaking change: embedded organization aliases, custom-field/product assumptions and inferred renewal/quota rules are removed; optional business mappings require confirmation.
 
-- **`gcloud`** v1.7.153 connects explicit initial Terraform HA
+- **`gcloud`** v1.7.154 connects explicit initial Terraform HA
   tools to reviewed apply and typed cleanup.
   Cleanup failures retain their original causes privately and return a fixed
   refusal with an evidence digest for diagnosis. Original invocations whose native
@@ -59,7 +61,7 @@ and this project adheres to
   Discovery and preflight require explicit publisher architecture instead of
   inferring x86 identity from missing metadata; license observations remain separate.
 
-- **`terraform`** v2.4.251 binds observer and CE creation times to their original insert requests
+- **`terraform`** v2.4.252 binds observer and CE creation times to their original insert requests
   and matching operation/VM identities, including asynchronous completion. It refreshes original
   targets after reader completion during grant publication and retains incomplete coverage refusals.
   It keeps bootstrap startup polling on original admitted input identities while preserving full
@@ -84,7 +86,7 @@ and this project adheres to
   captures remain preserved and repeated creation inspection stays unreplaying.
   Actual installed/live qualification remains required.
 
-- **`platform`** v6.3.87 refreshes the shared GCP image verification, closed-create
+- **`platform`** v6.3.88 refreshes the shared GCP image verification, closed-create
   cleanup and original-authority bundle (#1559).
   Shared state admission resolves the ordinary home alias to private canonical
   storage, preserves the original route, and continues to refuse explicit aliases.

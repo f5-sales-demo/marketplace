@@ -495,6 +495,62 @@ class OriginalProviderCandidates:
 
         return self.inspect_pipe(candidate, require_candidate)
 
+    def _terminal_prospect(
+        self, pid: int, discovered: list[str], error: ActorIdentityUnavailableError
+    ) -> bool:
+        """Match an unissued terminal actor without granting live identity."""
+        snapshot = error.snapshot
+        raw = snapshot.get("kernelStat")
+        if not isinstance(raw, str):
+            return False
+        fields = raw[raw.rfind(")") + 2 :].split()
+        return (
+            snapshot.get("pid") == pid
+            and snapshot.get("uid") == os.getuid()
+            and snapshot.get("state") in ("Z", "X")
+            and len(fields) >= PROC_STAT_MIN_FIELDS
+            and raw.split(" ", 1)[0] == str(pid)
+            and fields[0] == snapshot["state"]
+            and fields[1] == discovered[1]
+            and fields[2] == discovered[2]
+            and fields[19] == discovered[19]
+            and not any(
+                isinstance(value, ProviderCandidate) and value.pid == pid
+                for value in self.admitted.values()
+            )
+        )
+
+    def _retain_terminal_prospect(
+        self,
+        pid: int,
+        discovered: list[str],
+        prospective: dict[str, object],
+        error: ActorIdentityUnavailableError,
+    ) -> bool:
+        """Persist the failed read before accepting an unissued terminal outcome."""
+        terminal = self._terminal_prospect(pid, discovered, error)
+        try:
+            record(
+                self.root / ("acquisition-" + uuid4().hex + ".private.json"),
+                {
+                    **prospective,
+                    "outcome": (
+                        "terminal-before-issuance"
+                        if terminal
+                        else "identity-unavailable-before-issuance"
+                    ),
+                    "samplingComplete": False,
+                    "identityFailure": dict(error.snapshot),
+                },
+            )
+        except Exception as persistence_error:
+            message = "Prospective identity failure and persistence failed"
+            raise ExceptionGroup(message, [error, persistence_error]) from None
+        if terminal:
+            self.check_inputs()
+            self.require_parent()
+        return terminal
+
     def acquire_stderr(self) -> ProviderAcquisition:
         """Preserve all joint acquisitions and departures without choosing a PID."""
         if self.retired:
@@ -560,51 +616,7 @@ class OriginalProviderCandidates:
                     incomplete.append(pid)
                     continue
                 except ActorIdentityUnavailableError as error:
-                    snapshot = error.snapshot
-                    failed_raw = snapshot.get("kernelStat")
-                    failed_fields = (
-                        failed_raw[failed_raw.rfind(")") + 2 :].split()
-                        if isinstance(failed_raw, str)
-                        else []
-                    )
-                    same_terminal = (
-                        snapshot.get("pid") == pid
-                        and snapshot.get("uid") == os.getuid()
-                        and snapshot.get("state") in ("Z", "X")
-                        and len(failed_fields) >= PROC_STAT_MIN_FIELDS
-                        and failed_raw.split(" ", 1)[0] == str(pid)
-                        and failed_fields[0] == snapshot["state"]
-                        and failed_fields[1] == fields[1]
-                        and failed_fields[2] == fields[2]
-                        and failed_fields[19] == fields[19]
-                        and not any(
-                            isinstance(value, ProviderCandidate) and value.pid == pid
-                            for value in self.admitted.values()
-                        )
-                    )
-                    try:
-                        record(
-                            self.root
-                            / ("acquisition-" + uuid4().hex + ".private.json"),
-                            {
-                                **prospective,
-                                "outcome": (
-                                    "terminal-before-issuance"
-                                    if same_terminal
-                                    else "identity-unavailable-before-issuance"
-                                ),
-                                "samplingComplete": False,
-                                "identityFailure": dict(error.snapshot),
-                            },
-                        )
-                    except Exception as persistence_error:
-                        message = "Prospective identity failure and persistence failed"
-                        raise ExceptionGroup(
-                            message, [error, persistence_error]
-                        ) from None
-                    if same_terminal:
-                        self.check_inputs()
-                        self.require_parent()
+                    if self._retain_terminal_prospect(pid, fields, prospective, error):
                         terminal.append(pid)
                         continue
                     raise
