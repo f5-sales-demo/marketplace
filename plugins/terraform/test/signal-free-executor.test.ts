@@ -816,3 +816,47 @@ test('native startup starts after preflight while command and original operation
   expect(run.captures[0].finalDeadlineMs).toBe(run.captures[0].finalStartedMs + 300000);
   expect(run.captures[0].signalsSent).toBe(false);
 });
+
+for (const boundary of ['identity', 'full'] as const) {
+  test(`startup expiry during the final ${boundary} input check retains original attribution before submission`, async () => {
+    let callbackComplete = false,
+      delayed = false;
+    const delay = async () => {
+      if (callbackComplete && !delayed) {
+        delayed = true;
+        await Bun.sleep(1200);
+      }
+    };
+    const run = await fixture('print("must-not-run")\n', {
+      startupTimeoutMs: 1000,
+      beforeRelease: async () => {
+        callbackComplete = true;
+      },
+      assertOriginalIdentity: boundary === 'identity' ? delay : async () => {},
+      assertFinalInputs: async () => {},
+    });
+    if (boundary === 'full') run.checks.push(delay);
+    const result = await run.executor({ cwd: run.root, args: [run.script], env: {} });
+    expect(result.code).toBe(1);
+    expect(callbackComplete).toBe(true);
+    expect(delayed).toBe(true);
+    const capture = run.captures[0];
+    expect(capture.submitted).toBe(false);
+    expect(capture.reason).toBe('startup');
+    expect(capture.signalsSent).toBe(false);
+    expect(capture.startupFailureEvidence).toHaveLength(1);
+    const evidence = capture.startupFailureEvidence?.[0];
+    if (!evidence) throw new Error('Original startup attribution required');
+    expect(evidence.phase).toBe('deadline');
+    const raw = await readFile(evidence.path);
+    expect(hash(raw)).toBe(evidence.sha256);
+    const diagnostic = JSON.parse(raw.toString());
+    expect(diagnostic.identity).toEqual(capture.identity);
+    expect(diagnostic.finalStartedMs).toBe(capture.finalStartedMs);
+    expect(diagnostic.error.message).toContain('startup');
+    const completion = JSON.parse(await readFile(join(dirname(evidence.path), 'completion.private.json'), 'utf8'));
+    expect(completion.startupFailureEvidence).toEqual(capture.startupFailureEvidence);
+    expect(await Bun.file(join(dirname(evidence.path), 'submission.private.json')).exists()).toBe(false);
+    expect(await readFile(capture.stdoutPath, 'utf8')).toBe('');
+  });
+}

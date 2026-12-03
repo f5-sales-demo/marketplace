@@ -205,8 +205,18 @@ export function createInstalledCaptureCoordinator(
       if (closed || closing || finalClaimed || operationFailure)
         throw new Error('Original collector lifetime retired or refused');
       await within();
-      if (stages) for (const stage of stages) await stage.worker.assertOriginal();
+      // Each stage checks its own original inputs. Wait for every independent
+      // check, including refusals, before reporting a result or allowing release.
+      if (stages) {
+        const outcomes = await Promise.allSettled(stages.map(async (stage) => stage.worker.assertOriginal()));
+        aggregate(
+          outcomes.flatMap((outcome) => (outcome.status === 'rejected' ? [outcome.reason] : [])),
+          'Original collector input verification incomplete',
+        );
+      }
       await within();
+      if (closed || closing || finalClaimed || operationFailure)
+        throw new Error('Original collector lifetime retired or refused');
     },
     async finalCapture(capture, reserve, callback) {
       if (!callback || !reserve || callback.reserve !== reserve)

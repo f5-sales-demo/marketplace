@@ -19517,6 +19517,18 @@ function originalExecutor(input, reserve, lockName = '.terraform-executor-lock')
         await check();
         if (now() >= startupDeadline || actualExitCode !== null) fail('startup');
       }
+      if (reason === 'startup' && !startupEvidence.length && !startupPersistenceErrors.length) {
+        const expired = finalStarted !== undefined && finalStarted >= startupDeadline;
+        await retainStartupFailure(
+          expired ? 'deadline' : 'callback',
+          new Error(
+            expired
+              ? 'Original capture startup deadline exhausted before submission'
+              : 'Original executor startup admission refused before submission',
+          ),
+        );
+        await recordStartupPhase(expired ? 'deadline-expired' : 'startup-refused');
+      }
       if (!reason) {
         await writeFile3(
           join35(root, 'submission.private.json'),

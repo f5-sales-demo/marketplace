@@ -1300,6 +1300,21 @@ function originalExecutor(
         await check();
         if (now() >= startupDeadline || actualExitCode !== null) fail('startup');
       }
+      if (reason === 'startup' && !startupEvidence.length && !startupPersistenceErrors.length) {
+        // A final input check can cross startup after the callback has settled.
+        // Preserve this original refusal before final capture; no later reader
+        // may manufacture the attribution needed for owning cleanup.
+        const expired = finalStarted !== undefined && finalStarted >= startupDeadline;
+        await retainStartupFailure(
+          expired ? 'deadline' : 'callback',
+          new Error(
+            expired
+              ? 'Original capture startup deadline exhausted before submission'
+              : 'Original executor startup admission refused before submission',
+          ),
+        );
+        await recordStartupPhase(expired ? 'deadline-expired' : 'startup-refused');
+      }
       if (!reason) {
         await writeFile(
           join(root, 'submission.private.json'),

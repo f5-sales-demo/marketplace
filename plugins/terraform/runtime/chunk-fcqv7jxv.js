@@ -150,7 +150,7 @@ import {
   signalFreeTerraformExecutor,
   TerraformApplyHookParser2,
   validateIntent,
-} from './chunk-wxx0616d.js';
+} from './chunk-hdcka8qn.js';
 
 var hash = (value) => createHash('sha256').update(value).digest('hex');
 function object(value) {
@@ -4477,8 +4477,16 @@ function createInstalledCaptureCoordinator(context, options) {
       if (closed || closing || finalClaimed || operationFailure)
         throw new Error('Original collector lifetime retired or refused');
       await within();
-      if (stages) for (const stage of stages) await stage.worker.assertOriginal();
+      if (stages) {
+        const outcomes = await Promise.allSettled(stages.map(async (stage) => stage.worker.assertOriginal()));
+        aggregate(
+          outcomes.flatMap((outcome) => (outcome.status === 'rejected' ? [outcome.reason] : [])),
+          'Original collector input verification incomplete',
+        );
+      }
       await within();
+      if (closed || closing || finalClaimed || operationFailure)
+        throw new Error('Original collector lifetime retired or refused');
     },
     async finalCapture(capture, reserve, callback) {
       if (!callback || !reserve || callback.reserve !== reserve)

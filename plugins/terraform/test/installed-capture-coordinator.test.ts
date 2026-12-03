@@ -349,3 +349,142 @@ test('failed startup retains the beginning of its incomplete stage with original
   await run.control.finalCapture(run.capture, run.reserve);
   expect(run.capture.finalDeadlineMs).toBe(301000);
 });
+
+test('independent stage input checks start together and all settle before returning', async () => {
+  const run = fixture();
+  let release!: () => void, firstStarted!: () => void;
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const started = new Promise<void>((resolve) => {
+    firstStarted = resolve;
+  });
+  const checked: string[] = [];
+  const worker = (name: string): InstalledGcpCapture => ({
+    start: async () => {},
+    assertOriginal: async () => {
+      checked.push(name);
+      if (name === 'first') {
+        firstStarted();
+        await gate;
+      }
+    },
+    finalCapture: async () => {},
+    closeAfterExecutorExit: async () => {},
+  });
+  const coordinator = createInstalledCaptureCoordinator(run.context, {
+    stages: async () => ['first', 'second'].map((name) => ({ name, worker: worker(name) })),
+    persist: async () => {},
+  });
+  await coordinator.prepare?.(run.context);
+  let settled = false;
+  const inspection = coordinator.assertOriginal().finally(() => {
+    settled = true;
+  });
+  try {
+    await started;
+    expect(checked).toEqual(['first', 'second']);
+    expect(settled).toBe(false);
+  } finally {
+    release();
+    await inspection;
+    await coordinator.closeAfterExecutorExit();
+  }
+});
+
+test('a refused stage waits for independent checks and retains every original cause', async () => {
+  const run = fixture();
+  let release!: () => void, firstStarted!: () => void;
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const started = new Promise<void>((resolve) => {
+    firstStarted = resolve;
+  });
+  const checked: string[] = [];
+  const first = new Error('first source changed'),
+    last = new Error('last source retired');
+  const worker = (name: string): InstalledGcpCapture => ({
+    start: async () => {},
+    assertOriginal: async () => {
+      checked.push(name);
+      if (name === 'first') {
+        firstStarted();
+        throw first;
+      }
+      if (name === 'middle') await gate;
+      if (name === 'last') throw last;
+    },
+    finalCapture: async () => {},
+    closeAfterExecutorExit: async () => {},
+  });
+  const coordinator = createInstalledCaptureCoordinator(run.context, {
+    stages: async () => ['first', 'middle', 'last'].map((name) => ({ name, worker: worker(name) })),
+    persist: async () => {},
+  });
+  await coordinator.prepare?.(run.context);
+  let settled = false;
+  const outcome = coordinator.assertOriginal().then(
+    () => {
+      settled = true;
+      return undefined;
+    },
+    (error: unknown) => {
+      settled = true;
+      return error;
+    },
+  );
+  try {
+    await started;
+    for (let i = 0; i < 10; i++) await Promise.resolve();
+    expect(checked).toEqual(['first', 'middle', 'last']);
+    expect(settled).toBe(false);
+  } finally {
+    release();
+    await outcome;
+    await coordinator.closeAfterExecutorExit();
+  }
+  const error = await outcome;
+  expect(error).toBeInstanceOf(AggregateError);
+  expect((error as AggregateError).errors).toEqual([first, last]);
+  await coordinator.closeAfterExecutorExit();
+});
+
+test('collector retirement during an input scan cannot return a successful original assertion', async () => {
+  const run = fixture();
+  let release!: () => void, firstStarted!: () => void;
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const started = new Promise<void>((resolve) => {
+    firstStarted = resolve;
+  });
+  const coordinator = createInstalledCaptureCoordinator(run.context, {
+    stages: async () => [
+      {
+        name: 'source',
+        worker: {
+          start: async () => {},
+          assertOriginal: async () => {
+            firstStarted();
+            await gate;
+          },
+          finalCapture: async () => {},
+          closeAfterExecutorExit: async () => {},
+        },
+      },
+    ],
+    persist: async () => {},
+  });
+  await coordinator.prepare?.(run.context);
+  const inspection = coordinator.assertOriginal();
+  const outcome = inspection.then(
+    () => undefined,
+    (error: unknown) => error,
+  );
+  await started;
+  await coordinator.closeAfterExecutorExit();
+  release();
+  expect(await outcome).toBeInstanceOf(Error);
+  await expect(coordinator.assertOriginal()).rejects.toThrow('retired');
+});
