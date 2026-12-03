@@ -353,6 +353,8 @@ export function createInitialGcpQualificationWorkflow(services: Services) {
             execution: selectedExecution,
           };
           let cleanupReview: { record: CeImmutableRecord; captureReviewReference?: CeImmutableRecord } | undefined;
+          if (input.phase === 'cleanup-plan')
+            cleanupReview = await optional(store, 'gcp-initial-cleanup-current-review-source.json');
           if (input.phase === 'cleanup-apply') {
             cleanupReview = (await store.read(
               `gcp-initial-cleanup-review-source-${input.approvedPlanHash?.slice(7)}.json`,
@@ -445,10 +447,17 @@ export function createInitialGcpQualificationWorkflow(services: Services) {
               policy,
               signal,
             );
-            await store.write(`gcp-initial-cleanup-review-source-${planned.review.planHash.slice(7)}.json`, {
+            const reviewSource = {
               record: planned.record,
               ...(planned.captureReviewReference ? { captureReviewReference: planned.captureReviewReference } : {}),
-            });
+            };
+            // Replanning needs the current immutable review to reconstruct its
+            // saved destroy. This pointer grants no execution authority.
+            await store.write('gcp-initial-cleanup-current-review-source.json', reviewSource);
+            await store.write(
+              `gcp-initial-cleanup-review-source-${planned.review.planHash.slice(7)}.json`,
+              reviewSource,
+            );
             return {
               state: 'initial-cleanup-review-required',
               plan: planned.review,

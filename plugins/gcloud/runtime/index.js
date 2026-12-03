@@ -21291,6 +21291,8 @@ function createInitialGcpQualificationWorkflow(services) {
             execution: selectedExecution,
           };
           let cleanupReview;
+          if (input.phase === 'cleanup-plan')
+            cleanupReview = await optional2(store, 'gcp-initial-cleanup-current-review-source.json');
           if (input.phase === 'cleanup-apply') {
             cleanupReview = await store.read(
               `gcp-initial-cleanup-review-source-${input.approvedPlanHash?.slice(7)}.json`,
@@ -21381,10 +21383,15 @@ function createInitialGcpQualificationWorkflow(services) {
               policy,
               signal,
             );
-            await store.write(`gcp-initial-cleanup-review-source-${planned.review.planHash.slice(7)}.json`, {
+            const reviewSource = {
               record: planned.record,
               ...(planned.captureReviewReference ? { captureReviewReference: planned.captureReviewReference } : {}),
-            });
+            };
+            await store.write('gcp-initial-cleanup-current-review-source.json', reviewSource);
+            await store.write(
+              `gcp-initial-cleanup-review-source-${planned.review.planHash.slice(7)}.json`,
+              reviewSource,
+            );
             return {
               state: 'initial-cleanup-review-required',
               plan: planned.review,

@@ -92,8 +92,8 @@ test('wrong original approval refuses before acquiring deployment runtime or not
   expect(f.requested()).toBe(0);
   expect(f.runtimes()).toBe(0);
 });
-test('registered workflow plans typed cleanup and reopens its original source for apply and two completed inspections', async () => {
-  const f = await initialCleanupSourceFixture(true);
+async function workflowCleanupFixture(successful = true) {
+  const f = await initialCleanupSourceFixture(successful);
   let requests = 0;
   await f.store.write(`gcp-initial-review-source-${f.args.approvedPlanHash.slice(7)}.json`, f.args.review);
   const readerReference = await f.store.writeImmutableBytes(
@@ -142,6 +142,11 @@ test('registered workflow plans typed cleanup and reopens its original source fo
     engine: 'terraform' as const,
     intent: f.i,
   };
+  return { ...f, input, workflow, requests: () => requests };
+}
+test('registered workflow plans typed cleanup and reopens its original source for apply and two completed inspections', async () => {
+  const f = await workflowCleanupFixture();
+  const { workflow, input } = f;
   const planned = await workflow(input);
   const plan = planned.plan as { planHash: string; remaining: string[] };
   expect(plan.remaining).toHaveLength(21);
@@ -149,13 +154,50 @@ test('registered workflow plans typed cleanup and reopens its original source fo
   const applied = await workflow({ ...input, phase: 'cleanup-apply', approvedPlanHash: plan.planHash });
   expect(applied.state).toBe('done');
   expect(applied.absentObjects).toBe(21);
-  expect(requests).toBe(1);
+  expect(f.requests()).toBe(1);
   for (let n = 0; n < 2; n++) {
     const again = await workflow({ ...input, phase: 'cleanup-apply', approvedPlanHash: plan.planHash });
     expect(again.executionSubmitted).toBe(false);
   }
   expect(f.commands.filter((c) => c[0] === 'apply')).toHaveLength(1);
-  expect(requests).toBe(1);
+  expect(f.requests()).toBe(1);
+});
+
+test.each([false, true])(
+  'registered cleanup refreshes its saved review without submitting: successful=%s',
+  async (successful) => {
+    const f = await workflowCleanupFixture(successful);
+    const first = await f.workflow(f.input);
+    const prior = first.plan as { planHash: string; state: unknown; original: unknown; remaining: string[] };
+    const original = await f.store.read(`gcp-initial-cleanup-review-source-${prior.planHash.slice(7)}.json`);
+    const refreshed = await f.workflow(f.input);
+    const current = refreshed.plan as typeof prior;
+    expect(refreshed.state).toBe('initial-cleanup-review-required');
+    expect(refreshed.executionSubmitted).toBe(false);
+    expect(current.planHash).not.toBe(prior.planHash);
+    expect(current.state).toEqual(prior.state);
+    expect(current.original).toEqual(prior.original);
+    expect(current.remaining).toEqual(prior.remaining);
+    expect(current.remaining).toHaveLength(21);
+    expect(await f.store.read(`gcp-initial-cleanup-review-source-${prior.planHash.slice(7)}.json`)).toEqual(original);
+    expect(f.commands.filter((c) => c[0] === 'apply')).toHaveLength(0);
+    expect(f.requests()).toBe(0);
+  },
+);
+
+test('changed current cleanup review reference refuses before another destroy is planned', async () => {
+  const f = await workflowCleanupFixture(false);
+  await f.workflow(f.input);
+  const reference = (await f.store.read('gcp-initial-cleanup-current-review-source.json')) as {
+    captureReviewReference: { binding: { sha256: string } };
+  };
+  reference.captureReviewReference.binding.sha256 = '0'.repeat(64);
+  await f.store.write('gcp-initial-cleanup-current-review-source.json', reference);
+  const plans = f.commands.filter((c) => c[0] === 'plan').length;
+  await expect(f.workflow(f.input)).rejects.toThrow();
+  expect(f.commands.filter((c) => c[0] === 'plan')).toHaveLength(plans);
+  expect(f.commands.filter((c) => c[0] === 'apply')).toHaveLength(0);
+  expect(f.requests()).toBe(0);
 });
 
 test('stale initial approval refuses before a new runtime opens', async () => {
