@@ -27,6 +27,16 @@ command -v bun >/dev/null 2>&1 || {
   exit 2
 }
 
+# Check every Bun suite before installing dependencies or starting unrelated checks.
+# The later per-plugin guard also detects a lock removed while earlier suites run.
+for plugin_dir in plugins/*/; do
+  if find "$plugin_dir" -name '*.test.ts' -not -path '*/node_modules/*' -print -quit | grep -q . &&
+    [ ! -f "$plugin_dir/bun.lock" ]; then
+    printf 'FATAL: %s has Bun tests but no bun.lock\n' "$(basename "$plugin_dir")" >&2
+    exit 1
+  fi
+done
+
 # The lockfiles are not enough: an existing workspace can remain physically linked to an
 # obsolete xcsh/provider graph and make source tests exercise different code than the
 # manifests specify. Repair from the frozen locks before any suite runs, then fail if the

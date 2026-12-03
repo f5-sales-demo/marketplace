@@ -74,7 +74,7 @@ new_fixture() {
   cp "$SOURCE_ROOT/scripts/run-plugin-tests.sh" "$root/scripts/run-plugin-tests.sh"
   cp "$SOURCE_ROOT/scripts/check-plugin-runtime-dependencies.sh" \
     "$root/scripts/check-plugin-runtime-dependencies.sh"
-  for plugin in aws azure gcloud platform github gitlab salesforce; do
+  for plugin in aws azure gcloud platform github gitlab salesforce terraform; do
     mkdir -p "$root/plugins/$plugin/.xcsh-plugin"
     cp "$SOURCE_ROOT/plugins/$plugin/.xcsh-plugin/plugin.json" "$root/plugins/$plugin/.xcsh-plugin/plugin.json"
     cp "$SOURCE_ROOT/plugins/$plugin/package.json" "$root/plugins/$plugin/package.json"
@@ -110,8 +110,14 @@ fi
 
 MISSING_LOCK=$(new_fixture missing-lock)
 if PATH="$MISSING_LOCK/bin:$MISSING_LOCK/tools" TEST_STATE="$MISSING_LOCK/state" \
-  bash "$MISSING_LOCK/scripts/run-plugin-tests.sh" >/dev/null 2>&1; then
+  bash "$MISSING_LOCK/scripts/run-plugin-tests.sh" >"$MISSING_LOCK/state/failure.log" 2>&1; then
   fail "a Bun-tested plugin without a lockfile must fail the runner"
+fi
+if ! grep -Fq 'FATAL: demo has Bun tests but no bun.lock' "$MISSING_LOCK/state/failure.log"; then
+  fail "a missing lockfile must fail at the actual lock precondition"
+fi
+if [ -e "$MISSING_LOCK/state/calls" ]; then
+  fail "a missing lockfile must stop before dependency installation"
 fi
 if [ -e "$MISSING_LOCK/state/test-ran" ]; then
   fail "bun tests must not run without a lockfile"
