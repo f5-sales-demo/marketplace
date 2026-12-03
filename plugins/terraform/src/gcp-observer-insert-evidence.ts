@@ -21,6 +21,7 @@ import {
   readOriginalGcpObserverImageEvidence,
 } from './gcp-observer-image';
 import { GCP_OBSERVER_IMAGE_PIN } from './gcp-observer-image-pin';
+import { inspectGcpSerialTextFidelity } from './gcp-serial-text-fidelity';
 import type { OriginalGcpSerialSource } from './gcp-vm-evidence';
 import type { OriginalApplyCallbackContext } from './installed-apply-controller';
 import { isOriginalApplyLifetimeExpiry } from './installed-apply-controller';
@@ -720,6 +721,7 @@ export async function collectOriginalGcpObserverVmEvidence(input: OriginalGcpObs
           next: body.next,
           sourceSha256: serial.sha256,
           contentsSha256: hash(body.contents),
+          fidelity: inspectGcpSerialTextFidelity(body.start, body.next, body.contents),
           startedAt: serial.startedAt,
           finishedAt: serial.finishedAt,
           sshTrustQualified: false,

@@ -10,6 +10,7 @@ import {
   hasAuditControlCharacters,
 } from './gcp-insert-audit-query';
 import { compileGcpInventoryResourceTarget, type GcpInventoryResourceTarget } from './gcp-inventory-target';
+import { inspectGcpSerialTextFidelity } from './gcp-serial-text-fidelity';
 import {
   type GoogleAdcAuthenticationRequest,
   type GoogleComputeRead,
@@ -393,11 +394,13 @@ export async function openGcpCloudSerialReader(
         !serialOffset(value.next) ||
         typeof value.contents !== 'string' ||
         value.start !== start ||
-        BigInt(value.next) - BigInt(value.start) !== BigInt(Buffer.byteLength(value.contents)) ||
         linuxMonotonicMs() - began > 60000
       )
         throw new Error('Complete original serial offsets and contents required');
-      return issue(Object.freeze({ ...evidence, instanceId: original.value.id, value: Object.freeze(value) }));
+      const fidelity = inspectGcpSerialTextFidelity(value.start, value.next, value.contents);
+      return issue(
+        Object.freeze({ ...evidence, instanceId: original.value.id, value: Object.freeze(value), fidelity }),
+      );
     });
   };
   const operations = new Map<string, GcpInsertOperationCandidate>();

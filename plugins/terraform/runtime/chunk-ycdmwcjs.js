@@ -2714,6 +2714,25 @@ function compileGcpInventoryResourceTarget(project, input) {
   return Object.freeze({ target, path, selfLink: `https://www.googleapis.com/compute/v1/${path}` });
 }
 
+// plugins/terraform/src/gcp-serial-text-fidelity.ts
+function inspectGcpSerialTextFidelity(start, next, contents) {
+  const window = BigInt(next) - BigInt(start);
+  const bytes = Buffer.byteLength(contents);
+  let replacements = 0;
+  for (const character of contents) if (character === '\uFFFD') replacements++;
+  const expansion = BigInt(bytes) - window;
+  if (window < 0n || expansion < 0n || expansion > BigInt(replacements * 2))
+    throw new Error('Original serial window and provider text differ without bounded replacement evidence');
+  return Object.freeze({
+    representation: 'provider-decoded-utf8',
+    providerWindowBytes: window.toString(),
+    returnedTextUtf8Bytes: bytes,
+    replacementCodePoints: replacements,
+    offsetContentLengthsMatch: expansion === 0n,
+    rawConsoleByteEquivalenceVerified: false,
+  });
+}
+
 // plugins/terraform/src/google-adc-authentication.ts
 import { createHash as createHash7 } from 'node:crypto';
 
@@ -4276,11 +4295,13 @@ async function openGcpCloudSerialReader2(input, signal, fetcher = fetch) {
         !serialOffset2(value.next) ||
         typeof value.contents !== 'string' ||
         value.start !== start ||
-        BigInt(value.next) - BigInt(value.start) !== BigInt(Buffer.byteLength(value.contents)) ||
         linuxMonotonicMs() - began > 60000
       )
         throw new Error('Complete original serial offsets and contents required');
-      return issue(Object.freeze({ ...evidence, instanceId: original.value.id, value: Object.freeze(value) }));
+      const fidelity = inspectGcpSerialTextFidelity(value.start, value.next, value.contents);
+      return issue(
+        Object.freeze({ ...evidence, instanceId: original.value.id, value: Object.freeze(value), fidelity }),
+      );
     });
   };
   const operations = new Map();
@@ -6932,6 +6953,7 @@ async function collectOriginalGcpObserverVmEvidence2(input) {
           next: body.next,
           sourceSha256: serial.sha256,
           contentsSha256: hash7(body.contents),
+          fidelity: inspectGcpSerialTextFidelity(body.start, body.next, body.contents),
           startedAt: serial.startedAt,
           finishedAt: serial.finishedAt,
           sshTrustQualified: false,
@@ -13687,6 +13709,7 @@ async function projectSerialSource(reader, serial, vm) {
     next: body.next,
     sourceSha256: serial.sha256,
     contentsSha256: hash18(body.contents),
+    fidelity: inspectGcpSerialTextFidelity(body.start, body.next, body.contents),
     startedAt: serial.startedAt,
     finishedAt: serial.finishedAt,
     sshTrustQualified: false,
@@ -15279,13 +15302,15 @@ async function compileOriginalGcpObserverTrustMaterial2(vm, serial, keys, callba
     const wire = await assertOriginalGcpObserverWireKeysOrigin(keys, vm, callback);
     const source = await readOriginalGcpObserverSerialSource2(vm, serial);
     const bytes = Buffer.from(source.contents);
+    const fidelity = inspectGcpSerialTextFidelity(source.start, source.next, source.contents);
+    if (JSON.stringify(fidelity) !== JSON.stringify(source.fidelity))
+      throw new Error('Original provider serial text fidelity differs');
     if (
       source.project !== original.project ||
       source.zone !== original.zone ||
       source.nodeName !== original.name ||
       source.instanceId !== original.instanceId ||
       source.start !== '0' ||
-      BigInt(source.next) !== BigInt(bytes.length) ||
       !bytes.length ||
       bytes.length > 4 * 1024 * 1024 ||
       source.contentsSha256 !== hash21(bytes) ||
@@ -15298,7 +15323,7 @@ async function compileOriginalGcpObserverTrustMaterial2(vm, serial, keys, callba
       callback.original.owner.engine !== 'terraform' ||
       callback.original.owner.account !== original.project
     )
-      throw new Error('Original complete observer serial/wire/owner join differs');
+      throw new Error('Original provider observer serial/wire/owner join differs');
     const expected = Object.freeze({
       campaign: callback.original.owner.deploymentId,
       nodeName: original.name,
@@ -15332,6 +15357,7 @@ async function compileOriginalGcpObserverTrustMaterial2(vm, serial, keys, callba
       sources: Object.freeze({
         serialSha256: source.sourceSha256,
         serialContentsSha256: source.contentsSha256,
+        serialFidelity: fidelity,
         wireStdoutSha256: wire.stdoutSha256,
         wireStartedAt: wire.startedAt,
         wireFinishedAt: wire.finishedAt,
@@ -15359,13 +15385,15 @@ async function compileOriginalGcpCeTrustMaterial2(scanContext, serial, keys, cal
     const wire = await assertOriginalGcpCeWireKeysContext2(keys, scanContext, callback);
     const source = await readOriginalGcpCeSliSerialSource2(context.targetReference, serial, callback);
     const bytes = Buffer.from(source.contents);
+    const fidelity = inspectGcpSerialTextFidelity(source.start, source.next, source.contents);
+    if (JSON.stringify(fidelity) !== JSON.stringify(source.fidelity))
+      throw new Error('Original provider serial text fidelity differs');
     if (
       source.project !== target.project ||
       source.zone !== target.zone ||
       source.nodeName !== target.nodeName ||
       source.instanceId !== target.instanceId ||
       source.start !== '0' ||
-      BigInt(source.next) !== BigInt(bytes.length) ||
       !bytes.length ||
       bytes.length > 4 * 1024 * 1024 ||
       source.contentsSha256 !== hash21(bytes) ||
@@ -15426,6 +15454,7 @@ async function compileOriginalGcpCeTrustMaterial2(scanContext, serial, keys, cal
       sources: Object.freeze({
         serialSha256: source.sourceSha256,
         serialContentsSha256: source.contentsSha256,
+        serialFidelity: fidelity,
         wireStdoutSha256: wire.process.stdoutSha256,
         wireStartedAt: wire.startedAt,
         wireFinishedAt: wire.finishedAt,

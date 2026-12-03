@@ -10,6 +10,8 @@ and this project adheres to
 
 ## [Unreleased]
 
+- GCP serial capture retains the provider's original byte offsets and returned UTF-8 text separately. Bounded replacement-character expansion is recorded without a raw-console byte-equivalence claim; identity, offset-gap, source and SSH fingerprint checks remain enforced (#1559).
+
 - Initial Terraform HA cleanup retains its current immutable review reference for read-only replanning. Expired reviews still refuse execution, and refreshed reviews still require their exact approved hash (#1559).
 
 - Provider capture retains the same terminal identity and persistence checks through typed helper functions. Split Python regression modules remain in the packaged test entry point; repository lint limits remain unchanged (#1559).
@@ -29,7 +31,7 @@ and this project adheres to
 - **`salesforce`** v3.0.0 discovers reviewed private org configuration, reuses valid authentication, pins verified user/org scope and reports generic owner-or-team pipeline with separate currencies and product values. Requires xcsh 25.1.0 (#1941).
   Breaking change: embedded organization aliases, custom-field/product assumptions and inferred renewal/quota rules are removed; optional business mappings require confirmation.
 
-- **`gcloud`** v1.7.155 connects explicit initial Terraform HA
+- **`gcloud`** v1.7.156 connects explicit initial Terraform HA
   tools to reviewed apply and typed cleanup.
   Cleanup failures retain their original causes privately and return a fixed
   refusal with an evidence digest for diagnosis. Original invocations whose native

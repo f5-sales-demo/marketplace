@@ -39,7 +39,7 @@ export interface ObserverInsertFixtureInput {
   cloudReader: Awaited<ReturnType<typeof openInstalledGcpCloudSerialReader>>;
   vm: Json;
   disk: Json;
-  serialHook: { run?: () => void; contents?: string };
+  serialHook: { run?: () => void; contents?: string; providerWindowBytes?: number };
   cloudHook: { run?: (path: string) => void | Promise<void>; auditEntries?: Json[] };
 }
 export async function withObserverInsert(
@@ -171,7 +171,7 @@ export async function withObserverInsert(
         labels: request.labels,
         users: [`${prefix}/zones/${observer.zone}/instances/${observer.name}`],
       };
-      const serialHook: { run?: () => void; contents?: string } = {};
+      const serialHook: { run?: () => void; contents?: string; providerWindowBytes?: number } = {};
       const cloudHook: { run?: (path: string) => void | Promise<void>; auditEntries?: Json[] } = {};
       const cloudFetcher = (async (url: string | URL | Request) => {
         const parsed = new URL(String(url)),
@@ -191,7 +191,7 @@ export async function withObserverInsert(
             contents = serialHook.contents ?? 'original-observer-serial\n';
           return Response.json({
             start,
-            next: (BigInt(start) + BigInt(Buffer.byteLength(contents))).toString(),
+            next: (BigInt(start) + BigInt(serialHook.providerWindowBytes ?? Buffer.byteLength(contents))).toString(),
             contents,
           });
         }

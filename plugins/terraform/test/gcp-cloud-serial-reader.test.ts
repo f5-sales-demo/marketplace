@@ -1,6 +1,6 @@
 import { afterEach, expect, test } from 'bun:test';
 import { createHash } from 'node:crypto';
-import { chmod, lstat, mkdtemp, readdir, readFile, rename, writeFile } from 'node:fs/promises';
+import { chmod, lstat, mkdtemp, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { openGcpCloudSerialReader, openInstalledGcpCloudSerialReader } from '../src/gcp-cloud-serial-reader';
@@ -33,12 +33,12 @@ const vm = {
   networkInterfaces: [{ networkIP: '10.1.0.2' }, { networkIP: '10.2.0.2' }],
 };
 const retained: string[] = [];
-afterEach(() => {
-  retained.splice(0);
+afterEach(async () => {
+  for (const root of retained.splice(0)) await rm(root, { recursive: true, force: true });
 });
 async function fixture(values: Array<Response | Record<string, unknown>> = [], onCompute?: () => void | Promise<void>) {
   const root = await mkdtemp(join(tmpdir(), 'ce-cloud-serial-'));
-  retained.push(root); // Diagnostics are deliberately preserved.
+  retained.push(root); // Retained through assertions, then released by this fixture.
   const calls: Array<{ url: string; options?: RequestInit }> = [];
   let guards = 0;
   let changed = false;
@@ -882,4 +882,37 @@ test('cloud reader closure waits for its pending response and retains cancellati
   expect(await readFile(join(f.root, body), 'utf8')).toBe('partial-owned-response');
   expect(JSON.parse(await readFile(join(f.root, receipt), 'utf8')).complete).toBe(false);
   await expect(f.reader.resource(inventoryTargets[1])).rejects.toThrow('retired');
+});
+
+test('provider serial replacement text preserves the original offset window without claiming raw byte equivalence', async () => {
+  const contents = 'boot ���\n';
+  const textBytes = Buffer.byteLength(contents);
+  const serial = { start: '0', next: String(textBytes - 6), contents };
+  const f = await fixture([vm, vm, serial, vm]);
+  const original = await f.reader.instance('us-central1-a', 'example-node');
+  if (!original.present) throw new Error('Original VM required');
+  const page = await f.reader.serial(original, '0');
+  expect(page.value).toEqual(serial);
+  expect(await readFile(page.path, 'utf8')).toBe(JSON.stringify(serial));
+  expect(page.fidelity).toEqual({
+    representation: 'provider-decoded-utf8',
+    providerWindowBytes: String(textBytes - 6),
+    returnedTextUtf8Bytes: textBytes,
+    replacementCodePoints: 3,
+    offsetContentLengthsMatch: false,
+    rawConsoleByteEquivalenceVerified: false,
+  });
+});
+
+test('replacement characters cannot conceal an unbounded or backwards serial window', async () => {
+  for (const serial of [
+    { start: '0', next: '1', contents: 'too-long-�' },
+    { start: '1', next: '0', contents: '�' },
+    { start: '0', next: '20', contents: '�' },
+  ]) {
+    const f = await fixture([vm, vm, serial, vm]);
+    const original = await f.reader.instance('us-central1-a', 'example-node');
+    if (!original.present) throw new Error('Original VM required');
+    await expect(f.reader.serial(original, '0')).rejects.toThrow();
+  }
 });

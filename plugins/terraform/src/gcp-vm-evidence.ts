@@ -21,6 +21,7 @@ import {
   readOriginalGcpInsertSourceBodies,
 } from './gcp-insert-evidence';
 import { assertGcpInsertCreationInterval } from './gcp-insert-interval';
+import { type GcpSerialTextFidelity, inspectGcpSerialTextFidelity } from './gcp-serial-text-fidelity';
 import type { OriginalApplyCallbackContext } from './installed-apply-controller';
 import {
   assertOriginalApplyGcpInventoryCallback,
@@ -403,6 +404,7 @@ export interface OriginalGcpSerialSource {
   readonly next: string;
   readonly sourceSha256: string;
   readonly contentsSha256: string;
+  readonly fidelity: GcpSerialTextFidelity;
   readonly startedAt: number;
   readonly finishedAt: number;
   readonly sshTrustQualified: false;
@@ -439,6 +441,7 @@ async function projectSerialSource(
     next: body.next,
     sourceSha256: serial.sha256,
     contentsSha256: hash(body.contents),
+    fidelity: inspectGcpSerialTextFidelity(body.start, body.next, body.contents),
     startedAt: serial.startedAt,
     finishedAt: serial.finishedAt,
     sshTrustQualified: false,

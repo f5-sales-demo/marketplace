@@ -64,9 +64,11 @@ async function withMaterialInputs(
     keys: wire.OriginalGcpObserverWireKeys;
     input: ObserverInsertFixtureInput;
   }) => Promise<void>,
+  providerText: { contents?: string; providerWindowBytes?: number } = {},
 ) {
   await withObserverInsert(async (input) => {
-    input.serialHook.contents = serialText;
+    input.serialHook.contents = providerText.contents ?? serialText;
+    input.serialHook.providerWindowBytes = providerText.providerWindowBytes;
     const identity = await observer.collectOriginalGcpObserverInsertIdentity(input);
     const vm = await observer.collectOriginalGcpObserverVmEvidence({
       identity,
@@ -276,3 +278,49 @@ test('real original host verification retains the actual final callback and pare
     },
   );
 }, 120000);
+
+test(
+  'provider replacement text keeps ASCII host-key provenance while disclosing unverified raw console bytes',
+  async () => {
+    const contents = '���\n' + serialText;
+    await withMaterialInputs(
+      async ({ vm, serial, keys, input }) => {
+        const reference = await material.compileOriginalGcpObserverTrustMaterial(vm, serial, keys, input.callback);
+        const result = await material.readOriginalGcpObserverTrustMaterial(reference);
+        expect(result.serial.toString()).toBe(contents);
+        expect(result.sources.serialFidelity.offsetContentLengthsMatch).toBe(false);
+        expect(result.sources.serialFidelity.rawConsoleByteEquivalenceVerified).toBe(false);
+        const reader = await trust.openGcpObserverHostTrustReader(reference, input.callback);
+        try {
+          const verified = await reader.verify();
+          expect((await trust.readOriginalGcpObserverHostTrust(verified)).fingerprint).toBe(fingerprint);
+          expect((await trust.readOriginalGcpObserverHostTrust(verified)).liveAccessVerified).toBe(false);
+        } finally {
+          await reader.close();
+        }
+      },
+      { contents, providerWindowBytes: Buffer.byteLength(contents) - 6 },
+    );
+  },
+  completeTrustFixtureTimeout,
+);
+
+test(
+  'replacement inside an ASCII host fingerprint cannot authenticate a wire key',
+  async () => {
+    const contents = serialText.replace(fingerprint, fingerprint.replace('SHA256:', 'SHA256:�'));
+    await withMaterialInputs(
+      async ({ vm, serial, keys, input }) => {
+        const reference = await material.compileOriginalGcpObserverTrustMaterial(vm, serial, keys, input.callback);
+        const reader = await trust.openGcpObserverHostTrustReader(reference, input.callback);
+        try {
+          await expect(reader.verify()).rejects.toThrow('verification failed');
+        } finally {
+          await reader.close();
+        }
+      },
+      { contents, providerWindowBytes: Buffer.byteLength(contents) - 2 },
+    );
+  },
+  completeTrustFixtureTimeout,
+);
