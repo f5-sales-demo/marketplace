@@ -15334,11 +15334,13 @@ async function retainInitialGcpPlanFailure(store, error, intentFingerprint, clea
   const evidence = {
     schemaVersion: 1,
     kind:
-      cleanup?.phase === 'apply'
-        ? 'original-initial-apply-failure'
-        : cleanup
-          ? 'original-initial-cleanup-failure'
-          : 'original-initial-plan-failure',
+      cleanup?.phase === 'byol-authorization'
+        ? 'original-byol-authorization-failure'
+        : cleanup?.phase === 'apply'
+          ? 'original-initial-apply-failure'
+          : cleanup
+            ? 'original-initial-cleanup-failure'
+            : 'original-initial-plan-failure',
     ...(cleanup ? { phase: cleanup.phase, ...(cleanup.stage ? { stage: cleanup.stage } : {}) } : {}),
     owner: structuredClone(store.owner),
     intentFingerprint,
@@ -15352,7 +15354,7 @@ async function retainInitialGcpPlanFailure(store, error, intentFingerprint, clea
   const bytes = Buffer.from(JSON.stringify(evidence));
   if (bytes.length > 65536) throw new Error('Initial private failure exceeds its evidence bound');
   return store.writeImmutableBytes(
-    `immutable-initial-${cleanup?.phase === 'apply' ? 'apply' : cleanup ? 'cleanup' : 'plan'}-failure-${randomUUID8()}.json`,
+    `immutable-initial-${cleanup?.phase === 'byol-authorization' ? 'byol-authorization' : cleanup?.phase === 'apply' ? 'apply' : cleanup ? 'cleanup' : 'plan'}-failure-${randomUUID8()}.json`,
     bytes,
   );
 }
@@ -20420,6 +20422,42 @@ var init_installed_access_preparation = __esm(() => {
   GCP_CAPTURE_PREPARATION_STAGES = ['runtime', 'ssh-clients', 'platform-service', 'storage', 'keys'];
 });
 
+// plugins/gcloud/src/ce/byol-diagnostics.ts
+async function gcpByolAuthorizationStage(store, intent, stage, run, signal) {
+  try {
+    return await run();
+  } catch (error) {
+    signal?.throwIfAborted();
+    if (error instanceof GcloudExecError || error instanceof GcpByolAuthorizationFailure) throw error;
+    let record;
+    try {
+      record = await retainInitialGcpPlanFailure(store, error, fingerprint(intent), {
+        phase: 'byol-authorization',
+        stage,
+      });
+    } catch (persistence) {
+      throw new AggregateError([error, persistence], 'Original BYOL failure and private evidence persistence failed');
+    }
+    throw new GcpByolAuthorizationFailure(stage, error, record);
+  }
+}
+var GCP_BYOL_AUTHORIZATION_STAGES, GcpByolAuthorizationFailure;
+var init_byol_diagnostics = __esm(() => {
+  init_exec();
+  init_discovery();
+  init_initial_plan_diagnostics();
+  GCP_BYOL_AUTHORIZATION_STAGES = ['funding', 'terms-authorization'];
+  GcpByolAuthorizationFailure = class GcpByolAuthorizationFailure extends Error {
+    stage;
+    failureEvidence;
+    constructor(stage, original, failureEvidence) {
+      super('Original BYOL authorization failed', { cause: original });
+      this.stage = stage;
+      this.failureEvidence = failureEvidence;
+    }
+  };
+});
+
 // plugins/gcloud/src/ce/initial-qualification-planner.ts
 function createInitialGcpQualificationPlanner(services) {
   const sourcesFor = services.sources.bind(services);
@@ -23243,7 +23281,11 @@ function createGcpCeTools(
                     engine: 'terraform',
                     mutationAttempted,
                     privateFailureSha256: error.failureEvidence.binding.sha256,
-                    required: ['Preserve original authority and diagnose the private cleanup failure before resuming'],
+                    required: [
+                      error instanceof InitialGcpApplyFailure
+                        ? 'Preserve original authority and diagnose the private apply failure before resuming'
+                        : 'Preserve original authority and diagnose the private cleanup failure before resuming',
+                    ],
                   },
                   true,
                 );
@@ -23449,18 +23491,26 @@ function createGcpCeTools(
           try {
             if (params.enableMarketplaceApi) await enableGcpMarketplaceApi(api, intent.project, signal);
             if (intent.image.name.endsWith('-byol') && !params.agreement) {
-              const currentFunding = await funding(api, intent.project, signal);
+              const currentFunding = params.approvedPlanHash
+                ? await gcpByolAuthorizationStage(
+                    store,
+                    intent,
+                    'funding',
+                    () => funding(api, intent.project, signal),
+                    signal,
+                  )
+                : await funding(api, intent.project, signal);
               const source = {
                 query: createGcpPreflightPort(api, intent.project).query,
                 document: fetchGcpByolDocument,
               };
               if (params.approvedPlanHash) {
-                const authorization = await authorizeGcpByolTerms(
-                  intent,
-                  source,
-                  currentFunding,
+                const approvedHash = params.approvedPlanHash;
+                const authorization = await gcpByolAuthorizationStage(
                   store,
-                  params.approvedPlanHash,
+                  intent,
+                  'terms-authorization',
+                  () => authorizeGcpByolTerms(intent, source, currentFunding, store, approvedHash, signal),
                   signal,
                 );
                 return result(tool, { availability: 'byol-terms-authorized', authorization, mutationAttempted: false });
@@ -23796,6 +23846,23 @@ function createGcpCeTools(
         );
       } catch (error) {
         signal?.throwIfAborted();
+        if (tool === 'gcp_marketplace_agreement' && error instanceof GcpByolAuthorizationFailure)
+          return result(
+            tool,
+            {
+              availability: 'unavailable',
+              reason: 'gcp_byol_authorization_unavailable',
+              phase: 'byol-authorization',
+              ...(GCP_BYOL_AUTHORIZATION_STAGES.includes(error.stage) ? { stage: error.stage } : {}),
+              engine: params.engine ?? 'native',
+              mutationAttempted,
+              privateFailureSha256: error.failureEvidence.binding.sha256,
+              required: [
+                'Preserve original reviewed terms and diagnose the private authorization failure before resuming',
+              ],
+            },
+            true,
+          );
         if (
           tool === 'gcp_ce_plan' &&
           params.qualification === 'initial-terraform-ha' &&
@@ -23929,6 +23996,7 @@ var init_gcp_ce = __esm(() => {
   init_process_lock();
   init_service2();
   init_installed_access_preparation();
+  init_byol_diagnostics();
   init_byol_terms();
   init_contract();
   init_corporate_funding();

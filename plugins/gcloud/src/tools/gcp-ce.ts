@@ -4,6 +4,11 @@ import { CE_SERVICE_CHANNEL, type CePlatformService } from '../../../platform/sr
 import { GCP_CAPTURE_PREPARATION_STAGES } from '../../../terraform/src/installed-access-preparation';
 import { withTerraformSession } from '../../../terraform/src/session-lifetime';
 import {
+  GCP_BYOL_AUTHORIZATION_STAGES,
+  GcpByolAuthorizationFailure,
+  gcpByolAuthorizationStage,
+} from '../ce/byol-diagnostics';
+import {
   assertGcpByolAuthorization,
   authorizeGcpByolTerms,
   fetchGcpByolDocument,
@@ -464,7 +469,11 @@ export function createGcpCeTools(
                     engine: 'terraform',
                     mutationAttempted,
                     privateFailureSha256: error.failureEvidence.binding.sha256,
-                    required: ['Preserve original authority and diagnose the private cleanup failure before resuming'],
+                    required: [
+                      error instanceof InitialGcpApplyFailure
+                        ? 'Preserve original authority and diagnose the private apply failure before resuming'
+                        : 'Preserve original authority and diagnose the private cleanup failure before resuming',
+                    ],
                   },
                   true,
                 );
@@ -670,18 +679,26 @@ export function createGcpCeTools(
           try {
             if (params.enableMarketplaceApi) await enableGcpMarketplaceApi(api, intent.project, signal);
             if (intent.image.name.endsWith('-byol') && !params.agreement) {
-              const currentFunding = await funding(api, intent.project, signal);
+              const currentFunding = params.approvedPlanHash
+                ? await gcpByolAuthorizationStage(
+                    store,
+                    intent,
+                    'funding',
+                    () => funding(api, intent.project, signal),
+                    signal,
+                  )
+                : await funding(api, intent.project, signal);
               const source = {
                 query: createGcpPreflightPort(api, intent.project).query,
                 document: fetchGcpByolDocument,
               };
               if (params.approvedPlanHash) {
-                const authorization = await authorizeGcpByolTerms(
-                  intent,
-                  source,
-                  currentFunding,
+                const approvedHash = params.approvedPlanHash;
+                const authorization = await gcpByolAuthorizationStage(
                   store,
-                  params.approvedPlanHash,
+                  intent,
+                  'terms-authorization',
+                  () => authorizeGcpByolTerms(intent, source, currentFunding, store, approvedHash, signal),
                   signal,
                 );
                 return result(tool, { availability: 'byol-terms-authorized', authorization, mutationAttempted: false });
@@ -1024,6 +1041,23 @@ export function createGcpCeTools(
         );
       } catch (error) {
         signal?.throwIfAborted();
+        if (tool === 'gcp_marketplace_agreement' && error instanceof GcpByolAuthorizationFailure)
+          return result(
+            tool,
+            {
+              availability: 'unavailable',
+              reason: 'gcp_byol_authorization_unavailable',
+              phase: 'byol-authorization',
+              ...(GCP_BYOL_AUTHORIZATION_STAGES.includes(error.stage) ? { stage: error.stage } : {}),
+              engine: params.engine ?? 'native',
+              mutationAttempted,
+              privateFailureSha256: error.failureEvidence.binding.sha256,
+              required: [
+                'Preserve original reviewed terms and diagnose the private authorization failure before resuming',
+              ],
+            },
+            true,
+          );
         if (
           tool === 'gcp_ce_plan' &&
           params.qualification === 'initial-terraform-ha' &&

@@ -108,6 +108,7 @@ for (const stage of ['platform-sources', 'terraform-runtime', 'apply-controller'
         privateFailureSha256: captured.failureEvidence.binding.sha256,
       });
       expect(JSON.stringify(result)).not.toContain('private-apply-diagnostic-canary');
+      expect(JSON.stringify(result.details.required)).not.toContain('cleanup');
       expect(f.seen.apply).toBe(0);
     } finally {
       await rm(f.root, { recursive: true, force: true });
