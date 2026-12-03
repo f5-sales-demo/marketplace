@@ -244,3 +244,14 @@ SOQL, metadata, Agentforce, and deployment tasks.
 Generated command blocks include the full CLI arguments and can be copied into Bash or Zsh.
 Explicit line continuations keep the command valid in narrow terminal views. Copy the complete
 command block; returned CLI usage/help remains its original template text.
+
+## Installed CLI command guidance
+
+Salesforce 3.1.0 supplies a compact command index and up to four relevant command cards before each model call. Cards come from the resolved CLI's installed definitions; the session checks CLI and plugin versions before interactions and refreshes changed definitions. Guidance is replaced each time and is limited to 16 KiB. Org defaults, environment values and credentials are excluded.
+
+Prefer available typed tools; use `sf_exec` directly when the command cards cover a request. Explicit help remains
+available through `sf_help`. Validation checks command paths, flag aliases, arity, required inputs, enums and declared
+relationships, including query-or-file inputs. Supported org targets are resolved before required-org checks. Global
+listings remain global. API requests require a bodyless GET, and opaque `--flags-dir` imports are rejected.
+
+Missing or untrustworthy metadata prevents the affected operation. A parser failure refreshes metadata once and returns guidance without retrying an executed operation. CLI metadata does not replace live org schema or permission evidence. The six tool names and parameter schemas and the xcsh 25.2.0 minimum remain stable.
