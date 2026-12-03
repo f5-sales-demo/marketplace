@@ -641,6 +641,15 @@ def capture_creation_window(
             )
         guard.verify()
         observer.check_inputs()
+        if receipts:
+            # Completion can observe a receipt added after the last publication snapshot.
+            retain_available_creation_receipts(
+                root, base, observer, witnesses, transport, retained
+            )
+            if len(retained) != len(data["scope"]["targets"]):
+                reject()
+            guard.verify()
+            observer.check_inputs()
         transport.record(
             root / "xcsh-result.private.json",
             {

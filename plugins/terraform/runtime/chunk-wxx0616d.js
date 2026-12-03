@@ -21,7 +21,7 @@ var gcp_capture_source_pins_default = {
     'gcp_provider_process.py': 'aac2bae4dc1806b697d1511fc577d92a297b00016f94b1b5c3348a2aed3941eb',
     'gcp_provider_reader.py': '12e5890030f466af3bcf85c12595ce88464060bd93618bdebe13f4e7ed90646e',
     'xcsh_creation_observer.py': '6ebd1f53ef6e1ae69c41533a6930351fca4e3a0d928d46fb6d3f0ea0fb918b5b',
-    'xcsh_creation_reader.py': '4fbb5af823dc072431b090cf0e86d64a7e1c8748bb642d6046884712a09532b4',
+    'xcsh_creation_reader.py': 'd95b5c5cc6782b5eef37ccf53a21b73ff2b4112abcf00738db25a6e4ce1cadb3',
     'publish_bootstrap_grant.py': '6309afaebcd31730e750d14fb03d12afff5b83e3b9f06f765f1c1178d156ab9a',
   },
 };

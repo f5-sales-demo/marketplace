@@ -3,8 +3,10 @@
 import copy
 import hashlib
 import importlib
+import json
 import os
-from types import ModuleType
+import sys
+from types import ModuleType, SimpleNamespace
 
 import pytest
 
@@ -288,3 +290,77 @@ def test_observation_cannot_consume_or_renew_the_final_reserve(
     request_data["startupDeadlineMs"] = min(request_data["deadlineMs"], now + 15000)
     with pytest.raises(ValueError, match="Original xcsh"):
         reader.validate_request(request_data, now)
+
+
+@pytest.mark.parametrize(
+    "mode", ["publication-race", "changed-receipt", "write-failure"]
+)
+def test_complete_reader_publishes_final_original_targets(
+    reader, monkeypatch, tmp_path, mode
+):
+    targets = [
+        {"type_name": "xcsh_token", "namespace": "system", "name": "example-" + str(i)}
+        for i in range(4)
+    ]
+    receipts = [
+        {"target": target, "original": "source-" + str(i)}
+        for i, target in enumerate(targets)
+    ]
+    phase = [False]
+
+    def available(_observer, _witnesses):
+        values = copy.deepcopy(receipts if phase[0] else receipts[:3])
+        if phase[0] and mode == "changed-receipt":
+            values[0]["original"] = "changed-source"
+        return tuple(values)
+
+    def ready(_observer, _witnesses):
+        phase[0] = True
+        return tuple(receipts)
+
+    def record(path, value):
+        if (
+            mode == "write-failure"
+            and value.get("receipt", {}).get("target") == targets[3]
+        ):
+            message = "final target retention failed"
+            raise OSError(message)
+        path.write_text(json.dumps(value, sort_keys=True))
+        path.chmod(0o600)
+
+    monkeypatch.setitem(
+        sys.modules,
+        "xcsh_original_creation.gcp_provider_reader",
+        SimpleNamespace(inspect_executor=lambda _identity: (True, False)),
+    )
+    monkeypatch.setattr(reader, "available_creation_receipts", available)
+    monkeypatch.setattr(reader, "ready_creation_receipts", ready)
+    observer = SimpleNamespace(check_inputs=lambda: None)
+    guard = SimpleNamespace(verify=lambda: None)
+    transport = SimpleNamespace(record=record)
+    args = (
+        tmp_path,
+        {"executor": {}, "scope": {"targets": targets}},
+        guard,
+        observer,
+        transport,
+        {},
+        10**15,
+    )
+    if mode == "publication-race":
+        reader.capture_creation_window(*args)
+        published = list(tmp_path.glob("xcsh-target-*.private.json"))
+        assert len(published) == 4
+        assert {
+            json.loads(path.read_text())["receipt"]["original"] for path in published
+        } == {"source-" + str(i) for i in range(4)}
+        assert json.loads((tmp_path / "xcsh-result.private.json").read_text())[
+            "complete"
+        ]
+    else:
+        with pytest.raises(ValueError, match="Original xcsh reader"):
+            reader.capture_creation_window(*args)
+        assert not (tmp_path / "xcsh-result.private.json").exists()
+        assert not json.loads(
+            (tmp_path / "xcsh-reader-failure.private.json").read_text()
+        )["complete"]
