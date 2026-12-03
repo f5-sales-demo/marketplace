@@ -16,7 +16,7 @@ export function recordSalesforceCommand(args: readonly string[]): void {
   // complete invocation rather than describing a redacted command as exact.
   if (
     args.some((arg) =>
-      /(?:access[-_]?token|refresh[-_]?token|auth[-_]?url|client[-_]?secret|password|authorization|--header|^-h(?:$|[^a-z])|force:\/\/)/i.test(
+      /(?:access[-_]?token|refresh[-_]?token|auth[-_]?url|client[-_]?secret|password|authorization|--header|^-H|^-h(?:$|[^a-z])|force:\/\/)/i.test(
         arg,
       ),
     )

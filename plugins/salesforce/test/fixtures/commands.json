@@ -1,0 +1,1712 @@
+[
+  {
+    "aliases": [],
+    "args": {},
+    "enableJsonFlag": true,
+    "hiddenAliases": [],
+    "strict": true,
+    "flags": {
+      "json": {
+        "name": "json",
+        "allowNo": false,
+        "type": "boolean"
+      },
+      "flags-dir": {
+        "name": "flags-dir",
+        "multiple": false,
+        "type": "option"
+      },
+      "target-org": {
+        "aliases": ["targetusername", "u"],
+        "char": "o",
+        "deprecateAliases": true,
+        "name": "target-org",
+        "required": true,
+        "multiple": false,
+        "type": "option"
+      },
+      "api-version": {
+        "aliases": ["apiversion"],
+        "deprecateAliases": true,
+        "name": "api-version",
+        "multiple": false,
+        "type": "option"
+      }
+    },
+    "summary": "Fetches the compilation status for Apex classes that are currently invalid or have compilation warnings.",
+    "id": "apex:get:compile-status"
+  },
+  {
+    "aliases": ["force:apex:log:get"],
+    "args": {},
+    "enableJsonFlag": true,
+    "hiddenAliases": [],
+    "strict": true,
+    "summary": "Fetch the specified log or given number of most recent logs from the org.",
+    "flags": {
+      "json": {
+        "name": "json",
+        "allowNo": false,
+        "type": "boolean"
+      },
+      "flags-dir": {
+        "name": "flags-dir",
+        "multiple": false,
+        "type": "option"
+      },
+      "target-org": {
+        "aliases": ["targetusername", "u"],
+        "char": "o",
+        "deprecateAliases": true,
+        "name": "target-org",
+        "required": true,
+        "multiple": false,
+        "type": "option"
+      },
+      "api-version": {
+        "aliases": ["apiversion"],
+        "deprecateAliases": true,
+        "name": "api-version",
+        "multiple": false,
+        "type": "option"
+      },
+      "loglevel": {
+        "deprecated": {
+          "message": "The loglevel flag is no longer in use on this command. You may use it without error, but it will be ignored.\nSet the log level using the `SF_LOG_LEVEL` environment variable."
+        },
+        "hidden": true,
+        "name": "loglevel",
+        "multiple": false,
+        "type": "option"
+      },
+      "log-id": {
+        "aliases": ["logid"],
+        "char": "i",
+        "deprecateAliases": true,
+        "name": "log-id",
+        "multiple": false,
+        "type": "option"
+      },
+      "number": {
+        "char": "n",
+        "name": "number",
+        "multiple": false,
+        "type": "option"
+      },
+      "output-dir": {
+        "aliases": ["outputdir", "output-directory"],
+        "char": "d",
+        "deprecateAliases": true,
+        "name": "output-dir",
+        "multiple": false,
+        "type": "option"
+      }
+    },
+    "id": "apex:get:log"
+  },
+  {
+    "aliases": ["force:apex:test:report"],
+    "args": {},
+    "enableJsonFlag": true,
+    "hiddenAliases": [],
+    "strict": true,
+    "summary": "Display test results for a specific asynchronous test run.",
+    "flags": {
+      "json": {
+        "name": "json",
+        "allowNo": false,
+        "type": "boolean"
+      },
+      "flags-dir": {
+        "name": "flags-dir",
+        "multiple": false,
+        "type": "option"
+      },
+      "target-org": {
+        "aliases": ["targetusername", "u"],
+        "char": "o",
+        "deprecateAliases": true,
+        "name": "target-org",
+        "required": true,
+        "multiple": false,
+        "type": "option"
+      },
+      "api-version": {
+        "aliases": ["apiversion"],
+        "deprecateAliases": true,
+        "name": "api-version",
+        "multiple": false,
+        "type": "option"
+      },
+      "loglevel": {
+        "deprecated": {
+          "message": "The loglevel flag is no longer in use on this command. You may use it without error, but it will be ignored.\nSet the log level using the `SF_LOG_LEVEL` environment variable."
+        },
+        "hidden": true,
+        "name": "loglevel",
+        "multiple": false,
+        "type": "option"
+      },
+      "test-run-id": {
+        "aliases": ["testrunid"],
+        "char": "i",
+        "deprecateAliases": true,
+        "name": "test-run-id",
+        "required": true,
+        "multiple": false,
+        "type": "option"
+      },
+      "code-coverage": {
+        "aliases": ["codecoverage"],
+        "char": "c",
+        "deprecateAliases": true,
+        "name": "code-coverage",
+        "allowNo": false,
+        "type": "boolean"
+      },
+      "detailed-coverage": {
+        "dependsOn": ["code-coverage"],
+        "name": "detailed-coverage",
+        "allowNo": false,
+        "type": "boolean"
+      },
+      "output-dir": {
+        "aliases": ["outputdir", "output-directory"],
+        "char": "d",
+        "deprecateAliases": true,
+        "name": "output-dir",
+        "multiple": false,
+        "type": "option"
+      },
+      "result-format": {
+        "aliases": ["resultformat"],
+        "char": "r",
+        "deprecateAliases": true,
+        "name": "result-format",
+        "default": "human",
+        "multiple": false,
+        "options": ["human", "tap", "junit", "json"],
+        "type": "option"
+      },
+      "concise": {
+        "name": "concise",
+        "allowNo": false,
+        "type": "boolean"
+      }
+    },
+    "id": "apex:get:test"
+  },
+  {
+    "aliases": ["force:apex:log:list"],
+    "args": {},
+    "enableJsonFlag": true,
+    "hiddenAliases": [],
+    "strict": true,
+    "summary": "Display a list of IDs and general information about debug logs.",
+    "flags": {
+      "json": {
+        "name": "json",
+        "allowNo": false,
+        "type": "boolean"
+      },
+      "flags-dir": {
+        "name": "flags-dir",
+        "multiple": false,
+        "type": "option"
+      },
+      "target-org": {
+        "aliases": ["targetusername", "u"],
+        "char": "o",
+        "deprecateAliases": true,
+        "name": "target-org",
+        "required": true,
+        "multiple": false,
+        "type": "option"
+      },
+      "api-version": {
+        "aliases": ["apiversion"],
+        "deprecateAliases": true,
+        "name": "api-version",
+        "multiple": false,
+        "type": "option"
+      },
+      "loglevel": {
+        "deprecated": {
+          "message": "The loglevel flag is no longer in use on this command. You may use it without error, but it will be ignored.\nSet the log level using the `SF_LOG_LEVEL` environment variable."
+        },
+        "hidden": true,
+        "name": "loglevel",
+        "multiple": false,
+        "type": "option"
+      }
+    },
+    "id": "apex:list:log"
+  },
+  {
+    "aliases": ["force:apex:log:tail"],
+    "args": {},
+    "enableJsonFlag": false,
+    "hiddenAliases": [],
+    "strict": true,
+    "summary": "Activate debug logging and display logs in the terminal.",
+    "flags": {
+      "flags-dir": {
+        "name": "flags-dir",
+        "multiple": false,
+        "type": "option"
+      },
+      "target-org": {
+        "aliases": ["targetusername", "u"],
+        "char": "o",
+        "deprecateAliases": true,
+        "name": "target-org",
+        "required": true,
+        "multiple": false,
+        "type": "option"
+      },
+      "api-version": {
+        "aliases": ["apiversion"],
+        "deprecateAliases": true,
+        "name": "api-version",
+        "multiple": false,
+        "type": "option"
+      },
+      "loglevel": {
+        "deprecated": {
+          "message": "The loglevel flag is no longer in use on this command. You may use it without error, but it will be ignored.\nSet the log level using the `SF_LOG_LEVEL` environment variable."
+        },
+        "hidden": true,
+        "name": "loglevel",
+        "multiple": false,
+        "type": "option"
+      },
+      "color": {
+        "char": "c",
+        "name": "color",
+        "allowNo": false,
+        "type": "boolean"
+      },
+      "debug-level": {
+        "aliases": ["debuglevel"],
+        "char": "d",
+        "deprecateAliases": true,
+        "exclusive": ["skip-trace-flag"],
+        "name": "debug-level",
+        "multiple": false,
+        "type": "option"
+      },
+      "skip-trace-flag": {
+        "aliases": ["skiptraceflag"],
+        "char": "s",
+        "deprecateAliases": true,
+        "name": "skip-trace-flag",
+        "allowNo": false,
+        "type": "boolean"
+      }
+    },
+    "id": "apex:tail:log"
+  },
+  {
+    "aliases": [],
+    "args": {},
+    "enableJsonFlag": true,
+    "hiddenAliases": [],
+    "strict": true,
+    "summary": "Execute a GraphQL statement.",
+    "flags": {
+      "json": {
+        "name": "json",
+        "allowNo": false,
+        "type": "boolean"
+      },
+      "flags-dir": {
+        "name": "flags-dir",
+        "multiple": false,
+        "type": "option"
+      },
+      "target-org": {
+        "char": "o",
+        "name": "target-org",
+        "required": true,
+        "multiple": false,
+        "type": "option"
+      },
+      "api-version": {
+        "name": "api-version",
+        "multiple": false,
+        "type": "option"
+      },
+      "stream-to-file": {
+        "char": "S",
+        "exclusive": ["include"],
+        "name": "stream-to-file",
+        "helpValue": "Example: report.xlsx",
+        "multiple": false,
+        "type": "option"
+      },
+      "include": {
+        "char": "i",
+        "exclusive": ["stream-to-file"],
+        "name": "include",
+        "allowNo": false,
+        "type": "boolean"
+      },
+      "body": {
+        "name": "body",
+        "required": true,
+        "helpValue": "file",
+        "multiple": false,
+        "type": "option"
+      }
+    },
+    "id": "api:request:graphql"
+  },
+  {
+    "aliases": [],
+    "args": {
+      "url": {
+        "description": "Salesforce API endpoint",
+        "name": "url",
+        "required": false
+      }
+    },
+    "enableJsonFlag": true,
+    "hiddenAliases": [],
+    "strict": true,
+    "summary": "Make an authenticated HTTP request using the Salesforce REST API.",
+    "flags": {
+      "json": {
+        "name": "json",
+        "allowNo": false,
+        "type": "boolean"
+      },
+      "flags-dir": {
+        "name": "flags-dir",
+        "multiple": false,
+        "type": "option"
+      },
+      "target-org": {
+        "char": "o",
+        "name": "target-org",
+        "required": true,
+        "multiple": false,
+        "type": "option"
+      },
+      "include": {
+        "char": "i",
+        "exclusive": ["stream-to-file"],
+        "name": "include",
+        "allowNo": false,
+        "type": "boolean"
+      },
+      "method": {
+        "char": "X",
+        "name": "method",
+        "multiple": false,
+        "options": ["GET", "POST", "PUT", "PATCH", "HEAD", "DELETE", "OPTIONS", "TRACE"],
+        "type": "option"
+      },
+      "header": {
+        "char": "H",
+        "name": "header",
+        "helpValue": "key:value",
+        "multiple": true,
+        "type": "option"
+      },
+      "file": {
+        "char": "f",
+        "exclusive": ["body"],
+        "name": "file",
+        "helpValue": "file",
+        "multiple": false,
+        "type": "option"
+      },
+      "stream-to-file": {
+        "char": "S",
+        "exclusive": ["include"],
+        "name": "stream-to-file",
+        "helpValue": "Example: report.xlsx",
+        "multiple": false,
+        "type": "option"
+      },
+      "body": {
+        "char": "b",
+        "name": "body",
+        "helpValue": "file",
+        "multiple": false,
+        "type": "option"
+      }
+    },
+    "id": "api:request:rest"
+  },
+  {
+    "aliases": [],
+    "args": {},
+    "enableJsonFlag": true,
+    "hiddenAliases": [],
+    "strict": true,
+    "flags": {
+      "json": {
+        "name": "json",
+        "allowNo": false,
+        "type": "boolean"
+      },
+      "columns": {
+        "char": "c",
+        "exclusive": ["tree"],
+        "name": "columns",
+        "delimiter": ",",
+        "multiple": true,
+        "options": ["id", "plugin", "summary", "type"],
+        "type": "option"
+      },
+      "deprecated": {
+        "name": "deprecated",
+        "allowNo": false,
+        "type": "boolean"
+      },
+      "extended": {
+        "char": "x",
+        "exclusive": ["tree"],
+        "name": "extended",
+        "allowNo": false,
+        "type": "boolean"
+      },
+      "hidden": {
+        "name": "hidden",
+        "allowNo": false,
+        "type": "boolean"
+      },
+      "no-truncate": {
+        "exclusive": ["tree"],
+        "name": "no-truncate",
+        "allowNo": false,
+        "type": "boolean"
+      },
+      "sort": {
+        "exclusive": ["tree"],
+        "name": "sort",
+        "default": "id",
+        "multiple": false,
+        "options": ["id", "plugin", "summary", "type"],
+        "type": "option"
+      },
+      "tree": {
+        "name": "tree",
+        "allowNo": false,
+        "type": "boolean"
+      }
+    },
+    "id": "commands"
+  },
+  {
+    "aliases": [],
+    "args": {},
+    "enableJsonFlag": true,
+    "hiddenAliases": [],
+    "strict": true,
+    "summary": "Bulk export records from an org into a file using a SOQL query. Uses Bulk API 2.0.",
+    "flags": {
+      "json": {
+        "name": "json",
+        "allowNo": false,
+        "type": "boolean"
+      },
+      "flags-dir": {
+        "name": "flags-dir",
+        "multiple": false,
+        "type": "option"
+      },
+      "target-org": {
+        "char": "o",
+        "name": "target-org",
+        "required": true,
+        "multiple": false,
+        "type": "option"
+      },
+      "api-version": {
+        "name": "api-version",
+        "multiple": false,
+        "type": "option"
+      },
+      "wait": {
+        "char": "w",
+        "name": "wait",
+        "helpValue": "<minutes>",
+        "multiple": false,
+        "type": "option"
+      },
+      "query": {
+        "char": "q",
+        "exclusive": ["query-file"],
+        "name": "query",
+        "multiple": false,
+        "type": "option"
+      },
+      "query-file": {
+        "exclusive": ["query"],
+        "name": "query-file",
+        "multiple": false,
+        "type": "option"
+      },
+      "all-rows": {
+        "name": "all-rows",
+        "allowNo": false,
+        "type": "boolean"
+      },
+      "output-file": {
+        "name": "output-file",
+        "required": true,
+        "multiple": false,
+        "type": "option"
+      },
+      "result-format": {
+        "char": "r",
+        "name": "result-format",
+        "required": true,
+        "default": "csv",
+        "multiple": false,
+        "options": ["csv", "json"],
+        "type": "option"
+      },
+      "column-delimiter": {
+        "name": "column-delimiter",
+        "relationships": [
+          {
+            "type": "some",
+            "flags": [
+              {
+                "name": "result-format"
+              }
+            ]
+          }
+        ],
+        "multiple": false,
+        "options": ["BACKQUOTE", "CARET", "COMMA", "PIPE", "SEMICOLON", "TAB"],
+        "type": "option"
+      },
+      "line-ending": {
+        "name": "line-ending",
+        "relationships": [
+          {
+            "type": "some",
+            "flags": [
+              {
+                "name": "result-format"
+              }
+            ]
+          }
+        ],
+        "multiple": false,
+        "options": ["LF", "CRLF"],
+        "type": "option"
+      }
+    },
+    "id": "data:export:bulk"
+  },
+  {
+    "aliases": [],
+    "args": {},
+    "enableJsonFlag": true,
+    "hiddenAliases": [],
+    "strict": true,
+    "summary": "Resume a bulk export job that you previously started. Uses Bulk API 2.0.",
+    "flags": {
+      "json": {
+        "name": "json",
+        "allowNo": false,
+        "type": "boolean"
+      },
+      "flags-dir": {
+        "name": "flags-dir",
+        "multiple": false,
+        "type": "option"
+      },
+      "job-id": {
+        "char": "i",
+        "name": "job-id",
+        "multiple": false,
+        "type": "option"
+      },
+      "use-most-recent": {
+        "name": "use-most-recent",
+        "allowNo": false,
+        "type": "boolean"
+      },
+      "api-version": {
+        "name": "api-version",
+        "multiple": false,
+        "type": "option"
+      }
+    },
+    "id": "data:export:resume"
+  },
+  {
+    "aliases": ["force:data:tree:export"],
+    "args": {},
+    "enableJsonFlag": true,
+    "hiddenAliases": [],
+    "strict": true,
+    "summary": "Export data from an org into one or more JSON files.",
+    "flags": {
+      "json": {
+        "name": "json",
+        "allowNo": false,
+        "type": "boolean"
+      },
+      "flags-dir": {
+        "name": "flags-dir",
+        "multiple": false,
+        "type": "option"
+      },
+      "target-org": {
+        "aliases": ["targetusername", "u"],
+        "char": "o",
+        "deprecateAliases": true,
+        "name": "target-org",
+        "required": true,
+        "multiple": false,
+        "type": "option"
+      },
+      "api-version": {
+        "aliases": ["apiversion"],
+        "deprecateAliases": true,
+        "name": "api-version",
+        "multiple": false,
+        "type": "option"
+      },
+      "loglevel": {
+        "deprecated": {
+          "message": "The loglevel flag is no longer in use on this command. You may use it without error, but it will be ignored.\nSet the log level using the `SF_LOG_LEVEL` environment variable."
+        },
+        "hidden": true,
+        "name": "loglevel",
+        "multiple": false,
+        "type": "option"
+      },
+      "query": {
+        "char": "q",
+        "name": "query",
+        "required": true,
+        "multiple": true,
+        "type": "option"
+      },
+      "plan": {
+        "char": "p",
+        "name": "plan",
+        "allowNo": false,
+        "type": "boolean"
+      },
+      "prefix": {
+        "char": "x",
+        "name": "prefix",
+        "multiple": false,
+        "type": "option"
+      },
+      "output-dir": {
+        "aliases": ["outputdir"],
+        "char": "d",
+        "deprecateAliases": true,
+        "name": "output-dir",
+        "multiple": false,
+        "type": "option"
+      }
+    },
+    "id": "data:export:tree"
+  },
+  {
+    "aliases": ["force:data:soql:query"],
+    "args": {},
+    "enableJsonFlag": true,
+    "hiddenAliases": [],
+    "strict": true,
+    "summary": "Execute a SOQL query.",
+    "flags": {
+      "json": {
+        "name": "json",
+        "allowNo": false,
+        "type": "boolean"
+      },
+      "flags-dir": {
+        "name": "flags-dir",
+        "multiple": false,
+        "type": "option"
+      },
+      "target-org": {
+        "aliases": ["targetusername", "u"],
+        "char": "o",
+        "deprecateAliases": true,
+        "name": "target-org",
+        "required": true,
+        "multiple": false,
+        "type": "option"
+      },
+      "api-version": {
+        "aliases": ["apiversion"],
+        "deprecateAliases": true,
+        "name": "api-version",
+        "multiple": false,
+        "type": "option"
+      },
+      "loglevel": {
+        "deprecated": {
+          "message": "The loglevel flag is no longer in use on this command. You may use it without error, but it will be ignored.\nSet the log level using the `SF_LOG_LEVEL` environment variable."
+        },
+        "hidden": true,
+        "name": "loglevel",
+        "multiple": false,
+        "type": "option"
+      },
+      "query": {
+        "char": "q",
+        "name": "query",
+        "multiple": false,
+        "type": "option"
+      },
+      "file": {
+        "aliases": ["soqlqueryfile"],
+        "char": "f",
+        "deprecateAliases": true,
+        "name": "file",
+        "multiple": false,
+        "type": "option"
+      },
+      "use-tooling-api": {
+        "aliases": ["usetoolingapi"],
+        "char": "t",
+        "deprecateAliases": true,
+        "name": "use-tooling-api",
+        "allowNo": false,
+        "type": "boolean"
+      },
+      "all-rows": {
+        "name": "all-rows",
+        "allowNo": false,
+        "type": "boolean"
+      },
+      "result-format": {
+        "aliases": ["resultformat"],
+        "char": "r",
+        "deprecateAliases": true,
+        "name": "result-format",
+        "default": "human",
+        "multiple": false,
+        "options": ["human", "csv", "json"],
+        "type": "option"
+      },
+      "perflog": {
+        "deprecated": {
+          "version": "57"
+        },
+        "hidden": true,
+        "name": "perflog",
+        "allowNo": false,
+        "type": "boolean"
+      },
+      "output-file": {
+        "name": "output-file",
+        "relationships": [
+          {
+            "type": "some",
+            "flags": [
+              {
+                "name": "result-format"
+              }
+            ]
+          }
+        ],
+        "multiple": false,
+        "type": "option"
+      }
+    },
+    "id": "data:query"
+  },
+  {
+    "aliases": [],
+    "args": {},
+    "enableJsonFlag": true,
+    "hiddenAliases": [],
+    "strict": true,
+    "summary": "View the status of a bulk data load job or batch.",
+    "flags": {
+      "json": {
+        "name": "json",
+        "allowNo": false,
+        "type": "boolean"
+      },
+      "flags-dir": {
+        "name": "flags-dir",
+        "multiple": false,
+        "type": "option"
+      },
+      "target-org": {
+        "aliases": ["targetusername", "u"],
+        "char": "o",
+        "deprecateAliases": true,
+        "name": "target-org",
+        "required": true,
+        "multiple": false,
+        "type": "option"
+      },
+      "api-version": {
+        "aliases": ["apiversion"],
+        "deprecateAliases": true,
+        "name": "api-version",
+        "multiple": false,
+        "type": "option"
+      },
+      "loglevel": {
+        "deprecated": {
+          "message": "The loglevel flag is no longer in use on this command. You may use it without error, but it will be ignored.\nSet the log level using the `SF_LOG_LEVEL` environment variable."
+        },
+        "hidden": true,
+        "name": "loglevel",
+        "multiple": false,
+        "type": "option"
+      },
+      "batch-id": {
+        "aliases": ["batchid"],
+        "char": "b",
+        "deprecateAliases": true,
+        "name": "batch-id",
+        "multiple": false,
+        "type": "option"
+      },
+      "job-id": {
+        "aliases": ["jobid"],
+        "char": "i",
+        "deprecateAliases": true,
+        "name": "job-id",
+        "required": true,
+        "multiple": false,
+        "type": "option"
+      }
+    },
+    "id": "data:resume"
+  },
+  {
+    "aliases": [],
+    "args": {},
+    "enableJsonFlag": true,
+    "hiddenAliases": [],
+    "strict": true,
+    "summary": "Execute a SOSL text-based search query.",
+    "flags": {
+      "json": {
+        "name": "json",
+        "allowNo": false,
+        "type": "boolean"
+      },
+      "flags-dir": {
+        "name": "flags-dir",
+        "multiple": false,
+        "type": "option"
+      },
+      "target-org": {
+        "char": "o",
+        "name": "target-org",
+        "required": true,
+        "multiple": false,
+        "type": "option"
+      },
+      "api-version": {
+        "name": "api-version",
+        "multiple": false,
+        "type": "option"
+      },
+      "query": {
+        "char": "q",
+        "name": "query",
+        "multiple": false,
+        "type": "option"
+      },
+      "file": {
+        "char": "f",
+        "name": "file",
+        "multiple": false,
+        "type": "option"
+      },
+      "result-format": {
+        "char": "r",
+        "exclusive": ["json"],
+        "name": "result-format",
+        "default": "human",
+        "multiple": false,
+        "options": ["human", "csv", "json"],
+        "type": "option"
+      }
+    },
+    "id": "data:search"
+  },
+  {
+    "aliases": [],
+    "args": {
+      "command": {
+        "description": "Command to show help for.",
+        "name": "command",
+        "required": false
+      }
+    },
+    "enableJsonFlag": false,
+    "hiddenAliases": [],
+    "strict": false,
+    "flags": {
+      "nested-commands": {
+        "char": "n",
+        "name": "nested-commands",
+        "allowNo": false,
+        "type": "boolean"
+      }
+    },
+    "id": "help"
+  },
+  {
+    "aliases": ["whatsnew"],
+    "args": {},
+    "enableJsonFlag": true,
+    "hiddenAliases": [],
+    "strict": true,
+    "summary": "Display Salesforce CLI release notes on the command line.",
+    "flags": {
+      "json": {
+        "name": "json",
+        "allowNo": false,
+        "type": "boolean"
+      },
+      "flags-dir": {
+        "name": "flags-dir",
+        "multiple": false,
+        "type": "option"
+      },
+      "version": {
+        "char": "v",
+        "name": "version",
+        "multiple": false,
+        "type": "option"
+      },
+      "hook": {
+        "hidden": true,
+        "name": "hook",
+        "allowNo": false,
+        "type": "boolean"
+      },
+      "loglevel": {
+        "deprecated": {
+          "message": "The loglevel flag is no longer in use on this command. You may use it without error, but it will be ignored.\nSet the log level using the `SF_LOG_LEVEL` environment variable."
+        },
+        "hidden": true,
+        "name": "loglevel",
+        "multiple": false,
+        "type": "option"
+      }
+    },
+    "id": "info:releasenotes:display"
+  },
+  {
+    "aliases": ["force:org:display"],
+    "args": {},
+    "enableJsonFlag": true,
+    "hiddenAliases": [],
+    "strict": true,
+    "summary": "Display information about an org.",
+    "flags": {
+      "json": {
+        "name": "json",
+        "allowNo": false,
+        "type": "boolean"
+      },
+      "flags-dir": {
+        "name": "flags-dir",
+        "multiple": false,
+        "type": "option"
+      },
+      "target-org": {
+        "aliases": ["targetusername", "u"],
+        "char": "o",
+        "deprecateAliases": true,
+        "name": "target-org",
+        "required": true,
+        "multiple": false,
+        "type": "option"
+      },
+      "api-version": {
+        "aliases": ["apiversion"],
+        "deprecateAliases": true,
+        "name": "api-version",
+        "multiple": false,
+        "type": "option"
+      },
+      "verbose": {
+        "name": "verbose",
+        "allowNo": false,
+        "type": "boolean"
+      },
+      "loglevel": {
+        "deprecated": {
+          "message": "The loglevel flag is no longer in use on this command. You may use it without error, but it will be ignored.\nSet the log level using the `SF_LOG_LEVEL` environment variable."
+        },
+        "hidden": true,
+        "name": "loglevel",
+        "multiple": false,
+        "type": "option"
+      }
+    },
+    "id": "org:display"
+  },
+  {
+    "aliases": ["force:user:display"],
+    "args": {},
+    "enableJsonFlag": true,
+    "hiddenAliases": [],
+    "strict": true,
+    "summary": "Display information about a Salesforce user.",
+    "flags": {
+      "json": {
+        "name": "json",
+        "allowNo": false,
+        "type": "boolean"
+      },
+      "flags-dir": {
+        "name": "flags-dir",
+        "multiple": false,
+        "type": "option"
+      },
+      "target-org": {
+        "aliases": ["targetusername", "u"],
+        "char": "o",
+        "deprecateAliases": true,
+        "name": "target-org",
+        "required": true,
+        "multiple": false,
+        "type": "option"
+      },
+      "api-version": {
+        "aliases": ["apiversion"],
+        "deprecateAliases": true,
+        "name": "api-version",
+        "multiple": false,
+        "type": "option"
+      },
+      "loglevel": {
+        "deprecated": {
+          "message": "The loglevel flag is no longer in use on this command. You may use it without error, but it will be ignored.\nSet the log level using the `SF_LOG_LEVEL` environment variable."
+        },
+        "hidden": true,
+        "name": "loglevel",
+        "multiple": false,
+        "type": "option"
+      }
+    },
+    "id": "org:display:user"
+  },
+  {
+    "aliases": ["force:org:list"],
+    "args": {},
+    "enableJsonFlag": true,
+    "hiddenAliases": [],
+    "strict": true,
+    "summary": "List all orgs you\u2019ve created or authenticated to.",
+    "flags": {
+      "json": {
+        "name": "json",
+        "allowNo": false,
+        "type": "boolean"
+      },
+      "flags-dir": {
+        "name": "flags-dir",
+        "multiple": false,
+        "type": "option"
+      },
+      "verbose": {
+        "name": "verbose",
+        "allowNo": false,
+        "type": "boolean"
+      },
+      "all": {
+        "name": "all",
+        "allowNo": false,
+        "type": "boolean"
+      },
+      "clean": {
+        "name": "clean",
+        "allowNo": false,
+        "type": "boolean"
+      },
+      "no-prompt": {
+        "aliases": ["noprompt"],
+        "char": "p",
+        "deprecateAliases": true,
+        "name": "no-prompt",
+        "relationships": [
+          {
+            "type": "some",
+            "flags": [
+              {
+                "name": "clean"
+              }
+            ]
+          }
+        ],
+        "allowNo": false,
+        "type": "boolean"
+      },
+      "skip-connection-status": {
+        "aliases": ["skipconnectionstatus"],
+        "deprecateAliases": true,
+        "name": "skip-connection-status",
+        "allowNo": false,
+        "type": "boolean"
+      },
+      "loglevel": {
+        "deprecated": {
+          "message": "The loglevel flag is no longer in use on this command. You may use it without error, but it will be ignored.\nSet the log level using the `SF_LOG_LEVEL` environment variable."
+        },
+        "hidden": true,
+        "name": "loglevel",
+        "multiple": false,
+        "type": "option"
+      }
+    },
+    "id": "org:list"
+  },
+  {
+    "aliases": ["force:auth:list", "auth:list"],
+    "args": {},
+    "enableJsonFlag": true,
+    "hiddenAliases": [],
+    "strict": true,
+    "summary": "List authorization information about the orgs you created or logged into.",
+    "flags": {
+      "json": {
+        "name": "json",
+        "allowNo": false,
+        "type": "boolean"
+      },
+      "flags-dir": {
+        "name": "flags-dir",
+        "multiple": false,
+        "type": "option"
+      },
+      "loglevel": {
+        "deprecated": {
+          "message": "The loglevel flag is no longer in use on this command. You may use it without error, but it will be ignored.\nSet the log level using the `SF_LOG_LEVEL` environment variable."
+        },
+        "hidden": true,
+        "name": "loglevel",
+        "multiple": false,
+        "type": "option"
+      }
+    },
+    "id": "org:list:auth"
+  },
+  {
+    "aliases": ["force:limits:api:display", "limits:api:display"],
+    "args": {},
+    "enableJsonFlag": true,
+    "hiddenAliases": [],
+    "strict": true,
+    "summary": "Display information about limits in your org.",
+    "flags": {
+      "json": {
+        "name": "json",
+        "allowNo": false,
+        "type": "boolean"
+      },
+      "flags-dir": {
+        "name": "flags-dir",
+        "multiple": false,
+        "type": "option"
+      },
+      "target-org": {
+        "aliases": ["targetusername", "u"],
+        "char": "o",
+        "deprecateAliases": true,
+        "name": "target-org",
+        "required": true,
+        "multiple": false,
+        "type": "option"
+      },
+      "api-version": {
+        "aliases": ["apiversion"],
+        "deprecateAliases": true,
+        "name": "api-version",
+        "multiple": false,
+        "type": "option"
+      },
+      "loglevel": {
+        "deprecated": {
+          "message": "The loglevel flag is no longer in use on this command. You may use it without error, but it will be ignored.\nSet the log level using the `SF_LOG_LEVEL` environment variable."
+        },
+        "hidden": true,
+        "name": "loglevel",
+        "multiple": false,
+        "type": "option"
+      }
+    },
+    "id": "org:list:limits"
+  },
+  {
+    "aliases": ["force:mdapi:listmetadata"],
+    "args": {},
+    "enableJsonFlag": true,
+    "hiddenAliases": [],
+    "strict": true,
+    "summary": "List the metadata components and properties of a specified type.",
+    "flags": {
+      "json": {
+        "name": "json",
+        "allowNo": false,
+        "type": "boolean"
+      },
+      "flags-dir": {
+        "name": "flags-dir",
+        "multiple": false,
+        "type": "option"
+      },
+      "api-version": {
+        "aliases": ["apiversion", "a"],
+        "deprecateAliases": true,
+        "name": "api-version",
+        "multiple": false,
+        "type": "option"
+      },
+      "loglevel": {
+        "deprecated": {
+          "message": "The loglevel flag is no longer in use on this command. You may use it without error, but it will be ignored.\nSet the log level using the `SF_LOG_LEVEL` environment variable."
+        },
+        "hidden": true,
+        "name": "loglevel",
+        "multiple": false,
+        "type": "option"
+      },
+      "target-org": {
+        "aliases": ["targetusername", "u"],
+        "char": "o",
+        "deprecateAliases": true,
+        "name": "target-org",
+        "required": true,
+        "multiple": false,
+        "type": "option"
+      },
+      "output-file": {
+        "aliases": ["resultfile"],
+        "char": "f",
+        "deprecateAliases": true,
+        "name": "output-file",
+        "multiple": false,
+        "type": "option"
+      },
+      "metadata-type": {
+        "aliases": ["metadatatype"],
+        "char": "m",
+        "deprecateAliases": true,
+        "name": "metadata-type",
+        "required": true,
+        "multiple": false,
+        "type": "option"
+      },
+      "folder": {
+        "name": "folder",
+        "multiple": false,
+        "type": "option"
+      }
+    },
+    "id": "org:list:metadata"
+  },
+  {
+    "aliases": ["force:mdapi:describemetadata"],
+    "args": {},
+    "enableJsonFlag": true,
+    "hiddenAliases": [],
+    "strict": true,
+    "summary": "Display details about the metadata types that are enabled for your org.",
+    "flags": {
+      "json": {
+        "name": "json",
+        "allowNo": false,
+        "type": "boolean"
+      },
+      "flags-dir": {
+        "name": "flags-dir",
+        "multiple": false,
+        "type": "option"
+      },
+      "api-version": {
+        "aliases": ["apiversion", "a"],
+        "deprecateAliases": true,
+        "name": "api-version",
+        "multiple": false,
+        "type": "option"
+      },
+      "loglevel": {
+        "deprecated": {
+          "message": "The loglevel flag is no longer in use on this command. You may use it without error, but it will be ignored.\nSet the log level using the `SF_LOG_LEVEL` environment variable."
+        },
+        "hidden": true,
+        "name": "loglevel",
+        "multiple": false,
+        "type": "option"
+      },
+      "target-org": {
+        "aliases": ["targetusername", "u"],
+        "char": "o",
+        "deprecateAliases": true,
+        "name": "target-org",
+        "required": true,
+        "multiple": false,
+        "type": "option"
+      },
+      "output-file": {
+        "aliases": ["resultfile"],
+        "char": "f",
+        "deprecateAliases": true,
+        "name": "output-file",
+        "multiple": false,
+        "type": "option"
+      },
+      "filter-known": {
+        "aliases": ["filterknown"],
+        "char": "k",
+        "deprecateAliases": true,
+        "hidden": true,
+        "name": "filter-known",
+        "allowNo": false,
+        "type": "boolean"
+      }
+    },
+    "id": "org:list:metadata-types"
+  },
+  {
+    "aliases": ["force:org:shape:list"],
+    "args": {},
+    "flags": {
+      "json": {
+        "name": "json",
+        "allowNo": false,
+        "type": "boolean"
+      },
+      "flags-dir": {
+        "name": "flags-dir",
+        "multiple": false,
+        "type": "option"
+      },
+      "verbose": {
+        "hidden": true,
+        "name": "verbose",
+        "allowNo": false,
+        "type": "boolean"
+      },
+      "loglevel": {
+        "deprecated": {
+          "message": "The loglevel flag is no longer in use on this command. You may use it without error, but it will be ignored.\nSet the log level using the `SF_LOG_LEVEL` environment variable."
+        },
+        "hidden": true,
+        "name": "loglevel",
+        "multiple": false,
+        "type": "option"
+      }
+    },
+    "hiddenAliases": [],
+    "id": "org:list:shape",
+    "strict": true,
+    "summary": "List all org shapes you\u2019ve created.",
+    "enableJsonFlag": true
+  },
+  {
+    "aliases": ["force:org:snapshot:list"],
+    "args": {},
+    "flags": {
+      "json": {
+        "name": "json",
+        "allowNo": false,
+        "type": "boolean"
+      },
+      "flags-dir": {
+        "name": "flags-dir",
+        "multiple": false,
+        "type": "option"
+      },
+      "target-dev-hub": {
+        "aliases": ["targetdevhubusername"],
+        "char": "v",
+        "deprecateAliases": true,
+        "name": "target-dev-hub",
+        "required": true,
+        "multiple": false,
+        "type": "option"
+      },
+      "api-version": {
+        "aliases": ["apiversion"],
+        "deprecateAliases": true,
+        "name": "api-version",
+        "multiple": false,
+        "type": "option"
+      },
+      "loglevel": {
+        "deprecated": {
+          "message": "The loglevel flag is no longer in use on this command. You may use it without error, but it will be ignored.\nSet the log level using the `SF_LOG_LEVEL` environment variable."
+        },
+        "hidden": true,
+        "name": "loglevel",
+        "multiple": false,
+        "type": "option"
+      }
+    },
+    "hiddenAliases": [],
+    "id": "org:list:snapshot",
+    "strict": true,
+    "summary": "List scratch org snapshots.",
+    "enableJsonFlag": true
+  },
+  {
+    "aliases": ["force:limits:recordcounts:display", "limits:recordcounts:display"],
+    "args": {},
+    "enableJsonFlag": true,
+    "hiddenAliases": [],
+    "strict": true,
+    "summary": "Display record counts for the specified standard or custom objects.",
+    "flags": {
+      "json": {
+        "name": "json",
+        "allowNo": false,
+        "type": "boolean"
+      },
+      "flags-dir": {
+        "name": "flags-dir",
+        "multiple": false,
+        "type": "option"
+      },
+      "sobject": {
+        "aliases": ["sobjecttype"],
+        "char": "s",
+        "name": "sobject",
+        "default": [],
+        "delimiter": ",",
+        "multiple": true,
+        "type": "option"
+      },
+      "target-org": {
+        "aliases": ["targetusername", "u"],
+        "char": "o",
+        "deprecateAliases": true,
+        "name": "target-org",
+        "required": true,
+        "multiple": false,
+        "type": "option"
+      },
+      "api-version": {
+        "aliases": ["apiversion"],
+        "deprecateAliases": true,
+        "name": "api-version",
+        "multiple": false,
+        "type": "option"
+      },
+      "loglevel": {
+        "deprecated": {
+          "message": "The loglevel flag is no longer in use on this command. You may use it without error, but it will be ignored.\nSet the log level using the `SF_LOG_LEVEL` environment variable."
+        },
+        "hidden": true,
+        "name": "loglevel",
+        "multiple": false,
+        "type": "option"
+      }
+    },
+    "id": "org:list:sobject:record-counts"
+  },
+  {
+    "aliases": ["force:user:list"],
+    "args": {},
+    "enableJsonFlag": true,
+    "hiddenAliases": [],
+    "strict": true,
+    "summary": "List all locally-authenticated users of an org.",
+    "flags": {
+      "json": {
+        "name": "json",
+        "allowNo": false,
+        "type": "boolean"
+      },
+      "flags-dir": {
+        "name": "flags-dir",
+        "multiple": false,
+        "type": "option"
+      },
+      "target-org": {
+        "aliases": ["targetusername", "u"],
+        "char": "o",
+        "deprecateAliases": true,
+        "name": "target-org",
+        "required": true,
+        "multiple": false,
+        "type": "option"
+      },
+      "api-version": {
+        "aliases": ["apiversion"],
+        "deprecateAliases": true,
+        "name": "api-version",
+        "multiple": false,
+        "type": "option"
+      },
+      "loglevel": {
+        "deprecated": {
+          "message": "The loglevel flag is no longer in use on this command. You may use it without error, but it will be ignored.\nSet the log level using the `SF_LOG_LEVEL` environment variable."
+        },
+        "hidden": true,
+        "name": "loglevel",
+        "multiple": false,
+        "type": "option"
+      }
+    },
+    "id": "org:list:users"
+  },
+  {
+    "aliases": ["force:schema:sobject:describe"],
+    "args": {},
+    "enableJsonFlag": true,
+    "hiddenAliases": [],
+    "strict": true,
+    "summary": "Display the metadata for a standard or custom object or a Tooling API object.",
+    "flags": {
+      "json": {
+        "name": "json",
+        "allowNo": false,
+        "type": "boolean"
+      },
+      "flags-dir": {
+        "name": "flags-dir",
+        "multiple": false,
+        "type": "option"
+      },
+      "target-org": {
+        "aliases": ["targetusername", "u"],
+        "char": "o",
+        "deprecateAliases": true,
+        "name": "target-org",
+        "required": true,
+        "multiple": false,
+        "type": "option"
+      },
+      "api-version": {
+        "aliases": ["apiversion"],
+        "deprecateAliases": true,
+        "name": "api-version",
+        "multiple": false,
+        "type": "option"
+      },
+      "loglevel": {
+        "deprecated": {
+          "message": "The loglevel flag is no longer in use on this command. You may use it without error, but it will be ignored.\nSet the log level using the `SF_LOG_LEVEL` environment variable."
+        },
+        "hidden": true,
+        "name": "loglevel",
+        "multiple": false,
+        "type": "option"
+      },
+      "sobject": {
+        "aliases": ["sobjecttype"],
+        "char": "s",
+        "name": "sobject",
+        "required": true,
+        "multiple": false,
+        "type": "option"
+      },
+      "use-tooling-api": {
+        "aliases": ["usetoolingapi"],
+        "char": "t",
+        "name": "use-tooling-api",
+        "allowNo": false,
+        "type": "boolean"
+      }
+    },
+    "id": "sobject:describe"
+  },
+  {
+    "aliases": ["force:schema:sobject:list"],
+    "args": {},
+    "enableJsonFlag": true,
+    "hiddenAliases": [],
+    "strict": true,
+    "summary": "List all Salesforce objects of a specified category.",
+    "flags": {
+      "json": {
+        "name": "json",
+        "allowNo": false,
+        "type": "boolean"
+      },
+      "flags-dir": {
+        "name": "flags-dir",
+        "multiple": false,
+        "type": "option"
+      },
+      "target-org": {
+        "aliases": ["targetusername", "u"],
+        "char": "o",
+        "deprecateAliases": true,
+        "name": "target-org",
+        "required": true,
+        "multiple": false,
+        "type": "option"
+      },
+      "api-version": {
+        "aliases": ["apiversion"],
+        "deprecateAliases": true,
+        "name": "api-version",
+        "multiple": false,
+        "type": "option"
+      },
+      "loglevel": {
+        "deprecated": {
+          "message": "The loglevel flag is no longer in use on this command. You may use it without error, but it will be ignored.\nSet the log level using the `SF_LOG_LEVEL` environment variable."
+        },
+        "hidden": true,
+        "name": "loglevel",
+        "multiple": false,
+        "type": "option"
+      },
+      "sobject": {
+        "aliases": ["sobjecttypecategory", "c"],
+        "char": "s",
+        "name": "sobject",
+        "default": "ALL",
+        "multiple": false,
+        "type": "option"
+      }
+    },
+    "id": "sobject:list"
+  },
+  {
+    "aliases": [],
+    "args": {},
+    "enableJsonFlag": true,
+    "hiddenAliases": [],
+    "strict": true,
+    "flags": {
+      "json": {
+        "name": "json",
+        "allowNo": false,
+        "type": "boolean"
+      },
+      "verbose": {
+        "name": "verbose",
+        "allowNo": false,
+        "type": "boolean"
+      }
+    },
+    "id": "version"
+  },
+  {
+    "aliases": [],
+    "args": {},
+    "enableJsonFlag": true,
+    "hiddenAliases": [],
+    "strict": false,
+    "id": "which",
+    "flags": {
+      "json": {
+        "name": "json",
+        "allowNo": false,
+        "type": "boolean"
+      }
+    }
+  }
+]

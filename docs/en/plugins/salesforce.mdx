@@ -77,3 +77,9 @@ model-callable tool.
 - [MEDDPICC](/marketplace/en/plugins/f5xc-meddpicc/)
 - [Workflow reference](https://github.com/f5-sales-demo/marketplace/tree/main/plugins/salesforce/skills)
 - [Plugin catalog](/marketplace/en/plugins/)
+
+## Installed command guidance
+
+Salesforce 3.1.0 provides version-aware command cards for installed commands permitted by `sf_exec`. Prefer available typed tools, then execute directly from the cards. `sf_help` remains available for explicit help requests.
+
+The plugin validates arguments and supported org targeting before execution; API requests require a bodyless GET. Missing metadata and opaque `--flags-dir` imports prevent execution. Live org schema and permission checks still apply.

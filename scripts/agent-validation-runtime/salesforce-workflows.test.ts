@@ -19,6 +19,7 @@ import {
   configureSalesforceExecutor,
 } from '../../plugins/salesforce/src/context/salesforce-context';
 import factory from '../../plugins/salesforce/src/index';
+import commandDefinitions from '../../plugins/salesforce/test/fixtures/commands.json';
 import { PluginViewComponent } from './node_modules/@f5-sales-demo/xcsh/src/modes/components/plugin-view';
 import { ToolExecutionComponent } from './node_modules/@f5-sales-demo/xcsh/src/modes/components/tool-execution';
 import { initTheme, setSymbolPreset, setTheme, theme } from './node_modules/@f5-sales-demo/xcsh/src/modes/theme/theme';
@@ -112,7 +113,21 @@ beforeAll(async () => {
         };
       },
     },
-    exec: async () => ({ stdout: '', stderr: 'network unavailable', code: 1 }),
+    exec: async (_path: string, args: string[]) => {
+      if (['version', 'plugins', 'commands'].includes(args[0]))
+        return {
+          stdout: JSON.stringify(
+            args[0] === 'version'
+              ? { cliVersion: 'synthetic-1.0.0' }
+              : args[0] === 'plugins'
+                ? [{ name: 'synthetic-plugin', version: '1.0.0' }]
+                : commandDefinitions,
+          ),
+          stderr: '',
+          code: 0,
+        };
+      return { stdout: '', stderr: 'network unavailable', code: 1 };
+    },
     registerTool: (tool: any) => tools.push(tool),
     setLabel() {},
     on(event: string, handler: any) {

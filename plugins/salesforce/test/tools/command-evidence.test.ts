@@ -11,6 +11,7 @@ import { createSfHelpTool } from '../../src/tools/sf-help';
 import { createSfOrgDisplayTool } from '../../src/tools/sf-org-display';
 import { createSfPipelineReportTool } from '../../src/tools/sf-pipeline-report';
 import { createSfQueryTool } from '../../src/tools/sf-query';
+import { fixtureCatalog } from '../catalog-fixture';
 import { initTheme, plain, registered } from '../shared-runtime';
 import { syntheticApi } from '../synthetic';
 
@@ -65,7 +66,7 @@ const cases = [
     ['sf', 'sobject', 'describe', '--sobject', 'Account', '--target-org', 'synthetic', '--json'],
   ],
   [createSfHelpTool, { command_path: 'org:display' }, undefined, ['sf', 'org', 'display', '--help']],
-  [createSfExecTool, { args: ['version'] }, undefined, ['sf', 'version']],
+  [(pi, api) => createSfExecTool(pi, api, fixtureCatalog()), { args: ['version'] }, undefined, ['sf', 'version']],
 ] as const;
 for (const [factory, params, payload, expected] of cases) {
   for (const failed of [false, true])
@@ -104,7 +105,11 @@ it('reports no command for rejected validation', async () => {
   });
 });
 it('does not expose sensitive passthrough argv as exact evidence', async () => {
-  const tool = createSfExecTool(pi, () => ({ exec: async () => ({ stdout: 'ok', stderr: '', exitCode: 0 }) }));
+  const tool = createSfExecTool(
+    pi,
+    () => ({ exec: async () => ({ stdout: 'ok', stderr: '', exitCode: 0 }) }),
+    fixtureCatalog(),
+  );
   const result = await tool.execute(
     'secret',
     { args: ['org', 'display', '--access-token=synthetic-secret'] },
@@ -112,7 +117,8 @@ it('does not expose sensitive passthrough argv as exact evidence', async () => {
     undefined,
     ctx,
   );
-  expect(evidence(result)).toEqual({ commands: [], withheld: 1 });
+  expect(result.isError).toBe(true);
+  expect(evidence(result)).toEqual({ commands: [], withheld: 0 });
   expect(JSON.stringify(result)).not.toContain('synthetic-secret');
 });
 it('records only attempted pipeline commands, including failed discovery', async () => {

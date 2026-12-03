@@ -4,6 +4,9 @@ import type { SalesforceContext, UserProfile } from './context/salesforce-contex
 import { prepareLoginUrl } from './login-url';
 import { presentTool } from './presentation';
 import { type PresentationContext, sessionSymbols } from './presentation/icons';
+import { type Catalog, CommandCatalog, parseCommand } from './sf/command-catalog';
+import { recordSalesforceCommand } from './sf/command-evidence';
+import { commandGuidance, ROUTING_GUIDE } from './sf/command-guidance';
 import { sanitize } from './sf/sanitize';
 import type { PluginHost } from './tools/plugin-host';
 import type { SfToolDetails } from './tools/shared';
@@ -239,6 +242,17 @@ const factory = async (pi: CanonicalExtensionAPI) => {
     return snapshot.state === 'ready' ? (snapshot.value ?? null) : null;
   });
 
+  const catalog = new CommandCatalog({
+    executable: () => pi.host.findExecutable('sf'),
+    exec: async (path, args, signal) => {
+      recordSalesforceCommand(args);
+      const result = await pi.exec(path, args, { signal, timeout: 30_000 });
+      return { stdout: result.stdout, exitCode: result.code };
+    },
+  });
+  let request = '';
+  let recent: string[] = [];
+  let definitions: Catalog | undefined;
   let sfAvailable = false;
   try {
     sfAvailable = Boolean(pi.host.findExecutable('sf'));
@@ -258,11 +272,13 @@ const factory = async (pi: CanonicalExtensionAPI) => {
       createSfOrgDisplayTool(pi, (cwd) => makeExecApi(cwd, pi.host.findExecutable)),
       createSfPipelineReportTool(pi, (cwd) => makeExecApi(cwd, pi.host.findExecutable)),
       createSfHelpTool(pi, (cwd) => makeExecApi(cwd, pi.host.findExecutable)),
-      createSfExecTool(pi, pinnedApi),
+      createSfExecTool(pi, (cwd) => makeExecApi(cwd, pi.host.findExecutable), catalog),
     ])
       pi.registerTool(presentTool(withErrorType(tool), pi.presentation, symbols.resolve));
 
-    pi.on('before_agent_start', async () => {
+    pi.on('before_agent_start', async (event: { prompt: string }) => {
+      request = event.prompt;
+      definitions = await catalog.get().catch(() => undefined);
       const { buildSalesforceHint, loadSalesforceContext } = await import('./context/salesforce-context');
       const hint = buildSalesforceHint(await loadSalesforceContext());
       if (!hint) return;
@@ -280,9 +296,56 @@ const factory = async (pi: CanonicalExtensionAPI) => {
         .join('\n');
       return { message: { customType: 'salesforce_hint', content: lines, display: false } };
     });
+    pi.on('tool_result', (event: { toolName: string; input?: { args?: string[] } }) => {
+      let id = (
+        {
+          sf_query: 'data:query',
+          sf_describe: 'sobject:describe',
+          sf_org_display: 'org:list',
+          sf_pipeline_report: 'data:query',
+        } as Record<string, string>
+      )[event.toolName];
+      if (event.toolName === 'sf_exec' && definitions && event.input?.args) {
+        try {
+          id = parseCommand(definitions, event.input.args).command.id;
+        } catch {
+          id = '';
+        }
+      }
+      // Store only known command identities, never query text, headers or org arguments.
+      if (id) recent = [id, ...recent.filter((x) => x !== id)].slice(0, 4);
+    });
+    pi.on('context', async (event: { messages: { role: string; customType?: string }[] }) => {
+      let guidance = ROUTING_GUIDE;
+      try {
+        definitions = await catalog.get();
+        guidance = commandGuidance(definitions, request, recent);
+      } catch {
+        guidance +=
+          '\nInstalled metadata is unavailable; sf_exec fails closed. Typed tools and explicit sf_help remain available.';
+      }
+      return {
+        messages: [
+          ...event.messages.filter((message) => message.customType !== 'salesforce_command_guidance'),
+          {
+            role: 'custom',
+            customType: 'salesforce_command_guidance',
+            content: guidance,
+            display: false,
+            timestamp: Date.now(),
+          },
+        ],
+      };
+    });
   }
 
-  pi.on('session_shutdown', () => symbols.clear());
+  pi.on('session_shutdown', () => {
+    symbols.clear();
+    catalog.clear();
+    request = '';
+    recent = [];
+    definitions = undefined;
+  });
   pi.on('session_start', (_event: unknown, ctx: PresentationContext) => {
     symbols.bind(ctx);
     if (!sfAvailable) pi.logger.debug('Salesforce: sf CLI not found');

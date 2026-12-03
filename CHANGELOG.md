@@ -8,6 +8,11 @@ The format is based on
 and this project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## Salesforce 3.1.0
+
+- Supply progressive installed CLI command guidance with session caching and automatic version checks.
+- Validate permitted CLI commands and supported org targeting before execution, including metadata-defined header values and bodyless GET enforcement.
+
 ## [Unreleased]
 
 - **`sales-engineer`** v1.2.3 keeps imported workspace timing scoped to supplied context and operational expectations; schedules require an explicit request and remain proposals until agreed (#1943).
