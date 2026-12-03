@@ -15333,8 +15333,13 @@ async function retainInitialGcpPlanFailure(store, error, intentFingerprint, clea
   const cause = describe(error);
   const evidence = {
     schemaVersion: 1,
-    kind: cleanup ? 'original-initial-cleanup-failure' : 'original-initial-plan-failure',
-    ...(cleanup ? { phase: cleanup.phase } : {}),
+    kind:
+      cleanup?.phase === 'apply'
+        ? 'original-initial-apply-failure'
+        : cleanup
+          ? 'original-initial-cleanup-failure'
+          : 'original-initial-plan-failure',
+    ...(cleanup ? { phase: cleanup.phase, ...(cleanup.stage ? { stage: cleanup.stage } : {}) } : {}),
     owner: structuredClone(store.owner),
     intentFingerprint,
     observedAt: new Date().toISOString(),
@@ -15347,7 +15352,7 @@ async function retainInitialGcpPlanFailure(store, error, intentFingerprint, clea
   const bytes = Buffer.from(JSON.stringify(evidence));
   if (bytes.length > 65536) throw new Error('Initial private failure exceeds its evidence bound');
   return store.writeImmutableBytes(
-    `immutable-initial-${cleanup ? 'cleanup' : 'plan'}-failure-${randomUUID8()}.json`,
+    `immutable-initial-${cleanup?.phase === 'apply' ? 'apply' : cleanup ? 'cleanup' : 'plan'}-failure-${randomUUID8()}.json`,
     bytes,
   );
 }
@@ -21162,14 +21167,39 @@ function createInitialGcpQualificationWorkflow(services) {
       const age = Date.now() - Date.parse(review.createdAt);
       if (!Number.isFinite(age) || age < 0 || age > 300000)
         throw new Error('Original initial qualification review is stale');
-      const sources = await sourcesFor(intent, signal),
-        runtime = await runtimeFor(intent, signal);
-      const session = bindApply(runtime.session, notify);
-      const selected = { ...runtime, session };
-      return withTerraformSession(session, async () => {
-        await check();
-        return applyInitialGcpQualification(selected, intent, reviewRecord, originalHash, sources, signal);
-      });
+      let stage = 'platform-sources';
+      try {
+        const sources = await sourcesFor(intent, signal);
+        stage = 'terraform-runtime';
+        const runtime = await runtimeFor(intent, signal);
+        stage = 'apply-controller';
+        const session = bindApply(runtime.session, notify);
+        const selected = { ...runtime, session };
+        return await withTerraformSession(session, async () => {
+          await check();
+          return applyInitialGcpQualification(selected, intent, reviewRecord, originalHash, sources, signal);
+        });
+      } catch (error) {
+        if (
+          error instanceof InitialGcpWorkflowUnavailable ||
+          error instanceof GcpTerraformSetupRequired ||
+          error instanceof GcloudExecError
+        )
+          throw error;
+        let failureEvidence;
+        try {
+          failureEvidence = await retainInitialGcpPlanFailure(store, error, fingerprint(intent), {
+            phase: 'apply',
+            stage,
+          });
+        } catch (persistence) {
+          throw new AggregateError(
+            [error, persistence],
+            'Original initial apply failure and private evidence persistence failed',
+          );
+        }
+        throw new InitialGcpApplyFailure(stage, error, failureEvidence);
+      }
     }
     const directory = join38(store.directory, intent.deploymentName);
     const files = await (async () => {
@@ -21430,11 +21460,14 @@ function createInitialGcpQualificationWorkflow(services) {
   };
 }
 var InitialGcpWorkflowUnavailable,
+  INITIAL_GCP_APPLY_STAGES,
+  InitialGcpApplyFailure,
   InitialGcpCleanupFailure,
   hash12 = (value) => createHash28('sha256').update(value).digest('hex');
 var init_initial_qualification_workflow = __esm(() => {
   init_installed_runtime();
   init_original_input_monitor();
+  init_exec();
   init_discovery();
   init_initial_plan_diagnostics();
   init_initial_qualification();
@@ -21444,11 +21477,24 @@ var init_initial_qualification_workflow = __esm(() => {
   init_initial_qualification_cleanup();
   init_initial_qualification_cleanup_origin();
   init_initial_unsubmitted_cleanup();
+  init_runtime_prerequisites();
   InitialGcpWorkflowUnavailable = class InitialGcpWorkflowUnavailable extends Error {
     required;
     constructor(required) {
       super('Installed original initial execution or cleanup evidence unavailable');
       this.required = required;
+    }
+  };
+  INITIAL_GCP_APPLY_STAGES = ['platform-sources', 'terraform-runtime', 'apply-controller'];
+  InitialGcpApplyFailure = class InitialGcpApplyFailure extends Error {
+    stage;
+    failureEvidence;
+    code = 'initial_apply_execution_unavailable';
+    phase = 'apply';
+    constructor(stage, original, failureEvidence) {
+      super(original instanceof Error ? original.message : 'Original initial apply failed', { cause: original });
+      this.stage = stage;
+      this.failureEvidence = failureEvidence;
     }
   };
   InitialGcpCleanupFailure = class InitialGcpCleanupFailure extends Error {
@@ -23184,13 +23230,16 @@ function createGcpCeTools(
               );
               return result(tool, { qualification: 'initial-terraform-ha', engine: 'terraform', ...output });
             } catch (error) {
-              if (error instanceof InitialGcpCleanupFailure)
+              if (error instanceof InitialGcpCleanupFailure || error instanceof InitialGcpApplyFailure)
                 return result(
                   tool,
                   {
                     availability: 'unavailable',
                     reason: error.code,
                     phase: error.phase,
+                    ...(error instanceof InitialGcpApplyFailure && INITIAL_GCP_APPLY_STAGES.includes(error.stage)
+                      ? { stage: error.stage }
+                      : {}),
                     engine: 'terraform',
                     mutationAttempted,
                     privateFailureSha256: error.failureEvidence.binding.sha256,

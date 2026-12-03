@@ -8,7 +8,7 @@ import { monitorOriginalInputs, type OriginalInputBinding } from '../../../terra
 import type { CaptureCleanupInspection, Deployment } from '../../../terraform/src/runner';
 import type { CeTerraformService, TerraformSession } from '../../../terraform/src/service';
 import { withFinalCheck, withTerraformSession } from '../../../terraform/src/session-lifetime';
-import type { GcloudExecApi } from '../gcloud/exec';
+import { type GcloudExecApi, GcloudExecError } from '../gcloud/exec';
 import type { GcpDeploymentSources } from './deployment-review';
 import { fingerprint } from './discovery';
 import { retainInitialGcpPlanFailure } from './initial-plan-diagnostics';
@@ -31,6 +31,7 @@ import {
 import { readInitialGcpCleanupAuthority } from './initial-qualification-cleanup-origin';
 import type { InitialGcpQualificationRuntime } from './initial-qualification-plan';
 import { runInitialGcpUnsubmittedCleanup } from './initial-unsubmitted-cleanup';
+import { GcpTerraformSetupRequired } from './runtime-prerequisites';
 import type { GcpCeIntent } from './types';
 
 export interface InitialGcpWorkflowRequest {
@@ -54,6 +55,18 @@ interface Services {
 export class InitialGcpWorkflowUnavailable extends Error {
   constructor(readonly required: readonly string[]) {
     super('Installed original initial execution or cleanup evidence unavailable');
+  }
+}
+export const INITIAL_GCP_APPLY_STAGES = ['platform-sources', 'terraform-runtime', 'apply-controller'] as const;
+export class InitialGcpApplyFailure extends Error {
+  readonly code = 'initial_apply_execution_unavailable';
+  readonly phase = 'apply';
+  constructor(
+    readonly stage: (typeof INITIAL_GCP_APPLY_STAGES)[number],
+    original: unknown,
+    readonly failureEvidence: CeImmutableRecord,
+  ) {
+    super(original instanceof Error ? original.message : 'Original initial apply failed', { cause: original });
   }
 }
 export class InitialGcpCleanupFailure extends Error {
@@ -220,14 +233,39 @@ export function createInitialGcpQualificationWorkflow(services: Services) {
       const age = Date.now() - Date.parse(review.createdAt);
       if (!Number.isFinite(age) || age < 0 || age > 300000)
         throw new Error('Original initial qualification review is stale');
-      const sources = await sourcesFor(intent, signal),
-        runtime = await runtimeFor(intent, signal);
-      const session = bindApply(runtime.session, notify);
-      const selected = { ...runtime, session };
-      return withTerraformSession(session, async () => {
-        await check();
-        return applyInitialGcpQualification(selected, intent, reviewRecord, originalHash, sources, signal);
-      });
+      let stage: (typeof INITIAL_GCP_APPLY_STAGES)[number] = 'platform-sources';
+      try {
+        const sources = await sourcesFor(intent, signal);
+        stage = 'terraform-runtime';
+        const runtime = await runtimeFor(intent, signal);
+        stage = 'apply-controller';
+        const session = bindApply(runtime.session, notify);
+        const selected = { ...runtime, session };
+        return await withTerraformSession(session, async () => {
+          await check();
+          return applyInitialGcpQualification(selected, intent, reviewRecord, originalHash, sources, signal);
+        });
+      } catch (error) {
+        if (
+          error instanceof InitialGcpWorkflowUnavailable ||
+          error instanceof GcpTerraformSetupRequired ||
+          error instanceof GcloudExecError
+        )
+          throw error;
+        let failureEvidence: CeImmutableRecord;
+        try {
+          failureEvidence = await retainInitialGcpPlanFailure(store, error, fingerprint(intent), {
+            phase: 'apply',
+            stage,
+          });
+        } catch (persistence) {
+          throw new AggregateError(
+            [error, persistence],
+            'Original initial apply failure and private evidence persistence failed',
+          );
+        }
+        throw new InitialGcpApplyFailure(stage, error, failureEvidence);
+      }
     }
     const directory = join(store.directory, intent.deploymentName);
     const files: Record<string, Awaited<ReturnType<typeof readOwnedInstalledInput>>> = await (async () => {

@@ -10,6 +10,8 @@ and this project adheres to
 
 ## [Unreleased]
 
+- Initial GCP Terraform apply retains bounded private source/runtime/controller failure evidence and exposes only its fixed stage and digest. Original errors, cleanup failures, freshness, identity and single-submission guards remain enforced (#1559).
+
 - GCP serial capture retains the provider's original byte offsets and returned UTF-8 text separately. Bounded replacement-character expansion is recorded without a raw-console byte-equivalence claim; identity, offset-gap, source and SSH fingerprint checks remain enforced (#1559).
 
 - Initial Terraform HA cleanup retains its current immutable review reference for read-only replanning. Expired reviews still refuse execution, and refreshed reviews still require their exact approved hash (#1559).
@@ -31,7 +33,7 @@ and this project adheres to
 - **`salesforce`** v3.0.0 discovers reviewed private org configuration, reuses valid authentication, pins verified user/org scope and reports generic owner-or-team pipeline with separate currencies and product values. Requires xcsh 25.1.0 (#1941).
   Breaking change: embedded organization aliases, custom-field/product assumptions and inferred renewal/quota rules are removed; optional business mappings require confirmation.
 
-- **`gcloud`** v1.7.156 connects explicit initial Terraform HA
+- **`gcloud`** v1.7.157 connects explicit initial Terraform HA
   tools to reviewed apply and typed cleanup.
   Cleanup failures retain their original causes privately and return a fixed
   refusal with an evidence digest for diagnosis. Original invocations whose native
