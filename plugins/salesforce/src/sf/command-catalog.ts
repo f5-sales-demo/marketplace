@@ -126,7 +126,12 @@ export function buildCatalog(raw: unknown): Catalog {
           throw new Error('Invalid argument definition');
         args[name] = { required: a.required as boolean | undefined, options: a.options as string[] | undefined };
       }
-      const aliases = item.aliases.filter((a) => identifier.test(a) && allowed(a));
+      const installedAliases = ['aliases', 'hiddenAliases', 'aliasPermutations', 'permutations'].flatMap((key) => {
+        if (item[key] === undefined) return [];
+        if (!strings(item[key])) throw new Error('Invalid command aliases');
+        return item[key];
+      });
+      const aliases = [...new Set(installedAliases)].filter((a) => a !== item.id && identifier.test(a) && allowed(a));
       const command: CommandDefinition = {
         id: item.id,
         aliases,

@@ -15,6 +15,8 @@ and this project adheres to
 
 ## [Unreleased]
 
+- **`salesforce`** bumped to v3.1.1
+
 - **`sales-engineer`** v1.2.3 keeps imported workspace timing scoped to supplied context and operational expectations; schedules require an explicit request and remain proposals until agreed (#1943).
 
 - **`meddpicc`** v7.8.3 removes imposed schedules, review cadence and urgency from English qualification guidance. Engine hints and workbooks use customer-confirmed impact and agreed milestones, preserve legacy deal definitions and missing dates, and retain existing translation identifiers (#1943).

@@ -237,3 +237,13 @@ it('matches greedy multiple flags and delimiter enums without changing original 
   expect(api.positionals).toEqual([]);
   expect(api.values.header).toEqual(['Accept: json', '/services/data']);
 });
+
+it('covers installed hidden aliases and permitted command permutations', () => {
+  const c = catalog();
+  expect(parseCommand(c, ['org:list:record-counts:sobject']).command.id).toBe('org:list:sobject:record-counts');
+  expect(parseCommand(c, ['schema:sobject:describe:force', '--sobject', 'Account']).command.id).toBe(
+    'sobject:describe',
+  );
+  expect(parseCommand(c, ['info:display:releasenotes']).command.id).toBe('info:releasenotes:display');
+  expect(c.paths.size).toBe(60);
+});

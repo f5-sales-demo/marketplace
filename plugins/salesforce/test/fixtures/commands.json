@@ -34,7 +34,16 @@
       }
     },
     "summary": "Fetches the compilation status for Apex classes that are currently invalid or have compilation warnings.",
-    "id": "apex:get:compile-status"
+    "id": "apex:get:compile-status",
+    "aliasPermutations": [],
+    "permutations": [
+      "apex:get:compile-status",
+      "get:apex:compile-status",
+      "get:compile-status:apex",
+      "apex:compile-status:get",
+      "compile-status:apex:get",
+      "compile-status:get:apex"
+    ]
   },
   {
     "aliases": ["force:apex:log:get"],
@@ -102,7 +111,34 @@
         "type": "option"
       }
     },
-    "id": "apex:get:log"
+    "id": "apex:get:log",
+    "aliasPermutations": [
+      "force:apex:log:get",
+      "apex:force:log:get",
+      "apex:log:force:get",
+      "apex:log:get:force",
+      "force:log:apex:get",
+      "log:force:apex:get",
+      "log:apex:force:get",
+      "log:apex:get:force",
+      "force:log:get:apex",
+      "log:force:get:apex",
+      "log:get:force:apex",
+      "log:get:apex:force",
+      "force:apex:get:log",
+      "apex:force:get:log",
+      "apex:get:force:log",
+      "apex:get:log:force",
+      "force:get:apex:log",
+      "get:force:apex:log",
+      "get:apex:force:log",
+      "get:apex:log:force",
+      "force:get:log:apex",
+      "get:force:log:apex",
+      "get:log:force:apex",
+      "get:log:apex:force"
+    ],
+    "permutations": ["apex:get:log", "get:apex:log", "get:log:apex", "apex:log:get", "log:apex:get", "log:get:apex"]
   },
   {
     "aliases": ["force:apex:test:report"],
@@ -194,7 +230,41 @@
         "type": "boolean"
       }
     },
-    "id": "apex:get:test"
+    "id": "apex:get:test",
+    "aliasPermutations": [
+      "force:apex:test:report",
+      "apex:force:test:report",
+      "apex:test:force:report",
+      "apex:test:report:force",
+      "force:test:apex:report",
+      "test:force:apex:report",
+      "test:apex:force:report",
+      "test:apex:report:force",
+      "force:test:report:apex",
+      "test:force:report:apex",
+      "test:report:force:apex",
+      "test:report:apex:force",
+      "force:apex:report:test",
+      "apex:force:report:test",
+      "apex:report:force:test",
+      "apex:report:test:force",
+      "force:report:apex:test",
+      "report:force:apex:test",
+      "report:apex:force:test",
+      "report:apex:test:force",
+      "force:report:test:apex",
+      "report:force:test:apex",
+      "report:test:force:apex",
+      "report:test:apex:force"
+    ],
+    "permutations": [
+      "apex:get:test",
+      "get:apex:test",
+      "get:test:apex",
+      "apex:test:get",
+      "test:apex:get",
+      "test:get:apex"
+    ]
   },
   {
     "aliases": ["force:apex:log:list"],
@@ -240,7 +310,41 @@
         "type": "option"
       }
     },
-    "id": "apex:list:log"
+    "id": "apex:list:log",
+    "aliasPermutations": [
+      "force:apex:log:list",
+      "apex:force:log:list",
+      "apex:log:force:list",
+      "apex:log:list:force",
+      "force:log:apex:list",
+      "log:force:apex:list",
+      "log:apex:force:list",
+      "log:apex:list:force",
+      "force:log:list:apex",
+      "log:force:list:apex",
+      "log:list:force:apex",
+      "log:list:apex:force",
+      "force:apex:list:log",
+      "apex:force:list:log",
+      "apex:list:force:log",
+      "apex:list:log:force",
+      "force:list:apex:log",
+      "list:force:apex:log",
+      "list:apex:force:log",
+      "list:apex:log:force",
+      "force:list:log:apex",
+      "list:force:log:apex",
+      "list:log:force:apex",
+      "list:log:apex:force"
+    ],
+    "permutations": [
+      "apex:list:log",
+      "list:apex:log",
+      "list:log:apex",
+      "apex:log:list",
+      "log:apex:list",
+      "log:list:apex"
+    ]
   },
   {
     "aliases": ["force:apex:log:tail"],
@@ -304,7 +408,41 @@
         "type": "boolean"
       }
     },
-    "id": "apex:tail:log"
+    "id": "apex:tail:log",
+    "aliasPermutations": [
+      "force:apex:log:tail",
+      "apex:force:log:tail",
+      "apex:log:force:tail",
+      "apex:log:tail:force",
+      "force:log:apex:tail",
+      "log:force:apex:tail",
+      "log:apex:force:tail",
+      "log:apex:tail:force",
+      "force:log:tail:apex",
+      "log:force:tail:apex",
+      "log:tail:force:apex",
+      "log:tail:apex:force",
+      "force:apex:tail:log",
+      "apex:force:tail:log",
+      "apex:tail:force:log",
+      "apex:tail:log:force",
+      "force:tail:apex:log",
+      "tail:force:apex:log",
+      "tail:apex:force:log",
+      "tail:apex:log:force",
+      "force:tail:log:apex",
+      "tail:force:log:apex",
+      "tail:log:force:apex",
+      "tail:log:apex:force"
+    ],
+    "permutations": [
+      "apex:tail:log",
+      "tail:apex:log",
+      "tail:log:apex",
+      "apex:log:tail",
+      "log:apex:tail",
+      "log:tail:apex"
+    ]
   },
   {
     "aliases": [],
@@ -359,7 +497,16 @@
         "type": "option"
       }
     },
-    "id": "api:request:graphql"
+    "id": "api:request:graphql",
+    "aliasPermutations": [],
+    "permutations": [
+      "api:request:graphql",
+      "request:api:graphql",
+      "request:graphql:api",
+      "api:graphql:request",
+      "graphql:api:request",
+      "graphql:request:api"
+    ]
   },
   {
     "aliases": [],
@@ -437,7 +584,16 @@
         "type": "option"
       }
     },
-    "id": "api:request:rest"
+    "id": "api:request:rest",
+    "aliasPermutations": [],
+    "permutations": [
+      "api:request:rest",
+      "request:api:rest",
+      "request:rest:api",
+      "api:rest:request",
+      "rest:api:request",
+      "rest:request:api"
+    ]
   },
   {
     "aliases": [],
@@ -497,7 +653,9 @@
         "type": "boolean"
       }
     },
-    "id": "commands"
+    "id": "commands",
+    "aliasPermutations": [],
+    "permutations": ["commands"]
   },
   {
     "aliases": [],
@@ -602,7 +760,16 @@
         "type": "option"
       }
     },
-    "id": "data:export:bulk"
+    "id": "data:export:bulk",
+    "aliasPermutations": [],
+    "permutations": [
+      "data:export:bulk",
+      "export:data:bulk",
+      "export:bulk:data",
+      "data:bulk:export",
+      "bulk:data:export",
+      "bulk:export:data"
+    ]
   },
   {
     "aliases": [],
@@ -639,7 +806,16 @@
         "type": "option"
       }
     },
-    "id": "data:export:resume"
+    "id": "data:export:resume",
+    "aliasPermutations": [],
+    "permutations": [
+      "data:export:resume",
+      "export:data:resume",
+      "export:resume:data",
+      "data:resume:export",
+      "resume:data:export",
+      "resume:export:data"
+    ]
   },
   {
     "aliases": ["force:data:tree:export"],
@@ -712,7 +888,41 @@
         "type": "option"
       }
     },
-    "id": "data:export:tree"
+    "id": "data:export:tree",
+    "aliasPermutations": [
+      "force:data:tree:export",
+      "data:force:tree:export",
+      "data:tree:force:export",
+      "data:tree:export:force",
+      "force:tree:data:export",
+      "tree:force:data:export",
+      "tree:data:force:export",
+      "tree:data:export:force",
+      "force:tree:export:data",
+      "tree:force:export:data",
+      "tree:export:force:data",
+      "tree:export:data:force",
+      "force:data:export:tree",
+      "data:force:export:tree",
+      "data:export:force:tree",
+      "data:export:tree:force",
+      "force:export:data:tree",
+      "export:force:data:tree",
+      "export:data:force:tree",
+      "export:data:tree:force",
+      "force:export:tree:data",
+      "export:force:tree:data",
+      "export:tree:force:data",
+      "export:tree:data:force"
+    ],
+    "permutations": [
+      "data:export:tree",
+      "export:data:tree",
+      "export:tree:data",
+      "data:tree:export",
+      "tree:data:export",
+      "tree:export:data"
+    ]
   },
   {
     "aliases": ["force:data:soql:query"],
@@ -819,7 +1029,34 @@
         "type": "option"
       }
     },
-    "id": "data:query"
+    "id": "data:query",
+    "aliasPermutations": [
+      "force:data:soql:query",
+      "data:force:soql:query",
+      "data:soql:force:query",
+      "data:soql:query:force",
+      "force:soql:data:query",
+      "soql:force:data:query",
+      "soql:data:force:query",
+      "soql:data:query:force",
+      "force:soql:query:data",
+      "soql:force:query:data",
+      "soql:query:force:data",
+      "soql:query:data:force",
+      "force:data:query:soql",
+      "data:force:query:soql",
+      "data:query:force:soql",
+      "data:query:soql:force",
+      "force:query:data:soql",
+      "query:force:data:soql",
+      "query:data:force:soql",
+      "query:data:soql:force",
+      "force:query:soql:data",
+      "query:force:soql:data",
+      "query:soql:force:data",
+      "query:soql:data:force"
+    ],
+    "permutations": ["data:query", "query:data"]
   },
   {
     "aliases": [],
@@ -882,7 +1119,9 @@
         "type": "option"
       }
     },
-    "id": "data:resume"
+    "id": "data:resume",
+    "aliasPermutations": [],
+    "permutations": ["data:resume", "resume:data"]
   },
   {
     "aliases": [],
@@ -936,7 +1175,9 @@
         "type": "option"
       }
     },
-    "id": "data:search"
+    "id": "data:search",
+    "aliasPermutations": [],
+    "permutations": ["data:search", "search:data"]
   },
   {
     "aliases": [],
@@ -958,7 +1199,9 @@
         "type": "boolean"
       }
     },
-    "id": "help"
+    "id": "help",
+    "aliasPermutations": [],
+    "permutations": ["help"]
   },
   {
     "aliases": ["whatsnew"],
@@ -1000,7 +1243,16 @@
         "type": "option"
       }
     },
-    "id": "info:releasenotes:display"
+    "id": "info:releasenotes:display",
+    "aliasPermutations": ["whatsnew"],
+    "permutations": [
+      "info:releasenotes:display",
+      "releasenotes:info:display",
+      "releasenotes:display:info",
+      "info:display:releasenotes",
+      "display:info:releasenotes",
+      "display:releasenotes:info"
+    ]
   },
   {
     "aliases": ["force:org:display"],
@@ -1051,7 +1303,16 @@
         "type": "option"
       }
     },
-    "id": "org:display"
+    "id": "org:display",
+    "aliasPermutations": [
+      "force:org:display",
+      "org:force:display",
+      "org:display:force",
+      "force:display:org",
+      "display:force:org",
+      "display:org:force"
+    ],
+    "permutations": ["org:display", "display:org"]
   },
   {
     "aliases": ["force:user:display"],
@@ -1097,7 +1358,23 @@
         "type": "option"
       }
     },
-    "id": "org:display:user"
+    "id": "org:display:user",
+    "aliasPermutations": [
+      "force:user:display",
+      "user:force:display",
+      "user:display:force",
+      "force:display:user",
+      "display:force:user",
+      "display:user:force"
+    ],
+    "permutations": [
+      "org:display:user",
+      "display:org:user",
+      "display:user:org",
+      "org:user:display",
+      "user:org:display",
+      "user:display:org"
+    ]
   },
   {
     "aliases": ["force:org:list"],
@@ -1167,7 +1444,16 @@
         "type": "option"
       }
     },
-    "id": "org:list"
+    "id": "org:list",
+    "aliasPermutations": [
+      "force:org:list",
+      "org:force:list",
+      "org:list:force",
+      "force:list:org",
+      "list:force:org",
+      "list:org:force"
+    ],
+    "permutations": ["org:list", "list:org"]
   },
   {
     "aliases": ["force:auth:list", "auth:list"],
@@ -1197,7 +1483,25 @@
         "type": "option"
       }
     },
-    "id": "org:list:auth"
+    "id": "org:list:auth",
+    "aliasPermutations": [
+      "force:auth:list",
+      "auth:force:list",
+      "auth:list:force",
+      "force:list:auth",
+      "list:force:auth",
+      "list:auth:force",
+      "auth:list",
+      "list:auth"
+    ],
+    "permutations": [
+      "org:list:auth",
+      "list:org:auth",
+      "list:auth:org",
+      "org:auth:list",
+      "auth:org:list",
+      "auth:list:org"
+    ]
   },
   {
     "aliases": ["force:limits:api:display", "limits:api:display"],
@@ -1243,7 +1547,47 @@
         "type": "option"
       }
     },
-    "id": "org:list:limits"
+    "id": "org:list:limits",
+    "aliasPermutations": [
+      "force:limits:api:display",
+      "limits:force:api:display",
+      "limits:api:force:display",
+      "limits:api:display:force",
+      "force:api:limits:display",
+      "api:force:limits:display",
+      "api:limits:force:display",
+      "api:limits:display:force",
+      "force:api:display:limits",
+      "api:force:display:limits",
+      "api:display:force:limits",
+      "api:display:limits:force",
+      "force:limits:display:api",
+      "limits:force:display:api",
+      "limits:display:force:api",
+      "limits:display:api:force",
+      "force:display:limits:api",
+      "display:force:limits:api",
+      "display:limits:force:api",
+      "display:limits:api:force",
+      "force:display:api:limits",
+      "display:force:api:limits",
+      "display:api:force:limits",
+      "display:api:limits:force",
+      "limits:api:display",
+      "api:limits:display",
+      "api:display:limits",
+      "limits:display:api",
+      "display:limits:api",
+      "display:api:limits"
+    ],
+    "permutations": [
+      "org:list:limits",
+      "list:org:limits",
+      "list:limits:org",
+      "org:limits:list",
+      "limits:org:list",
+      "limits:list:org"
+    ]
   },
   {
     "aliases": ["force:mdapi:listmetadata"],
@@ -1311,7 +1655,23 @@
         "type": "option"
       }
     },
-    "id": "org:list:metadata"
+    "id": "org:list:metadata",
+    "aliasPermutations": [
+      "force:mdapi:listmetadata",
+      "mdapi:force:listmetadata",
+      "mdapi:listmetadata:force",
+      "force:listmetadata:mdapi",
+      "listmetadata:force:mdapi",
+      "listmetadata:mdapi:force"
+    ],
+    "permutations": [
+      "org:list:metadata",
+      "list:org:metadata",
+      "list:metadata:org",
+      "org:metadata:list",
+      "metadata:org:list",
+      "metadata:list:org"
+    ]
   },
   {
     "aliases": ["force:mdapi:describemetadata"],
@@ -1374,7 +1734,23 @@
         "type": "boolean"
       }
     },
-    "id": "org:list:metadata-types"
+    "id": "org:list:metadata-types",
+    "aliasPermutations": [
+      "force:mdapi:describemetadata",
+      "mdapi:force:describemetadata",
+      "mdapi:describemetadata:force",
+      "force:describemetadata:mdapi",
+      "describemetadata:force:mdapi",
+      "describemetadata:mdapi:force"
+    ],
+    "permutations": [
+      "org:list:metadata-types",
+      "list:org:metadata-types",
+      "list:metadata-types:org",
+      "org:metadata-types:list",
+      "metadata-types:org:list",
+      "metadata-types:list:org"
+    ]
   },
   {
     "aliases": ["force:org:shape:list"],
@@ -1410,7 +1786,41 @@
     "id": "org:list:shape",
     "strict": true,
     "summary": "List all org shapes you\u2019ve created.",
-    "enableJsonFlag": true
+    "enableJsonFlag": true,
+    "aliasPermutations": [
+      "force:org:shape:list",
+      "org:force:shape:list",
+      "org:shape:force:list",
+      "org:shape:list:force",
+      "force:shape:org:list",
+      "shape:force:org:list",
+      "shape:org:force:list",
+      "shape:org:list:force",
+      "force:shape:list:org",
+      "shape:force:list:org",
+      "shape:list:force:org",
+      "shape:list:org:force",
+      "force:org:list:shape",
+      "org:force:list:shape",
+      "org:list:force:shape",
+      "org:list:shape:force",
+      "force:list:org:shape",
+      "list:force:org:shape",
+      "list:org:force:shape",
+      "list:org:shape:force",
+      "force:list:shape:org",
+      "list:force:shape:org",
+      "list:shape:force:org",
+      "list:shape:org:force"
+    ],
+    "permutations": [
+      "org:list:shape",
+      "list:org:shape",
+      "list:shape:org",
+      "org:shape:list",
+      "shape:org:list",
+      "shape:list:org"
+    ]
   },
   {
     "aliases": ["force:org:snapshot:list"],
@@ -1456,7 +1866,41 @@
     "id": "org:list:snapshot",
     "strict": true,
     "summary": "List scratch org snapshots.",
-    "enableJsonFlag": true
+    "enableJsonFlag": true,
+    "aliasPermutations": [
+      "force:org:snapshot:list",
+      "org:force:snapshot:list",
+      "org:snapshot:force:list",
+      "org:snapshot:list:force",
+      "force:snapshot:org:list",
+      "snapshot:force:org:list",
+      "snapshot:org:force:list",
+      "snapshot:org:list:force",
+      "force:snapshot:list:org",
+      "snapshot:force:list:org",
+      "snapshot:list:force:org",
+      "snapshot:list:org:force",
+      "force:org:list:snapshot",
+      "org:force:list:snapshot",
+      "org:list:force:snapshot",
+      "org:list:snapshot:force",
+      "force:list:org:snapshot",
+      "list:force:org:snapshot",
+      "list:org:force:snapshot",
+      "list:org:snapshot:force",
+      "force:list:snapshot:org",
+      "list:force:snapshot:org",
+      "list:snapshot:force:org",
+      "list:snapshot:org:force"
+    ],
+    "permutations": [
+      "org:list:snapshot",
+      "list:org:snapshot",
+      "list:snapshot:org",
+      "org:snapshot:list",
+      "snapshot:org:list",
+      "snapshot:list:org"
+    ]
   },
   {
     "aliases": ["force:limits:recordcounts:display", "limits:recordcounts:display"],
@@ -1511,7 +1955,65 @@
         "type": "option"
       }
     },
-    "id": "org:list:sobject:record-counts"
+    "id": "org:list:sobject:record-counts",
+    "aliasPermutations": [
+      "force:limits:recordcounts:display",
+      "limits:force:recordcounts:display",
+      "limits:recordcounts:force:display",
+      "limits:recordcounts:display:force",
+      "force:recordcounts:limits:display",
+      "recordcounts:force:limits:display",
+      "recordcounts:limits:force:display",
+      "recordcounts:limits:display:force",
+      "force:recordcounts:display:limits",
+      "recordcounts:force:display:limits",
+      "recordcounts:display:force:limits",
+      "recordcounts:display:limits:force",
+      "force:limits:display:recordcounts",
+      "limits:force:display:recordcounts",
+      "limits:display:force:recordcounts",
+      "limits:display:recordcounts:force",
+      "force:display:limits:recordcounts",
+      "display:force:limits:recordcounts",
+      "display:limits:force:recordcounts",
+      "display:limits:recordcounts:force",
+      "force:display:recordcounts:limits",
+      "display:force:recordcounts:limits",
+      "display:recordcounts:force:limits",
+      "display:recordcounts:limits:force",
+      "limits:recordcounts:display",
+      "recordcounts:limits:display",
+      "recordcounts:display:limits",
+      "limits:display:recordcounts",
+      "display:limits:recordcounts",
+      "display:recordcounts:limits"
+    ],
+    "permutations": [
+      "org:list:sobject:record-counts",
+      "list:org:sobject:record-counts",
+      "list:sobject:org:record-counts",
+      "list:sobject:record-counts:org",
+      "org:sobject:list:record-counts",
+      "sobject:org:list:record-counts",
+      "sobject:list:org:record-counts",
+      "sobject:list:record-counts:org",
+      "org:sobject:record-counts:list",
+      "sobject:org:record-counts:list",
+      "sobject:record-counts:org:list",
+      "sobject:record-counts:list:org",
+      "org:list:record-counts:sobject",
+      "list:org:record-counts:sobject",
+      "list:record-counts:org:sobject",
+      "list:record-counts:sobject:org",
+      "org:record-counts:list:sobject",
+      "record-counts:org:list:sobject",
+      "record-counts:list:org:sobject",
+      "record-counts:list:sobject:org",
+      "org:record-counts:sobject:list",
+      "record-counts:org:sobject:list",
+      "record-counts:sobject:org:list",
+      "record-counts:sobject:list:org"
+    ]
   },
   {
     "aliases": ["force:user:list"],
@@ -1557,7 +2059,23 @@
         "type": "option"
       }
     },
-    "id": "org:list:users"
+    "id": "org:list:users",
+    "aliasPermutations": [
+      "force:user:list",
+      "user:force:list",
+      "user:list:force",
+      "force:list:user",
+      "list:force:user",
+      "list:user:force"
+    ],
+    "permutations": [
+      "org:list:users",
+      "list:org:users",
+      "list:users:org",
+      "org:users:list",
+      "users:org:list",
+      "users:list:org"
+    ]
   },
   {
     "aliases": ["force:schema:sobject:describe"],
@@ -1618,7 +2136,34 @@
         "type": "boolean"
       }
     },
-    "id": "sobject:describe"
+    "id": "sobject:describe",
+    "aliasPermutations": [
+      "force:schema:sobject:describe",
+      "schema:force:sobject:describe",
+      "schema:sobject:force:describe",
+      "schema:sobject:describe:force",
+      "force:sobject:schema:describe",
+      "sobject:force:schema:describe",
+      "sobject:schema:force:describe",
+      "sobject:schema:describe:force",
+      "force:sobject:describe:schema",
+      "sobject:force:describe:schema",
+      "sobject:describe:force:schema",
+      "sobject:describe:schema:force",
+      "force:schema:describe:sobject",
+      "schema:force:describe:sobject",
+      "schema:describe:force:sobject",
+      "schema:describe:sobject:force",
+      "force:describe:schema:sobject",
+      "describe:force:schema:sobject",
+      "describe:schema:force:sobject",
+      "describe:schema:sobject:force",
+      "force:describe:sobject:schema",
+      "describe:force:sobject:schema",
+      "describe:sobject:force:schema",
+      "describe:sobject:schema:force"
+    ],
+    "permutations": ["sobject:describe", "describe:sobject"]
   },
   {
     "aliases": ["force:schema:sobject:list"],
@@ -1672,7 +2217,34 @@
         "type": "option"
       }
     },
-    "id": "sobject:list"
+    "id": "sobject:list",
+    "aliasPermutations": [
+      "force:schema:sobject:list",
+      "schema:force:sobject:list",
+      "schema:sobject:force:list",
+      "schema:sobject:list:force",
+      "force:sobject:schema:list",
+      "sobject:force:schema:list",
+      "sobject:schema:force:list",
+      "sobject:schema:list:force",
+      "force:sobject:list:schema",
+      "sobject:force:list:schema",
+      "sobject:list:force:schema",
+      "sobject:list:schema:force",
+      "force:schema:list:sobject",
+      "schema:force:list:sobject",
+      "schema:list:force:sobject",
+      "schema:list:sobject:force",
+      "force:list:schema:sobject",
+      "list:force:schema:sobject",
+      "list:schema:force:sobject",
+      "list:schema:sobject:force",
+      "force:list:sobject:schema",
+      "list:force:sobject:schema",
+      "list:sobject:force:schema",
+      "list:sobject:schema:force"
+    ],
+    "permutations": ["sobject:list", "list:sobject"]
   },
   {
     "aliases": [],
@@ -1692,7 +2264,9 @@
         "type": "boolean"
       }
     },
-    "id": "version"
+    "id": "version",
+    "aliasPermutations": [],
+    "permutations": []
   },
   {
     "aliases": [],
@@ -1707,6 +2281,8 @@
         "allowNo": false,
         "type": "boolean"
       }
-    }
+    },
+    "aliasPermutations": [],
+    "permutations": ["which"]
   }
 ]
