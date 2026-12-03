@@ -22,7 +22,7 @@ EXPECTED_TYPEBOX_RANGE="^0.34.52"
 EXPECTED_BUN_TYPES_RANGE="^1.4.4"
 EXPECTED_TYPEBOX="0.34.52"
 EXPECTED_BUN_TYPES="1.4.4"
-RUNTIME_PLUGINS=(aws azure gcloud platform github gitlab salesforce)
+RUNTIME_PLUGINS=(aws azure gcloud platform github gitlab salesforce terraform)
 STATIC_FAILURES=0
 INSTALLED_FAILURES=0
 
@@ -156,7 +156,7 @@ for plugin in "${RUNTIME_PLUGINS[@]}"; do
   case "$plugin" in
   aws | azure | github | gitlab) retained_development_xcsh="23.9.3" ;;
   # Keep the separately qualified GCP lane independent of other plugin families.
-  gcloud | platform) retained_development_xcsh="25.2.6" ;;
+  gcloud | platform | terraform) retained_development_xcsh="25.2.6" ;;
   esac
   if ! $salesforce_configuration && [ "$development_xcsh" != "23.5.1" ] && [ "$development_xcsh" != "23.8.0" ] &&
     [ "$development_xcsh" != "$SHARED_DEVELOPMENT_XCSH" ] &&
@@ -183,7 +183,7 @@ for plugin in "${RUNTIME_PLUGINS[@]}"; do
   expected_bun_types_range="$EXPECTED_BUN_TYPES_RANGE"
   expected_bun_types="$EXPECTED_BUN_TYPES"
   case "$plugin:$development_xcsh" in
-  gcloud:25.2.6 | platform:25.2.6)
+  gcloud:25.2.6 | platform:25.2.6 | terraform:25.2.6)
     # Latest stable GCP graph is qualified immediately; release age is not an admission condition.
     expected_anthropic="1.14.0"
     expected_acp="2.6.0"
@@ -195,6 +195,9 @@ for plugin in "${RUNTIME_PLUGINS[@]}"; do
     require_lock_version "$lock" 'google-auth-library' "11.3.4"
     ;;
   esac
+  if [ "$plugin" = terraform ]; then
+    require_json_value "$package_json" '.devDependencies["google-auth-library"]' "11.3.4" "$plugin Google auth build dependency"
+  fi
   expected_xcsh_range=">=$expected_xcsh"
   require_json_value "$package_json" '.peerDependencies["@f5-sales-demo/xcsh"]' \
     "$expected_xcsh_range" "$plugin xcsh peer range"
@@ -231,7 +234,7 @@ for plugin in "${RUNTIME_PLUGINS[@]}"; do
     require_installed_json_value "$node_modules/@google/genai/package.json" '.version' \
       "$expected_google_genai" "$plugin installed Google GenAI version"
     case "$plugin:$development_xcsh" in
-    gcloud:25.2.6 | platform:25.2.6)
+    gcloud:25.2.6 | platform:25.2.6 | terraform:25.2.6)
       installed_google_auth=$(resolve_runtime_package_manifest "$node_modules" "google-auth-library") || {
         fail_installed "$plugin Google auth cannot be resolved from its runtime graph"
         continue
@@ -239,6 +242,10 @@ for plugin in "${RUNTIME_PLUGINS[@]}"; do
       require_installed_json_value "$installed_google_auth" '.version' "11.3.4" "$plugin installed Google auth version"
       ;;
     esac
+    if [ "$plugin" = terraform ]; then
+      require_installed_json_value "$node_modules/google-auth-library/package.json" '.version' \
+        "11.3.4" "$plugin installed Google auth build dependency"
+    fi
     require_installed_json_value "$node_modules/@sinclair/typebox/package.json" '.version' \
       "$EXPECTED_TYPEBOX" "$plugin installed TypeBox version"
     require_installed_json_value "$node_modules/bun-types/package.json" '.version' \

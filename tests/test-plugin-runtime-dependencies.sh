@@ -19,7 +19,7 @@ fail() {
 copy_runtime_state() {
   local destination="$1"
   mkdir -p "$destination/plugins"
-  for plugin in aws azure gcloud platform github gitlab salesforce; do
+  for plugin in aws azure gcloud platform github gitlab salesforce terraform; do
     mkdir -p "$destination/plugins/$plugin/.xcsh-plugin"
     cp "$REPO_ROOT/plugins/$plugin/.xcsh-plugin/plugin.json" "$destination/plugins/$plugin/.xcsh-plugin/plugin.json"
     cp "$REPO_ROOT/plugins/$plugin/package.json" "$destination/plugins/$plugin/package.json"
@@ -34,6 +34,15 @@ if REPO_ROOT="$GOOD" bash "$CHECK" >/dev/null; then
 else
   fail "current runtime manifests and locks must pass"
 fi
+
+MISSING_TERRAFORM="$WORK/missing-terraform-build-dependencies"
+copy_runtime_state "$MISSING_TERRAFORM"
+rm "$MISSING_TERRAFORM/plugins/terraform/package.json"
+if REPO_ROOT="$MISSING_TERRAFORM" bash "$CHECK" >"$MISSING_TERRAFORM/check.log" 2>&1; then
+  fail "Terraform build dependencies must be checked before cross-plugin source tests"
+fi
+grep -q 'terraform package.json is missing' "$MISSING_TERRAFORM/check.log" || fail "missing Terraform manifest must name its precondition"
+pass "Terraform dependency preflight covers cross-plugin source compilation"
 
 LATEST="$WORK/latest-development"
 copy_runtime_state "$LATEST"
