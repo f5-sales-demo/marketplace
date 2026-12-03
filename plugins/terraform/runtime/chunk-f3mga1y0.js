@@ -6376,14 +6376,15 @@ var link = (value, path) =>
   [path, `https://www.googleapis.com/compute/v1/${path}`, `https://compute.googleapis.com/compute/v1/${path}`].includes(
     value,
   );
-function metadata2(value, allowFingerprint = false) {
+function metadata2(value, allowReadFields = false) {
   const raw = object4(value),
     entries = Object.create(null);
   if (
     !Array.isArray(raw.items) ||
-    Object.keys(raw).some((key) => !['items', 'fingerprint'].includes(key)) ||
+    Object.keys(raw).some((key) => !['items', 'fingerprint', ...(allowReadFields ? ['kind'] : [])].includes(key)) ||
+    (raw.kind !== undefined && raw.kind !== 'compute#metadata') ||
     (raw.fingerprint !== undefined &&
-      (typeof raw.fingerprint !== 'string' || (!allowFingerprint && raw.fingerprint !== '')))
+      (typeof raw.fingerprint !== 'string' || (!allowReadFields && raw.fingerprint !== '')))
   )
     throw new Error('Original observer insertion metadata required');
   for (const item of raw.items) {
@@ -21635,12 +21636,23 @@ function projectAppliedStateSnapshot(state, identity, terraformVersion, receipt,
   }
   return result;
 }
+function owningRunnerEnvironment(directory, ambient) {
+  const environment = Object.fromEntries(Object.entries(ambient).filter(([key]) => !key.startsWith('TF_')));
+  return {
+    ...environment,
+    TF_CLI_CONFIG_FILE: join39(directory, 'deployment.tfrc'),
+    TF_DATA_DIR: join39(directory, '.terraform'),
+    TF_IN_AUTOMATION: '1',
+    TF_INPUT: '0',
+    TF_WORKSPACE: 'default',
+  };
+}
 async function readCaptureCleanupAttemptResourceFields2(input, signal) {
   const directory = input.directory;
   const receipt = structuredClone(input.receipt);
   const selections = structuredClone(input.selections);
   const bindings = structuredClone(input.inputs);
-  const environment = { ...input.environment };
+  const environment = owningRunnerEnvironment(directory, input.environment);
   const execute = input.execute;
   const closure = input.assertIndependentClosure.bind(input);
   const files = [
@@ -22286,15 +22298,7 @@ class TerraformRunner {
     }
   }
   #environment(ambient) {
-    const env = Object.fromEntries(Object.entries(ambient).filter(([key]) => !key.startsWith('TF_')));
-    return {
-      ...env,
-      TF_CLI_CONFIG_FILE: join39(this.#state().directory, 'deployment.tfrc'),
-      TF_DATA_DIR: join39(this.#state().directory, '.terraform'),
-      TF_IN_AUTOMATION: '1',
-      TF_INPUT: '0',
-      TF_WORKSPACE: 'default',
-    };
+    return owningRunnerEnvironment(this.#state().directory, ambient);
   }
   async #run(args, env, signal, originalPlanSource) {
     signal?.throwIfAborted();

@@ -3000,3 +3000,31 @@ three plugin typechecks pass. Runtime source pins were rebuilt from the changed
 script; no startup, command, observation, operation, reserve or coverage limit
 changed. Installed and live acceptance remain pending original group closure,
 independent disposition and a fresh reviewed campaign.
+
+## Observer metadata and cleanup environment: source verification, December 3
+
+The fresh campaign created all 21 resources and published all three bootstrap
+grants under the unchanged startup and operation bounds. Its observer capture
+then refused Google's documented output-only metadata discriminator. The actual
+native apply exited successfully, while its original capture failure remained
+unaccepted. A separately reviewed owning-engine CLI exception disposed the
+resources; two read-only rounds confirmed 21 absences, an empty destroy plan and
+stable empty state. That exception does not qualify typed cleanup.
+
+A failing-first observer regression now accepts the documented live metadata
+envelope. Unknown fields, wrong discriminator values, metadata drift, changed
+resource identities and output-only fields in POST requests still refuse.
+The original metadata items and all source, authentication and ownership joins
+remain mandatory.
+
+The original create-reader reference was published. Typed cleanup exposed a
+second failure: standalone state inspection passed ambient values directly to
+the installed compiler, omitting the owning runner settings. A failing-first
+test composed with the actual compiler reproduces that refusal. Inspection now
+shares the runner's environment builder; the compiler, original lock checks and
+read-only command restrictions remain unchanged.
+
+Validation: 31 observer cases, 41 cleanup/compiler cases and 146 neighboring
+cases pass, with all three plugin typechecks and rebuilt packaged artifacts.
+Current source and installation verification remain separate from the next
+fresh live campaign, typed cleanup and full issue 1559 release acceptance.

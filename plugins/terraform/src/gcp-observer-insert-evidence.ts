@@ -53,14 +53,15 @@ const link = (value: unknown, path: string) =>
   [path, `https://www.googleapis.com/compute/v1/${path}`, `https://compute.googleapis.com/compute/v1/${path}`].includes(
     value,
   );
-function metadata(value: unknown, allowFingerprint = false) {
+function metadata(value: unknown, allowReadFields = false) {
   const raw = object(value),
     entries: Record<string, string> = Object.create(null);
   if (
     !Array.isArray(raw.items) ||
-    Object.keys(raw).some((key) => !['items', 'fingerprint'].includes(key)) ||
+    Object.keys(raw).some((key) => !['items', 'fingerprint', ...(allowReadFields ? ['kind'] : [])].includes(key)) ||
+    (raw.kind !== undefined && raw.kind !== 'compute#metadata') ||
     (raw.fingerprint !== undefined &&
-      (typeof raw.fingerprint !== 'string' || (!allowFingerprint && raw.fingerprint !== '')))
+      (typeof raw.fingerprint !== 'string' || (!allowReadFields && raw.fingerprint !== '')))
   )
     throw new Error('Original observer insertion metadata required');
   for (const item of raw.items) {

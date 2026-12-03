@@ -142,7 +142,7 @@ export async function withObserverInsert(
         deletionProtection: false,
         machineType: request.machineType,
         labels: request.labels,
-        metadata: { ...(request.metadata as object), fingerprint: 'original-fingerprint' },
+        metadata: { ...(request.metadata as object), kind: 'compute#metadata', fingerprint: 'original-fingerprint' },
         tags: request.tags,
         serviceAccounts: [],
         networkInterfaces: [

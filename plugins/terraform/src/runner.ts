@@ -626,6 +626,21 @@ function projectAppliedStateSnapshot(
   return result;
 }
 
+function owningRunnerEnvironment(
+  directory: string,
+  ambient: Record<string, string | undefined>,
+): Record<string, string | undefined> {
+  const environment = Object.fromEntries(Object.entries(ambient).filter(([key]) => !key.startsWith('TF_')));
+  return {
+    ...environment,
+    TF_CLI_CONFIG_FILE: join(directory, 'deployment.tfrc'),
+    TF_DATA_DIR: join(directory, '.terraform'),
+    TF_IN_AUTOMATION: '1',
+    TF_INPUT: '0',
+    TF_WORKSPACE: 'default',
+  };
+}
+
 /** Compiled read-only adapter. Its executor must isolate its own reader lock;
  * the original failed executor lock and capture flags are never reclaimed. */
 export interface CaptureCleanupInspection {
@@ -648,7 +663,7 @@ export async function readCaptureCleanupAttemptResourceFields(
   const receipt = structuredClone(input.receipt);
   const selections = structuredClone(input.selections);
   const bindings = structuredClone(input.inputs);
-  const environment = { ...input.environment };
+  const environment = owningRunnerEnvironment(directory, input.environment);
   const execute = input.execute;
   const closure = input.assertIndependentClosure.bind(input);
   const files = [
@@ -1361,15 +1376,7 @@ export class TerraformRunner {
     }
   }
   #environment(ambient: Record<string, string | undefined>): Record<string, string | undefined> {
-    const env = Object.fromEntries(Object.entries(ambient).filter(([key]) => !key.startsWith('TF_')));
-    return {
-      ...env,
-      TF_CLI_CONFIG_FILE: join(this.#state().directory, 'deployment.tfrc'),
-      TF_DATA_DIR: join(this.#state().directory, '.terraform'),
-      TF_IN_AUTOMATION: '1',
-      TF_INPUT: '0',
-      TF_WORKSPACE: 'default',
-    };
+    return owningRunnerEnvironment(this.#state().directory, ambient);
   }
   async #run(
     args: string[],

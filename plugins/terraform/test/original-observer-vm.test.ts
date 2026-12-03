@@ -182,3 +182,45 @@ for (const location of [
     );
   }, 60000);
 }
+
+test('observer VM accepts the documented output-only metadata discriminator', async () => {
+  await withObserverInsert(async (input) => {
+    input.vm.metadata = {
+      ...(input.vm.metadata as Record<string, unknown>),
+      kind: 'compute#metadata',
+    };
+    const identity = await observer.collectOriginalGcpObserverInsertIdentity(input);
+    const packet = await observer.collectOriginalGcpObserverVmEvidence({
+      identity,
+      callback: input.callback,
+      reader: input.cloudReader,
+    });
+    expect((await observer.readOriginalGcpObserverVmEvidence(packet)).instanceId).toBe(input.vm.id as string);
+  });
+}, 60000);
+
+for (const change of [{ kind: 'compute#disk' }, { kind: 17 }, { unreviewed: 'extra' }] as const)
+  test(`observer VM rejects unqualified metadata envelope: ${Object.keys(change)[0]}-${String(Object.values(change)[0])}`, async () => {
+    await withObserverInsert(async (input) => {
+      input.vm.metadata = { ...(input.vm.metadata as Record<string, unknown>), ...change };
+      const identity = await observer.collectOriginalGcpObserverInsertIdentity(input);
+      await expect(
+        observer.collectOriginalGcpObserverVmEvidence({
+          identity,
+          callback: input.callback,
+          reader: input.cloudReader,
+        }),
+      ).rejects.toThrow('metadata');
+    });
+  }, 60000);
+
+test('observer insertion refuses output-only metadata fields in the original POST', async () => {
+  await withObserverInsert(
+    async (input) => {
+      await expect(observer.collectOriginalGcpObserverInsertIdentity(input)).rejects.toThrow('metadata');
+    },
+    (request) => {
+      request.metadata = { ...(request.metadata as Record<string, unknown>), kind: 'compute#metadata' };
+    },
+  );
+}, 60000);

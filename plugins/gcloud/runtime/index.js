@@ -8832,12 +8832,23 @@ function projectAppliedStateSnapshot(state, identity, terraformVersion, receipt,
   }
   return result;
 }
+function owningRunnerEnvironment(directory, ambient) {
+  const environment = Object.fromEntries(Object.entries(ambient).filter(([key]) => !key.startsWith('TF_')));
+  return {
+    ...environment,
+    TF_CLI_CONFIG_FILE: join11(directory, 'deployment.tfrc'),
+    TF_DATA_DIR: join11(directory, '.terraform'),
+    TF_IN_AUTOMATION: '1',
+    TF_INPUT: '0',
+    TF_WORKSPACE: 'default',
+  };
+}
 async function readCaptureCleanupAttemptResourceFields(input, signal) {
   const directory = input.directory;
   const receipt = structuredClone(input.receipt);
   const selections = structuredClone(input.selections);
   const bindings = structuredClone(input.inputs);
-  const environment = { ...input.environment };
+  const environment = owningRunnerEnvironment(directory, input.environment);
   const execute = input.execute;
   const closure = input.assertIndependentClosure.bind(input);
   const files = [
@@ -9482,15 +9493,7 @@ class TerraformRunner {
     }
   }
   #environment(ambient) {
-    const env = Object.fromEntries(Object.entries(ambient).filter(([key]) => !key.startsWith('TF_')));
-    return {
-      ...env,
-      TF_CLI_CONFIG_FILE: join11(this.#state().directory, 'deployment.tfrc'),
-      TF_DATA_DIR: join11(this.#state().directory, '.terraform'),
-      TF_IN_AUTOMATION: '1',
-      TF_INPUT: '0',
-      TF_WORKSPACE: 'default',
-    };
+    return owningRunnerEnvironment(this.#state().directory, ambient);
   }
   async #run(args, env, signal, originalPlanSource) {
     signal?.throwIfAborted();

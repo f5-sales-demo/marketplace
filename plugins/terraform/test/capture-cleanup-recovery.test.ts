@@ -3,7 +3,13 @@ import { createHash } from 'node:crypto';
 import { lstat, mkdir, mkdtemp, readFile, rename, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { type CaptureCleanupRecovery, readCaptureCleanupAttemptResourceFields, TerraformRunner } from '../src/runner';
+import { createInstalledGcpInvocationCompiler } from '../src/installed-gcp-invocation';
+import {
+  type CaptureCleanupRecovery,
+  type Invocation,
+  readCaptureCleanupAttemptResourceFields,
+  TerraformRunner,
+} from '../src/runner';
 
 const hash = (raw: string | Uint8Array) => createHash('sha256').update(raw).digest('hex');
 
@@ -64,7 +70,7 @@ async function inspectionFixture() {
     assertIndependentClosure: async () => {
       checks++;
     },
-    execute: async (request: { cwd: string; args: string[] }) => {
+    execute: async (request: Invocation) => {
       f.calls.push(request.args);
       expect(request.cwd).toBe(f.dir);
       return {
@@ -670,3 +676,23 @@ for (const mode of ['wrong-image', 'wrong-plan-version', 'plan-replaced', 'state
     expect(f.calls.map((call) => call[0])).toEqual(['version', 'show', 'show']);
     expect(await readFile(join(f.lock, 'capture-unresolved.json'))).toEqual(failed);
   });
+
+test('capture inspection uses the owning runner environment with the actual installed compiler', async () => {
+  const f = await inspectionFixture();
+  const failed = await readFile(join(f.lock, 'capture-unresolved.json'));
+  const environment = {
+    GOOGLE_APPLICATION_CREDENTIALS: join(f.dir, 'source-owned-adc.private.json'),
+    XCSH_API_URL: 'https://example.test',
+    XCSH_API_TOKEN: 'synthetic-platform-token',
+    HOME: f.dir,
+    PATH: '/usr/bin:/bin',
+  };
+  const compile = createInstalledGcpInvocationCompiler({ directory: f.dir, environment });
+  const execute = f.input.execute;
+  f.input.environment = environment;
+  f.input.execute = async (invocation) => execute(compile(invocation));
+  const result = await readCaptureCleanupAttemptResourceFields(f.input);
+  expect(result.resources).toEqual({ 'terraform_data.one': { id: 'example-owned-id' } });
+  expect(f.calls.map((args) => args[0])).toEqual(['version', 'show']);
+  expect(await readFile(join(f.lock, 'capture-unresolved.json'))).toEqual(failed);
+});
