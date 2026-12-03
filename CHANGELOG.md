@@ -59,7 +59,7 @@ and this project adheres to
   Discovery and preflight require explicit publisher architecture instead of
   inferring x86 identity from missing metadata; license observations remain separate.
 
-- **`terraform`** v2.4.250 binds observer and CE creation times to their original insert requests
+- **`terraform`** v2.4.251 binds observer and CE creation times to their original insert requests
   and matching operation/VM identities, including asynchronous completion. It refreshes original
   targets after reader completion during grant publication and retains incomplete coverage refusals.
   It keeps bootstrap startup polling on original admitted input identities while preserving full
