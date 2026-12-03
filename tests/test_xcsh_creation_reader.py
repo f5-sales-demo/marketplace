@@ -338,7 +338,7 @@ def test_complete_reader_publishes_final_original_targets(
     observer = SimpleNamespace(check_inputs=lambda: None)
     guard = SimpleNamespace(verify=lambda: None)
     transport = SimpleNamespace(record=record)
-    args = (
+    args: tuple[object, ...] = (
         tmp_path,
         {"executor": {}, "scope": {"targets": targets}},
         guard,
