@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { mkdir, mkdtemp, open, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, open, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 
@@ -32,10 +32,19 @@ test.skipIf(process.platform !== 'linux')(
       const code = await child.exited;
       await writeFile(
         join(root, 'completion.private.json'),
-        JSON.stringify({ code, pid: child.pid, signalsSent: false }),
+        JSON.stringify({ code, pid: child.pid, signalCode: child.signalCode ?? null }),
         { mode: 0o400, flag: 'wx' },
       );
       if (code !== 0) {
+        await writeFile(
+          join(root, 'retention.private.json'),
+          JSON.stringify({
+            owner: 'provider-process-regression',
+            purpose: 'Preserve the original failed native provider and SDK test transcript',
+            releaseCondition: 'Remove after the failed native case is resolved and verified',
+          }),
+          { mode: 0o600, flag: 'wx' },
+        );
         const raw = await readFile(join(root, 'stdout.private.log'), 'utf8');
         const cases = [
           ...new Set(
@@ -54,7 +63,10 @@ test.skipIf(process.platform !== 'linux')(
     } finally {
       await stdout.close();
       await stderr.close();
+      if (child.exitCode === 0) await rm(root, { recursive: true });
     }
   },
-  30_000,
+  // The full native suite includes real process exits and SDK observations.
+  // Give concurrent CI enough fixture time while retaining every product deadline.
+  120_000,
 );

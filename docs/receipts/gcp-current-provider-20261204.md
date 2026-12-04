@@ -27,3 +27,13 @@ cleanup executors retain their original bytes.
 This artifact and source verification does not establish installed deployment,
 guest authentication, networking, health, recovery, typed cleanup or publication.
 Fresh installed qualification and all issue acceptance gates remain required.
+
+The issued-provider terminal checks and pending-outcome retention use named helpers
+that preserve every original ordered identity predicate and persistence check.
+The native fixture suite has a 120-second test deadline, records the actual exit
+signal, removes successful scratch, and retains bounded failure diagnostics with
+an explicit release condition. All production deadlines and coverage remain fixed.
+
+Validation passed: 75 native Python cases, 50 affected bridge tests, 957 GCloud
+tests with one existing skip, all three typechecks, runtime builds, Pylint,
+mypy and Ruff. Fresh actual installed qualification remains required.

@@ -29,7 +29,7 @@ from .guest_pty import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Mapping
 
 
 class ProviderCandidateUnavailableError(ValueError):
@@ -572,25 +572,8 @@ class OriginalProviderCandidates:
         if not isinstance(raw, str):
             return None
         fields = raw[raw.rfind(")") + 2 :].split()
-        if (
-            snapshot.get("pid") != pid
-            or snapshot.get("uid") != os.getuid()
-            or snapshot.get("state") not in ("Z", "X")
-            or len(fields) < PROC_STAT_MIN_FIELDS
-            or raw.split(" ", 1)[0] != str(pid)
-            or fields[0] != snapshot["state"]
-            or fields[1] != discovered[1]
-            or fields[2] != discovered[2]
-            or fields[19] != discovered[19]
-            or int(fields[1]) != candidate.parent
-            or int(fields[2]) != candidate.group
-            or fields[19] != candidate.start
-            or candidate.parent != self.parent["pid"]
-            or candidate.group != self.parent["group"]
-            or candidate.boot != self.parent["boot"]
-            or candidate.executable_sha256 != self.provider_sha256
-            or Path("/proc/sys/kernel/random/boot_id").read_text().strip()
-            != candidate.boot
+        if not self._issued_terminal_snapshot_matches(
+            candidate, pid, discovered, snapshot, raw, fields
         ):
             return None
         folder = Path("/proc") / str(pid)
@@ -604,14 +587,8 @@ class OriginalProviderCandidates:
             )
         )
         birth = btime + int(candidate.start) / ticks
-        if (
-            folder.stat().st_uid != os.getuid()
-            or sdk.uids().real != os.getuid()
-            or sdk.ppid() != candidate.parent
-            or os.getpgid(pid) != candidate.group
-            or sdk.status() not in (psutil.STATUS_ZOMBIE, psutil.STATUS_DEAD)
-            or not math.isfinite(sdk.create_time())
-            or abs(sdk.create_time() - birth) > 1 / ticks
+        if not self._issued_terminal_sdk_matches(
+            candidate, pid, folder, sdk, birth, ticks
         ):
             return None
         after = (folder / "stat").read_text()
@@ -631,6 +608,106 @@ class OriginalProviderCandidates:
             "independentSdkStatus": sdk.status(),
             "identityQualified": False,
         }
+
+    def _issued_terminal_snapshot_matches(
+        self,
+        candidate: ProviderCandidate,
+        pid: int,
+        discovered: list[str],
+        snapshot: Mapping[str, object],
+        raw: str,
+        fields: list[str],
+    ) -> bool:
+        """Match the exact issued actor, parent and boot without granting live identity."""
+        return not (
+            snapshot.get("pid") != pid
+            or snapshot.get("uid") != os.getuid()
+            or snapshot.get("state") not in ("Z", "X")
+            or (len(fields) < PROC_STAT_MIN_FIELDS)
+            or (raw.split(" ", 1)[0] != str(pid))
+            or (fields[0] != snapshot["state"])
+            or (fields[1] != discovered[1])
+            or (fields[2] != discovered[2])
+            or (fields[19] != discovered[19])
+            or (int(fields[1]) != candidate.parent)
+            or (int(fields[2]) != candidate.group)
+            or (fields[19] != candidate.start)
+            or (candidate.parent != self.parent["pid"])
+            or (candidate.group != self.parent["group"])
+            or (candidate.boot != self.parent["boot"])
+            or (candidate.executable_sha256 != self.provider_sha256)
+            or (
+                Path("/proc/sys/kernel/random/boot_id").read_text().strip()
+                != candidate.boot
+            )
+        )
+
+    def _issued_terminal_sdk_matches(
+        self,
+        candidate: ProviderCandidate,
+        pid: int,
+        folder: Path,
+        sdk: psutil.Process,
+        birth: float,
+        ticks: int,
+    ) -> bool:
+        """Corroborate the original terminal process with independent SDK and kernel reads."""
+        return not (
+            folder.stat().st_uid != os.getuid()
+            or sdk.uids().real != os.getuid()
+            or sdk.ppid() != candidate.parent
+            or (os.getpgid(pid) != candidate.group)
+            or (sdk.status() not in (psutil.STATUS_ZOMBIE, psutil.STATUS_DEAD))
+            or (not math.isfinite(sdk.create_time()))
+            or (abs(sdk.create_time() - birth) > 1 / ticks)
+        )
+
+    def _retain_terminal_issued_provider(
+        self,
+        pid: int,
+        discovered: list[str],
+        prospective: dict[str, object],
+        error: ActorIdentityUnavailableError,
+    ) -> bool:
+        """Persist the original terminal outcome before retiring an issued actor."""
+        ending = self._terminal_issued_provider(pid, discovered, error)
+        try:
+            record(
+                self.root / ("acquisition-" + uuid4().hex + ".private.json"),
+                {
+                    **prospective,
+                    "outcome": (
+                        "terminal-after-issuance"
+                        if ending is not None
+                        else "identity-unavailable-after-issuance"
+                    ),
+                    "samplingComplete": False,
+                    "identityFailure": dict(error.snapshot),
+                    **({"terminalEvidence": ending} if ending is not None else {}),
+                },
+            )
+        except Exception as persistence_error:
+            message = "Issued terminal observation and persistence failed"
+            raise ExceptionGroup(message, [error, persistence_error]) from None
+        return ending is not None
+
+    def _record_prospect(self, pid: int, raw: str) -> dict[str, object]:
+        """Retain the pending original process snapshot before joint acquisition."""
+        prospective = {
+            "schemaVersion": 2,
+            "kind": "original-provider-joint-acquisition",
+            "executor": dict(self.parent),
+            "prospectivePid": pid,
+            "kernelStat": raw,
+            "capturedMonotonicMs": time.monotonic_ns() // 1000000,
+            "applyPhaseQualified": False,
+            "signalsSent": False,
+        }
+        record(
+            self.root / ("prospective-" + uuid4().hex + ".private.json"),
+            {**prospective, "outcome": "pending", "samplingComplete": False},
+        )
+        return prospective
 
     def acquire_stderr(self) -> ProviderAcquisition:
         """Preserve all joint acquisitions and departures without choosing a PID."""
@@ -658,20 +735,7 @@ class OriginalProviderCandidates:
                 except (FileNotFoundError, ProcessLookupError):
                     continue
                 pid = int(folder.name)
-                prospective = {
-                    "schemaVersion": 2,
-                    "kind": "original-provider-joint-acquisition",
-                    "executor": dict(self.parent),
-                    "prospectivePid": pid,
-                    "kernelStat": raw,
-                    "capturedMonotonicMs": time.monotonic_ns() // 1000000,
-                    "applyPhaseQualified": False,
-                    "signalsSent": False,
-                }
-                record(
-                    self.root / ("prospective-" + uuid4().hex + ".private.json"),
-                    {**prospective, "outcome": "pending", "samplingComplete": False},
-                )
+                prospective = self._record_prospect(pid, raw)
                 try:
                     candidate, evidence = self.inspect_candidate(pid)
                     if candidate.start != fields[19]:
@@ -702,35 +766,9 @@ class OriginalProviderCandidates:
                         isinstance(value, ProviderCandidate) and value.pid == pid
                         for value in self.admitted.values()
                     ):
-                        ending = self._terminal_issued_provider(pid, fields, error)
-                        try:
-                            record(
-                                self.root
-                                / ("acquisition-" + uuid4().hex + ".private.json"),
-                                {
-                                    **prospective,
-                                    "outcome": (
-                                        "terminal-after-issuance"
-                                        if ending is not None
-                                        else "identity-unavailable-after-issuance"
-                                    ),
-                                    "samplingComplete": False,
-                                    "identityFailure": dict(error.snapshot),
-                                    **(
-                                        {"terminalEvidence": ending}
-                                        if ending is not None
-                                        else {}
-                                    ),
-                                },
-                            )
-                        except Exception as persistence_error:
-                            message = (
-                                "Issued terminal observation and persistence failed"
-                            )
-                            raise ExceptionGroup(
-                                message, [error, persistence_error]
-                            ) from None
-                        if ending is not None:
+                        if self._retain_terminal_issued_provider(
+                            pid, fields, prospective, error
+                        ):
                             ended.append(pid)
                             continue
                         raise
