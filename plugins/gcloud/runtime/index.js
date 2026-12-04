@@ -1650,9 +1650,13 @@ function createGcpPreflightPort(api, project, fetcher = fetch, publisherProfile 
     const combined = signal ? AbortSignal.any([signal, AbortSignal.timeout(60000)]) : AbortSignal.timeout(60000);
     combined.throwIfAborted();
     if (!credential) {
-      const result = await api.exec('gcloud', ['auth', 'print-access-token', `--project=${project}`, '--quiet'], {
-        signal: combined,
-      });
+      const result = await api.exec(
+        'gcloud',
+        ['auth', 'print-access-token', `--project=${project}`, `--billing-project=${project}`, '--quiet'],
+        {
+          signal: combined,
+        },
+      );
       if (result.exitCode !== 0 || !result.stdout.trim() || /\s/.test(result.stdout.trim()))
         throw new Error('GCP preflight authentication unavailable');
       credential = result.stdout.trim();
@@ -1670,6 +1674,7 @@ function createGcpPreflightPort(api, project, fetcher = fetch, publisherProfile 
         Accept: 'application/json',
         'Content-Type': 'application/json',
         Authorization: `Bearer ${credential}`,
+        'x-goog-user-project': project,
       },
       ...(body ? { body: JSON.stringify(body) } : {}),
     });
@@ -1782,6 +1787,7 @@ function createGcpPreflightPort(api, project, fetcher = fetch, publisherProfile 
           'describe',
           `constraints/${constraint}`,
           `--project=${project}`,
+          `--billing-project=${project}`,
           '--effective',
           '--format=json',
         ],

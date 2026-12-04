@@ -9,6 +9,7 @@ import {
   readOriginalGcpObserverInsertIdentity,
   readOriginalGcpObserverVmEvidence,
 } from '../src/gcp-observer-insert-evidence';
+import { isOriginalApplyLifetimeExpiry } from '../src/installed-apply-controller';
 import { linuxMonotonicMs } from '../src/linux-clock';
 import { withObserverInsert } from './fixtures/observer-insert.fixture';
 import { retainOwnedTestCapture } from './retained-test-capture';
@@ -66,14 +67,16 @@ test('fresh final image preserves original before expiry and never revives its r
   let original: Parameters<Parameters<typeof withObserverInsert>[0]>[0] | undefined;
   let identity: Awaited<ReturnType<typeof collectOriginalGcpObserverInsertIdentity>> | undefined;
   let completed = false;
+  let originalExpiry: unknown;
   await withObserverInsert(
     async (input) => {
       original = input;
       identity = await collectOriginalGcpObserverInsertIdentity(input);
       while (linuxMonotonicMs() < input.callback.original.budget.deadline) await Bun.sleep(10);
       await expect(input.imageReader.read()).rejects.toThrow();
-      await expect(readOriginalGcpObserverInsertIdentity(identity)).rejects.toThrow();
-      await expect(readOriginalGcpObserverInsertIdentity(identity)).rejects.toThrow('expired');
+      originalExpiry = await readOriginalGcpObserverInsertIdentity(identity).catch((error: unknown) => error);
+      expect(isOriginalApplyLifetimeExpiry(originalExpiry, input.callback)).toBe(true);
+      await expect(readOriginalGcpObserverInsertIdentity(identity)).rejects.toBe(originalExpiry);
     },
     undefined,
     async (final) => {
@@ -85,7 +88,7 @@ test('fresh final image preserves original before expiry and never revives its r
       expect(view.priorBeforeExpiryRetained).toBe(true);
       expect(view.finalImageSourceBound).toBe(true);
       await expect(original.imageReader.read()).rejects.toThrow('retired');
-      await expect(readOriginalGcpObserverInsertIdentity(identity)).rejects.toThrow('expired');
+      await expect(readOriginalGcpObserverInsertIdentity(identity)).rejects.toBe(originalExpiry);
       await retainOwnedTestCapture(final.original.executionDirectory, 'observer-image-before-expiry', 'success');
       completed = true;
     },

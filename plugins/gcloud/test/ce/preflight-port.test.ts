@@ -148,3 +148,60 @@ it('preserves HTTP status without retaining credentials or response bodies in so
     expect(cancelled).toBe(true);
   }
 });
+
+it('charges IAM, owning Compute and public image reads to the reviewed deployment project', async () => {
+  let auth = 0;
+  const port = createGcpPreflightPort(
+    {
+      exec: async () => {
+        auth++;
+        return { stdout: 'fixture-token', stderr: '', exitCode: 0 };
+      },
+    },
+    'test-project',
+    Object.assign(
+      async (_url: string | URL | Request, init?: RequestInit) => {
+        if (new Headers(init?.headers).get('x-goog-user-project') !== 'test-project')
+          return Response.json({ error: 'Unattributed read quota exhausted' }, { status: 429 });
+        return Response.json({ observed: true });
+      },
+      { preconnect: () => {} },
+    ),
+  );
+  for (const [path, body] of [
+    ['/compute/v1/projects/test-project', undefined],
+    ['/compute/v1/projects/test-project/zones/us-central1-a', undefined],
+    ['/compute/v1/projects/f5-7626-networks-public/global/images/example-image', undefined],
+    [
+      '/cloudresourcemanager/v1/projects/test-project:testIamPermissions',
+      { permissions: ['compute.instances.create'] },
+    ],
+  ] as const)
+    expect(await port.query(path, body)).toEqual({ observed: true });
+  expect(auth).toBe(1);
+});
+
+it('uses the reviewed project quota for effective policy CLI reads without changing their target', async () => {
+  const calls: string[][] = [];
+  const port = createGcpPreflightPort(
+    {
+      exec: async (_command, args) => {
+        calls.push([...args]);
+        return { stdout: '{}', stderr: '', exitCode: 0 };
+      },
+    },
+    'test-project',
+  );
+  await expect(port.policy('test-project', 'compute.vmExternalIpAccess')).resolves.toEqual({});
+  expect(calls).toEqual([
+    [
+      'org-policies',
+      'describe',
+      'constraints/compute.vmExternalIpAccess',
+      '--project=test-project',
+      '--billing-project=test-project',
+      '--effective',
+      '--format=json',
+    ],
+  ]);
+});
