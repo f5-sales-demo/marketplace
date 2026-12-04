@@ -89,3 +89,43 @@ test('observer insertion remains bound to the actual final callback and rejects 
     },
   );
 }, 60000);
+
+test('controller-owned before retirement preserves fresh final observer binding and rejects more before reads', async () => {
+  const { isOriginalApplyLifetimeEnd, isOriginalApplyLifetimeEndCause } = await import(
+    '../src/installed-apply-controller'
+  );
+  const { openInstalledGcpObserverImageReader } = await import('../src/gcp-observer-image');
+  let before: Parameters<Parameters<typeof withObserverInsert>[0]>[0] | undefined;
+  let identity: observer.OriginalGcpObserverInsertIdentity | undefined;
+  await withObserverInsert(
+    async (input) => {
+      before = input;
+      identity = await observer.collectOriginalGcpObserverInsertIdentity(input);
+    },
+    undefined,
+    async (final) => {
+      if (!before || !identity) throw new Error('Original before observer sources required');
+      const ended = await observer.readOriginalGcpObserverInsertIdentity(identity).catch((error) => error);
+      expect(isOriginalApplyLifetimeEnd(ended, before.callback)).toBe(true);
+      expect(isOriginalApplyLifetimeEndCause(new AggregateError([ended, ended]), before.callback)).toBe(true);
+      expect(
+        isOriginalApplyLifetimeEndCause(new AggregateError([ended, new Error('changed input')]), before.callback),
+      ).toBe(false);
+      const copied = new Error(ended.message);
+      copied.name = ended.name;
+      expect(isOriginalApplyLifetimeEndCause(copied, before.callback)).toBe(false);
+      await expect(observer.readOriginalGcpObserverInsertIdentity(identity)).rejects.toThrow();
+      const reader = await openInstalledGcpObserverImageReader(final.original, final, before.imageFetcher);
+      await observer.bindOriginalGcpObserverFinalImage(identity, final, reader);
+      const view = await observer.readOriginalGcpObserverInsertIdentity(identity, final);
+      expect(view.role).toBe('observer');
+      expect(view.finalImageSourceBound).toBe(true);
+      expect(view.observerExecutionAuthorized).toBe(false);
+      await expect(observer.readOriginalGcpObserverInsertIdentity(identity)).rejects.toThrow();
+      expect((await observer.readOriginalGcpObserverInsertIdentity(identity, final)).name).toBe(view.name);
+    },
+    undefined,
+    true,
+    { current: true, factoryImageGuard: true },
+  );
+}, 60000);

@@ -37,3 +37,14 @@ an explicit release condition. All production deadlines and coverage remain fixe
 Validation passed: 75 native Python cases, 50 affected bridge tests, 957 GCloud
 tests with one existing skip, all three typechecks, runtime builds, Pylint,
 mypy and Ruff. Fresh actual installed qualification remains required.
+
+When the controller retires its before phase during final capture, an observer
+reference can now bind fresh final sources after the same-owner and original
+input checks pass. Further before reads refuse. Integrity failures and copied or
+mixed errors continue to block final binding; original temporal endings remain
+in private diagnostics. Startup, command, sampling and final-reserve bounds are
+unchanged.
+
+The actual controller-retirement regression failed before this repair and passes
+after it. All 49 affected lifecycle tests, 957 GCloud tests with one existing skip,
+three typechecks and the runtime builds pass. Live qualification is still required.

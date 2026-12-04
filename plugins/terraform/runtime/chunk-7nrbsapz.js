@@ -77,6 +77,7 @@ import {
   installed_runtime_pins_default,
   isEvidenceRfc3339,
   isOriginalApplyLifetimeEnd,
+  isOriginalApplyLifetimeEndCause,
   isOriginalApplyLifetimeExpiry,
   joinOriginalFinalXcshCreationBody,
   joinOriginalGcpVmEvidence2,
@@ -150,7 +151,7 @@ import {
   signalFreeTerraformExecutor,
   TerraformApplyHookParser2,
   validateIntent,
-} from './chunk-hwr4xh0r.js';
+} from './chunk-632n349v.js';
 
 var hash = (value) => createHash('sha256').update(value).digest('hex');
 function object(value) {
@@ -5942,6 +5943,7 @@ function createInstalledGcpCaptureFactory2() {
         let observation;
         let providerSchedule;
         let providerFailure, observationFailure;
+        let providerBeforeEnd, observationBeforeEnd;
         const useBefore = async () => {
           if (!before || finishing) throw new Error('Original factory before lifetime retired');
           await assertOriginalApplyLifetime(before);
@@ -6055,14 +6057,18 @@ function createInstalledGcpCaptureFactory2() {
           }
         };
         const scheduleObservation = () => {
-          if (finishing || observing || observationFailure) return;
+          if (finishing || observing || observationFailure || observationBeforeEnd) return;
           observing = true;
           observation = observe()
             .catch(async (error) => {
-              observationFailure ??= error;
+              const ended = !!before && isOriginalApplyLifetimeEndCause(error, before);
+              if (ended) observationBeforeEnd ??= error;
+              else observationFailure ??= error;
               await persist({
-                phase: 'observation-refused',
+                phase: ended ? 'observation-before-ended' : 'observation-refused',
                 errorType: error instanceof Error ? error.name : typeof error,
+                controllerLifetimeEndVerified: ended,
+                beforeFailureRetained: true,
               });
             })
             .finally(() => {
@@ -6161,7 +6167,8 @@ function createInstalledGcpCaptureFactory2() {
                 return window;
               });
               result.catch((error) => {
-                providerFailure ??= error;
+                if (before && isOriginalApplyLifetimeEndCause(error, before)) providerBeforeEnd ??= error;
+                else providerFailure ??= error;
               });
               windowPromises.push(result);
               return pending.ready;
@@ -6178,7 +6185,8 @@ function createInstalledGcpCaptureFactory2() {
                 }
               }
             })().catch((error) => {
-              providerFailure ??= error;
+              if (before && isOriginalApplyLifetimeEndCause(error, before)) providerBeforeEnd ??= error;
+              else providerFailure ??= error;
             });
           },
           async assertOriginal() {
@@ -6191,8 +6199,21 @@ function createInstalledGcpCaptureFactory2() {
             finishing = true;
             await providerSchedule;
             const results = await Promise.allSettled(windowPromises);
+            if (providerBeforeEnd)
+              await persist({
+                phase: 'provider-before-ended',
+                controllerLifetimeEndVerified: true,
+                errorType: providerBeforeEnd instanceof Error ? providerBeforeEnd.name : typeof providerBeforeEnd,
+                beforeFailureRetained: true,
+              });
             if (providerFailure || !windows.length || results.some((result) => result.status === 'rejected'))
-              throw new Error('Original factory provider observation incomplete');
+              throw new AggregateError(
+                [
+                  ...(providerFailure ? [providerFailure] : []),
+                  ...results.flatMap((result) => (result.status === 'rejected' ? [result.reason] : [])),
+                ],
+                'Original factory provider observation incomplete',
+              );
             await assertOriginalApplyCallback(callback);
             await persist({ phase: 'provider-windows', hashes: windows.map((window) => window.evidenceSha256) });
           },
@@ -6325,7 +6346,8 @@ function createInstalledGcpCaptureFactory2() {
               phase: 'final-guest',
               expected: nodes.length,
               captured: results.filter((result) => result.status === 'fulfilled').length,
-              beforeObservationFailed: !!observationFailure,
+              beforeObservationFailed: !!observationFailure || !!observationBeforeEnd,
+              beforeObservationLifetimeEndRetained: !!observationBeforeEnd,
               beforeGuestFailures: nodes.filter((node) => node.failure).length,
             });
             if (

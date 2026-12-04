@@ -48,6 +48,20 @@ export function isOriginalApplyLifetimeEnd(error: unknown, callback: OriginalApp
   );
 }
 
+/** Classify a retained causal chain only when every failure is an actual,
+ * same-controller lifetime end. Names, copies, mixed failures and cycles refuse. */
+export function isOriginalApplyLifetimeEndCause(error: unknown, callback: OriginalApplyCallbackContext): boolean {
+  const visit = (value: unknown, ancestors: Set<object>, depth: number): boolean => {
+    if (isOriginalApplyLifetimeEnd(value, callback)) return true;
+    if (!value || typeof value !== 'object' || depth >= 8 || ancestors.has(value)) return false;
+    const path = new Set(ancestors).add(value);
+    if (value instanceof AggregateError)
+      return value.errors.length > 0 && value.errors.every((cause) => visit(cause, path, depth + 1));
+    return value instanceof Error && value.cause !== undefined && visit(value.cause, path, depth + 1);
+  };
+  return visit(error, new Set(), 0);
+}
+
 const groupClosures = new WeakMap<OriginalApplyCallbackContext, (completion: unknown) => Promise<void>>();
 const groupClosureChecks = new WeakMap<OriginalApplyCallbackContext, () => Promise<void>>();
 /** Closure-only proof from the acknowledged original output issuer. It cannot

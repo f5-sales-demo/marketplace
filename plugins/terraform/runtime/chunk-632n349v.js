@@ -3710,6 +3710,17 @@ function isOriginalApplyLifetimeEnd(error, callback) {
     (!!error && typeof error === 'object' && operationRetirements.get(error) === callback)
   );
 }
+function isOriginalApplyLifetimeEndCause(error, callback) {
+  const visit = (value, ancestors, depth) => {
+    if (isOriginalApplyLifetimeEnd(value, callback)) return true;
+    if (!value || typeof value !== 'object' || depth >= 8 || ancestors.has(value)) return false;
+    const path = new Set(ancestors).add(value);
+    if (value instanceof AggregateError)
+      return value.errors.length > 0 && value.errors.every((cause) => visit(cause, path, depth + 1));
+    return value instanceof Error && value.cause !== undefined && visit(value.cause, path, depth + 1);
+  };
+  return visit(error, new Set(), 0);
+}
 var groupClosures = new WeakMap();
 var groupClosureChecks = new WeakMap();
 async function assertOriginalApplyGroupClosed2(value) {
@@ -6591,13 +6602,15 @@ async function collectOriginalGcpObserverInsertIdentity2(input) {
   const originalImageTimestamp = image.creationTimestamp;
   let refusedCause;
   let refused = false,
-    beforeExpired = false;
+    beforeExpired = false,
+    beforeEnded = false;
+  let beforeEndCause;
   let finalImage;
   const expiry = (error) => {
     const seen = new Set();
     let current = error;
     for (let depth = 0; depth < 8 && current && typeof current === 'object' && !seen.has(current); depth++) {
-      if (isOriginalApplyLifetimeExpiry(current, callback)) return true;
+      if (isOriginalApplyLifetimeEnd(current, callback)) return true;
       seen.add(current);
       current = current instanceof Error ? current.cause : undefined;
     }
@@ -6605,7 +6618,7 @@ async function collectOriginalGcpObserverInsertIdentity2(input) {
   };
   const verify = async (final) => {
     if (refused) throw new Error('Original observer insertion reference retired', { cause: refusedCause });
-    if (!final && beforeExpired) throw new Error('Original before observer insertion reference expired');
+    if (!final && beforeEnded) throw beforeEndCause;
     try {
       const current = final ?? callback;
       if (final && (final.phase !== 'after' || final.original !== context || final.nonce !== callback.nonce))
@@ -6752,8 +6765,11 @@ async function collectOriginalGcpObserverInsertIdentity2(input) {
         originalInsertQualified: false,
       });
     } catch (error) {
-      if (!final && expiry(error)) beforeExpired = true;
-      else {
+      if (!final && expiry(error)) {
+        beforeEnded = true;
+        beforeEndCause ??= error;
+        beforeExpired ||= isOriginalApplyLifetimeExpiry(error, callback);
+      } else {
         refusedCause = error;
         refused = true;
       }
@@ -26553,6 +26569,7 @@ export {
   installed_runtime_pins_default,
   isEvidenceRfc3339,
   isOriginalApplyLifetimeEnd,
+  isOriginalApplyLifetimeEndCause,
   isOriginalApplyLifetimeExpiry,
   joinOriginalFinalXcshCreationBody,
   joinOriginalGcpVmEvidence2,
