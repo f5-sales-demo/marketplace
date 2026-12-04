@@ -1,6 +1,13 @@
 import { createHash } from 'node:crypto';
-import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';
+
+/** A normal rebuild can remove tracked chunks before a developer stages deletions. */
+export function existingSourcePaths(root, candidates) {
+  return [...new Set(candidates)]
+    .filter((path) => path !== '' && existsSync(join(root, path)) && statSync(join(root, path)).isFile())
+    .sort();
+}
 
 export const surfaceGates = {
   capture:
@@ -254,6 +261,24 @@ export function validateTasks(tasks, inventory, links, retired = []) {
   for (const id of expected.keys()) if (!seen.has(id)) errors.push(`missing ID: ${id}`);
   return errors;
 }
+const invalidationPrefix =
+  /Evidence invalidated by source\/runtime\/scope change; next action: requalify this gate\. Prior input=\S+\.\s*/y;
+function invalidationHistory(blocker) {
+  const text = String(blocker ?? '');
+  let end = 0;
+  let latest = '';
+  for (;;) {
+    invalidationPrefix.lastIndex = end;
+    const match = invalidationPrefix.exec(text);
+    if (!match) break;
+    if (!latest) latest = match[0];
+    end = invalidationPrefix.lastIndex;
+  }
+  // Preserve substantive explanations and evidence columns. Prior automatic
+  // input histories already remain in Git; repeated reopening must not grow rows.
+  return { latest, explanation: text.slice(end) };
+}
+
 export function reconcileTasks(expected, previous, { retirements = {}, retired = [] } = {}) {
   const old = new Map(previous.map((t) => [t.id, t]));
   if (old.size !== previous.length) throw new Error('duplicate prior task IDs');
@@ -261,18 +286,19 @@ export function reconcileTasks(expected, previous, { retirements = {}, retired =
     const prior = old.get(task.id);
     old.delete(task.id);
     if (!prior) return task;
+    const history = invalidationHistory(prior.blocker);
     const updated = {
       ...task,
       status: prior.status,
       evidence: prior.evidence,
       receipt: prior.receipt,
       delivery: /^https:\/\/\S+$/.test(prior.delivery) ? `<${prior.delivery}>` : prior.delivery,
-      blocker: prior.blocker,
+      blocker: (history.latest + history.explanation).trim(),
     };
     if (task.input !== prior.input || task.scope !== prior.scope || task.acceptance !== prior.acceptance) {
       updated.status = 'TODO';
       updated.blocker =
-        `Evidence invalidated by source/runtime/scope change; next action: requalify this gate. Prior input=${prior.input}. ${prior.blocker}`.trim();
+        `Evidence invalidated by source/runtime/scope change; next action: requalify this gate. Prior input=${prior.input}. ${history.explanation}`.trim();
     }
     return updated;
   });

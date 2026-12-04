@@ -1,0 +1,278 @@
+"""Terminal provider races retain original identity and capability boundaries."""
+
+import json
+import os
+from pathlib import Path
+
+import pytest
+
+from plugins.terraform.scripts import gcp_provider_process as module, guest_pty as pty
+from tests.test_gcp_provider_stderr_pipe import original
+
+__all__ = ["original"]
+
+
+def test_matching_prospect_terminal_exit_before_issuance_retains_no_live_capability(
+    original,
+):
+    """A real unreaped exit before inspection retains terminal evidence."""
+    monitor, command, row, root = original
+    inspect = monitor.inspect_candidate
+    transitioned = False
+
+    def exit_before_identity(pid):
+        nonlocal transitioned
+        if pid == row["child"] and not transitioned:
+            transitioned = True
+            command("zombie")
+        return inspect(pid)
+
+    with pytest.MonkeyPatch.context() as patches:
+        patches.setattr(monitor, "inspect_candidate", exit_before_identity)
+        acquisition = monitor.acquire_stderr()
+    assert transitioned
+    assert not acquisition.witnesses
+    assert not acquisition.incomplete_pids
+    assert acquisition.terminal_pids == (row["child"],)
+    assert not monitor.admitted
+    assert not monitor.retired
+    receipts = [
+        json.loads(path.read_text()) for path in root.glob("acquisition-*.private.json")
+    ]
+    assert receipts[-1]["outcome"] == "terminal-before-issuance"
+    assert receipts[-1]["identityFailure"]["state"] == "Z"
+    assert not receipts[-1]["samplingComplete"]
+    assert not receipts[-1]["applyPhaseQualified"]
+    assert not receipts[-1]["signalsSent"]
+
+
+@pytest.mark.parametrize("changed", ["pid", "uid", "parent", "group", "start", "state"])
+def test_terminal_prospect_requires_exact_original_failed_identity(original, changed):
+    """Terminal state cannot excuse a foreign or changed original identity."""
+    monitor, command, row, root = original
+    inspect = monitor.inspect_candidate
+
+    def terminal_with_changed_identity(pid):
+        if pid != row["child"]:
+            return inspect(pid)
+        command("zombie")
+        raw = (Path("/proc") / str(pid) / "stat").read_text()
+        split = raw.rfind(")") + 2
+        fields = raw[split:].split()
+        indexes = {"parent": 1, "group": 2, "start": 19}
+        if changed in indexes:
+            index = indexes[changed]
+            fields[index] = str(int(fields[index]) + 1)
+        elif changed == "state":
+            fields[0] = "T"
+        raw = raw[:split] + " ".join(fields)
+        raise pty.ActorIdentityUnavailableError(
+            pid + (changed == "pid"), raw, os.getuid() + (changed == "uid")
+        )
+
+    with pytest.MonkeyPatch.context() as patches:
+        patches.setattr(monitor, "inspect_candidate", terminal_with_changed_identity)
+        with pytest.raises(pty.ActorIdentityUnavailableError):
+            monitor.acquire_stderr()
+    assert monitor.retired
+    assert not monitor.admitted
+    receipts = [
+        json.loads(p.read_text()) for p in root.glob("acquisition-*.private.json")
+    ]
+    assert receipts[-1]["outcome"] == "identity-unavailable-before-issuance"
+    assert not receipts[-1]["samplingComplete"]
+
+
+def test_terminal_prospect_preserves_changed_input_failure(original):
+    """A closed prospect does not release changed input guards."""
+    monitor, command, row, _ = original
+    inspect = monitor.inspect_candidate
+
+    def exited(pid):
+        if pid == row["child"]:
+            command("zombie")
+            monitor.assert_inputs = lambda: (_ for _ in ()).throw(
+                ValueError("original input changed")
+            )
+        return inspect(pid)
+
+    with pytest.MonkeyPatch.context() as patches:
+        patches.setattr(monitor, "inspect_candidate", exited)
+        with pytest.raises(ValueError, match="original input changed"):
+            monitor.acquire_stderr()
+    assert monitor.retired
+    assert not monitor.admitted
+
+
+def test_terminal_prospect_and_persistence_errors_both_survive(original):
+    """A terminal observation must be durably retained before continuing."""
+    monitor, command, row, _ = original
+    inspect = monitor.inspect_candidate
+    persist = module.record
+    failures = []
+    persistence = OSError("terminal diagnostic persistence failed")
+
+    def exited(pid):
+        if pid == row["child"]:
+            command("zombie")
+        try:
+            return inspect(pid)
+        except pty.ActorIdentityUnavailableError as error:
+            failures.append(error)
+            raise
+
+    def reject_terminal(path, value):
+        if value.get("outcome") == "terminal-before-issuance":
+            raise persistence
+        return persist(path, value)
+
+    with pytest.MonkeyPatch.context() as patches:
+        patches.setattr(monitor, "inspect_candidate", exited)
+        patches.setattr(module, "record", reject_terminal)
+        with pytest.raises(ExceptionGroup) as captured:
+            monitor.acquire_stderr()
+    assert failures[0] in captured.value.exceptions
+    assert persistence in captured.value.exceptions
+    assert monitor.retired
+    assert not monitor.admitted
+
+
+def test_issued_original_cannot_be_reclassified_as_terminal_prospect(original):
+    """A previously issued capability retains its strict lifetime guards."""
+    monitor, command, row, _ = original
+    witness = monitor.acquire_stderr().witnesses[0]
+    inspect = monitor.inspect_candidate
+
+    def exited(pid):
+        if pid == row["child"]:
+            command("zombie")
+        return inspect(pid)
+
+    with pytest.MonkeyPatch.context() as patches:
+        patches.setattr(monitor, "inspect_candidate", exited)
+        acquisition = monitor.acquire_stderr()
+    assert not acquisition.witnesses
+    assert not acquisition.incomplete_pids
+    assert not acquisition.terminal_pids
+    assert acquisition.ended_pids == (row["child"],)
+    assert not monitor.retired
+    assert monitor.admitted[id(witness)] is witness
+    receipts = [
+        json.loads(path.read_text())
+        for path in monitor.root.glob("acquisition-*.private.json")
+    ]
+    ending = [r for r in receipts if r["outcome"] == "terminal-after-issuance"]
+    assert len(ending) == 1
+    assert not ending[0]["samplingComplete"]
+    assert not ending[0]["applyPhaseQualified"]
+    with pytest.raises(pty.ActorIdentityUnavailableError):
+        monitor.require_stderr(witness)
+    assert monitor.retired
+
+
+@pytest.mark.parametrize("changed", ["pid", "uid", "parent", "group", "start", "state"])
+def test_issued_terminal_requires_exact_original_identity(original, changed):
+    """Prior admission cannot excuse altered identity in the original failed read."""
+    monitor, command, row, root = original
+    witness = monitor.acquire_stderr().witnesses[0]
+    inspect = monitor.inspect_candidate
+
+    def terminal_with_changed_identity(pid):
+        if pid != row["child"]:
+            return inspect(pid)
+        command("zombie")
+        raw = (Path("/proc") / str(pid) / "stat").read_text()
+        split = raw.rfind(")") + 2
+        fields = raw[split:].split()
+        indexes = {"parent": 1, "group": 2, "start": 19}
+        if changed in indexes:
+            index = indexes[changed]
+            fields[index] = str(int(fields[index]) + 1)
+        elif changed == "state":
+            fields[0] = "T"
+        raw = raw[:split] + " ".join(fields)
+        raise pty.ActorIdentityUnavailableError(
+            pid + (changed == "pid"), raw, os.getuid() + (changed == "uid")
+        )
+
+    with pytest.MonkeyPatch.context() as patches:
+        patches.setattr(monitor, "inspect_candidate", terminal_with_changed_identity)
+        with pytest.raises(pty.ActorIdentityUnavailableError):
+            monitor.acquire_stderr()
+    assert monitor.retired
+    assert monitor.admitted[id(witness)] is witness
+    receipts = [
+        json.loads(p.read_text()) for p in root.glob("acquisition-*.private.json")
+    ]
+    endings = [
+        r for r in receipts if r["outcome"] == "identity-unavailable-after-issuance"
+    ]
+    assert len(endings) == 1
+    assert not endings[0]["samplingComplete"]
+
+
+def test_issued_terminal_requires_independent_sdk_exit_status(original):
+    """A kernel terminal snapshot does not substitute for the independent SDK."""
+    monitor, command, row, _ = original
+    witness = monitor.acquire_stderr().witnesses[0]
+    inspect = monitor.inspect_candidate
+    process = module.psutil.Process
+
+    class ChangedSdk:
+        def __init__(self, pid):
+            self.original = process(pid)
+            self.pid = pid
+
+        def __getattr__(self, name):
+            return getattr(self.original, name)
+
+        def status(self):
+            if self.pid == row["child"]:
+                return module.psutil.STATUS_RUNNING
+            return self.original.status()
+
+    def exited(pid):
+        if pid == row["child"]:
+            command("zombie")
+        return inspect(pid)
+
+    with pytest.MonkeyPatch.context() as patches:
+        patches.setattr(monitor, "inspect_candidate", exited)
+        patches.setattr(module.psutil, "Process", ChangedSdk)
+        with pytest.raises(pty.ActorIdentityUnavailableError):
+            monitor.acquire_stderr()
+    assert monitor.retired
+    assert monitor.admitted[id(witness)] is witness
+
+
+def test_issued_terminal_and_persistence_errors_both_survive(original):
+    """Keep the original terminal failure if its durable ending cannot be published."""
+    monitor, command, row, _ = original
+    monitor.acquire_stderr()
+    inspect = monitor.inspect_candidate
+    persist = module.record
+    failures = []
+    persistence = OSError("issued terminal persistence failed")
+
+    def exited(pid):
+        if pid == row["child"]:
+            command("zombie")
+        try:
+            return inspect(pid)
+        except pty.ActorIdentityUnavailableError as error:
+            failures.append(error)
+            raise
+
+    def reject_terminal(path, value):
+        if value.get("outcome") == "terminal-after-issuance":
+            raise persistence
+        return persist(path, value)
+
+    with pytest.MonkeyPatch.context() as patches:
+        patches.setattr(monitor, "inspect_candidate", exited)
+        patches.setattr(module, "record", reject_terminal)
+        with pytest.raises(ExceptionGroup) as captured:
+            monitor.acquire_stderr()
+    assert failures[0] in captured.value.exceptions
+    assert persistence in captured.value.exceptions
+    assert monitor.retired

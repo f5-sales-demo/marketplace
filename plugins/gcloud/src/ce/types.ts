@@ -25,7 +25,9 @@ export interface GcpCeInterface {
   cidr: string;
 }
 export interface GcpCeIntent {
-  schemaVersion: 1;
+  schemaVersion: 1 | 2;
+  /** Version2 original HA observer scope; forbidden in legacy version1 intents. */
+  observer?: import('./observer-scope').GcpTerraformObserverScope;
   project: string;
   region: string;
   deploymentName: string;
@@ -39,6 +41,8 @@ export interface GcpCeIntent {
   machineType: string;
   diskGiB: number;
   image: GcpCeImage;
+  initialVersions?: { software: string; os: string };
+  initialAccess?: import('./site-access').GcpSiteAccess;
   ipForwarding: true;
   egress: { mode: 'external-ip' | 'cloud-nat' | 'firewall' | 'proxy'; resource?: string };
   ingress: { profile: 'none' | 'internal-passthrough-lb' };
@@ -49,7 +53,8 @@ export interface GcpCeImage {
   name: string;
   selfLink: string;
   licenses: string[];
-  architecture: string;
+  architecture: string | null;
+  publisherSupport?: import('./publisher-image-support').GcpPublisherImageSupport;
   status: string;
 }
 export interface GcpCeReceipt {
@@ -65,6 +70,10 @@ export interface GcpCeDiscovery {
   observedAt: string;
   receipts: GcpCeReceipt[];
   images: GcpCeImage[];
+  imageSupportUnavailable?: Array<{
+    imageId: string;
+    reason: 'publisher_support_unavailable' | 'publisher_profile_not_current';
+  }>;
   machineTypes: Array<{ name: string; zone: string; guestCpus: number; memoryMb: number }>;
   billingEnabled: boolean | null;
   enabledApis: string[];
@@ -72,6 +81,9 @@ export interface GcpCeDiscovery {
   checks: Record<'iam' | 'organizationPolicy' | 'zoneCapacity' | 'machineNicLimit' | 'licenseAcceptance', 'unknown'>;
 }
 export interface GcpCePlan {
+  byolAuthorization?: Awaited<ReturnType<typeof import('./byol-terms').authorizeGcpByolTerms>>;
+  fundingReceipt?: import('./corporate-funding').GcpCorporateFundingReceipt;
+  preflight?: import('./preflight').GcpLaunchPreflight;
   policyReceipt?: { identity: string; url: string; observedAt: string; normalizedSha256: string };
   apiRelease: { repository: string; tag: string; contractDigest: string };
   schemaVersion: 1;

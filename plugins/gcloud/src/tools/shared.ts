@@ -1,3 +1,5 @@
+import { bindCleanupObservationConcurrency } from '../ce/bounded-cleanup-observations';
+import { withGcloudCommandGroups } from '../gcloud/command-groups';
 import {
   GcloudAuthError,
   type GcloudExecApi,
@@ -29,11 +31,17 @@ export interface GcloudToolDetails {
 // Result helpers
 // ---------------------------------------------------------------------------
 
-export function textResult(text: string, details?: GcloudToolDetails) {
+export interface GcloudToolResult {
+  content: Array<{ type: 'text'; text: string }>;
+  details: GcloudToolDetails | undefined;
+  isError?: true;
+}
+
+export function textResult(text: string, details?: GcloudToolDetails): GcloudToolResult {
   return { content: [{ type: 'text' as const, text }], details };
 }
 
-export function errorResult(text: string, details?: GcloudToolDetails) {
+export function errorResult(text: string, details?: GcloudToolDetails): GcloudToolResult {
   return { content: [{ type: 'text' as const, text }], isError: true, details };
 }
 
@@ -70,32 +78,36 @@ export function hasControlChars(arg: string): boolean {
 // ---------------------------------------------------------------------------
 
 export function makeExecApi(cwd: string): GcloudExecApi {
-  return {
-    async exec(command: string, args: string[], options?: { signal?: AbortSignal }): Promise<GcloudRawResult> {
-      // Thread the AbortSignal so a genuine in-flight cancellation actually
-      // terminates the child. We must NOT pre-check signal.aborted to throw a
-      // "cancelled" before running, and we only wire the signal into Bun.spawn
-      // while it is still live at spawn time — handing an already-aborted
-      // (stale) signal to Bun.spawn would kill the fresh process immediately,
-      // resurrecting a false cancel from a prior multi-turn tool call. A signal
-      // that aborts *during* the run is still honored and cancels for real.
-      const signal = options?.signal;
-      const child = Bun.spawn([command, ...args], {
-        cwd,
-        stdin: 'ignore',
-        stdout: 'pipe',
-        stderr: 'pipe',
-        ...(signal && !signal.aborted ? { signal } : {}),
-      });
-      if (!child.stdout || !child.stderr) {
-        return { stdout: '', stderr: 'Failed to capture output', exitCode: 1 };
-      }
-      const [stdout, stderr, exitCode] = await Promise.all([
-        new Response(child.stdout).text(),
-        new Response(child.stderr).text(),
-        child.exited,
-      ]);
-      return { stdout: stdout.trim(), stderr: stderr.trim(), exitCode: exitCode ?? 0 };
-    },
-  };
+  return bindCleanupObservationConcurrency(
+    withGcloudCommandGroups({
+      async exec(command: string, args: string[], options?: { signal?: AbortSignal }): Promise<GcloudRawResult> {
+        // Thread the AbortSignal so a genuine in-flight cancellation actually
+        // terminates the child. We must NOT pre-check signal.aborted to throw a
+        // "cancelled" before running, and we only wire the signal into Bun.spawn
+        // while it is still live at spawn time — handing an already-aborted
+        // (stale) signal to Bun.spawn would kill the fresh process immediately,
+        // resurrecting a false cancel from a prior multi-turn tool call. A signal
+        // that aborts *during* the run is still honored and cancels for real.
+        const signal = options?.signal;
+        const child = Bun.spawn([command, ...args], {
+          cwd,
+          stdin: 'ignore',
+          stdout: 'pipe',
+          stderr: 'pipe',
+          env: { ...process.env, CLOUDSDK_CORE_DISABLE_PROMPTS: '1' },
+          ...(signal && !signal.aborted ? { signal } : {}),
+        });
+        if (!child.stdout || !child.stderr) {
+          return { stdout: '', stderr: 'Failed to capture output', exitCode: 1 };
+        }
+        const [stdout, stderr, exitCode] = await Promise.all([
+          new Response(child.stdout).text(),
+          new Response(child.stderr).text(),
+          child.exited,
+        ]);
+        return { stdout: stdout.trim(), stderr: stderr.trim(), exitCode: exitCode ?? 0 };
+      },
+    }),
+    3,
+  );
 }
