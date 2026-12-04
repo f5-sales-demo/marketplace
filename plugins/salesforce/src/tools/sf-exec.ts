@@ -1,6 +1,7 @@
 import sfExecDescription from '../prompts/sf-exec.md' with { type: 'text' };
+import { type CommandCatalog, CommandValidationError } from '../sf/command-catalog';
 import type { SfExecApi } from '../sf/exec';
-import { execSfRaw } from '../sf/exec';
+import { createCommandCatalog, executeValidatedCommand } from '../sf/validated-command';
 import type { PluginHost, ToolUpdateCallback } from './plugin-host';
 import { findMutation } from './sf-exec-guard';
 import { errorResult, hasControlChars, makeExecApi, textResult, withCommandEvidence } from './shared';
@@ -9,7 +10,11 @@ import { errorResult, hasControlChars, makeExecApi, textResult, withCommandEvide
  * `makeApi` is injected by tests so a validation case can assert what the tool lets
  * through without spawning the real CLI.
  */
-export function createSfExecTool(pi: PluginHost, makeApi: (cwd: string) => SfExecApi = makeExecApi) {
+export function createSfExecTool(
+  pi: PluginHost,
+  makeApi: (cwd: string) => SfExecApi = makeExecApi,
+  catalog?: CommandCatalog,
+) {
   const { Type } = pi.typebox;
 
   const parameters = Type.Object({
@@ -49,9 +54,19 @@ export function createSfExecTool(pi: PluginHost, makeApi: (cwd: string) => SfExe
       }
 
       const api = makeApi(ctx.cwd);
-      const result = await execSfRaw(api, args, signal);
+      let result: Awaited<ReturnType<typeof executeValidatedCommand>>;
+      try {
+        result = await executeValidatedCommand(catalog ?? createCommandCatalog(api), api, args, signal);
+      } catch (error) {
+        if (error instanceof CommandValidationError)
+          return errorResult(error.message, {
+            ...base,
+            validation: { state: 'rejected', diagnostics: [error.message] },
+          });
+        throw error;
+      }
       return {
-        ...textResult(result.stdout || '(no output)', base),
+        ...textResult(result.stdout || '(no output)', { ...base, validation: { state: 'passed', diagnostics: [] } }),
         content: [
           { type: 'text' as const, text: result.stdout || '(no output)' },
           ...(result.stderr ? [{ type: 'text' as const, text: `CLI warnings:\n${result.stderr}` }] : []),

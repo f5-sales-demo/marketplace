@@ -1,3 +1,4 @@
+import commandDefinitions from '../test/fixtures/commands.json';
 import { aggregateRecord, eventSchema, queryHelp, taskRecords } from './presentation-fixtures';
 
 const args = process.argv.slice(2);
@@ -78,6 +79,18 @@ const schema = {
   ],
 };
 let result: unknown;
+if (args[0] === 'version') {
+  console.log(JSON.stringify({ cliVersion: 'synthetic-1.0.0' }));
+  process.exit(0);
+}
+if (args[0] === 'plugins') {
+  console.log(JSON.stringify([{ name: 'synthetic-plugin', version: '1.0.0' }]));
+  process.exit(0);
+}
+if (args[0] === 'commands') {
+  console.log(JSON.stringify(commandDefinitions));
+  process.exit(0);
+}
 if (args.includes('--version')) {
   console.log('sf synthetic acceptance CLI');
   process.exit(0);

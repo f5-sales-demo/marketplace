@@ -8,6 +8,11 @@ The format is based on
 and this project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## Salesforce 3.1.0
+
+- Supply progressive installed CLI command guidance with session caching and automatic version checks.
+- Validate permitted CLI commands and supported org targeting before execution, including metadata-defined header values and bodyless GET enforcement.
+
 ## [Unreleased]
 
 - Original Google ADC authentication uses the installed Google auth SDK HTTP transport with unchanged credential, principal, audience, scope, lifetime and project checks. Responses remain bounded, original inputs rechecked and retries disabled; HTTP and stream-closure failures are retained together (#1559).

@@ -14,6 +14,7 @@ export interface SfToolDetails {
   tool: 'sf_query' | 'sf_org_display' | 'sf_pipeline_report' | 'sf_help' | 'sf_exec' | 'sf_describe';
   action?: string;
   commandEvidence?: CommandEvidence;
+  validation?: { state: 'passed' | 'rejected'; diagnostics: string[] };
   orgs?: SfOrg[];
   queryResult?: SfQueryResult;
   queryDescription?: string;

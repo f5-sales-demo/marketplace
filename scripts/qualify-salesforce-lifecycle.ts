@@ -100,7 +100,7 @@ export async function qualifySalesforceLifecycle(runtimeRoot: string, pluginRoot
     if (!definition) throw new Error('Missing Salesforce integration');
     check(tools.length === 6 && calls.length === 0 && prepared === undefined, 'registration has no side effects');
     check(
-      [...handlers.keys()].sort().join(',') === 'before_agent_start,session_shutdown,session_start',
+      [...handlers.keys()].sort().join(',') === 'before_agent_start,context,session_shutdown,session_start,tool_result',
       'current lifecycle ownership',
     );
     available = false;
@@ -143,13 +143,15 @@ export async function qualifySalesforceLifecycle(runtimeRoot: string, pluginRoot
     scenarios.push('setup-review-only');
 
     const hint = handlers.get('before_agent_start');
-    check(hint && (await hint()) === undefined, 'hint-absent');
+    check(hint && (await hint({ prompt: 'Synthetic Salesforce request' })) === undefined, 'hint-absent');
     scenarios.push('hint-absent');
     snapshot = {
       state: 'ready',
       value: { ...identity, pipelineSummary: { total: 1234567.89, dealCount: 0, byForecast: {} } },
     };
-    const message = (await hint?.()) as { message?: { display: boolean; customType: string; content: string } };
+    const message = (await hint?.({ prompt: 'Synthetic Salesforce request' })) as {
+      message?: { display: boolean; customType: string; content: string };
+    };
     check(message?.message?.display === false && message.message.customType === 'salesforce_hint', 'hidden hint');
     check(
       message.message?.content.includes('Currency unknown: 1,234,567.89') &&
@@ -158,12 +160,12 @@ export async function qualifySalesforceLifecycle(runtimeRoot: string, pluginRoot
     );
     scenarios.push('hint-present');
     snapshot = { state: 'unavailable' };
-    check((await hint?.()) === undefined, 'hint-unavailable');
+    check((await hint?.({ prompt: 'Synthetic Salesforce request' })) === undefined, 'hint-unavailable');
     scenarios.push('hint-unavailable');
     getterFailed = true;
     let rejected = false;
     try {
-      await hint?.();
+      await hint?.({ prompt: 'Synthetic Salesforce request' });
     } catch {
       rejected = true;
     }

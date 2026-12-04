@@ -17,6 +17,7 @@ import { createSfHelpTool } from '../src/tools/sf-help';
 import { createSfOrgDisplayTool } from '../src/tools/sf-org-display';
 import { createSfPipelineReportTool, fiscalPeriods } from '../src/tools/sf-pipeline-report';
 import { createSfQueryTool } from '../src/tools/sf-query';
+import { fixtureCatalog } from './catalog-fixture';
 
 const pi = { typebox: { Type } };
 const context = { cwd: '/tmp' };
@@ -50,9 +51,13 @@ test('expanded describe exposes custom fields, relationships and complete pickli
 
 test('CLI output retains content beyond the previous 50K limit and stderr warnings', async () => {
   const output = `${'x'.repeat(50001)}\nFINAL_RECORD`;
-  const tool = createSfExecTool(pi, () => ({
-    exec: async () => ({ stdout: output, stderr: 'CLI_WARNING', exitCode: 0 }),
-  }));
+  const tool = createSfExecTool(
+    pi,
+    () => ({
+      exec: async () => ({ stdout: output, stderr: 'CLI_WARNING', exitCode: 0 }),
+    }),
+    fixtureCatalog(),
+  );
   const result = await tool.execute('large', { args: ['org', 'list'] }, undefined, undefined, context);
   expect(result.content.map((c) => c.text).join('\n')).toContain('FINAL_RECORD');
   expect(result.content.map((c) => c.text).join('\n')).toContain('CLI_WARNING');
