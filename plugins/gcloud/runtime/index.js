@@ -11234,11 +11234,29 @@ async function collectGcpCorporateFunding(api, policy, policySha256, signal) {
   const sourceReceipts = [];
   const read = async (source, args) => {
     signal?.throwIfAborted();
-    const result = await api.exec('gcloud', [...args, `--project=${policy.project}`, '--format=json', '--quiet'], {
-      signal,
-    });
+    const result = await api.exec(
+      'gcloud',
+      [...args, `--project=${policy.project}`, `--billing-project=${policy.project}`, '--format=json', '--quiet'],
+      {
+        signal,
+      },
+    );
     signal?.throwIfAborted();
-    if (result.exitCode !== 0) throw new Error('Corporate funding observation unavailable');
+    if (result.exitCode !== 0) {
+      const digest = (text) => `sha256:${createHash14('sha256').update(text).digest('hex')}`;
+      throw new Error('Corporate funding observation unavailable', {
+        cause: new Error(
+          JSON.stringify({
+            source,
+            exitCode: result.exitCode,
+            stdoutSha256: digest(result.stdout),
+            stderrSha256: digest(result.stderr),
+            stderr: result.stderr.slice(0, 8192),
+            stderrTruncated: result.stderr.length > 8192,
+          }),
+        ),
+      });
+    }
     const value = JSON.parse(result.stdout);
     sourceReceipts.push({ source, sha256: fingerprint(value) });
     return value;

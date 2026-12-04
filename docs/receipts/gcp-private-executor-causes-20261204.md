@@ -10,10 +10,18 @@ unchanged.
 
 A failing-first native regression reproduced missing collector causes after the
 original process exited naturally. Validation passed 88 executor and capture
-tests with 670 assertions, 957 GCloud tests with 4824 assertions and one existing
-skip, three type checks, runtime packaging and catalog generation. GCloud 1.7.165,
-Platform 6.3.94 and Terraform 2.4.263 contain the repair.
+tests with 670 assertions, 959 GCloud tests with 4829 assertions and one existing
+skip, three type checks, runtime packaging and catalog generation. GCloud 1.7.166,
+Platform 6.3.95 and Terraform 2.4.264 contain the repair.
 
 This receipt establishes source verification. Fresh installed and live capture,
 typed cleanup, full lifecycle and networking acceptance, and publication remain
 open. The earlier failed campaign and its private evidence remain preserved.
+
+Corporate funding reads now bind both resource and request-quota project to the
+reviewed corporate project. A scoped live billing read passed after the CLI
+default quota project returned a rate-limit failure; the billing association
+remained the reviewed association. Native command failures retain their exact
+source, exit code and bounded diagnostics privately. Two failing-first funding
+regressions and the exact CI manifest validator passed. Embedded package versions
+now match the package and manifest versions. No global CLI settings were changed.

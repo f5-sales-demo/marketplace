@@ -58,6 +58,36 @@ it('qualifies corporate identity, organization and exact existing billing with r
   expect(f.calls.every((args) => args.includes('--project=test-project'))).toBe(true);
   expect(f.calls.every((args) => !args.some((a) => ['create', 'update', 'enable', 'set'].includes(a)))).toBe(true);
 });
+it('each funding read charges quota to the approved project instead of a CLI default', async () => {
+  const f = fixture();
+  await collectGcpCorporateFunding(f.api, policy, hash);
+  expect(f.calls.every((args) => args.includes('--billing-project=test-project'))).toBe(true);
+});
+
+it('a failed billing command retains its original source and bounded private cause', async () => {
+  const f = fixture();
+  const original = f.api.exec;
+  f.api.exec = async (command, args) =>
+    args[0] === 'billing'
+      ? { exitCode: 7, stdout: '', stderr: 'synthetic billing quota refusal' }
+      : original(command, args);
+  let failure: unknown;
+  try {
+    await collectGcpCorporateFunding(f.api, policy, hash);
+  } catch (error) {
+    failure = error;
+  }
+  expect(failure).toBeInstanceOf(Error);
+  if (!(failure instanceof Error) || !(failure.cause instanceof Error))
+    throw new Error('Original funding failure cause required');
+  expect(failure.message).toBe('Corporate funding observation unavailable');
+  const diagnostic = JSON.parse(failure.cause.message);
+  expect(diagnostic.source).toBe('project-billing');
+  expect(diagnostic.exitCode).toBe(7);
+  expect(diagnostic.stderr).toBe('synthetic billing quota refusal');
+  expect(JSON.stringify(failure)).not.toContain('synthetic billing quota refusal');
+});
+
 it('a personal account, moved billing association or different organization cannot pass funding qualification', async () => {
   for (const key of ['identity', 'billing', 'organization'] as const) {
     const f = fixture();
