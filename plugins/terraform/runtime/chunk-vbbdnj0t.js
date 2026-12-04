@@ -877,6 +877,12 @@ async function readOriginalGcpBootstrapVmSource(value, bootstrap, callback, vm) 
 // plugins/terraform/src/installed-bootstrap-capture.ts
 import { createHash as createHash3, randomUUID } from 'node:crypto';
 
+// plugins/terraform/src/bootstrap-final-sources.ts
+function collectOriginalBootstrapFinalSources(collectors) {
+  return Promise.allSettled(collectors.map((collect) => Promise.resolve().then(collect)));
+}
+
+// plugins/terraform/src/installed-bootstrap-capture.ts
 var sameActor = (a, b) => ['pid', 'group', 'start', 'boot'].every((key) => a[key] === b[key]);
 var name = (value) => typeof value === 'string' && /^[a-z][a-z0-9-]{0,62}$/.test(value);
 var sourceReaders = new WeakMap();
@@ -1228,12 +1234,12 @@ async function openInstalledBootstrapCapture2(input, options = {}) {
       await assertFinalReaderReserve(reserve);
       const result = outcomes[1];
       const raw = result.status === 'fulfilled' ? await readOriginalInstalledXcshCreation2(result.value) : undefined;
-      const finalSources = [];
-      if (result.status === 'fulfilled' && result.value.complete)
-        for (const node of nodes) {
-          const [outcome] = await Promise.allSettled([collectFinal(node, result.value, finalCallback)]);
-          finalSources.push(outcome);
-        }
+      const finalSources =
+        result.status === 'fulfilled' && result.value.complete
+          ? await collectOriginalBootstrapFinalSources(
+              nodes.map((node) => () => collectFinal(node, result.value, finalCallback)),
+            )
+          : [];
       for (const outcome of finalSources) if (outcome.status === 'rejected') failure ??= outcome.reason;
       await retain('final-capture', {
         publishedCount: grants.size,

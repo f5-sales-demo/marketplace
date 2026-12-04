@@ -3,6 +3,7 @@ import { fingerprint } from '../../gcloud/src/ce/discovery';
 import type { CeDeploymentStore } from '../../platform/src/ce/deployment-store';
 import type { OriginalGcpBootstrapObservation } from '../../platform/src/ce/gcp-bootstrap-observation';
 import type { CePlatformService } from '../../platform/src/ce/service';
+import { collectOriginalBootstrapFinalSources } from './bootstrap-final-sources';
 import type { BootstrapGrantPublicationOptions } from './bootstrap-grant-publication';
 import {
   collectOriginalGcpPreapplyBootstrap,
@@ -446,12 +447,12 @@ export async function openInstalledBootstrapCapture(
       await assertFinalReaderReserve(reserve);
       const result = outcomes[1];
       const raw = result.status === 'fulfilled' ? await readOriginalInstalledXcshCreation(result.value) : undefined;
-      const finalSources: PromiseSettledResult<OriginalGcpPreapplyBootstrapEvidence>[] = [];
-      if (result.status === 'fulfilled' && result.value.complete)
-        for (const node of nodes) {
-          const [outcome] = await Promise.allSettled([collectFinal(node, result.value, finalCallback)]);
-          finalSources.push(outcome);
-        }
+      const finalSources =
+        result.status === 'fulfilled' && result.value.complete
+          ? await collectOriginalBootstrapFinalSources(
+              nodes.map((node) => () => collectFinal(node, result.value, finalCallback)),
+            )
+          : [];
       for (const outcome of finalSources) if (outcome.status === 'rejected') failure ??= outcome.reason;
       await retain('final-capture', {
         publishedCount: grants.size,
