@@ -154,7 +154,7 @@ fi
 
 BAD_LOCK="$WORK/bad-lock"
 copy_runtime_state "$BAD_LOCK"
-sed 's/@anthropic-ai\/sdk@1\.14\.0/@anthropic-ai\/sdk@0.78.0/' \
+sed 's/@anthropic-ai\/sdk@1\.17\.0/@anthropic-ai\/sdk@0.78.0/' \
   "$BAD_LOCK/plugins/azure/bun.lock" >"$BAD_LOCK/bun.lock.tmp"
 if cmp -s "$BAD_LOCK/plugins/azure/bun.lock" "$BAD_LOCK/bun.lock.tmp"; then
   fail "provider SDK lock mutation did not change the current fixture"
@@ -168,7 +168,7 @@ fi
 
 MIXED_LOCK="$WORK/mixed-lock"
 copy_runtime_state "$MIXED_LOCK"
-sed 's/"@anthropic-ai\/sdk@1\.14\.0"/"@anthropic-ai\/sdk@1.14.0", "@anthropic-ai\/sdk@0.78.0"/' \
+sed 's/"@anthropic-ai\/sdk@1\.17\.0"/"@anthropic-ai\/sdk@1.17.0", "@anthropic-ai\/sdk@0.78.0"/' \
   "$MIXED_LOCK/plugins/azure/bun.lock" >"$MIXED_LOCK/bun.lock.tmp"
 if cmp -s "$MIXED_LOCK/plugins/azure/bun.lock" "$MIXED_LOCK/bun.lock.tmp"; then
   fail "provider SDK lock mutation did not change the current fixture"
@@ -201,11 +201,11 @@ mkdir -p \
   "$AWS_NODE_MODULES/@agentclientprotocol/sdk" \
   "$AWS_NODE_MODULES/@google/genai" \
   "$AWS_NODE_MODULES/bun-types"
-printf '{"version":"25.2.6"}\n' >"$AWS_NODE_MODULES/@f5-sales-demo/xcsh/package.json"
-printf '{"version":"25.2.6"}\n' >"$AWS_NODE_MODULES/@f5-sales-demo/pi-utils/package.json"
-printf '{"version":"1.14.0"}\n' >"$AWS_NODE_MODULES/@anthropic-ai/sdk/package.json"
-printf '{"version":"2.6.0"}\n' >"$AWS_NODE_MODULES/@agentclientprotocol/sdk/package.json"
-printf '{"version":"3.3.0"}\n' >"$AWS_NODE_MODULES/@google/genai/package.json"
+printf '{"version":"25.4.1"}\n' >"$AWS_NODE_MODULES/@f5-sales-demo/xcsh/package.json"
+printf '{"version":"25.4.1"}\n' >"$AWS_NODE_MODULES/@f5-sales-demo/pi-utils/package.json"
+printf '{"version":"1.17.0"}\n' >"$AWS_NODE_MODULES/@anthropic-ai/sdk/package.json"
+printf '{"version":"2.12.1"}\n' >"$AWS_NODE_MODULES/@agentclientprotocol/sdk/package.json"
+printf '{"version":"3.7.0"}\n' >"$AWS_NODE_MODULES/@google/genai/package.json"
 printf '{"version":"1.4.5"}\n' >"$AWS_NODE_MODULES/bun-types/package.json"
 if REPO_ROOT="$MISSING_TYPEBOX" bash "$CHECK" >/dev/null 2>&1; then
   fail "a physical installation missing TypeBox must fail"
@@ -224,15 +224,15 @@ nested_runtime=$(jq -er '.devDependencies["@f5-sales-demo/xcsh"]' "$NESTED_SDK/p
 printf '{"version":"%s"}\n' "$nested_runtime" >"$NESTED_MODULES/@f5-sales-demo/xcsh/package.json"
 printf '{"version":"%s"}\n' "$nested_runtime" >"$NESTED_MODULES/@f5-sales-demo/pi-utils/package.json"
 printf '{"version":"%s"}\n' "$nested_runtime" >"$NESTED_MODULES/@f5-sales-demo/pi-ai/package.json"
-printf '{"version":"1.14.0"}\n' >"$NESTED_MODULES/@f5-sales-demo/pi-ai/node_modules/@anthropic-ai/sdk/package.json"
-printf '{"version":"1.14.1"}\n' >"$NESTED_MODULES/@anthropic-ai/sdk/package.json"
+printf '{"version":"1.17.0"}\n' >"$NESTED_MODULES/@f5-sales-demo/pi-ai/node_modules/@anthropic-ai/sdk/package.json"
+printf '{"version":"1.17.1"}\n' >"$NESTED_MODULES/@anthropic-ai/sdk/package.json"
 if REPO_ROOT="$NESTED_SDK" bash "$CHECK" >/dev/null 2>&1; then
   pass "isolated AI provider dependency wins over an unrelated hoisted SDK"
 else
   fail "isolated AI provider dependencies must resolve in their runtime context"
 fi
-printf '{"version":"1.14.0"}\n' >"$NESTED_MODULES/@anthropic-ai/sdk/package.json"
-printf '{"version":"1.14.1"}\n' >"$NESTED_MODULES/@f5-sales-demo/pi-ai/node_modules/@anthropic-ai/sdk/package.json"
+printf '{"version":"1.17.0"}\n' >"$NESTED_MODULES/@anthropic-ai/sdk/package.json"
+printf '{"version":"1.17.1"}\n' >"$NESTED_MODULES/@f5-sales-demo/pi-ai/node_modules/@anthropic-ai/sdk/package.json"
 if REPO_ROOT="$NESTED_SDK" bash "$CHECK" >/dev/null 2>&1; then
   fail "an obsolete isolated provider must fail even when a matching SDK is hoisted"
 else
@@ -289,7 +289,11 @@ pi_utils_version="$xcsh_version"
 anthropic_version="0.124.0"
 acp_version="1.4.0"
 google_genai_version="2.21.0"
-if [ "$xcsh_version" = "25.2.0" ] || [ "$xcsh_version" = "25.2.6" ]; then
+if [ "$xcsh_version" = "25.4.1" ]; then
+  anthropic_version="1.17.0"
+  acp_version="2.12.1"
+  google_genai_version="3.7.0"
+elif [ "$xcsh_version" = "25.2.0" ]; then
   anthropic_version="1.14.0"
   acp_version="2.6.0"
   google_genai_version="3.3.0"

@@ -31,7 +31,7 @@ EXPECTED_TYPEBOX_RANGE="^0.34.52"
 EXPECTED_BUN_TYPES_RANGE="^1.4.4"
 EXPECTED_TYPEBOX="0.34.52"
 EXPECTED_BUN_TYPES="1.4.4"
-CE_DEVELOPMENT_XCSH="25.2.6"
+CE_DEVELOPMENT_XCSH="25.4.1"
 CE_BUN_TYPES_RANGE="^1.4.5"
 CE_BUN_TYPES="1.4.5"
 RUNTIME_PLUGINS=(aws azure gcloud platform terraform github gitlab salesforce)
@@ -166,9 +166,9 @@ for plugin in "${RUNTIME_PLUGINS[@]}"; do
     fi
     expected_bun_types_range="$CE_BUN_TYPES_RANGE"
     expected_bun_types="$CE_BUN_TYPES"
-    expected_anthropic="1.14.0"
-    expected_acp="2.6.0"
-    expected_google_genai="3.3.0"
+    expected_anthropic="1.17.0"
+    expected_acp="2.12.1"
+    expected_google_genai="3.7.0"
     ;;
   salesforce)
     if [ "$development_xcsh" = "$SALESFORCE_CONFIGURATION_XCSH" ] && [ "$minimum_xcsh" = "$SALESFORCE_CONFIGURATION_XCSH" ]; then
