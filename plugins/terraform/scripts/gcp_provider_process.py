@@ -148,6 +148,7 @@ class OriginalProviderCandidates:
         self.root = root
         root.mkdir(mode=448)
         self.root_identity = self.directory_identity(root)
+        self.current_acquisition: tuple[ProviderStderrPipe, ...] = ()
         self.executables = executables
         self.files = {
             binding.path: pinned(binding.path, binding.sha256)
@@ -796,8 +797,9 @@ class OriginalProviderCandidates:
         except Exception as error:
             self.failure(error)
             raise
+        self.current_acquisition = tuple(witnesses)
         return ProviderAcquisition(
-            tuple(witnesses), tuple(incomplete), tuple(terminal), tuple(ended)
+            self.current_acquisition, tuple(incomplete), tuple(terminal), tuple(ended)
         )
 
     def capture_stderr(self, candidate: ProviderCandidate) -> ProviderStderrPipe:
@@ -838,6 +840,29 @@ class OriginalProviderCandidates:
             raise
         self.admitted[id(witness)] = witness
         return witness
+
+    def require_current_stderr(
+        self, original: ProviderStderrPipe, current: ProviderStderrPipe
+    ) -> None:
+        """Consume this acquisition's verified pipe without another live read."""
+        if self.retired:
+            _reject("Original provider capture is retired")
+        try:
+            self.check_inputs()
+            if (
+                not isinstance(original, ProviderStderrPipe)
+                or self.admitted.get(id(original)) is not original
+                or not isinstance(current, ProviderStderrPipe)
+                or self.admitted.get(id(current)) is not current
+                or not any(value is current for value in self.current_acquisition)
+            ):
+                _reject("Current original joint provider witness required")
+            if asdict(original) != asdict(current):
+                _reject("Original current joint provider witness changed")
+            self.check_inputs()
+        except Exception as error:
+            self.failure(error)
+            raise
 
     def require_stderr(self, witness: ProviderStderrPipe) -> None:
         """Reinspect only this monitor's exact original pipe and process witness."""

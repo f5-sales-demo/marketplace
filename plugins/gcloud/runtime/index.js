@@ -203,6 +203,40 @@ var init_gcloud_exec_guard = __esm(() => {
     'explicitly confirmed path (delegate to the gcloud:cli-operator agent), not gcloud_exec.';
 });
 
+// plugins/gcloud/src/ce/bounded-cleanup-observations.ts
+function bindCleanupObservationConcurrency(api, concurrency) {
+  if (concurrency !== 1 && concurrency !== 3 && concurrency !== 6)
+    throw new Error('Qualified cleanup read concurrency required');
+  readConcurrency.set(api, concurrency);
+  return api;
+}
+function readCleanupObservationConcurrency(api) {
+  return api !== null && (typeof api === 'object' || typeof api === 'function') ? (readConcurrency.get(api) ?? 1) : 1;
+}
+async function mapCleanupObservations(values, observe, signal, concurrency = 1) {
+  if (concurrency !== 1 && concurrency !== 3 && concurrency !== 6)
+    throw new Error('Qualified cleanup read concurrency required');
+  const original = [...values];
+  const result = [];
+  signal?.throwIfAborted();
+  for (let offset = 0; offset < original.length; offset += concurrency) {
+    signal?.throwIfAborted();
+    const batch = original.slice(offset, offset + concurrency);
+    const settled = await Promise.allSettled(
+      batch.map((value, index) => Promise.resolve().then(() => observe(value, offset + index))),
+    );
+    for (const row of settled) if (row.status === 'rejected') throw row.reason;
+    signal?.throwIfAborted();
+    for (const row of settled) if (row.status === 'fulfilled') result.push(row.value);
+  }
+  signal?.throwIfAborted();
+  return result;
+}
+var readConcurrency;
+var init_bounded_cleanup_observations = __esm(() => {
+  readConcurrency = new WeakMap();
+});
+
 // plugins/platform/src/ce/bounded-process-group-scan.ts
 async function assertAbsentProcessGroup(group, listNames, readGroup) {
   if (!Number.isSafeInteger(group) || group < 1) throw new Error('Original process group required');
@@ -817,30 +851,34 @@ function hasControlChars(arg) {
   return false;
 }
 function makeExecApi(cwd) {
-  return withGcloudCommandGroups({
-    async exec(command, args, options) {
-      const signal = options?.signal;
-      const child = Bun.spawn([command, ...args], {
-        cwd,
-        stdin: 'ignore',
-        stdout: 'pipe',
-        stderr: 'pipe',
-        env: { ...process.env, CLOUDSDK_CORE_DISABLE_PROMPTS: '1' },
-        ...(signal && !signal.aborted ? { signal } : {}),
-      });
-      if (!child.stdout || !child.stderr) {
-        return { stdout: '', stderr: 'Failed to capture output', exitCode: 1 };
-      }
-      const [stdout, stderr, exitCode] = await Promise.all([
-        new Response(child.stdout).text(),
-        new Response(child.stderr).text(),
-        child.exited,
-      ]);
-      return { stdout: stdout.trim(), stderr: stderr.trim(), exitCode: exitCode ?? 0 };
-    },
-  });
+  return bindCleanupObservationConcurrency(
+    withGcloudCommandGroups({
+      async exec(command, args, options) {
+        const signal = options?.signal;
+        const child = Bun.spawn([command, ...args], {
+          cwd,
+          stdin: 'ignore',
+          stdout: 'pipe',
+          stderr: 'pipe',
+          env: { ...process.env, CLOUDSDK_CORE_DISABLE_PROMPTS: '1' },
+          ...(signal && !signal.aborted ? { signal } : {}),
+        });
+        if (!child.stdout || !child.stderr) {
+          return { stdout: '', stderr: 'Failed to capture output', exitCode: 1 };
+        }
+        const [stdout, stderr, exitCode] = await Promise.all([
+          new Response(child.stdout).text(),
+          new Response(child.stderr).text(),
+          child.exited,
+        ]);
+        return { stdout: stdout.trim(), stderr: stderr.trim(), exitCode: exitCode ?? 0 };
+      },
+    }),
+    3,
+  );
 }
 var init_shared = __esm(() => {
+  init_bounded_cleanup_observations();
   init_command_groups();
   init_exec();
 });
@@ -2387,40 +2425,6 @@ var init_closed_gcp_create_readers = __esm(() => {
   init_evidence_json();
   init_installed_runtime();
   init_original_input_monitor();
-});
-
-// plugins/gcloud/src/ce/bounded-cleanup-observations.ts
-function bindCleanupObservationConcurrency(api, concurrency) {
-  if (concurrency !== 1 && concurrency !== 3 && concurrency !== 6)
-    throw new Error('Qualified cleanup read concurrency required');
-  readConcurrency.set(api, concurrency);
-  return api;
-}
-function readCleanupObservationConcurrency(api) {
-  return api !== null && (typeof api === 'object' || typeof api === 'function') ? (readConcurrency.get(api) ?? 1) : 1;
-}
-async function mapCleanupObservations(values, observe, signal, concurrency = 1) {
-  if (concurrency !== 1 && concurrency !== 3 && concurrency !== 6)
-    throw new Error('Qualified cleanup read concurrency required');
-  const original = [...values];
-  const result = [];
-  signal?.throwIfAborted();
-  for (let offset = 0; offset < original.length; offset += concurrency) {
-    signal?.throwIfAborted();
-    const batch = original.slice(offset, offset + concurrency);
-    const settled = await Promise.allSettled(
-      batch.map((value, index) => Promise.resolve().then(() => observe(value, offset + index))),
-    );
-    for (const row of settled) if (row.status === 'rejected') throw row.reason;
-    signal?.throwIfAborted();
-    for (const row of settled) if (row.status === 'fulfilled') result.push(row.value);
-  }
-  signal?.throwIfAborted();
-  return result;
-}
-var readConcurrency;
-var init_bounded_cleanup_observations = __esm(() => {
-  readConcurrency = new WeakMap();
 });
 
 // plugins/gcloud/src/ce/dns.ts

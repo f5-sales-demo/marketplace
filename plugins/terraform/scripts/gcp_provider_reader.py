@@ -388,6 +388,7 @@ class WindowSamplingState:
                 if len(witnesses) >= WINDOW_PROVIDER_LIMIT:
                     reject("Original provider window candidate limit exceeded")
                 witness = acquired[candidate.pid]
+                monitor.require_current_stderr(witness, witness)
                 witnesses[candidate.pid] = witness
                 observations[candidate.pid] = {
                     "candidate": asdict(candidate),
@@ -404,7 +405,9 @@ class WindowSamplingState:
                     "presentAtLastSample": True,
                 }
             else:
-                monitor.require_stderr(witnesses[candidate.pid])
+                monitor.require_current_stderr(
+                    witnesses[candidate.pid], acquired[candidate.pid]
+                )
             observations[candidate.pid]["lastObservedMs"] = captured
             observations[candidate.pid]["presentAtLastSample"] = True
         return WindowSample(
