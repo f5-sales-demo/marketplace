@@ -6,6 +6,7 @@ apply RPC. The compiled controller must join its original execution events.
 
 from __future__ import annotations
 
+import math
 import os
 import re
 import stat
@@ -15,6 +16,8 @@ from pathlib import Path
 from types import MappingProxyType
 from typing import TYPE_CHECKING, NoReturn, cast
 from uuid import uuid4
+
+import psutil
 
 from .guest_pty import (
     PROC_STAT_MIN_FIELDS,
@@ -69,6 +72,7 @@ class ProviderAcquisition:
     witnesses: tuple[ProviderStderrPipe, ...]
     incomplete_pids: tuple[int, ...]
     terminal_pids: tuple[int, ...] = ()
+    ended_pids: tuple[int, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -551,6 +555,83 @@ class OriginalProviderCandidates:
             self.require_parent()
         return terminal
 
+    def _terminal_issued_provider(
+        self, pid: int, discovered: list[str], error: ActorIdentityUnavailableError
+    ) -> dict[str, object] | None:
+        """Corroborate an original issued actor's exit; never issue live identity."""
+        known = [
+            value
+            for value in self.admitted.values()
+            if isinstance(value, ProviderCandidate) and value.pid == pid
+        ]
+        if not known or any(asdict(value) != asdict(known[0]) for value in known):
+            return None
+        candidate = known[0]
+        snapshot = error.snapshot
+        raw = snapshot.get("kernelStat")
+        if not isinstance(raw, str):
+            return None
+        fields = raw[raw.rfind(")") + 2 :].split()
+        if (
+            snapshot.get("pid") != pid
+            or snapshot.get("uid") != os.getuid()
+            or snapshot.get("state") not in ("Z", "X")
+            or len(fields) < PROC_STAT_MIN_FIELDS
+            or raw.split(" ", 1)[0] != str(pid)
+            or fields[0] != snapshot["state"]
+            or fields[1] != discovered[1]
+            or fields[2] != discovered[2]
+            or fields[19] != discovered[19]
+            or int(fields[1]) != candidate.parent
+            or int(fields[2]) != candidate.group
+            or fields[19] != candidate.start
+            or candidate.parent != self.parent["pid"]
+            or candidate.group != self.parent["group"]
+            or candidate.boot != self.parent["boot"]
+            or candidate.executable_sha256 != self.provider_sha256
+            or Path("/proc/sys/kernel/random/boot_id").read_text().strip()
+            != candidate.boot
+        ):
+            return None
+        folder = Path("/proc") / str(pid)
+        sdk = psutil.Process(pid)
+        ticks = os.sysconf("SC_CLK_TCK")
+        btime = int(
+            next(
+                line.split()[1]
+                for line in Path("/proc/stat").read_text().splitlines()
+                if line.startswith("btime ")
+            )
+        )
+        birth = btime + int(candidate.start) / ticks
+        if (
+            folder.stat().st_uid != os.getuid()
+            or sdk.uids().real != os.getuid()
+            or sdk.ppid() != candidate.parent
+            or os.getpgid(pid) != candidate.group
+            or sdk.status() not in (psutil.STATUS_ZOMBIE, psutil.STATUS_DEAD)
+            or not math.isfinite(sdk.create_time())
+            or abs(sdk.create_time() - birth) > 1 / ticks
+        ):
+            return None
+        after = (folder / "stat").read_text()
+        final = after[after.rfind(")") + 2 :].split()
+        if (
+            len(final) < PROC_STAT_MIN_FIELDS
+            or after.split(" ", 1)[0] != str(pid)
+            or final[0] not in ("Z", "X")
+            or any(final[index] != fields[index] for index in (1, 2, 19))
+        ):
+            return None
+        self.check_inputs()
+        self.require_parent()
+        return {
+            "originalCandidate": asdict(candidate),
+            "kernelStat": after,
+            "independentSdkStatus": sdk.status(),
+            "identityQualified": False,
+        }
+
     def acquire_stderr(self) -> ProviderAcquisition:
         """Preserve all joint acquisitions and departures without choosing a PID."""
         if self.retired:
@@ -558,6 +639,7 @@ class OriginalProviderCandidates:
         witnesses: list[ProviderStderrPipe] = []
         incomplete: list[int] = []
         terminal: list[int] = []
+        ended: list[int] = []
         try:
             self.check_inputs()
             self.require_parent()
@@ -616,6 +698,42 @@ class OriginalProviderCandidates:
                     incomplete.append(pid)
                     continue
                 except ActorIdentityUnavailableError as error:
+                    if any(
+                        isinstance(value, ProviderCandidate) and value.pid == pid
+                        for value in self.admitted.values()
+                    ):
+                        ending = self._terminal_issued_provider(pid, fields, error)
+                        try:
+                            record(
+                                self.root
+                                / ("acquisition-" + uuid4().hex + ".private.json"),
+                                {
+                                    **prospective,
+                                    "outcome": (
+                                        "terminal-after-issuance"
+                                        if ending is not None
+                                        else "identity-unavailable-after-issuance"
+                                    ),
+                                    "samplingComplete": False,
+                                    "identityFailure": dict(error.snapshot),
+                                    **(
+                                        {"terminalEvidence": ending}
+                                        if ending is not None
+                                        else {}
+                                    ),
+                                },
+                            )
+                        except Exception as persistence_error:
+                            message = (
+                                "Issued terminal observation and persistence failed"
+                            )
+                            raise ExceptionGroup(
+                                message, [error, persistence_error]
+                            ) from None
+                        if ending is not None:
+                            ended.append(pid)
+                            continue
+                        raise
                     if self._retain_terminal_prospect(pid, fields, prospective, error):
                         terminal.append(pid)
                         continue
@@ -640,7 +758,9 @@ class OriginalProviderCandidates:
         except Exception as error:
             self.failure(error)
             raise
-        return ProviderAcquisition(tuple(witnesses), tuple(incomplete), tuple(terminal))
+        return ProviderAcquisition(
+            tuple(witnesses), tuple(incomplete), tuple(terminal), tuple(ended)
+        )
 
     def capture_stderr(self, candidate: ProviderCandidate) -> ProviderStderrPipe:
         """Persist and issue an exact original provider/parent FIFO capability."""

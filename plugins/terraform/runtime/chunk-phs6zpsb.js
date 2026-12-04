@@ -18,7 +18,7 @@ var gcp_capture_source_pins_default = {
     'guest_worker.py': 'b333a4288e3ce0522864099e5956b4647a3b11e7002eae3cb6bac842eb2dce3f',
     'guest_final_budget.py': 'cdc8265b79abf561cae68b345557733a72f7b7d10c5527c22800daf93be066c9',
     'guest_entrypoint.py': '2f87c6ca08ffd3709d7facd891c05c6747fb87e7ca6ceb4f301bc305468b5a5a',
-    'gcp_provider_process.py': 'aac2bae4dc1806b697d1511fc577d92a297b00016f94b1b5c3348a2aed3941eb',
+    'gcp_provider_process.py': '1b55f03610a544ff1eb85b01451e438a6450e8eedafa6754c60f999edba51e18',
     'gcp_provider_reader.py': '12e5890030f466af3bcf85c12595ce88464060bd93618bdebe13f4e7ed90646e',
     'xcsh_creation_observer.py': '6ebd1f53ef6e1ae69c41533a6930351fca4e3a0d928d46fb6d3f0ea0fb918b5b',
     'xcsh_creation_reader.py': 'd95b5c5cc6782b5eef37ccf53a21b73ff2b4112abcf00738db25a6e4ce1cadb3',
