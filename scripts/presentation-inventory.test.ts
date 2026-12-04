@@ -1,6 +1,5 @@
 import { expect, spyOn, test } from 'bun:test';
 import { execFileSync } from 'node:child_process';
-import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -11,6 +10,7 @@ import { rendererOwnershipErrors, sourceOwnershipErrors } from './presentation-o
 import {
   parseRetiredTasks,
   parseTasks,
+  pluginSourceFingerprint,
   reconcileTasks,
   renderTracker,
   seedTasks,
@@ -40,7 +40,6 @@ interface InventoryPlugin {
 }
 const root = resolve(import.meta.dir, '..');
 const trackerPath = join(root, 'docs/marketplace-presentation-todo.md');
-const hash = (text: string | Uint8Array) => createHash('sha256').update(text).digest('hex');
 
 test('canonical presentation tracker covers actual registrations and every shipped content surface', async () => {
   const catalog = JSON.parse(readFileSync(join(root, '.xcsh-plugin/marketplace.json'), 'utf8')) as {
@@ -52,8 +51,16 @@ test('canonical presentation tracker covers actual registrations and every shipp
       'utf8',
     ),
   ).version;
-  const salesforceRuntimeRoot = join(root, 'plugins/salesforce/node_modules/@f5-sales-demo/xcsh');
-  const salesforceRuntime = JSON.parse(readFileSync(join(salesforceRuntimeRoot, 'package.json'), 'utf8')).version;
+  const selectedRuntimeNames = new Set(['salesforce', 'aws', 'azure', 'platform', 'terraform']);
+  const selectedRuntimeRoots = Object.fromEntries(
+    [...selectedRuntimeNames].map((name) => [name, join(root, 'plugins', name, 'node_modules/@f5-sales-demo/xcsh')]),
+  );
+  const selectedRuntimeVersions = Object.fromEntries(
+    Object.entries(selectedRuntimeRoots).map(([name, runtimeRoot]) => [
+      name,
+      JSON.parse(readFileSync(join(runtimeRoot, 'package.json'), 'utf8')).version,
+    ]),
+  );
   expect(catalog.plugins).toHaveLength(22);
   const registeredEntrypoints = new Set<string>();
   expect(new Set(catalog.plugins.map((p) => p.name)).size).toBe(22);
@@ -62,19 +69,7 @@ test('canonical presentation tracker covers actual registrations and every shipp
     expect(manifest.name).toBe(plugin.name);
     expect(manifest.version).toBe(plugin.version);
     expect(manifest.lifecycle).toEqual(plugin.lifecycle);
-    const paths = execFileSync(
-      'git',
-      ['ls-files', '--cached', '--others', '--exclude-standard', '-z', '--', plugin.source],
-      { cwd: root },
-    )
-      .toString()
-      .split('\0')
-      .filter(Boolean)
-      .sort();
-    // Include all shipped dependencies/references; changes reopen acceptance conservatively.
-    const fingerprint = hash(
-      `${plugin.name === 'salesforce' ? salesforceRuntime : runtime}\n${paths.map((path) => `${path}\n${hash(readFileSync(join(root, path)))}`).join('\n')}`,
-    );
+    const fingerprint = pluginSourceFingerprint(root, plugin.source, selectedRuntimeVersions[plugin.name] ?? runtime);
     const surfaces = shippedFiles(root, plugin).map((surface: Surface) => ({ ...surface, fingerprint }));
     surfaces.push({
       id: `${plugin.name}.lifecycle.status`,
@@ -104,7 +99,7 @@ test('canonical presentation tracker covers actual registrations and every shipp
       version: 2,
       plugins: Object.fromEntries(
         catalog.plugins
-          .filter((p) => p.name !== 'salesforce')
+          .filter((p) => !selectedRuntimeNames.has(p.name))
           .map((p) => [
             `${p.name}@fixture`,
             [{ scope: 'user', installPath: resolve(root, p.source), version: p.version }],
@@ -112,33 +107,38 @@ test('canonical presentation tracker covers actual registrations and every shipp
       ),
     }),
   );
-  const salesforceHome = join(home, 'salesforce-runtime');
-  await mkdir(join(salesforceHome, '.xcsh/plugins'), { recursive: true });
-  const salesforce = catalog.plugins.find((plugin) => plugin.name === 'salesforce');
-  if (!salesforce) throw new Error('Salesforce catalog entry is missing');
-  await writeFile(
-    join(salesforceHome, '.xcsh/plugins/installed_plugins.json'),
-    JSON.stringify({
-      version: 2,
-      plugins: {
-        'salesforce@fixture': [
-          { scope: 'user', installPath: resolve(root, salesforce.source), version: salesforce.version },
-        ],
-      },
-    }),
-  );
-  const selectedSnapshots = JSON.parse(
-    execFileSync(
-      process.execPath,
-      [
-        join(root, 'scripts/presentation-inventory-selected-runtime.ts'),
-        salesforceRuntimeRoot,
-        salesforceHome,
-        'salesforce',
-      ],
-      { cwd: root, encoding: 'utf8' },
-    ),
-  );
+  const selectedSnapshots = [];
+  for (const selectedName of selectedRuntimeNames) {
+    const selectedHome = join(home, selectedName + '-runtime');
+    await mkdir(join(selectedHome, '.xcsh/plugins'), { recursive: true });
+    const selectedPlugin = catalog.plugins.find((plugin) => plugin.name === selectedName);
+    if (!selectedPlugin) throw new Error('Selected runtime catalog entry is missing: ' + selectedName);
+    await writeFile(
+      join(selectedHome, '.xcsh/plugins/installed_plugins.json'),
+      JSON.stringify({
+        version: 2,
+        plugins: {
+          [selectedName + '@fixture']: [
+            { scope: 'user', installPath: resolve(root, selectedPlugin.source), version: selectedPlugin.version },
+          ],
+        },
+      }),
+    );
+    selectedSnapshots.push(
+      ...JSON.parse(
+        execFileSync(
+          process.execPath,
+          [
+            join(root, 'scripts/presentation-inventory-selected-runtime.ts'),
+            selectedRuntimeRoots[selectedName],
+            selectedHome,
+            selectedName,
+          ],
+          { cwd: root, encoding: 'utf8' },
+        ),
+      ),
+    );
+  }
   const which = spyOn(Bun, 'which');
   const sync = spyOn(Bun, 'spawnSync').mockReturnValue({
     exitCode: 0,
@@ -154,19 +154,21 @@ test('canonical presentation tracker covers actual registrations and every shipp
       clearXcshPluginRootsCache({ rewarm: false });
       which.mockImplementation((name) => (available ? `/synthetic/${name}` : null));
       const legacy = await discoverAndLoadExtensions([], home, undefined, [], home);
-      const snapshot = selectedSnapshots.find((entry: any) => entry.available === available);
+      const snapshots = selectedSnapshots.filter((entry: any) => entry.available === available);
       const selected = {
-        errors: snapshot.errors,
-        extensions: snapshot.extensions.map((entry: any) => ({
-          path: entry.path,
-          rendererErrors: entry.rendererErrors,
-          ...Object.fromEntries(
-            Object.entries(entry.collections).map(([key, names]) => [
-              key,
-              new Map((names as string[]).map((name) => [name, {}])),
-            ]),
-          ),
-        })),
+        errors: snapshots.flatMap((snapshot: any) => snapshot.errors),
+        extensions: snapshots
+          .flatMap((snapshot: any) => snapshot.extensions)
+          .map((entry: any) => ({
+            path: entry.path,
+            rendererErrors: entry.rendererErrors,
+            ...Object.fromEntries(
+              Object.entries(entry.collections).map(([key, names]) => [
+                key,
+                new Map((names as string[]).map((name) => [name, {}])),
+              ]),
+            ),
+          })),
       };
       const loaded = {
         errors: [...legacy.errors, ...selected.errors],
@@ -234,9 +236,10 @@ test('canonical presentation tracker covers actual registrations and every shipp
   expect(metadata).toBeTruthy();
   metadata.startingRuntime ??= metadata.runtime;
   if (action === 'update') metadata.runtime = runtime;
-  if (action === 'update')
-    metadata.pluginRuntimes = { ...(metadata.pluginRuntimes ?? {}), salesforce: salesforceRuntime };
+  if (action === 'update') metadata.pluginRuntimes = { ...(metadata.pluginRuntimes ?? {}), ...selectedRuntimeVersions };
   expect(metadata.runtime).toBe(runtime);
+  for (const [name, version] of Object.entries(selectedRuntimeVersions))
+    expect(metadata.pluginRuntimes?.[name]).toBe(version);
   for (const key of ['umbrella', 'tracking', 'shared', ...inventory.map((p) => p.name)])
     expect(metadata.links[key]).toMatch(/^https:\/\/github.com\/f5-sales-demo\/marketplace\/issues\/\d+$/);
   const retired = parseRetiredTasks(existing);

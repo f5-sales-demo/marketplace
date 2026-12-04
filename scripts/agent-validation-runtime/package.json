@@ -2,9 +2,6 @@
   "name": "marketplace-agent-validation",
   "private": true,
   "dependencies": {
-    "@f5-sales-demo/xcsh": "23.8.0"
-  },
-  "devDependencies": {
-    "@tobilu/qmd": "2.8.3"
+    "@f5-sales-demo/xcsh": "25.4.1"
   }
 }
