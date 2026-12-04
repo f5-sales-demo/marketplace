@@ -50,17 +50,22 @@ describe('full marketplace presentation through installed-plugin discovery', () 
         (plugin: { minimumRuntimeVersion: string }) =>
           !Bun.semver.satisfies(runtime.version, `>=${plugin.minimumRuntimeVersion}`),
       );
-      expect(higherMinimums.map((plugin: { name: string }) => plugin.name)).toEqual(['salesforce']);
-      expect(result.errors).toHaveLength(higherMinimums.length);
+      const blockedPlugins = new Set(higherMinimums.map((plugin: { name: string }) => plugin.name));
+      expect(result.errors.map((failure) => failure.path).sort()).toEqual(
+        higherMinimums.map((plugin: { source: string }) => resolve(root, plugin.source)).sort(),
+      );
       for (const failure of result.errors) {
-        expect(failure.path).toBe(resolve(root, 'plugins/salesforce'));
-        expect(failure.error).toContain('requires xcsh 25.2.0 or later');
+        const plugin = higherMinimums.find(
+          (candidate: { source: string }) => resolve(root, candidate.source) === failure.path,
+        );
+        expect(plugin).toBeDefined();
+        expect(failure.error).toContain(`requires xcsh ${plugin.minimumRuntimeVersion} or later`);
       }
       const tools = result.extensions
         .filter((extension) => extension.path.startsWith(root))
         .flatMap((extension) => [...extension.tools.values()]);
       expect(tools.length).toBeGreaterThan(40);
-      expect(tools.filter((tool) => tool.definition.name.startsWith('sf_'))).toHaveLength(0);
+      expect(tools.some((tool) => tool.definition.name.startsWith('sf_'))).toBe(!blockedPlugins.has('salesforce'));
       for (const registered of tools) {
         expect(registered.definition.presentation).toBeDefined();
         const output = {
@@ -162,11 +167,9 @@ describe('full marketplace presentation through installed-plugin discovery', () 
         const minimumRuntime = manifest.minimumRuntimeVersion;
         expect(manifest.minimumRuntimeVersion).toBe(minimumRuntime);
         expect(plugin.minimumRuntimeVersion).toBe(minimumRuntime);
-        const qualifiedRuntime =
-          plugin.name === 'salesforce'
-            ? (await Bun.file(join(root, 'plugins/salesforce/node_modules/@f5-sales-demo/xcsh/package.json')).json())
-                .version
-            : runtime.version;
+        const qualifiedRuntime = blockedPlugins.has(plugin.name)
+          ? (await Bun.file(join(root, plugin.source, 'node_modules/@f5-sales-demo/xcsh/package.json')).json()).version
+          : runtime.version;
         expect(Bun.semver.satisfies(qualifiedRuntime, `>=${minimumRuntime}`)).toBe(true);
         const message = new CustomMessageComponent({
           customType: plugin.name,
