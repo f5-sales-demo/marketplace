@@ -75,6 +75,8 @@ and this project adheres to
 
 ## [Unreleased]
 
+- CE qualification uses the current SDK25.4.1 with coordinated UAT337 versions; full live UAT acceptance and normal publication remain pending.
+
 - **`sales-engineer`** v1.2.3 keeps imported workspace timing scoped to supplied context and operational expectations; schedules require an explicit request and remain proposals until agreed (#1943).
 
 - **`meddpicc`** v7.8.3 removes imposed schedules, review cadence and urgency from English qualification guidance. Engine hints and workbooks use customer-confirmed impact and agreed milestones, preserve legacy deal definitions and missing dates, and retain existing translation identifiers (#1943).

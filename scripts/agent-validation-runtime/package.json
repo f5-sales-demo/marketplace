@@ -2,6 +2,6 @@
   "name": "marketplace-agent-validation",
   "private": true,
   "dependencies": {
-    "@f5-sales-demo/xcsh": "25.2.6"
+    "@f5-sales-demo/xcsh": "25.4.1"
   }
 }
