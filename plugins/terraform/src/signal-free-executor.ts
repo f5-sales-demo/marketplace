@@ -29,6 +29,7 @@ import { linuxMonotonicMs } from './linux-clock';
 import { assertSameOriginalInput, monitorOriginalInputs, type OriginalInputBinding } from './original-input-monitor';
 import { bindOriginalExecutionOutput, type OriginalExecutionOutput } from './original-output-stream';
 import { assertPinnedExecutableMetadata } from './pinned-executable';
+import { privateExecutorFailure } from './private-executor-failure';
 import {
   assertFinalReaderReserve,
   type FinalReaderReserve,
@@ -1014,10 +1015,7 @@ function originalExecutor(
         invocationStartedMs: began,
         finalStartedMs: finalStarted,
         observedMs: now(),
-        error:
-          error instanceof Error
-            ? { name: error.name, message: error.message, stack: error.stack }
-            : { type: typeof error, value: typeof error === 'string' ? error : undefined },
+        error: privateExecutorFailure(error),
         signalsSent: false,
       });
       try {
@@ -1045,10 +1043,7 @@ function originalExecutor(
         invocationStartedMs: began,
         finalStartedMs: finalStarted,
         observedMs: now(),
-        error:
-          error instanceof Error
-            ? { name: error.name, message: error.message, stack: error.stack }
-            : { type: typeof error, value: typeof error === 'string' ? error : undefined },
+        error: privateExecutorFailure(error),
         signalsSent: false,
       });
       try {

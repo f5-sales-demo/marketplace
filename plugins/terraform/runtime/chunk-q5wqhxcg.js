@@ -18458,6 +18458,59 @@ function assertPinnedExecutableMetadata(original, invokerUid) {
     throw new Error('Owned pinned original executable required');
 }
 
+// plugins/terraform/src/private-executor-failure.ts
+function privateExecutorFailure(error) {
+  let remainingCharacters = 16384;
+  let remainingNodes = 64;
+  let truncated = false;
+  const text = (value, limit) => {
+    if (typeof value !== 'string') return;
+    const length = Math.min(value.length, limit, remainingCharacters);
+    remainingCharacters -= length;
+    if (length < value.length) truncated = true;
+    return value.slice(0, length);
+  };
+  const property = (value, key) => {
+    try {
+      return Reflect.get(value, key);
+    } catch {
+      truncated = true;
+      return;
+    }
+  };
+  const visit = (value, ancestors, depth) => {
+    if (depth >= 8 || remainingNodes <= 0) {
+      truncated = true;
+      return { type: 'causal-limit', truncated: true };
+    }
+    remainingNodes -= 1;
+    if (!(value instanceof Error)) return { type: typeof value, value: text(value, 2048) };
+    if (ancestors.has(value)) {
+      truncated = true;
+      return { type: 'causal-cycle', truncated: true };
+    }
+    const path = new Set(ancestors).add(value);
+    const result = {
+      name: text(property(value, 'name'), 128),
+      message: text(property(value, 'message'), 2048),
+      stack: text(property(value, 'stack'), 8192),
+    };
+    const cause = property(value, 'cause');
+    if (cause !== undefined) result.cause = visit(cause, path, depth + 1);
+    if (value instanceof AggregateError) {
+      const errors = property(value, 'errors');
+      if (Array.isArray(errors)) {
+        if (errors.length > 8) truncated = true;
+        result.errors = errors.slice(0, 8).map((entry) => visit(entry, path, depth + 1));
+      } else truncated = true;
+    }
+    return result;
+  };
+  const result = visit(error, new Set(), 0);
+  if (truncated) result.truncated = true;
+  return result;
+}
+
 // plugins/terraform/src/signal-free-executor.ts
 var unspawnedExecutors = new WeakMap();
 async function collectOriginalSignalFreeUnspawnedExecutions2(value) {
@@ -19262,10 +19315,7 @@ function originalExecutor(input, reserve, lockName = '.terraform-executor-lock')
         invocationStartedMs: began,
         finalStartedMs: finalStarted,
         observedMs: now(),
-        error:
-          error instanceof Error
-            ? { name: error.name, message: error.message, stack: error.stack }
-            : { type: typeof error, value: typeof error === 'string' ? error : undefined },
+        error: privateExecutorFailure(error),
         signalsSent: false,
       });
       try {
@@ -19293,10 +19343,7 @@ function originalExecutor(input, reserve, lockName = '.terraform-executor-lock')
         invocationStartedMs: began,
         finalStartedMs: finalStarted,
         observedMs: now(),
-        error:
-          error instanceof Error
-            ? { name: error.name, message: error.message, stack: error.stack }
-            : { type: typeof error, value: typeof error === 'string' ? error : undefined },
+        error: privateExecutorFailure(error),
         signalsSent: false,
       });
       try {

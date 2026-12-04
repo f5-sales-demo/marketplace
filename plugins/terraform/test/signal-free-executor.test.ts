@@ -612,6 +612,37 @@ test('input guard failure after natural success retains exact private cause and 
   expect(JSON.stringify(capture)).not.toContain(cause.message);
 });
 
+test('original input failure retains nested aggregate leaves and causal wrappers privately', async () => {
+  const run = await fixture('from pathlib import Path\nPath("executed").write_text("yes")\n');
+  const leaf = new Error('synthetic collector original identity mismatch');
+  const wrapped = new Error('synthetic original source wrapper', { cause: leaf });
+  const cause = new AggregateError(
+    [wrapped, new Error('synthetic independent collector refusal')],
+    'Original collector input verification incomplete',
+  );
+  run.checks.push(async () => {
+    if (await Bun.file(join(run.root, 'executed')).exists()) throw cause;
+  });
+  const result = await run.executor({ cwd: run.root, args: [run.script], env: {} });
+  const capture = run.captures[0];
+  const evidence = capture.inputFailureEvidence;
+  if (!evidence) throw new Error('Required original aggregate failure evidence missing');
+  const raw = await readFile(evidence.path);
+  const diagnostic = JSON.parse(raw.toString());
+  expect(diagnostic.error.errors?.map((error: { message: string }) => error.message)).toEqual([
+    wrapped.message,
+    'synthetic independent collector refusal',
+  ]);
+  expect(diagnostic.error.errors[0].cause.message).toBe(leaf.message);
+  expect(hash(raw)).toBe(evidence.sha256);
+  expect((await lstat(evidence.path)).mode & 0o777).toBe(0o400);
+  expect(capture.actualExitCode).toBe(0);
+  expect(capture.originalGroupClosed).toBe(true);
+  expect(capture.reason).toBe('input-changed');
+  expect(JSON.stringify(result)).not.toContain(leaf.message);
+  expect(JSON.stringify(capture)).not.toContain(leaf.message);
+});
+
 test('input failure persistence retains both errors and final capture before refusing closure', async () => {
   const cause = new Error('synthetic input failure with unavailable receipt');
   const run = await fixture('from pathlib import Path\nPath("executed").write_text("yes")\n', {
