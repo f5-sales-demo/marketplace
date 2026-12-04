@@ -2759,9 +2759,13 @@ var maximum2 = 65536;
 
 class GoogleAdcAuthenticationHttpError extends Error {
   status;
-  constructor(status) {
+  requestStage;
+  code;
+  constructor(status, requestStage = 'refresh') {
     super('Google ADC authentication HTTP request failed');
     this.status = status;
+    this.requestStage = requestStage;
+    this.code = `google_adc_${requestStage}_http_failed`;
   }
 }
 function decode(raw) {
@@ -2851,7 +2855,10 @@ async function authenticateGoogleAdcSession(input, signal, fetcher) {
       const body = response.data;
       try {
         if (response.status < 200 || response.status >= 300)
-          throw new GoogleAdcAuthenticationHttpError(response.status);
+          throw new GoogleAdcAuthenticationHttpError(
+            response.status,
+            url === tokenEndpoint ? 'refresh' : url.startsWith(inspectionEndpoint) ? 'inspection' : 'project',
+          );
         if (!body || typeof body[Symbol.asyncIterator] !== 'function')
           throw new Error('Google ADC authentication response is malformed');
         const chunks = [];

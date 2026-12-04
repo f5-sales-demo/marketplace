@@ -26,8 +26,13 @@ const validHash = (value: string) => /^[a-f0-9]{64}$/.test(value);
 const maximum = 65536;
 type Json = Record<string, unknown>;
 export class GoogleAdcAuthenticationHttpError extends Error {
-  constructor(readonly status: number) {
+  readonly code: string;
+  constructor(
+    readonly status: number,
+    readonly requestStage: 'refresh' | 'inspection' | 'project' = 'refresh',
+  ) {
     super('Google ADC authentication HTTP request failed');
+    this.code = `google_adc_${requestStage}_http_failed`;
   }
 }
 function decode(raw: Uint8Array): Json {
@@ -130,7 +135,10 @@ async function authenticateGoogleAdcSession(
       const body = response.data;
       try {
         if (response.status < 200 || response.status >= 300)
-          throw new GoogleAdcAuthenticationHttpError(response.status);
+          throw new GoogleAdcAuthenticationHttpError(
+            response.status,
+            url === tokenEndpoint ? 'refresh' : url.startsWith(inspectionEndpoint) ? 'inspection' : 'project',
+          );
         if (!body || typeof body[Symbol.asyncIterator] !== 'function')
           throw new Error('Google ADC authentication response is malformed');
         const chunks: Uint8Array[] = [];

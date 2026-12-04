@@ -33,6 +33,26 @@ test('HTTP authentication status is retained without copying a token-bearing res
   expect(error.message).toBe('Google ADC authentication HTTP request failed');
   expect(error.message).not.toContain('synthetic-access');
 });
+test('HTTP status identifies the failing fixed authentication stage without a token or URL', async () => {
+  for (const [index, stage] of ['refresh', 'inspection', 'project'].entries()) {
+    let calls = 0;
+    const fetcher = (async (_url: string | URL | Request, _options?: RequestInit) => {
+      const current = calls++;
+      if (current === index) return Response.json({}, { status: 429 });
+      return Response.json(
+        current === 0 ? { access_token: 'synthetic-access', token_type: 'Bearer', expires_in: 3599 } : info,
+      );
+    }) as typeof fetch;
+    const error = await authenticateGoogleAdc(request(), undefined, fetcher).catch((value) => value);
+    expect(error.status).toBe(429);
+    expect(error.code).toBe(`google_adc_${stage}_http_failed`);
+    expect(error.message).toBe('Google ADC authentication HTTP request failed');
+    expect(JSON.stringify(error)).not.toContain('synthetic-access');
+    expect(JSON.stringify(error)).not.toContain('https://');
+    expect(calls).toBe(index + 1);
+  }
+});
+
 test('HTTP failure and independent original-input failure both remain attributed', async () => {
   const failure = (async (_url: string | URL | Request, _options?: RequestInit) =>
     Response.json({}, { status: 401 })) as typeof fetch;
