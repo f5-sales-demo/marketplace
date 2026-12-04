@@ -10,7 +10,7 @@ unchanged.
 
 A failing-first native regression reproduced missing collector causes after the
 original process exited naturally. Validation passed 88 executor and capture
-tests with 670 assertions, 959 GCloud tests with 4829 assertions and one existing
+tests with 670 assertions, 959 GCloud tests with 4835 assertions and one existing
 skip, three type checks, runtime packaging and catalog generation. GCloud 1.7.166,
 Platform 6.3.95 and Terraform 2.4.264 contain the repair.
 
@@ -25,3 +25,7 @@ remained the reviewed association. Native command failures retain their exact
 source, exit code and bounded diagnostics privately. Two failing-first funding
 regressions and the exact CI manifest validator passed. Embedded package versions
 now match the package and manifest versions. No global CLI settings were changed.
+
+Discovery reads use the same approved quota project, and their receipts preserve
+the complete actual argument arrays. A failing-first discovery regression and
+the focused publisher, planner and funding cases passed.

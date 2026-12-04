@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { type GcloudExecApi, parseGcloudJsonOutput } from '../gcloud/exec';
 import type { GcpPreflightPort } from './preflight';
 import { createGcpPreflightPort } from './preflight-port';
+import { privateGcpReadFailure } from './private-read-failure';
 import {
   GCP_PUBLISHER_IMAGE_CONTRACT,
   type GcpPublisherImageContract,
@@ -65,12 +66,14 @@ export async function discoverGcp(
   const receipts: GcpCeReceipt[] = [];
   async function query<T>(args: string[]): Promise<T> {
     if (signal?.aborted) throw new Error('Discovery cancelled');
-    const output = await api.exec('gcloud', args, { signal });
-    if (output.exitCode !== 0) throw new Error('GCP discovery query failed');
+    const scopedArgs = [...args, `--billing-project=${project}`];
+    const output = await api.exec('gcloud', scopedArgs, { signal });
+    if (output.exitCode !== 0)
+      throw privateGcpReadFailure('GCP discovery query failed', args.slice(0, 2).join('-'), output);
     const value = parseGcloudJsonOutput<T>(output.stdout);
     receipts.push({
       source: 'gcloud',
-      argv: [...args],
+      argv: scopedArgs,
       observedAt: new Date().toISOString(),
       sha256: fingerprint(value),
     });

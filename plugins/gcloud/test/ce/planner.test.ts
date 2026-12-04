@@ -204,6 +204,8 @@ describe('GCP readiness boundary', () => {
     };
     const d = await discoverGcp(api, 'test-project', 'northamerica-northeast1', signal);
     expect(calls[0]).toContain('--no-standard-images');
+    expect(calls.every((args) => args.includes('--billing-project=test-project'))).toBe(true);
+    expect(d.receipts.map((receipt) => receipt.argv)).toEqual(calls);
     expect(calls.flat().some((a) => a.startsWith('--limit'))).toBe(false);
     expect(d.receipts).toHaveLength(5);
     expect(d.checks.iam).toBe('unknown');

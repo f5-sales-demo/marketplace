@@ -4,6 +4,7 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 import type { GcloudExecApi } from '../gcloud/exec';
 import { fingerprint } from './discovery';
+import { privateGcpReadFailure } from './private-read-failure';
 import { validateScope } from './validation';
 
 export interface GcpCorporateFundingPolicy {
@@ -81,23 +82,7 @@ export async function collectGcpCorporateFunding(
       },
     );
     signal?.throwIfAborted();
-    if (result.exitCode !== 0) {
-      const digest = (text: string) => `sha256:${createHash('sha256').update(text).digest('hex')}`;
-      // The public message stays static; staged owner-only failure receipts retain
-      // the exact failed source and bounded native diagnostics before any retry.
-      throw new Error('Corporate funding observation unavailable', {
-        cause: new Error(
-          JSON.stringify({
-            source,
-            exitCode: result.exitCode,
-            stdoutSha256: digest(result.stdout),
-            stderrSha256: digest(result.stderr),
-            stderr: result.stderr.slice(0, 8192),
-            stderrTruncated: result.stderr.length > 8192,
-          }),
-        ),
-      });
-    }
+    if (result.exitCode !== 0) throw privateGcpReadFailure('Corporate funding observation unavailable', source, result);
     const value = JSON.parse(result.stdout);
     sourceReceipts.push({ source, sha256: fingerprint(value) });
     return value;

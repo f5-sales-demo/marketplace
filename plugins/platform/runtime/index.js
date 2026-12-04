@@ -1515,6 +1515,9 @@ var init_preflight_port = __esm(() => {
   init_validation();
 });
 
+// plugins/gcloud/src/ce/private-read-failure.ts
+var init_private_read_failure = () => {};
+
 // plugins/gcloud/src/ce/discovery.ts
 import { createHash as createHash9 } from 'node:crypto';
 
@@ -1536,6 +1539,7 @@ function fingerprint(value) {
 var init_discovery = __esm(() => {
   init_exec();
   init_preflight_port();
+  init_private_read_failure();
   init_publisher_image_support();
   init_types2();
   init_validation();
@@ -3609,6 +3613,7 @@ var init_captured_teardown_origin = __esm(() => {
 // plugins/gcloud/src/ce/corporate-funding.ts
 var init_corporate_funding = __esm(() => {
   init_discovery();
+  init_private_read_failure();
   init_validation();
 });
 
