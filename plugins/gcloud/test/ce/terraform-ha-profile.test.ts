@@ -32,7 +32,7 @@ export function terraformHaProfileFixture() {
     machineType: 'n2-standard-8',
     diskGiB: 80,
     imageIdentitySha256: fingerprint(i.image),
-    versions: { terraform: '1.17.3', google: '8.12.0', xcsh: '15.17.14' },
+    versions: { terraform: '1.17.3', google: '8.12.0', xcsh: '15.17.16' },
     providerLockSha256: fingerprint({ lock: true }),
     operationalContractFingerprint: contractFingerprint,
     lifecycleEvidenceSha256: fingerprint({ lifecycle: true }),

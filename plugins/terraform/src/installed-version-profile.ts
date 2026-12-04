@@ -2,11 +2,11 @@
 export const CURRENT_INSTALLED_GCP_VERSION_PROFILE = Object.freeze({
   terraformVersion: '1.17.3',
   googleVersion: '8.12.0',
-  xcshVersion: '15.17.14',
-  providerLockSha256: '115e3eaecff046aaa85e2aa7fde5f1177b6a58c7baeb7ae7f2ed515b84e9a387',
+  xcshVersion: '15.17.16',
+  providerLockSha256: 'e891698253bb3c66fa9c29bedc6d48c4a075a24b928549fd0fc08e82d183ebff',
   terraformSha256: '1adb12a74e822f9e41db5716c1b07e361bd488aaf984d5bb6b315ec07b2b7525',
   googleProviderSha256: '97cc25d78bb8fc4c4cccc0672af0cc776b1175e0f0a5cd6a67ba55f0380189f0',
-  xcProviderSha256: '40a1455cd0a228fe9316081f5d7731006b909c4daf8d4252a1c4ef2f75ec9f64',
+  xcProviderSha256: 'ef8038ddc741154e4c86bad594120299dad2b12ce386f5951e60858e9b8b89ca',
 } as const);
 
 export type InstalledGcpVersionProfile = typeof CURRENT_INSTALLED_GCP_VERSION_PROFILE;

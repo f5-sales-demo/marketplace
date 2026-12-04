@@ -1258,7 +1258,7 @@ var init_site_access = __esm(() => {
   _GCP_SITE_ACCESS_MAPPING = Object.freeze({
     schemaVersion: 1,
     provider: 'f5-sales-demo/xcsh',
-    version: '15.17.14',
+    version: '15.17.16',
     sourceSchemaSha256: '0ec08dc6886cf059a75db7462d33286ed24963536f09a96cde7d224ca28f2c30',
     credentials: 'admin_user_credentials.ssh_key',
     blockedServices: 'blocked_services.blocked_service',
@@ -1267,7 +1267,7 @@ var init_site_access = __esm(() => {
   });
   GcpSiteAccessMappingUnavailable = class GcpSiteAccessMappingUnavailable extends Error {
     constructor() {
-      super('Site SSH requires the two-interface external-IP Terraform HA profile and the current XC 15.17.14 mapping');
+      super('Site SSH requires the two-interface external-IP Terraform HA profile and the current XC 15.17.16 mapping');
     }
   };
 });
@@ -2407,26 +2407,26 @@ var GCP_PUBLIC_TERRAFORM_ARTIFACTS, GCP_OBSERVER_TERRAFORM_ARTIFACTS, packagedPr
 var init_terraform_public_artifacts = __esm(() => {
   GCP_PUBLIC_TERRAFORM_ARTIFACTS = {
     configurationVersion: 2,
-    versions: { terraform: '1.17.3', google: '8.12.0', xcsh: '15.17.14' },
+    versions: { terraform: '1.17.3', google: '8.12.0', xcsh: '15.17.16' },
     providerLock: `# This file is maintained automatically by "terraform init".
 # Manual edits may be lost in future updates.
 
 provider "registry.terraform.io/f5-sales-demo/xcsh" {
-  version     = "15.17.14"
-  constraints = "15.17.14"
+  version     = "15.17.16"
+  constraints = "15.17.16"
   hashes = [
-    "h1:mW6M5S2X9xlY2cu0E4gAMyNldWrdHqIfaRG3TgSJVs4=",
-    "zh:0130f7f70f54395260a40a01420066230f79797b4e4cbc3028bf42c1146480d5",
-    "zh:1e141fcf4d6af0b7bccfa87f2ea4e90e709fa300468653d75dff3c1cb16be110",
-    "zh:47cff884ad4741ee5c034a25e29b8d5226ea1b7309c6253dfcf195e6767b5d59",
-    "zh:547f351c59480a870974d6be17f821cbaccf2c394ee3c8b529e4318c01f28ac4",
-    "zh:5ec86560965d8553b5ed84614b5b9c4f633e2ff4106ada32b35403acd270eacf",
-    "zh:71689724df348c3f2cac198efe4384dd0b4c6e7e3cd2de22f84a5b4745bdf3ee",
-    "zh:815d44b41391ee39c4d825d22696d39d1e8479b863d94fd274608e063227e66e",
-    "zh:888d0bb917a7f8ea6d1594610130955e342f63d62626ec7a158ea00f32d6c2fa",
-    "zh:9148fab1aa5da81adeea15671797e601d59cb2e2f2cc22a19074a2de69a142f4",
+    "h1:1Jvqg0bDakYQAGS3DyDSRMqnZ+nVZ2xHWPMZe43+eMc=",
+    "zh:11911f780214f32f419d51b6b577b425e34bf623cd838dffa19902787306ad4a",
+    "zh:617a7bce7cedc31c248973b8d73ec9fa17448b85490f94abb6ff1416c317dcca",
+    "zh:73a240571538ab0c1d4be4f6e3875ef14a5e20db931b4137f8599b91f5ea4c7c",
+    "zh:74d1571628edccf005381c7410a8927a5a7583c341f8f02a3c787df96f4235c8",
     "zh:95513584b227b9c7923e641aae986935821077b1eb4116845b5312ac412bbc72",
-    "zh:fa580334343ddfeba36445b178589fe8a3369daab52c5c895799137a66b0cf77",
+    "zh:997732dd8c647873ba53ed2360559f501265f58d7d4cadf6306aa945cdb0f805",
+    "zh:adfb2c48b14381a559695f7e9a8de97327bdcc7523899d8556076138786cb12c",
+    "zh:ae6d4e298b42f205cb4e31225c382cb0afd929cebf1cbfd4ee53ba0956e6f5b0",
+    "zh:b2b8a0f21dd0fe3ac86e3120bdbb640a986d412a8239af0f3023a910743051dc",
+    "zh:c598bf9e79f4b1363de86fd4fa4beab98273e4603841cdafd69f6363576e131b",
+    "zh:fc200be3d3f4b27a41ac3bc89a320c4886ac19918e6560739bd19fedc53367aa",
   ]
 }
 
@@ -2450,7 +2450,7 @@ provider "registry.terraform.io/hashicorp/google" {
   ]
 }
 `,
-    expectedLockSha256: 'sha256:115e3eaecff046aaa85e2aa7fde5f1177b6a58c7baeb7ae7f2ed515b84e9a387',
+    expectedLockSha256: 'sha256:e891698253bb3c66fa9c29bedc6d48c4a075a24b928549fd0fc08e82d183ebff',
   };
   GCP_OBSERVER_TERRAFORM_ARTIFACTS = {
     ...GCP_PUBLIC_TERRAFORM_ARTIFACTS,
@@ -2557,11 +2557,11 @@ var init_installed_version_profile = __esm(() => {
   _CURRENT_INSTALLED_GCP_VERSION_PROFILE = Object.freeze({
     terraformVersion: '1.17.3',
     googleVersion: '8.12.0',
-    xcshVersion: '15.17.14',
-    providerLockSha256: '115e3eaecff046aaa85e2aa7fde5f1177b6a58c7baeb7ae7f2ed515b84e9a387',
+    xcshVersion: '15.17.16',
+    providerLockSha256: 'e891698253bb3c66fa9c29bedc6d48c4a075a24b928549fd0fc08e82d183ebff',
     terraformSha256: '1adb12a74e822f9e41db5716c1b07e361bd488aaf984d5bb6b315ec07b2b7525',
     googleProviderSha256: '97cc25d78bb8fc4c4cccc0672af0cc776b1175e0f0a5cd6a67ba55f0380189f0',
-    xcProviderSha256: '40a1455cd0a228fe9316081f5d7731006b909c4daf8d4252a1c4ef2f75ec9f64',
+    xcProviderSha256: 'ef8038ddc741154e4c86bad594120299dad2b12ce386f5951e60858e9b8b89ca',
   });
 });
 
@@ -4006,7 +4006,7 @@ function qualifiedGcpTerraformHaProfile(value) {
       fingerprint(['northamerica-northeast1-a', 'northamerica-northeast1-b', 'northamerica-northeast1-c']) &&
     p.machineType === 'n2-standard-8' &&
     p.diskGiB === 80 &&
-    fingerprint(p.versions) === fingerprint({ terraform: '1.17.3', google: '8.12.0', xcsh: '15.17.14' }) &&
+    fingerprint(p.versions) === fingerprint({ terraform: '1.17.3', google: '8.12.0', xcsh: '15.17.16' }) &&
     [p.imageIdentitySha256, p.providerLockSha256, p.operationalContractFingerprint, p.lifecycleEvidenceSha256].every(
       hash5,
     )

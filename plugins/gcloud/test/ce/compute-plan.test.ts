@@ -113,7 +113,7 @@ it('new native and Terraform VM plans use the documented per-instance zonal DNS 
     ),
   ).toBe(true);
   const { translateGcpTerraformSiteCompute } = await import('../../src/ce/compute-plan');
-  const site = translateGcpTerraformSiteCompute(i, { google: '8.12.0', xcsh: '15.17.14', terraform: '1.17.3' });
+  const site = translateGcpTerraformSiteCompute(i, { google: '8.12.0', xcsh: '15.17.16', terraform: '1.17.3' });
   expect(
     Object.values(site.configuration.resource.google_compute_instance).every(
       (vm) => (vm as { metadata: { VmDnsSetting: string } }).metadata.VmDnsSetting === 'ZonalOnly',

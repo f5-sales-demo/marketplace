@@ -267,7 +267,7 @@ test('unpaired dump markers are incomplete framing, not ignorable provider diagn
 test('current forwarded module refuses superseded streams and changed bindings', () => {
   const binding = {
     terraformVersion: '1.17.3',
-    providerLockSha256: '115e3eaecff046aaa85e2aa7fde5f1177b6a58c7baeb7ae7f2ed515b84e9a387',
+    providerLockSha256: 'e891698253bb3c66fa9c29bedc6d48c4a075a24b928549fd0fc08e82d183ebff',
   };
   const parser = new GoogleHttpRpcTraceParser(scope, binding);
   expect(parser.push(Buffer.from(complete))).toHaveLength(1);
@@ -361,7 +361,7 @@ test('same-zone HA insert traces select the original reviewed node name without 
   };
   const binding = {
     terraformVersion: '1.17.3',
-    providerLockSha256: '115e3eaecff046aaa85e2aa7fde5f1177b6a58c7baeb7ae7f2ed515b84e9a387',
+    providerLockSha256: 'e891698253bb3c66fa9c29bedc6d48c4a075a24b928549fd0fc08e82d183ebff',
   };
   const parser = new GoogleHttpRpcTraceParser(input, binding);
   input.instanceName = 'example-node-a';
@@ -387,17 +387,16 @@ test('instance-name selection cannot be applied to unverified request shapes or 
 test('an original HTTP response cannot precede its paired request timestamp', () => {
   const parser = new GoogleHttpRpcTraceParser(scope);
   let response = false;
-  const inverted =
-    complete
-      .trimEnd()
-      .split('\n')
-      .map((line) => {
-        const record = JSON.parse(line);
-        if (String(record['@message']).includes('Google API Response Details:')) response = true;
-        if (response) record['@timestamp'] = '2026-11-08T23:59:59.999Z';
-        return JSON.stringify(record);
-      })
-      .join('\n') + '\n';
+  const inverted = `${complete
+    .trimEnd()
+    .split('\n')
+    .map((line) => {
+      const record = JSON.parse(line);
+      if (String(record['@message']).includes('Google API Response Details:')) response = true;
+      if (response) record['@timestamp'] = '2026-11-08T23:59:59.999Z';
+      return JSON.stringify(record);
+    })
+    .join('\n')}\n`;
   expect(() => parser.push(Buffer.from(inverted))).toThrow(/timestamp/);
   expect(() => parser.finish()).toThrow();
 });

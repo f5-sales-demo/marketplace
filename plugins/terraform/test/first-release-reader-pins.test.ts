@@ -28,7 +28,7 @@ test('Python creation reader admits the same current XC executable as TypeScript
     'xcsh_creation_reader.py',
     'select_xcsh_pins',
     'xcsh',
-    '40a1455cd0a228fe9316081f5d7731006b909c4daf8d4252a1c4ef2f75ec9f64',
+    'ef8038ddc741154e4c86bad594120299dad2b12ce386f5951e60858e9b8b89ca',
   );
   expect(result.exitCode).toBe(0);
 });

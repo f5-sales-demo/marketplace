@@ -12,7 +12,7 @@ import { scope, sourceJoinFixture, traceFixture } from './gcp-insert.fixture';
 
 const binding = {
   terraformVersion: '1.17.3',
-  providerLockSha256: '115e3eaecff046aaa85e2aa7fde5f1177b6a58c7baeb7ae7f2ed515b84e9a387',
+  providerLockSha256: 'e891698253bb3c66fa9c29bedc6d48c4a075a24b928549fd0fc08e82d183ebff',
 };
 export async function fullVmFixture(input: EarlyVmFixtureInput) {
   const selectedBinding = binding;
@@ -31,7 +31,7 @@ export async function fullVmFixture(input: EarlyVmFixtureInput) {
   let responseTimestamp = false;
   const [response] = parser.push(
     Buffer.from(
-      traceFixture(
+      `${traceFixture(
         input.state.request as unknown as Parameters<typeof traceFixture>[0],
         input.state.operation as unknown as Parameters<typeof traceFixture>[1],
         googleVersion,
@@ -47,7 +47,7 @@ export async function fullVmFixture(input: EarlyVmFixtureInput) {
           ).toISOString();
           return JSON.stringify(row);
         })
-        .join('\n') + '\n',
+        .join('\n')}\n`,
     ),
   );
   parser.finish();

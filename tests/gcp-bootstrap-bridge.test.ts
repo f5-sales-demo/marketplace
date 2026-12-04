@@ -188,7 +188,7 @@ it('compiled current API retains producer authority and refuses predecessor cont
   const run = await fixture();
   const value = await run.terraform.collectOriginalGcpTerraformBootstrap(run.input);
   expect(value.schemaVersion).toBe(6);
-  expect(value.xcshProviderVersion).toBe('15.17.14');
+  expect(value.xcshProviderVersion).toBe('15.17.16');
   expect(value.bootstrapOwnershipQualified).toBe(false);
   expect(run.terraform.collectOriginalGcpTerraformBootstrapV2).toBeUndefined();
   expect(run.terraform.collectOriginalGcpTerraformBootstrapV3).toBeUndefined();
@@ -430,7 +430,7 @@ it('compiled provider reader closes its original child while retaining evidence 
   await writeFile(
     entry,
     [
-      'export * from ' + JSON.stringify(join(import.meta.dir, '../plugins/terraform/src/index.ts')) + ';',
+      `export * from ${JSON.stringify(join(import.meta.dir, '../plugins/terraform/src/index.ts'))};`,
       'export { fixture } from ' +
         JSON.stringify(join(import.meta.dir, '../plugins/terraform/test/installed-provider-reader-fixture.ts')) +
         ';',
@@ -475,7 +475,7 @@ it('compiled apply hook parser refuses source authority for plain UI bytes', asy
   expect(typeof runtime.readOriginalTerraformApplyHookSource).toBe('function');
   const binding = {
     terraformVersion: '1.17.3',
-    providerLockSha256: '115e3eaecff046aaa85e2aa7fde5f1177b6a58c7baeb7ae7f2ed515b84e9a387',
+    providerLockSha256: 'e891698253bb3c66fa9c29bedc6d48c4a075a24b928549fd0fc08e82d183ebff',
   };
   const parser = new runtime.TerraformApplyHookParser(
     {

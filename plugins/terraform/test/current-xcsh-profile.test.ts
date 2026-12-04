@@ -5,18 +5,18 @@ import {
   resolveInstalledXcshCreationExecutableProfile,
 } from '../src/installed-version-profile';
 
-const lock = '115e3eaecff046aaa85e2aa7fde5f1177b6a58c7baeb7ae7f2ed515b84e9a387';
+const lock = 'e891698253bb3c66fa9c29bedc6d48c4a075a24b928549fd0fc08e82d183ebff';
 const terraform = '1adb12a74e822f9e41db5716c1b07e361bd488aaf984d5bb6b315ec07b2b7525';
 const google = '97cc25d78bb8fc4c4cccc0672af0cc776b1175e0f0a5cd6a67ba55f0380189f0';
-const xcsh = '40a1455cd0a228fe9316081f5d7731006b909c4daf8d4252a1c4ef2f75ec9f64';
+const xcsh = 'ef8038ddc741154e4c86bad594120299dad2b12ce386f5951e60858e9b8b89ca';
 
-describe('current signed XC 15.17.14 artifact profile', () => {
+describe('current signed XC 15.17.16 artifact profile', () => {
   test('resolves the exact current lock and independently verified executables', () => {
     const profile = resolveInstalledGcpVersionProfile({ terraformVersion: '1.17.3', providerLockSha256: lock });
     expect(profile).toMatchObject({
       terraformVersion: '1.17.3',
       googleVersion: '8.12.0',
-      xcshVersion: '15.17.14',
+      xcshVersion: '15.17.16',
       terraformSha256: terraform,
       googleProviderSha256: google,
       xcProviderSha256: xcsh,
@@ -25,7 +25,7 @@ describe('current signed XC 15.17.14 artifact profile', () => {
   });
   test('binds original creation to the current exact executable pair', () => {
     const profile = resolveInstalledXcshCreationExecutableProfile(terraform, xcsh);
-    expect(profile.xcshVersion).toBe('15.17.14');
+    expect(profile.xcshVersion).toBe('15.17.16');
     expect(profile.providerLockSha256).toBe(lock);
     expect(isOriginalCreationScopeProfile({ ...profile })).toBe(false);
     expect(() =>
@@ -58,6 +58,7 @@ describe('current signed XC 15.17.14 artifact profile', () => {
   });
   test('rejects superseded and unknown locks', () => {
     for (const providerLockSha256 of [
+      '115e3eaecff046aaa85e2aa7fde5f1177b6a58c7baeb7ae7f2ed515b84e9a387',
       '18b715851e8ea176e7b0f11c270f2f0cd2c835a30d497e7676add5156eccfccc',
       '40fdb8634396951a615fe16eaeb575ce9ed0a6756bb15c4611c1c2e5fb5b8fee',
       '46a6676fe0c295df3502eeb9de8823316122f971a66d47caaadd8c8cb2fdfa0d',

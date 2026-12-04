@@ -10,14 +10,14 @@ const plan: PlanReceipt = {
   engine: 'terraform',
   backendIdentity: 'local',
   configurationSha256: 'a'.repeat(64),
-  providerLockSha256: '115e3eaecff046aaa85e2aa7fde5f1177b6a58c7baeb7ae7f2ed515b84e9a387',
+  providerLockSha256: 'e891698253bb3c66fa9c29bedc6d48c4a075a24b928549fd0fc08e82d183ebff',
   planSha256: 'b'.repeat(64),
   changes: [],
   noChanges: true,
 };
 const row = (version: string) =>
   Buffer.from(
-    JSON.stringify({
+    `${JSON.stringify({
       '@level': 'info',
       '@message': 'synthetic version fixture',
       '@module': 'terraform.ui',
@@ -25,7 +25,7 @@ const row = (version: string) =>
       type: 'version',
       terraform: version,
       ui: '1.3',
-    }) + '\n',
+    })}\n`,
   );
 test('default hook parsing uses current version and bound GCP requires its exact plan lock', () => {
   const parser = new TerraformApplyHookParser(plan);

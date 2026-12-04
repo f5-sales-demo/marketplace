@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test';
 import type { PlanReceipt } from '../src/runner';
 import { TerraformApplyHookParser } from '../src/terraform-apply-hooks';
 
-const lock = '115e3eaecff046aaa85e2aa7fde5f1177b6a58c7baeb7ae7f2ed515b84e9a387';
+const lock = 'e891698253bb3c66fa9c29bedc6d48c4a075a24b928549fd0fc08e82d183ebff';
 const plan: PlanReceipt = {
   schemaVersion: 1,
   deploymentId: 'generic-current',
@@ -15,7 +15,7 @@ const plan: PlanReceipt = {
   noChanges: true,
 };
 const version = Buffer.from(
-  JSON.stringify({
+  `${JSON.stringify({
     '@level': 'info',
     '@message': 'fixture',
     '@module': 'terraform.ui',
@@ -23,7 +23,7 @@ const version = Buffer.from(
     type: 'version',
     terraform: '1.17.3',
     ui: '1.3',
-  }) + '\n',
+  })}\n`,
 );
 test('generic current hook candidates accept a non-GCP reviewed lock and grant no execution', () => {
   const parser = new TerraformApplyHookParser(plan);

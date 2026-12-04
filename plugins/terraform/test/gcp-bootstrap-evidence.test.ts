@@ -324,7 +324,7 @@ it('current bootstrap evidence has one exact provider/schema contract and retain
   const run = await fixture();
   const value = await collectOriginalGcpTerraformBootstrap(run.input);
   expect(value.schemaVersion).toBe(6);
-  expect(value.xcshProviderVersion).toBe('15.17.14');
+  expect(value.xcshProviderVersion).toBe('15.17.16');
   expect(value.bootstrapOwnershipQualified).toBe(false);
   await expect(readOriginalGcpTerraformBootstrapJwt({ ...value })).rejects.toThrow('Original');
 });

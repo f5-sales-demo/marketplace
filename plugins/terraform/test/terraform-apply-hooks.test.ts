@@ -9,7 +9,7 @@ const plan: PlanReceipt = {
   engine: 'terraform',
   backendIdentity: 'local',
   configurationSha256: 'a'.repeat(64),
-  providerLockSha256: '115e3eaecff046aaa85e2aa7fde5f1177b6a58c7baeb7ae7f2ed515b84e9a387',
+  providerLockSha256: 'e891698253bb3c66fa9c29bedc6d48c4a075a24b928549fd0fc08e82d183ebff',
   planSha256: 'c'.repeat(64),
   changes: [{ address: 'google_compute_instance.node', type: 'google_compute_instance', actions: ['create'] }],
   noChanges: false,
