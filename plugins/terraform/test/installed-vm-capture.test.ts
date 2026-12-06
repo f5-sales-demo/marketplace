@@ -52,7 +52,7 @@ test('current observer collector keeps its distinct disk, image and original ser
       if (vm?.kind !== 'original-gcp-observer-vm-evidence') throw new Error('Original observer VM required');
       expect(vm.instanceId).toBe(String(input.operation.targetId));
       expect(vm.diskId).toBe(String(input.disk.id));
-      expect(vm.imageId).toBe('5875593733027677216');
+      expect(vm.imageId).toBe('6594558923233974588');
       const serial = await stage.captureSerial(name, '0');
       expect(serial.source.contents).toBe(`original-observer-serial${String.fromCharCode(10)}`);
       expect(stage.coverage().guestAcceptanceComplete).toBe(false);

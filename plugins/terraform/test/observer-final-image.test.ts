@@ -32,7 +32,7 @@ test('factory observer image correlation completes with an actual final callback
       await bindOriginalGcpObserverFinalImage(identity, final, reader);
       const view = await readOriginalGcpObserverInsertIdentity(identity, final);
       expect(view.role).toBe('observer');
-      expect(view.imageId).toBe('5875593733027677216');
+      expect(view.imageId).toBe('6594558923233974588');
       if (!final.reserve) throw new Error('Original final reserve required');
       const cloud = await openInstalledGcpCloudSerialReader(final.original, undefined, beforeInput.cloudFetcher, {
         admission: final.execution,
@@ -48,7 +48,7 @@ test('factory observer image correlation completes with an actual final callback
         const observed = await readOriginalGcpObserverVmEvidence(vm);
         expect(observed.instanceId).toBe(String(beforeInput.vm.id));
         expect(observed.diskId).toBe(String(beforeInput.disk.id));
-        expect(observed.imageId).toBe('5875593733027677216');
+        expect(observed.imageId).toBe('6594558923233974588');
       } finally {
         await cloud.close();
       }

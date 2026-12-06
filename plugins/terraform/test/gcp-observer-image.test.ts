@@ -7,7 +7,7 @@ import { openGcpObserverImageReader } from '../src/gcp-observer-image';
 import { GoogleComputeReadError, openGoogleAdcComputeReader } from '../src/google-adc-authentication';
 
 const imageUrl =
-  'https://compute.googleapis.com/compute/v1/projects/ubuntu-os-cloud/global/images/ubuntu-2404-noble-amd64-v20261130';
+  'https://compute.googleapis.com/compute/v1/projects/ubuntu-os-cloud/global/images/ubuntu-2404-noble-amd64-v20261205';
 const hash = (value: string) => createHash('sha256').update(value).digest('hex');
 const credential = {
   type: 'authorized_user',
@@ -18,12 +18,12 @@ const credential = {
 };
 const image = () => ({
   kind: 'compute#image',
-  id: '5875593733027677216',
-  name: 'ubuntu-2404-noble-amd64-v20261130',
+  id: '6594558923233974588',
+  name: 'ubuntu-2404-noble-amd64-v20261205',
   selfLink: imageUrl.replace('compute.googleapis.com', 'www.googleapis.com'),
   status: 'READY',
   architecture: 'X86_64',
-  creationTimestamp: '2026-11-26T19:11:23.040Z',
+  creationTimestamp: '2026-12-05T02:30:44.465-08:00',
 });
 function network(reply: () => Response = () => Response.json(image())) {
   const calls: Array<{ url: string; options?: RequestInit }> = [];
@@ -137,7 +137,7 @@ test('observer image producer issues original private evidence with separate res
       kind: 'original-gcp-observer-image-candidate',
       owningProject: 'example-project',
       imageProject: 'ubuntu-os-cloud',
-      imageId: '5875593733027677216',
+      imageId: '6594558923233974588',
       observerExecutionAuthorized: false,
     });
     expect(Object.isFrozen(record)).toBe(true);
@@ -157,6 +157,7 @@ test('wrong image identities are retained privately and retire the original obse
     { selfLink: imageUrl },
     { architecture: 'ARM64' },
     { status: 'DEPRECATED' },
+    { deprecated: { state: 'DEPRECATED', replacement: 'https://example.test/replacement' } },
     { kind: 'compute#instance' },
     { creationTimestamp: '2026-02-30T00:00:00Z' },
     { creationTimestamp: '2099-01-01T00:00:00Z' },

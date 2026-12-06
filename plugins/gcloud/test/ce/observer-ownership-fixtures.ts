@@ -36,7 +36,7 @@ export function observerOwnershipFixture(input?: GcpCeIntent) {
   const prefix = `https://www.googleapis.com/compute/v1/projects/${i.project}`;
   const observer = 'ce-test-observer',
     image =
-      'https://www.googleapis.com/compute/v1/projects/ubuntu-os-cloud/global/images/ubuntu-2404-noble-amd64-v20261130';
+      'https://www.googleapis.com/compute/v1/projects/ubuntu-os-cloud/global/images/ubuntu-2404-noble-amd64-v20261205';
   const labels = { 'xcsh-deployment': i.deploymentName, 'xcsh-engine': 'terraform', 'xcsh-role': 'observer' };
   for (const [n, row] of scope.entries()) {
     const name = row.selfLink.slice(row.selfLink.lastIndexOf('/') + 1),
@@ -83,7 +83,7 @@ export function observerOwnershipFixture(input?: GcpCeIntent) {
     } else if (row.kind === 'disk') {
       values.disk_id = id;
       if (isObserver) Object.assign(values, { image, size: 20, type: 'pd-balanced', labels });
-      Object.assign(body, { sourceImage: image, sourceImageId: '5875593733027677216' });
+      Object.assign(body, { sourceImage: image, sourceImageId: '6594558923233974588' });
     } else if (row.kind === 'network') values.numeric_id = id;
     else if (row.kind === 'subnetwork') {
       const nic = i.sites[0].nodes[0].interfaces.find((v) => v.subnet === name);

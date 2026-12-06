@@ -13,7 +13,7 @@ test('observer VM evidence binds the original numeric VM, external disk, image a
     const view = await observer.readOriginalGcpObserverVmEvidence(packet);
     expect(view.instanceId).toBe(input.vm.id as string);
     expect(view.diskId).toBe(input.disk.id as string);
-    expect(view.imageId).toBe('5875593733027677216');
+    expect(view.imageId).toBe('6594558923233974588');
     expect(view.observerExecutionAuthorized).toBe(false);
     expect((await observer.collectOriginalGcpObserverSerialEvidence(packet, '0')).instanceId).toBe(view.instanceId);
   });
