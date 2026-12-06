@@ -11,7 +11,7 @@ import os
 import re
 import stat
 import time
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from types import MappingProxyType
 from typing import TYPE_CHECKING, NoReturn, cast
@@ -63,6 +63,16 @@ class ProviderStderrPipe:
     inode: int
     provider_flags: int
     parent_flags: int
+
+
+@dataclass
+class ProviderWitnessState:
+    """Keep original capabilities and the current acquisition in one state."""
+
+    admitted: dict[int, ProviderCandidate | ProviderStderrPipe] = field(
+        default_factory=dict
+    )
+    current_acquisition: tuple[ProviderStderrPipe, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -148,7 +158,7 @@ class OriginalProviderCandidates:
         self.root = root
         root.mkdir(mode=448)
         self.root_identity = self.directory_identity(root)
-        self.current_acquisition: tuple[ProviderStderrPipe, ...] = ()
+        self.witness_state = ProviderWitnessState()
         self.executables = executables
         self.files = {
             binding.path: pinned(binding.path, binding.sha256)
@@ -163,8 +173,12 @@ class OriginalProviderCandidates:
         }
         self.executed = False
         self.retired = False
-        self.admitted: dict[int, ProviderCandidate | ProviderStderrPipe] = {}
         self.check_inputs()
+
+    @property
+    def admitted(self) -> dict[int, ProviderCandidate | ProviderStderrPipe]:
+        """Preserve the original monitor's capability registry interface."""
+        return self.witness_state.admitted
 
     @property
     def terraform(self) -> Path:
@@ -797,9 +811,22 @@ class OriginalProviderCandidates:
         except Exception as error:
             self.failure(error)
             raise
-        self.current_acquisition = tuple(witnesses)
+        return self._complete_acquisition(witnesses, incomplete, terminal, ended)
+
+    def _complete_acquisition(
+        self,
+        witnesses: list[ProviderStderrPipe],
+        incomplete: list[int],
+        terminal: list[int],
+        ended: list[int],
+    ) -> ProviderAcquisition:
+        """Publish the current joint witnesses after every original check."""
+        self.witness_state.current_acquisition = tuple(witnesses)
         return ProviderAcquisition(
-            self.current_acquisition, tuple(incomplete), tuple(terminal), tuple(ended)
+            self.witness_state.current_acquisition,
+            tuple(incomplete),
+            tuple(terminal),
+            tuple(ended),
         )
 
     def capture_stderr(self, candidate: ProviderCandidate) -> ProviderStderrPipe:
@@ -854,7 +881,9 @@ class OriginalProviderCandidates:
                 or self.admitted.get(id(original)) is not original
                 or not isinstance(current, ProviderStderrPipe)
                 or self.admitted.get(id(current)) is not current
-                or not any(value is current for value in self.current_acquisition)
+                or not any(
+                    value is current for value in self.witness_state.current_acquisition
+                )
             ):
                 _reject("Current original joint provider witness required")
             if asdict(original) != asdict(current):

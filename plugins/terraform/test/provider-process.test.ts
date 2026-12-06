@@ -25,6 +25,7 @@ test.skipIf(process.platform !== 'linux')(
         resolve(import.meta.dir, '../../../tests/test_gcp_provider_process.py'),
         resolve(import.meta.dir, '../../../tests/test_gcp_provider_stderr_pipe.py'),
         resolve(import.meta.dir, '../../../tests/test_gcp_provider_terminal_exit.py'),
+        resolve(import.meta.dir, '../../../tests/test_gcp_provider_current_witness.py'),
       ],
       { stdin: 'ignore', stdout: stdout.fd, stderr: stderr.fd, env: { ...process.env } },
     );
