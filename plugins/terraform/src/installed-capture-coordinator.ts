@@ -6,6 +6,7 @@ import {
 import type { InstalledCaptureContext } from './installed-capture-context';
 import type { InstalledGcpCapture } from './installed-runtime';
 import { linuxMonotonicMs } from './linux-clock';
+import { privateExecutorFailure } from './private-executor-failure';
 import { assertFinalReaderReserve, inspectFinalReaderReserve } from './reader-final-reserve';
 import type { ExecutionCaptureAdmission, FinalExecutionCapture } from './signal-free-executor';
 
@@ -58,7 +59,12 @@ export function createInstalledCaptureCoordinator(
         observedMonotonicMs: linuxMonotonicMs(),
         ...(actor ? { executionIdentity: actor.identity, startupDeadlineMs: actor.startupDeadlineMs } : {}),
         ...(name ? { stage: name } : {}),
-        ...(error ? { errorType: error instanceof Error ? error.name : typeof error } : {}),
+        ...(error
+          ? {
+              errorType: error instanceof Error ? error.name : typeof error,
+              privateFailure: privateExecutorFailure(error),
+            }
+          : {}),
         owner: context.owner,
         budget,
         executionQualified: false,

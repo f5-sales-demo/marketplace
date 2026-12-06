@@ -26661,6 +26661,7 @@ export {
   prepareOriginalCreationScope,
   prepareOriginalGcpCampaignAccess,
   prepareOriginalGcpInventoryScope2,
+  privateExecutorFailure,
   publicTerraformCloudScope,
   publicTerraformPlatformScope,
   publishOriginalGcpBootstrapGrant2,

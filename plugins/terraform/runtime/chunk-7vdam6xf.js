@@ -112,6 +112,7 @@ import {
   persistOriginalReaderGroupSet2,
   prepareOriginalCreationScope,
   prepareOriginalGcpInventoryScope2,
+  privateExecutorFailure,
   publicTerraformCloudScope,
   publicTerraformPlatformScope,
   publishOriginalGcpBootstrapGrant2,
@@ -151,7 +152,7 @@ import {
   signalFreeTerraformExecutor,
   TerraformApplyHookParser2,
   validateIntent,
-} from './chunk-nt7jqedg.js';
+} from './chunk-wjktd0jc.js';
 
 var hash = (value) => createHash('sha256').update(value).digest('hex');
 function object(value) {
@@ -4337,7 +4338,12 @@ function createInstalledCaptureCoordinator(context, options) {
         observedMonotonicMs: linuxMonotonicMs(),
         ...(actor ? { executionIdentity: actor.identity, startupDeadlineMs: actor.startupDeadlineMs } : {}),
         ...(name ? { stage: name } : {}),
-        ...(error ? { errorType: error instanceof Error ? error.name : typeof error } : {}),
+        ...(error
+          ? {
+              errorType: error instanceof Error ? error.name : typeof error,
+              privateFailure: privateExecutorFailure(error),
+            }
+          : {}),
         owner: context.owner,
         budget,
         executionQualified: false,

@@ -82,7 +82,8 @@ function fixture(
       expect(callback?.reserve).toBe(reserve);
       expect(capture.finalDeadlineMs).toBe(start + 300000);
       calls.push(`final:${name}`);
-      if (name === failFinal) throw new Error(`final ${name}`);
+      if (name === failFinal)
+        throw new Error(`final ${name}`, { cause: new Error('synthetic original stage receipt failure') });
     },
     closeAfterExecutorExit: async () => {
       if (orderedClose && name === 'vm') await new Promise((resolve) => setTimeout(resolve, 20));
@@ -487,4 +488,21 @@ test('collector retirement during an input scan cannot return a successful origi
   release();
   expect(await outcome).toBeInstanceOf(Error);
   await expect(coordinator.assertOriginal()).rejects.toThrow('retired');
+});
+
+test('retains bounded original stage causes before outer aggregate truncation', async () => {
+  const run = fixture('', 'vm');
+  await run.control.prepare?.(run.context);
+  await run.control.start(run.admission());
+  await expect(run.control.finalCapture(run.capture, run.reserve)).rejects.toThrow('capture');
+  const event = run.events.find((value) => value.phase === 'final-refused' && value.stage === 'vm');
+  const failure = event?.privateFailure as { message?: string; cause?: { message?: string } } | undefined;
+  expect(failure?.message).toBe('final vm');
+  expect(failure?.cause?.message).toBe('synthetic original stage receipt failure');
+  expect(run.capture.signalsSent).toBe(false);
+  expect(run.calls.filter((value) => value.startsWith('final:')).sort()).toEqual([
+    'final:bootstrap',
+    'final:guest',
+    'final:vm',
+  ]);
 });
