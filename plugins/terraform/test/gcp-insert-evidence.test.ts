@@ -120,6 +120,33 @@ test('reviewed resource, insert body, exact lifecycle RPC and original FIFO wind
   expect(Object.isFrozen(joined)).toBe(true);
 });
 
+test('a verified provider sample must precede its sampling deadline while command finalization has its own bound', () => {
+  const input = sourceJoinFixture();
+  const window = {
+    ...input.window,
+    executorAvailable: true,
+    executorGroupClosed: false,
+    finishedMs: input.window.windowDeadlineMs + 39,
+    observations: [{ ...input.window.observations[0], lastObservedMs: input.window.windowDeadlineMs - 74 }],
+  };
+  expect(joinOriginalGcpInsertSource({ ...input, window }).sourceCorroborated).toBe(true);
+  expect(() =>
+    joinOriginalGcpInsertSource({
+      ...input,
+      window: {
+        ...window,
+        observations: [{ ...window.observations[0], lastObservedMs: window.windowDeadlineMs }],
+      },
+    }),
+  ).toThrow('Original provider incarnation and FIFO evidence differ');
+  expect(() =>
+    joinOriginalGcpInsertSource({
+      ...input,
+      window: { ...window, finishedMs: window.windowStartedMs + 60000 },
+    }),
+  ).toThrow('Original coherent provider window and executor required');
+});
+
 test('source join refuses wrong engines, stale plans, foreign resource completions and RPC substitutions', () => {
   const input = sourceJoinFixture();
   for (const changed of [

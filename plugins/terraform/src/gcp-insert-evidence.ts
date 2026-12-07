@@ -511,6 +511,7 @@ export function joinOriginalGcpInsertSource(input: OriginalGcpInsertSourceJoinIn
     window.windowDeadlineMs <= window.windowStartedMs ||
     window.windowDeadlineMs - window.windowStartedMs > 45000 ||
     window.finishedMs < window.windowStartedMs ||
+    window.finishedMs - window.windowStartedMs >= 60000 ||
     (window.executorAvailable && window.executorGroupClosed) ||
     (!window.executorGroupClosed && window.finishedMs < window.windowDeadlineMs) ||
     (['pid', 'group', 'start', 'boot'] as const).some((key) => window.executor[key] !== parent[key]) ||
@@ -551,8 +552,8 @@ export function joinOriginalGcpInsertSource(input: OriginalGcpInsertSourceJoinIn
     (stderr.parentFlags & 3) !== 0 ||
     firstObservedMs < window.windowStartedMs ||
     lastObservedMs < firstObservedMs ||
-    lastObservedMs > window.finishedMs ||
-    window.finishedMs > window.windowDeadlineMs
+    lastObservedMs >= window.windowDeadlineMs ||
+    lastObservedMs > window.finishedMs
   )
     throw new Error('Original provider incarnation and FIFO evidence differ');
   for (const digest of [

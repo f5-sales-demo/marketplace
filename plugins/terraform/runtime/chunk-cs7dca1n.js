@@ -13399,6 +13399,7 @@ function joinOriginalGcpInsertSource(input) {
     window.windowDeadlineMs <= window.windowStartedMs ||
     window.windowDeadlineMs - window.windowStartedMs > 45000 ||
     window.finishedMs < window.windowStartedMs ||
+    window.finishedMs - window.windowStartedMs >= 60000 ||
     (window.executorAvailable && window.executorGroupClosed) ||
     (!window.executorGroupClosed && window.finishedMs < window.windowDeadlineMs) ||
     ['pid', 'group', 'start', 'boot'].some((key) => window.executor[key] !== parent[key]) ||
@@ -13439,8 +13440,8 @@ function joinOriginalGcpInsertSource(input) {
     (stderr.parentFlags & 3) !== 0 ||
     firstObservedMs < window.windowStartedMs ||
     lastObservedMs < firstObservedMs ||
-    lastObservedMs > window.finishedMs ||
-    window.finishedMs > window.windowDeadlineMs
+    lastObservedMs >= window.windowDeadlineMs ||
+    lastObservedMs > window.finishedMs
   )
     throw new Error('Original provider incarnation and FIFO evidence differ');
   for (const digest of [

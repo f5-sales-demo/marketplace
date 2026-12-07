@@ -77,7 +77,7 @@ and this project adheres to
   inferring x86 identity from missing metadata; license observations remain separate.
   The installed runtime tracks the updated Terraform apply capture bundle (#1559).
 
-- **`terraform`** v2.4.276 binds observer and CE creation times to their original insert requests
+- **`terraform`** v2.4.277 binds observer and CE creation times to their original insert requests
   and matching operation/VM identities, including asynchronous completion. It refreshes original
   targets after reader completion during grant publication and retains incomplete coverage refusals.
   It keeps bootstrap startup polling on original admitted input identities while preserving full
@@ -104,6 +104,8 @@ and this project adheres to
   provider start records before acquiring that provider's stderr descriptor.
   The reader still reports readiness before Terraform starts. Descriptor
   denials for an eligible provider still fail capture (#1559).
+  Insert evidence uses the sampling deadline for verified observations and
+  the command deadline for receipt finalization (#1559).
   Actual installed/live qualification remains required.
 
 - **`platform`** v6.3.107 refreshes the shared GCP image verification, closed-create
