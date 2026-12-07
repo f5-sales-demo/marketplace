@@ -645,6 +645,37 @@ class OriginalXcshCreationObserver:
             reject()
         return key
 
+    def _retain_unavailable_candidate(
+        self, candidate: ProviderCandidate, error: Exception
+    ) -> None:
+        """Record a verified prospective exit without qualifying a witness."""
+        if candidate.pid in self.actors:
+            reject("Original witnessed xcsh process disappeared")
+        if not isinstance(error, ProviderCandidateUnavailableError):
+            # An unavailable fd alone does not prove the candidate exited.
+            try:
+                self.monitor.require_before_witness(candidate)
+            except ProviderCandidateUnavailableError:
+                pass
+            else:
+                raise error
+        self.check_inputs()
+        self.monitor.require_parent()
+        record(
+            self.root / ("candidate-unavailable-" + uuid4().hex + ".private.json"),
+            {
+                "schemaVersion": 1,
+                "kind": "original-xcsh-candidate-unavailable",
+                "pid": candidate.pid,
+                "start": candidate.start,
+                "executor": dict(self.monitor.parent),
+                "capturedMonotonicMs": self.clock(),
+                "creationQualified": False,
+                "executionAuthorized": False,
+                "signalsSent": False,
+            },
+        )
+
     def observe(self) -> OriginalXcshCreationObservation:
         """Require a live original process, descriptor and mature claim together."""
         try:
@@ -662,33 +693,7 @@ class OriginalXcshCreationObserver:
                     FileNotFoundError,
                     ProcessLookupError,
                 ) as error:
-                    if candidate.pid in self.actors:
-                        reject("Original witnessed xcsh process disappeared")
-                    if not isinstance(error, ProviderCandidateUnavailableError):
-                        # An unavailable fd alone does not prove the candidate exited.
-                        try:
-                            self.monitor.require_before_witness(candidate)
-                        except ProviderCandidateUnavailableError:
-                            pass
-                        else:
-                            raise
-                    self.check_inputs()
-                    self.monitor.require_parent()
-                    record(
-                        self.root
-                        / ("candidate-unavailable-" + uuid4().hex + ".private.json"),
-                        {
-                            "schemaVersion": 1,
-                            "kind": "original-xcsh-candidate-unavailable",
-                            "pid": candidate.pid,
-                            "start": candidate.start,
-                            "executor": dict(self.monitor.parent),
-                            "capturedMonotonicMs": self.clock(),
-                            "creationQualified": False,
-                            "executionAuthorized": False,
-                            "signalsSent": False,
-                        },
-                    )
+                    self._retain_unavailable_candidate(candidate, error)
                     incomplete.append(candidate.pid)
                     continue
                 claims = []

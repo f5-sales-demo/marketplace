@@ -88,7 +88,7 @@ and this project adheres to
   Reader closure verification shares each process scan across a bounded batch
   of original reader groups (#1559).
 
-- **`terraform`** v2.4.282 binds observer and CE creation times to their original insert requests
+- **`terraform`** v2.4.283 binds observer and CE creation times to their original insert requests
   and matching operation/VM identities, including asynchronous completion. It refreshes original
   targets after reader completion during grant publication and retains incomplete coverage refusals.
   It keeps bootstrap startup polling on original admitted input identities while preserving full
