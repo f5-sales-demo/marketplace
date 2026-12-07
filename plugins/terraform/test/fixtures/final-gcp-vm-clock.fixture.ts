@@ -57,3 +57,24 @@ test('final VM handoff expiry cannot be undone by restoring the test clock', asy
     'deadline',
   );
 }, 60000);
+
+test('first final VM sampling survives original operation expiry and retains final expiry refusal', async () => {
+  offset = 0;
+  await withEarlyVmFixture(
+    async (input: Input) => {
+      offset = input.callback.original.budget.deadline - originalClock() + 1;
+    },
+    async (input: Input) => {
+      const packet = await evidence.collectOriginalFinalGcpVmEvidence(input);
+      const view = await evidence.readOriginalFinalGcpVmEvidence(packet);
+      expect(view.instanceId).toBe(input.identity.targetId as string);
+      expect(view.finalDeadlineMs - view.finalStartedMs).toBe(300000);
+      const prior = offset;
+      offset += 300001;
+      await expect(evidence.readOriginalFinalGcpVmEvidence(packet)).rejects.toThrow();
+      offset = prior;
+      await expect(evidence.collectOriginalFinalGcpVmEvidence(input)).rejects.toThrow('retired');
+    },
+    'deadline',
+  );
+}, 60000);

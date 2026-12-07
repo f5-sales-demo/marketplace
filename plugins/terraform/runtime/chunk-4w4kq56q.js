@@ -13863,6 +13863,43 @@ function freshCloudEvidence(record) {
   )
     throw new Error('Fresh original scoped cloud evidence required');
 }
+function issueOriginalFinalGcpVmEvidence(candidate, final, readFinal, refuse) {
+  const result = Object.freeze({
+    schemaVersion: 1,
+    kind: 'original-final-gcp-vm-evidence',
+  });
+  const finalSerials = new WeakSet();
+  finalVmOrigins.set(result, {
+    callback: final,
+    read: readFinal,
+    async readSerial(value) {
+      if (!value || typeof value !== 'object' || !finalSerials.has(value))
+        throw new Error('Original final VM and issued serial pairing required');
+      try {
+        await readFinal();
+        const source = await readOriginalEarlyGcpSerialSource2(candidate, value);
+        await readFinal();
+        return source;
+      } catch (error) {
+        refuse();
+        throw error;
+      }
+    },
+    async serial(start) {
+      try {
+        await readFinal();
+        const capture = await collectOriginalEarlyGcpSerialEvidence2(candidate, start);
+        await readFinal();
+        finalSerials.add(capture);
+        return capture;
+      } catch (error) {
+        refuse();
+        throw error;
+      }
+    },
+  });
+  return result;
+}
 async function collectOriginalEarlyGcpVmEvidence2(input) {
   const { identity, baseline, callback, reader } = input;
   const guard = async () => {
@@ -14095,41 +14132,9 @@ async function collectOriginalEarlyGcpVmEvidence2(input) {
             }
           };
           await readFinal();
-          const result = Object.freeze({
-            schemaVersion: 1,
-            kind: 'original-final-gcp-vm-evidence',
-          });
-          const finalSerials = new WeakSet();
-          finalVmOrigins.set(result, {
-            callback: final,
-            read: readFinal,
-            async readSerial(value) {
-              if (!value || typeof value !== 'object' || !finalSerials.has(value))
-                throw new Error('Original final VM and issued serial pairing required');
-              try {
-                await readFinal();
-                const source = await readOriginalEarlyGcpSerialSource2(candidate, value);
-                await readFinal();
-                return source;
-              } catch (error) {
-                failed = true;
-                refused = true;
-                throw error;
-              }
-            },
-            async serial(start) {
-              try {
-                await readFinal();
-                const capture = await collectOriginalEarlyGcpSerialEvidence2(candidate, start);
-                await readFinal();
-                finalSerials.add(capture);
-                return capture;
-              } catch (error) {
-                failed = true;
-                refused = true;
-                throw error;
-              }
-            },
+          const result = issueOriginalFinalGcpVmEvidence(candidate, final, readFinal, () => {
+            failed = true;
+            refused = true;
           });
           transferred = true;
           return result;
@@ -14157,6 +14162,54 @@ async function collectOriginalEarlyGcpVmEvidence2(input) {
     },
   });
   return packet;
+}
+var firstFinalVmSamples = new WeakMap();
+async function collectOriginalFinalGcpVmEvidence(input) {
+  const { identity, baseline, callback, reader } = input;
+  const reserve = callback.reserve;
+  if (callback.phase !== 'after' || !reserve) throw new Error('Original final VM callback and reserve required');
+  await assertOriginalApplyGcpInventoryCallback2(baseline, callback);
+  await assertOriginalInstalledGcpFinalCloudReader(reader, callback);
+  await readOriginalEarlyGcpInsertIdentity2(identity);
+  const original = firstFinalVmSamples.get(identity);
+  if (original) {
+    if (original.callback !== callback || original.reader !== reader)
+      throw new Error('Original first final VM sample already claimed');
+    const packet = await original.sample;
+    if (packet) await readOriginalFinalGcpVmEvidence2(packet);
+    return packet;
+  }
+  const sample = (async () => {
+    const candidate = await collectOriginalEarlyGcpVmEvidence2(input);
+    if (!candidate) return null;
+    let refused = false;
+    const readFinal = async () => {
+      if (refused) throw new Error('Original first final VM evidence retired');
+      try {
+        await assertOriginalApplyGcpInventoryCallback2(baseline, callback);
+        await assertOriginalInstalledGcpFinalCloudReader(reader, callback);
+        const view = await readOriginalEarlyGcpVmEvidence2(candidate);
+        await assertOriginalApplyGcpInventoryCallback2(baseline, callback);
+        await assertOriginalInstalledGcpFinalCloudReader(reader, callback);
+        const timing = inspectFinalReaderReserve(reserve);
+        return Object.freeze({
+          ...view,
+          kind: 'original-final-gcp-vm-cloud-candidate',
+          finalStartedMs: timing.finalStartedMs,
+          finalDeadlineMs: timing.finalDeadlineMs,
+        });
+      } catch (error) {
+        refused = true;
+        throw error;
+      }
+    };
+    await readFinal();
+    return issueOriginalFinalGcpVmEvidence(candidate, callback, readFinal, () => {
+      refused = true;
+    });
+  })();
+  firstFinalVmSamples.set(identity, { callback, reader, sample });
+  return sample;
 }
 
 // plugins/terraform/src/gcp-ce-sli-target.ts
@@ -25056,6 +25109,7 @@ async function finalizeInstalledCapture(invocations, finished, hooks) {
   };
   await attempt(() => hooks.persist(finished));
   let record;
+  let finalReserve;
   try {
     record = invocations.find(finished);
   } catch (error) {
@@ -25071,7 +25125,9 @@ async function finalizeInstalledCapture(invocations, finished, hooks) {
         await attempt(async () => {
           if (finished.originalDeadlineMs !== original.budget?.deadline)
             throw new Error('Original final capture operation budget changed');
-          const { verify, assertInputs } = hooks;
+          const { verify, assertInputs, assertInputIdentity } = hooks;
+          if (assertInputIdentity) await assertInputs();
+          const assertDuringCapture = assertInputIdentity ?? assertInputs;
           reserve = admitFinalReaderReserve({
             identity: original.identity,
             originalStartMs: original.budget.start,
@@ -25080,15 +25136,18 @@ async function finalizeInstalledCapture(invocations, finished, hooks) {
             finalDeadlineMs: finished.finalDeadlineMs,
             assertOriginal: async () => {
               await verify(original);
-              await assertInputs();
+              await assertDuringCapture();
               await verify(original);
             },
           });
+          if (assertInputIdentity) finalReserve = reserve;
         });
       await attempt(() => capture.finalCapture(finished, reserve));
     }
   }
   await attempt(hooks.assertInputs);
+  const closingReserve = finalReserve;
+  if (closingReserve) await attempt(() => assertFinalReaderReserve(closingReserve));
   if (record) {
     const original = record;
     await attempt(() => hooks.verify(original));
@@ -26097,6 +26156,7 @@ function createInstalledRuntimeResolver(environment = process.env, options = {})
                 },
                 verify: verifyCaptureGroup,
                 assertInputs,
+                assertInputIdentity: inputChecks.assertCaptureInputs,
               });
               if (captureInvocations.find(finished).capture) {
                 if (!capture?.readClosedReaderGroupInputs)
@@ -26593,6 +26653,7 @@ export {
   collectOriginalEarlyGcpSerialEvidence2,
   collectOriginalEarlyGcpVmEvidence2,
   collectOriginalFinalGcpSerialEvidence2,
+  collectOriginalFinalGcpVmEvidence,
   collectOriginalGcpInsertWitnesses2,
   collectOriginalGcpObserverInsertIdentity2,
   collectOriginalGcpObserverSerialEvidence2,

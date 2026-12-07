@@ -6026,7 +6026,7 @@ var init_gcp_insert_evidence = __esm(() => {
 });
 
 // plugins/terraform/src/gcp-vm-evidence.ts
-var _earlyVmOrigins, _finalVmOrigins;
+var _earlyVmOrigins, _finalVmOrigins, _firstFinalVmSamples;
 var init_gcp_vm_evidence = __esm(() => {
   init_evidence_json();
   init_gcp_cloud_serial_reader();
@@ -6038,6 +6038,7 @@ var init_gcp_vm_evidence = __esm(() => {
   init_reader_final_reserve();
   _earlyVmOrigins = new WeakMap();
   _finalVmOrigins = new WeakMap();
+  _firstFinalVmSamples = new WeakMap();
 });
 
 // plugins/terraform/src/gcp-ce-sli-target.ts

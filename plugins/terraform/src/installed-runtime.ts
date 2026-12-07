@@ -772,6 +772,7 @@ export function createInstalledRuntimeResolver(
                 },
                 verify: verifyCaptureGroup,
                 assertInputs,
+                assertInputIdentity: inputChecks.assertCaptureInputs,
               });
               if (captureInvocations.find(finished).capture) {
                 if (!capture?.readClosedReaderGroupInputs)

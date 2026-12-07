@@ -51,6 +51,7 @@ import {
   collectOriginalEarlyGcpSerialEvidence2,
   collectOriginalEarlyGcpVmEvidence2,
   collectOriginalFinalGcpSerialEvidence2,
+  collectOriginalFinalGcpVmEvidence,
   collectOriginalGcpInsertWitnesses2,
   collectOriginalGcpObserverInsertIdentity2,
   collectOriginalGcpObserverSerialEvidence2,
@@ -152,7 +153,7 @@ import {
   signalFreeTerraformExecutor,
   TerraformApplyHookParser2,
   validateIntent,
-} from './chunk-wzyw8vq0.js';
+} from './chunk-4w4kq56q.js';
 
 var hash = (value) => createHash('sha256').update(value).digest('hex');
 function object(value) {
@@ -5604,47 +5605,61 @@ async function openInstalledVmCapture2(input) {
         }
       }
       await guard(callback, selected);
-      const capturedNames = [],
-        failures = [];
-      for (const slot of slots.values()) {
-        try {
-          await guard(callback, selected);
-          if (!slot.identity || !slot.vm) {
-            const observed = await selected.instance(slot.zone, slot.name);
-            await retain('final-unattributed', {
+      const settled = await Promise.allSettled(
+        [...slots.values()].map(async (slot) => {
+          try {
+            await guard(callback, selected);
+            if (!slot.identity || (!slot.vm && refused)) {
+              const observed = await selected.instance(slot.zone, slot.name);
+              await retain('final-unattributed', {
+                name: slot.name,
+                present: observed.present,
+                evidencePath: observed.path,
+                evidenceSha256: observed.sha256,
+              });
+              return { name: slot.name, status: 'unattributed' };
+            }
+            const vm =
+              slot.role === 'ce'
+                ? slot.vm
+                  ? await handoffOriginalEarlyGcpVmEvidence2(slot.vm, { callback, reader: selected })
+                  : await collectOriginalFinalGcpVmEvidence({
+                      identity: slot.identity,
+                      baseline,
+                      callback,
+                      reader: selected,
+                    })
+                : await collectOriginalGcpObserverVmEvidence2({
+                    identity: slot.identity,
+                    callback,
+                    reader: selected,
+                  });
+            if (!vm) throw new Error('Original admitted VM unavailable in final capture');
+            const view =
+              slot.role === 'ce'
+                ? await readOriginalFinalGcpVmEvidence2(vm)
+                : await readOriginalGcpObserverVmEvidence2(vm);
+            checkAnchor(slot, view);
+            slot.vm = vm;
+            await serial(slot, true);
+            await guard(callback, selected);
+            return { name: slot.name, status: 'captured' };
+          } catch (error) {
+            await retain('final-failure', {
               name: slot.name,
-              present: observed.present,
-              evidencePath: observed.path,
-              evidenceSha256: observed.sha256,
+              errorName: error instanceof Error ? error.name : typeof error,
+              ...(error instanceof Error ? { errorMessage: error.message } : {}),
             });
-            continue;
+            return { name: slot.name, status: 'failed' };
           }
-          const vm =
-            slot.role === 'ce'
-              ? await handoffOriginalEarlyGcpVmEvidence2(slot.vm, { callback, reader: selected })
-              : await collectOriginalGcpObserverVmEvidence2({
-                  identity: slot.identity,
-                  callback,
-                  reader: selected,
-                });
-          const view =
-            slot.role === 'ce'
-              ? await readOriginalFinalGcpVmEvidence2(vm)
-              : await readOriginalGcpObserverVmEvidence2(vm);
-          checkAnchor(slot, view);
-          slot.vm = vm;
-          await serial(slot, true);
-          await guard(callback, selected);
-          capturedNames.push(slot.name);
-        } catch (error) {
-          failures.push(slot.name);
-          await retain('final-failure', {
-            name: slot.name,
-            errorName: error instanceof Error ? error.name : typeof error,
-            ...(error instanceof Error ? { errorMessage: error.message } : {}),
-          });
-        }
-      }
+        }),
+      );
+      const retentionFailures = settled.flatMap((result) => (result.status === 'rejected' ? [result.reason] : []));
+      if (retentionFailures.length)
+        throw new AggregateError(retentionFailures, 'Original final VM capture retention incomplete');
+      const outcomes = settled.flatMap((result) => (result.status === 'fulfilled' ? [result.value] : []));
+      const capturedNames = outcomes.filter((outcome) => outcome.status === 'captured').map((outcome) => outcome.name);
+      const failures = outcomes.filter((outcome) => outcome.status === 'failed').map((outcome) => outcome.name);
       await guard(callback, selected);
       const result = Object.freeze({
         capturedNames: Object.freeze(capturedNames),

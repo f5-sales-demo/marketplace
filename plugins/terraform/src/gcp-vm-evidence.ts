@@ -548,6 +548,49 @@ function freshCloudEvidence(record: GcpCloudReadEvidence) {
   )
     throw new Error('Fresh original scoped cloud evidence required');
 }
+function issueOriginalFinalGcpVmEvidence(
+  candidate: OriginalEarlyGcpVmEvidence,
+  final: OriginalApplyCallbackContext,
+  readFinal: () => Promise<FinalVmView>,
+  refuse: () => void,
+): OriginalFinalGcpVmEvidence {
+  const result: OriginalFinalGcpVmEvidence = Object.freeze({
+    schemaVersion: 1,
+    kind: 'original-final-gcp-vm-evidence',
+  });
+  const finalSerials = new WeakSet<OriginalSerial>();
+  finalVmOrigins.set(result, {
+    callback: final,
+    read: readFinal,
+    async readSerial(value) {
+      if (!value || typeof value !== 'object' || !finalSerials.has(value as OriginalSerial))
+        throw new Error('Original final VM and issued serial pairing required');
+      try {
+        await readFinal();
+        const source = await readOriginalEarlyGcpSerialSource(candidate, value);
+        await readFinal();
+        return source;
+      } catch (error) {
+        refuse();
+        throw error;
+      }
+    },
+    async serial(start) {
+      try {
+        await readFinal();
+        const capture = await collectOriginalEarlyGcpSerialEvidence(candidate, start);
+        await readFinal();
+        finalSerials.add(capture);
+        return capture;
+      } catch (error) {
+        refuse();
+        throw error;
+      }
+    },
+  });
+  return result;
+}
+
 /** Read-only early VM/serial correlation. Pending insertion returns null; no
  * bootstrap, RPC completion or execution qualification is granted. */
 export async function collectOriginalEarlyGcpVmEvidence(input: OriginalEarlyGcpVmInput) {
@@ -786,41 +829,9 @@ export async function collectOriginalEarlyGcpVmEvidence(input: OriginalEarlyGcpV
             }
           };
           await readFinal();
-          const result: OriginalFinalGcpVmEvidence = Object.freeze({
-            schemaVersion: 1,
-            kind: 'original-final-gcp-vm-evidence',
-          });
-          const finalSerials = new WeakSet<OriginalSerial>();
-          finalVmOrigins.set(result, {
-            callback: final,
-            read: readFinal,
-            async readSerial(value) {
-              if (!value || typeof value !== 'object' || !finalSerials.has(value as OriginalSerial))
-                throw new Error('Original final VM and issued serial pairing required');
-              try {
-                await readFinal();
-                const source = await readOriginalEarlyGcpSerialSource(candidate, value);
-                await readFinal();
-                return source;
-              } catch (error) {
-                failed = true;
-                refused = true;
-                throw error;
-              }
-            },
-            async serial(start) {
-              try {
-                await readFinal();
-                const capture = await collectOriginalEarlyGcpSerialEvidence(candidate, start);
-                await readFinal();
-                finalSerials.add(capture);
-                return capture;
-              } catch (error) {
-                failed = true;
-                refused = true;
-                throw error;
-              }
-            },
+          const result = issueOriginalFinalGcpVmEvidence(candidate, final, readFinal, () => {
+            failed = true;
+            refused = true;
           });
           transferred = true;
           return result;
@@ -849,4 +860,64 @@ export async function collectOriginalEarlyGcpVmEvidence(input: OriginalEarlyGcpV
     },
   });
   return packet;
+}
+
+const firstFinalVmSamples = new WeakMap<
+  OriginalEarlyGcpInsertIdentity,
+  {
+    callback: OriginalApplyCallbackContext;
+    reader: Reader;
+    sample: Promise<OriginalFinalGcpVmEvidence | null>;
+  }
+>();
+
+/** First VM sampling after the original executor ends still requires its original
+ * insert, reviewed absence, immutable operation and final reader. This never
+ * reissues a refused early packet or claims that before capture completed. */
+export async function collectOriginalFinalGcpVmEvidence(input: OriginalEarlyGcpVmInput) {
+  const { identity, baseline, callback, reader } = input;
+  const reserve = callback.reserve;
+  if (callback.phase !== 'after' || !reserve) throw new Error('Original final VM callback and reserve required');
+  await assertOriginalApplyGcpInventoryCallback(baseline, callback);
+  await assertOriginalInstalledGcpFinalCloudReader(reader, callback);
+  await readOriginalEarlyGcpInsertIdentity(identity);
+  const original = firstFinalVmSamples.get(identity);
+  if (original) {
+    if (original.callback !== callback || original.reader !== reader)
+      throw new Error('Original first final VM sample already claimed');
+    const packet = await original.sample;
+    if (packet) await readOriginalFinalGcpVmEvidence(packet);
+    return packet;
+  }
+  const sample = (async () => {
+    const candidate = await collectOriginalEarlyGcpVmEvidence(input);
+    if (!candidate) return null;
+    let refused = false;
+    const readFinal = async (): Promise<FinalVmView> => {
+      if (refused) throw new Error('Original first final VM evidence retired');
+      try {
+        await assertOriginalApplyGcpInventoryCallback(baseline, callback);
+        await assertOriginalInstalledGcpFinalCloudReader(reader, callback);
+        const view = await readOriginalEarlyGcpVmEvidence(candidate);
+        await assertOriginalApplyGcpInventoryCallback(baseline, callback);
+        await assertOriginalInstalledGcpFinalCloudReader(reader, callback);
+        const timing = inspectFinalReaderReserve(reserve);
+        return Object.freeze({
+          ...view,
+          kind: 'original-final-gcp-vm-cloud-candidate',
+          finalStartedMs: timing.finalStartedMs,
+          finalDeadlineMs: timing.finalDeadlineMs,
+        });
+      } catch (error) {
+        refused = true;
+        throw error;
+      }
+    };
+    await readFinal();
+    return issueOriginalFinalGcpVmEvidence(candidate, callback, readFinal, () => {
+      refused = true;
+    });
+  })();
+  firstFinalVmSamples.set(identity, { callback, reader, sample });
+  return sample;
 }

@@ -217,3 +217,93 @@ test('final reserve settles an in-flight before capture without another submissi
     true,
   );
 }, 60000);
+
+test('final capture samples an admitted CE that was not observed before the executor ended', async () => {
+  let stage: Awaited<ReturnType<typeof openInstalledVmCapture>> | undefined;
+  await withEarlyVmFixture(
+    async (input) => {
+      stage = await openInstalledVmCapture(input);
+      await stage.admitCe(input.identity);
+      expect(stage.coverage().ready).toBe(0);
+    },
+    async (input) => {
+      if (!stage) throw new Error('Original collector required');
+      const report = await stage.finalCapture(input.callback, input.reader);
+      expect(report.capturedNames).toContain(input.identity.nodeName);
+      const packet = await stage.readSerialPacket(input.identity.nodeName, input.callback);
+      expect(packet.vm.kind).toBe('original-final-gcp-vm-evidence');
+      expect(packet.source.instanceId).toBe(String(input.identity.targetId));
+      expect(report.finalDeadlineMs - report.finalStartedMs).toBe(300000);
+      expect(report.vmCoverageComplete).toBe(false);
+      expect(report.guestAcceptanceComplete).toBe(false);
+    },
+    undefined,
+    true,
+  );
+}, 60000);
+
+test('independent final VM targets progress while another original target read is waiting', async () => {
+  let stage: Awaited<ReturnType<typeof openInstalledVmCapture>> | undefined;
+  const entered = Promise.withResolvers<void>(),
+    release = Promise.withResolvers<void>();
+  await withEarlyVmFixture(
+    async (input) => {
+      stage = await openInstalledVmCapture(input);
+      await stage.admitCe(input.identity);
+      await stage.reconcile(input.identity.nodeName);
+    },
+    async (input) => {
+      if (!stage) throw new Error('Original collector required');
+      let blocked = false;
+      input.state.beforeVmRead = async () => {
+        if (!blocked) {
+          blocked = true;
+          entered.resolve();
+          await release.promise;
+        }
+      };
+      const final = stage.finalCapture(input.callback, input.reader);
+      try {
+        await entered.promise;
+        const deadline = Date.now() + 1000;
+        let others = 0;
+        do {
+          others = (await readdir(stage.directory)).filter((name) => name.startsWith('final-unattributed')).length;
+          if (others === 3) break;
+          await Bun.sleep(10);
+        } while (Date.now() < deadline);
+        expect(others).toBe(3);
+        release.resolve();
+        const report = await final;
+        expect(report.capturedNames).toContain(input.identity.nodeName);
+        expect(report.finalDeadlineMs - report.finalStartedMs).toBe(300000);
+      } finally {
+        release.resolve();
+        await final;
+      }
+    },
+    undefined,
+    true,
+  );
+}, 60000);
+
+test('a refused before source cannot obtain a first final VM sample after restoration', async () => {
+  let stage: Awaited<ReturnType<typeof openInstalledVmCapture>> | undefined;
+  await withEarlyVmFixture(
+    async (input) => {
+      stage = await openInstalledVmCapture(input);
+      await stage.admitCe(input.identity);
+      await expect(stage.captureSerial(input.identity.nodeName, '0')).rejects.toThrow('observed VM');
+      expect(stage.coverage().refused).toBe(true);
+    },
+    async (input) => {
+      if (!stage) throw new Error('Original collector required');
+      const report = await stage.finalCapture(input.callback, input.reader);
+      expect(report.capturedNames).not.toContain(input.identity.nodeName);
+      expect(report.vmCoverageComplete).toBe(false);
+      expect(stage.coverage().refused).toBe(true);
+    },
+    undefined,
+    true,
+  );
+}, 60000);

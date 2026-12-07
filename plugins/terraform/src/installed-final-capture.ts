@@ -1,7 +1,7 @@
 import { isAbsolute, join, resolve } from 'node:path';
 import { freezeAdmittedCaptureInputs } from './installed-capture-context';
 import type { OriginalInputBinding } from './original-input-monitor';
-import { admitFinalReaderReserve, type FinalReaderReserve } from './reader-final-reserve';
+import { admitFinalReaderReserve, assertFinalReaderReserve, type FinalReaderReserve } from './reader-final-reserve';
 import type { ExecutionCaptureAdmission, FinalExecutionCapture } from './signal-free-executor';
 
 type Identity = ExecutionCaptureAdmission['identity'];
@@ -77,6 +77,9 @@ export interface InstalledFinalCaptureHooks {
   persist(finished: FinalExecutionCapture): Promise<void>;
   verify(record: InstalledCaptureInvocation): Promise<void>;
   assertInputs(): Promise<void>;
+  /** Compiled polling guard over the same fully admitted monitors. Its use
+   * requires full byte checks before reserve admission and after capture. */
+  assertInputIdentity?(): Promise<void>;
 }
 
 /** Final capture always runs for the matching started invocation, including unresolved groups.
@@ -98,6 +101,7 @@ export async function finalizeInstalledCapture(
   };
   await attempt(() => hooks.persist(finished));
   let record: InstalledCaptureInvocation | undefined;
+  let finalReserve: FinalReaderReserve | undefined;
   try {
     record = invocations.find(finished);
   } catch (error) {
@@ -114,7 +118,13 @@ export async function finalizeInstalledCapture(
           if (finished.originalDeadlineMs !== original.budget?.deadline)
             throw new Error('Original final capture operation budget changed');
           const verify = hooks.verify,
-            assertInputs = hooks.assertInputs;
+            assertInputs = hooks.assertInputs,
+            assertInputIdentity = hooks.assertInputIdentity;
+          // Native admission and capture closure retain full digests. Polling
+          // uses the same opened-file identities and latched watchers between
+          // those boundaries, without caching or renewing any verdict.
+          if (assertInputIdentity) await assertInputs();
+          const assertDuringCapture = assertInputIdentity ?? assertInputs;
           reserve = admitFinalReaderReserve({
             identity: original.identity,
             originalStartMs: original.budget.start,
@@ -123,15 +133,18 @@ export async function finalizeInstalledCapture(
             finalDeadlineMs: finished.finalDeadlineMs,
             assertOriginal: async () => {
               await verify(original);
-              await assertInputs();
+              await assertDuringCapture();
               await verify(original);
             },
           });
+          if (assertInputIdentity) finalReserve = reserve;
         });
       await attempt(() => capture.finalCapture(finished, reserve));
     }
   }
   await attempt(hooks.assertInputs);
+  const closingReserve = finalReserve;
+  if (closingReserve) await attempt(() => assertFinalReaderReserve(closingReserve));
   if (record) {
     const original = record;
     await attempt(() => hooks.verify(original));
