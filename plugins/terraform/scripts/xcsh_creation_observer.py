@@ -519,12 +519,16 @@ class OriginalXcshCreationObserver:
         self._retain_failure(error)
         raise error
 
-    def process(self, candidate: ProviderCandidate) -> dict[str, Any]:
-        """Join generic kernel/SDK primitives to the distinct admitted xcsh image."""
+    def _require_observation_candidate(self, candidate: ProviderCandidate) -> None:
+        """Keep prospective exits separate from loss of an issued witness."""
         if candidate.pid in self.actors:
             self.monitor.require(candidate)
         else:
             self.monitor.require_before_witness(candidate)
+
+    def process(self, candidate: ProviderCandidate) -> dict[str, Any]:
+        """Join generic kernel/SDK primitives to the distinct admitted xcsh image."""
+        self._require_observation_candidate(candidate)
         proc = Path("/proc") / str(candidate.pid)
         executable = (proc / "exe").stat()
         pinned = self.monitor.provider.stat()
@@ -533,7 +537,7 @@ class OriginalXcshCreationObserver:
         boot = Path("/proc/sys/kernel/random/boot_id").read_bytes()
         if boot.decode().strip() != candidate.boot:
             reject()
-        self.monitor.require(candidate)
+        self._require_observation_candidate(candidate)
         return {
             "pid": candidate.pid,
             "parent_pid": candidate.parent,
@@ -595,7 +599,7 @@ class OriginalXcshCreationObserver:
             ):
                 reject()
             values.append(int(path.name))
-        self.monitor.require(candidate)
+        self._require_observation_candidate(candidate)
         return tuple(sorted(values))
 
     def validate(self, data: dict[str, Any], *, receipt: bool) -> str:
@@ -652,13 +656,22 @@ class OriginalXcshCreationObserver:
             for candidate in self.monitor.discover():
                 try:
                     process = self.process(candidate)
+                    descriptors = self.sink_descriptors(candidate)
                 except (
                     ProviderCandidateUnavailableError,
                     FileNotFoundError,
                     ProcessLookupError,
-                ):
+                ) as error:
                     if candidate.pid in self.actors:
                         reject("Original witnessed xcsh process disappeared")
+                    if not isinstance(error, ProviderCandidateUnavailableError):
+                        # An unavailable fd alone does not prove the candidate exited.
+                        try:
+                            self.monitor.require_before_witness(candidate)
+                        except ProviderCandidateUnavailableError:
+                            pass
+                        else:
+                            raise
                     self.check_inputs()
                     self.monitor.require_parent()
                     record(
@@ -678,7 +691,6 @@ class OriginalXcshCreationObserver:
                     )
                     incomplete.append(candidate.pid)
                     continue
-                descriptors = self.sink_descriptors(candidate)
                 claims = []
                 claim_paths = sorted(self.directory.glob("claim-*.json"))
                 for path in claim_paths:

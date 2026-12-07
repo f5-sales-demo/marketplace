@@ -315,12 +315,23 @@ def test_descriptor_denial_retains_timed_incomplete_diagnostics(original):
     assert not diagnostic["signalsSent"]
 
 
-def test_candidate_exit_before_witness_is_retained_and_never_counted(original):
+@pytest.mark.parametrize("exit_at", [1, 2, 3])
+def test_candidate_exit_before_witness_is_retained_and_never_counted(original, exit_at):
     observer = original["observer"]
     candidate = observer.monitor.discover()[0]
+    capture = observer.monitor.capture
+    checks = 0
+
+    def disappears(pid):
+        nonlocal checks
+        checks += 1
+        if checks == exit_at:
+            raise FileNotFoundError
+        return capture(pid)
+
     with (
         patch.object(observer.monitor, "discover", return_value=(candidate,)),
-        patch.object(observer.monitor, "capture", side_effect=FileNotFoundError),
+        patch.object(observer.monitor, "capture", side_effect=disappears),
     ):
         observation = observer.observe()
     assert observation.witnesses == ()
@@ -337,6 +348,36 @@ def test_candidate_exit_before_witness_is_retained_and_never_counted(original):
     complete = observer.observe()
     assert len(complete.witnesses) == 1
     assert len(observer.complete(complete.witnesses)) == 1
+
+
+def test_observed_provider_exit_during_descriptor_scan_still_refuses(original):
+    observer = original["observer"]
+    assert len(observer.observe().witnesses) == 1
+    candidate = observer.monitor.discover()[0]
+    with (
+        patch.object(observer.monitor, "discover", return_value=(candidate,)),
+        patch.object(
+            observer.monitor,
+            "capture",
+            side_effect=[candidate, candidate, FileNotFoundError],
+        ),
+        pytest.raises(ValueError, match="candidate disappeared"),
+    ):
+        observer.observe()
+    assert observer.retired
+    assert observer.monitor.retired
+    assert not list(observer.root.glob("candidate-unavailable-*.private.json"))
+
+
+def test_missing_sink_descriptor_of_live_candidate_still_refuses(original):
+    observer = original["observer"]
+    with (
+        patch.object(observer, "sink_descriptors", side_effect=FileNotFoundError),
+        pytest.raises(FileNotFoundError),
+    ):
+        observer.observe()
+    assert observer.retired
+    assert not list(observer.root.glob("candidate-unavailable-*.private.json"))
 
 
 def test_candidate_identity_change_before_witness_still_refuses(original):

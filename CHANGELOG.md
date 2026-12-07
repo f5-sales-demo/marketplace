@@ -15,6 +15,8 @@ and this project adheres to
 
 ## [Unreleased]
 
+- Retain an XC provider exit during initial process or descriptor observation before a creation witness is issued. Issued witnesses and changed identities still fail closed (#1559).
+
 - Bound parallel firewall identity reads during GCP destroy review and retain private ADC verification stages and provider clock margins (#1559).
 
 - Original Google ADC authentication uses the installed Google auth SDK HTTP transport with unchanged credential, principal, audience, scope, lifetime and project checks. Responses remain bounded, original inputs rechecked and retries disabled; HTTP and stream-closure failures are retained together (#1559).
@@ -86,7 +88,7 @@ and this project adheres to
   Reader closure verification shares each process scan across a bounded batch
   of original reader groups (#1559).
 
-- **`terraform`** v2.4.281 binds observer and CE creation times to their original insert requests
+- **`terraform`** v2.4.282 binds observer and CE creation times to their original insert requests
   and matching operation/VM identities, including asynchronous completion. It refreshes original
   targets after reader completion during grant publication and retains incomplete coverage refusals.
   It keeps bootstrap startup polling on original admitted input identities while preserving full
