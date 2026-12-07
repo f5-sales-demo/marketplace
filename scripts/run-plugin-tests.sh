@@ -53,6 +53,8 @@ bash tests/test-hermetic-python-startup.sh || exit 1
 
 # Agent declarations are checked against an exact published xcsh parser and registry.
 (cd scripts/agent-validation-runtime && bun install --frozen-lockfile) || exit 1
+# Ansible discovery uses its published minimum runtime in a separate process.
+(cd plugins/ansible && bun install --frozen-lockfile --ignore-scripts) || exit 1
 XCSH_VALIDATION_PACKAGE="$REPO_ROOT/scripts/agent-validation-runtime/node_modules/@f5-sales-demo/xcsh/package.json" \
   bun scripts/validate-agent-permissions.ts || exit 1
 # Inventory discovery is isolated because registrations populate process-wide caches.

@@ -53,11 +53,14 @@ test('canonical presentation tracker covers actual registrations and every shipp
       'utf8',
     ),
   ).version;
-  const salesforceRuntimeRoot = join(root, 'plugins/salesforce/node_modules/@f5-sales-demo/xcsh');
-  const salesforceRuntime = JSON.parse(readFileSync(join(salesforceRuntimeRoot, 'package.json'), 'utf8')).version;
-  expect(catalog.plugins).toHaveLength(22);
+  const selectedRuntimes = ['salesforce', 'ansible'].map((name) => {
+    const runtimeRoot = join(root, 'plugins', name, 'node_modules/@f5-sales-demo/xcsh');
+    const version = JSON.parse(readFileSync(join(runtimeRoot, 'package.json'), 'utf8')).version;
+    return { name, runtimeRoot, version };
+  });
+  expect(catalog.plugins).toHaveLength(23);
   const registeredEntrypoints = new Set<string>();
-  expect(new Set(catalog.plugins.map((p) => p.name)).size).toBe(22);
+  expect(new Set(catalog.plugins.map((p) => p.name)).size).toBe(catalog.plugins.length);
   const inventory: InventoryPlugin[] = catalog.plugins.map((plugin) => {
     const manifest = JSON.parse(readFileSync(join(root, plugin.source, '.xcsh-plugin/plugin.json'), 'utf8'));
     expect(manifest.name).toBe(plugin.name);
@@ -74,7 +77,7 @@ test('canonical presentation tracker covers actual registrations and every shipp
     );
     // Include all shipped dependencies/references; changes reopen acceptance conservatively.
     const fingerprint = hash(
-      `${plugin.name === 'salesforce' ? salesforceRuntime : runtime}\n${paths.map((path) => `${path}\n${hash(readFileSync(join(root, path)))}`).join('\n')}`,
+      `${selectedRuntimes.find(({ name }) => name === plugin.name)?.version ?? runtime}\n${paths.map((path) => `${path}\n${hash(readFileSync(join(root, path)))}`).join('\n')}`,
     );
     const surfaces = shippedFiles(root, plugin).map((surface: Surface) => ({ ...surface, fingerprint }));
     surfaces.push({
@@ -105,7 +108,7 @@ test('canonical presentation tracker covers actual registrations and every shipp
       version: 2,
       plugins: Object.fromEntries(
         catalog.plugins
-          .filter((p) => p.name !== 'salesforce')
+          .filter((p) => !selectedRuntimes.some(({ name }) => p.name === name))
           .map((p) => [
             `${p.name}@fixture`,
             [{ scope: 'user', installPath: resolve(root, p.source), version: p.version }],
@@ -113,33 +116,31 @@ test('canonical presentation tracker covers actual registrations and every shipp
       ),
     }),
   );
-  const salesforceHome = join(home, 'salesforce-runtime');
-  await mkdir(join(salesforceHome, '.xcsh/plugins'), { recursive: true });
-  const salesforce = catalog.plugins.find((plugin) => plugin.name === 'salesforce');
-  if (!salesforce) throw new Error('Salesforce catalog entry is missing');
-  await writeFile(
-    join(salesforceHome, '.xcsh/plugins/installed_plugins.json'),
-    JSON.stringify({
-      version: 2,
-      plugins: {
-        'salesforce@fixture': [
-          { scope: 'user', installPath: resolve(root, salesforce.source), version: salesforce.version },
-        ],
-      },
-    }),
-  );
-  const selectedSnapshots = JSON.parse(
-    execFileSync(
-      process.execPath,
-      [
-        join(root, 'scripts/presentation-inventory-selected-runtime.ts'),
-        salesforceRuntimeRoot,
-        salesforceHome,
-        'salesforce',
-      ],
-      { cwd: root, encoding: 'utf8' },
-    ),
-  );
+  const selectedSnapshots = [];
+  for (const { name, runtimeRoot } of selectedRuntimes) {
+    const pluginHome = join(home, `${name}-runtime`);
+    await mkdir(join(pluginHome, '.xcsh/plugins'), { recursive: true });
+    const plugin = catalog.plugins.find((entry) => entry.name === name);
+    if (!plugin) throw new Error(`Missing catalog entry for ${name}`);
+    await writeFile(
+      join(pluginHome, '.xcsh/plugins/installed_plugins.json'),
+      JSON.stringify({
+        version: 2,
+        plugins: {
+          [`${name}@fixture`]: [{ scope: 'user', installPath: resolve(root, plugin.source), version: plugin.version }],
+        },
+      }),
+    );
+    selectedSnapshots.push(
+      ...JSON.parse(
+        execFileSync(
+          process.execPath,
+          [join(root, 'scripts/presentation-inventory-selected-runtime.ts'), runtimeRoot, pluginHome, name],
+          { cwd: root, encoding: 'utf8' },
+        ),
+      ),
+    );
+  }
   const which = spyOn(Bun, 'which');
   const sync = spyOn(Bun, 'spawnSync').mockReturnValue({
     exitCode: 0,
@@ -155,23 +156,24 @@ test('canonical presentation tracker covers actual registrations and every shipp
       clearXcshPluginRootsCache({ rewarm: false });
       which.mockImplementation((name) => (available ? `/synthetic/${name}` : null));
       const legacy = await discoverAndLoadExtensions([], home, undefined, [], home);
-      const snapshot = selectedSnapshots.find((entry: any) => entry.available === available);
-      const selected = {
-        errors: snapshot.errors,
-        extensions: snapshot.extensions.map((entry: any) => ({
-          path: entry.path,
-          rendererErrors: entry.rendererErrors,
-          ...Object.fromEntries(
-            Object.entries(entry.collections).map(([key, names]) => [
-              key,
-              new Map((names as string[]).map((name) => [name, {}])),
-            ]),
-          ),
-        })),
-      };
+      const selected = selectedSnapshots
+        .filter((entry) => entry.available === available)
+        .map((snapshot) => ({
+          errors: snapshot.errors,
+          extensions: snapshot.extensions.map((entry: any) => ({
+            path: entry.path,
+            rendererErrors: entry.rendererErrors,
+            ...Object.fromEntries(
+              Object.entries(entry.collections).map(([key, names]) => [
+                key,
+                new Map((names as string[]).map((name) => [name, {}])),
+              ]),
+            ),
+          })),
+        }));
       const loaded = {
-        errors: [...legacy.errors, ...selected.errors],
-        extensions: [...legacy.extensions, ...selected.extensions],
+        errors: [...legacy.errors, ...selected.flatMap((entry) => entry.errors)],
+        extensions: [...legacy.extensions, ...selected.flatMap((entry) => entry.extensions)],
       };
       expect(loaded.errors).toEqual([]);
       for (const extension of loaded.extensions.filter((e) => e.path.startsWith(`${root}/plugins/`))) {
@@ -200,7 +202,7 @@ test('canonical presentation tracker covers actual registrations and every shipp
             const qualifier =
               collection === 'integrations' ? 'integration.' : collection === 'handlers' ? 'event.' : '';
             const id = `${plugin.name}.${kind}.${qualifier}${stableName(name)}`;
-            const scope = `registered ${kind} ${qualifier}${name}: ${origin}`;
+            const scope = `registered ${kind} ${qualifier}${name === 'ansible' ? '`ansible`' : name}: ${origin}`;
             const existing = plugin.surfaces.find((s) => s.id === id);
             if (!existing) plugin.surfaces.push({ id, scope, fingerprint: plugin.fingerprint });
             else if (!existing.scope.includes(origin))
@@ -236,7 +238,10 @@ test('canonical presentation tracker covers actual registrations and every shipp
   metadata.startingRuntime ??= metadata.runtime;
   if (action === 'update') metadata.runtime = runtime;
   if (action === 'update')
-    metadata.pluginRuntimes = { ...(metadata.pluginRuntimes ?? {}), salesforce: salesforceRuntime };
+    metadata.pluginRuntimes = {
+      ...(metadata.pluginRuntimes ?? {}),
+      ...Object.fromEntries(selectedRuntimes.map(({ name, version }) => [name, version])),
+    };
   expect(metadata.runtime).toBe(runtime);
   for (const key of ['umbrella', 'tracking', 'shared', ...inventory.map((p) => p.name)])
     expect(metadata.links[key]).toMatch(/^https:\/\/github.com\/f5-sales-demo\/marketplace\/issues\/\d+$/);
@@ -256,7 +261,7 @@ test('canonical presentation tracker covers actual registrations and every shipp
     writeFileSync(trackerPath, renderTracker(inventory, metadata, tasks, retired));
   }
   const final = readFileSync(trackerPath, 'utf8');
-  expect(final.match(/^## Plugin /gm)).toHaveLength(22);
+  expect(final.match(/^## Plugin /gm)).toHaveLength(inventory.length);
   expect(
     final
       .match(/^## Plugin (.+)$/gm)
@@ -265,6 +270,6 @@ test('canonical presentation tracker covers actual registrations and every shipp
   ).toEqual(inventory.map((p) => p.name).sort());
   for (const plugin of inventory) for (const surface of plugin.surfaces) expect(final).toContain(`\`${surface.id}\``);
   console.log(
-    `TRACKER_VALID: 22 plugins; ${inventory.reduce((n, p) => n + p.surfaces.length, 0)} surfaces; ${tasks.length} tasks; runtime ${runtime}; action=${action}`,
+    `TRACKER_VALID: ${inventory.length} plugins; ${inventory.reduce((n, p) => n + p.surfaces.length, 0)} surfaces; ${tasks.length} tasks; runtime ${runtime}; action=${action}`,
   );
 }, 120000);

@@ -1,0 +1,33 @@
+{
+  "name": "ansible",
+  "version": "0.1.0",
+  "description": "Look up Ansible modules and validate, check, and run trusted playbooks",
+  "homepage": "https://f5-sales-demo.github.io/ansible/en/quickstart/",
+  "author": { "name": "f5-sales-demo" },
+  "license": "Apache-2.0",
+  "extensions": ["src/index.ts"],
+  "xcsh": { "name": "Ansible", "version": "0.1.0" },
+  "minimumRuntimeVersion": "25.2.3",
+  "marketplace": {
+    "order": 20,
+    "catalog": {
+      "source": "./plugins/ansible",
+      "category": "development",
+      "keywords": ["ansible", "playbook", "f5xc"],
+      "tags": ["ansible", "automation", "xcsh-extension"],
+      "repository": "https://github.com/f5-sales-demo/marketplace"
+    }
+  },
+  "lifecycle": {
+    "mode": "on_demand",
+    "integrations": [],
+    "requirements": [
+      "Ubuntu controller for playbook execution",
+      "Python 3.12",
+      "Ansible Core 2.21.7 and Ansible Runner 2.4.3 in one environment"
+    ],
+    "setupRequired": false,
+    "collectedData": [],
+    "pluginDependencies": []
+  }
+}

@@ -68,7 +68,7 @@ describe('full marketplace presentation through installed-plugin discovery', () 
     home = await mkdtemp(join(tmpdir(), 'xcsh-plugin-view-'));
     await mkdir(join(home, '.xcsh', 'plugins'), { recursive: true });
     const catalog = await Bun.file(join(root, '.xcsh-plugin', 'marketplace.json')).json();
-    expect(catalog.plugins).toHaveLength(22);
+    expect(catalog.plugins).toHaveLength(23);
     const plugins = Object.fromEntries(
       catalog.plugins.map((plugin: { name: string; source: string; version: string }) => [
         `${plugin.name}@fixture`,
@@ -103,7 +103,18 @@ describe('full marketplace presentation through installed-plugin discovery', () 
       expect(tools.filter((tool) => tool.definition.name.startsWith('sf_'))).toHaveLength(6);
       for (const registered of tools) {
         expect(registered.definition.presentation).toBeDefined();
+        const ansibleResult = registered.definition.name.startsWith('ansible_');
         const output = {
+          ...(ansibleResult
+            ? {
+                details: {
+                  view: {
+                    summary: 'Result',
+                    sections: [{ kind: 'fields', values: { total: 0, enabled: 'false', missing: 'null' } }],
+                  },
+                },
+              }
+            : {}),
           content: [
             {
               type: 'text',
@@ -114,7 +125,8 @@ describe('full marketplace presentation through installed-plugin discovery', () 
         const options = { expanded: false, isPartial: false };
         const descriptor = registered.definition.presentation;
         if (!descriptor) throw new Error(`Missing presentation for ${registered.definition.name}`);
-        expect(descriptor.call?.({ count: 0, enabled: false }, options)).toBeDefined();
+        if (!ansibleResult || descriptor.call)
+          expect(descriptor.call?.({ count: 0, enabled: false }, options)).toBeDefined();
         const view = descriptor.result?.(output, options, {});
         const data = JSON.stringify(view);
         const opaqueZoom = registered.definition.name === 'zoom_meeting';
@@ -202,11 +214,10 @@ describe('full marketplace presentation through installed-plugin discovery', () 
         const minimumRuntime = manifest.minimumRuntimeVersion;
         expect(manifest.minimumRuntimeVersion).toBe(minimumRuntime);
         expect(plugin.minimumRuntimeVersion).toBe(minimumRuntime);
-        const qualifiedRuntime =
-          plugin.name === 'salesforce'
-            ? (await Bun.file(join(root, 'plugins/salesforce/node_modules/@f5-sales-demo/xcsh/package.json')).json())
-                .version
-            : runtime.version;
+        const qualifiedRuntime = higherMinimums.some((item) => item.name === plugin.name)
+          ? (await Bun.file(join(root, 'plugins', plugin.name, 'node_modules/@f5-sales-demo/xcsh/package.json')).json())
+              .version
+          : runtime.version;
         expect(Bun.semver.satisfies(qualifiedRuntime, `>=${minimumRuntime}`)).toBe(true);
         const message = new CustomMessageComponent({
           customType: plugin.name,

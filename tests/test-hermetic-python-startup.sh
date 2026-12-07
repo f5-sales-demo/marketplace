@@ -10,7 +10,7 @@ fixture_python="${CE_TEST_PYTHON:-$(command -v python3)}"
 # symlink into pyvenv.cfg. Resolve its original base before copying the fixture.
 fixture_python=$("$fixture_python" -I -B -c 'import os,sys; print(os.path.realpath(sys._base_executable or sys.executable))')
 "$fixture_python" -I -B -m venv --copies --without-pip "$fixture_root/python environment's"
-mkdir -p "$fixture_root/scripts/agent-validation-runtime" "$fixture_root/tests" "$fixture_root/bin" "$fixture_root/plugins/python-startup"
+mkdir -p "$fixture_root/scripts/agent-validation-runtime" "$fixture_root/plugins/ansible" "$fixture_root/tests" "$fixture_root/bin" "$fixture_root/plugins/python-startup"
 cp "$test_repo_root/scripts/run-plugin-tests.sh" "$fixture_root/scripts/run-plugin-tests.sh"
 printf '#!/bin/sh\nexit 0\n' >"$fixture_root/scripts/check-plugin-runtime-dependencies.sh"
 printf '#!/bin/sh\nexit 0\n' >"$fixture_root/scripts/run-plugin-minimum-runtime.sh"

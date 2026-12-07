@@ -26,9 +26,16 @@ function markdownFiles(dir: string): string[] {
 }
 
 describe('customer timing boundary across marketplace guidance', () => {
-  test('all 22 active plugins are inspected for the identified imposed schedules', () => {
+  test('every catalog plugin is inspected for the identified imposed schedules', () => {
     const catalog = JSON.parse(fs.readFileSync(path.join(root, '.xcsh-plugin/marketplace.json'), 'utf8'));
-    expect(catalog.plugins).toHaveLength(22);
+    const pluginNames = fs
+      .readdirSync(path.join(root, 'plugins'), { withFileTypes: true })
+      .filter(
+        (entry) =>
+          entry.isDirectory() && fs.existsSync(path.join(root, 'plugins', entry.name, '.xcsh-plugin/plugin.json')),
+      )
+      .map((entry) => entry.name);
+    expect(catalog.plugins.map((entry: { name: string }) => entry.name).sort()).toEqual(pluginNames.sort());
     const forbidden =
       /Day 0[–-]7|\bthis week\b|\blast week'?s commitment\b|\blast 2 weeks\b|\b2\+ weeks\b|\bnext 90 days\b|\b30-day success review\b|\bhard end date\b|Specific date, not "TBD"|Concrete date, not "ASAP"|weekly inspections|structured weekly|weekly deal reviews must/i;
     const violations: string[] = [];

@@ -262,7 +262,7 @@ mkdir -p "$BAD_INSTALL/scripts" "$BAD_INSTALL/plugins/aws/scripts/tests"
 cp "$CHECK" "$BAD_INSTALL/scripts/check-plugin-runtime-dependencies.sh"
 cp "$RUNNER" "$BAD_INSTALL/scripts/run-plugin-tests.sh"
 cp "$REPO_ROOT/scripts/ci_gcp_test_prerequisites.py" "$BAD_INSTALL/scripts/ci_gcp_test_prerequisites.py"
-mkdir -p "$BAD_INSTALL/scripts/agent-validation-runtime"
+mkdir -p "$BAD_INSTALL/scripts/agent-validation-runtime" "$BAD_INSTALL/plugins/ansible"
 # The canonical runner now includes a real Python capture regression before Bun suites.
 mkdir -p "$BAD_INSTALL/tests"
 # Run the real driver guards inside this isolated repository. Each guard creates
@@ -294,7 +294,11 @@ set -euo pipefail
 if [ "${1:-}" = "test" ] || [ "${1:-}" = "scripts/validate-agent-permissions.ts" ]; then
   exit 0
 fi
-if [ "${2:-}" = "--frozen-lockfile" ] && [[ "$PWD" = */scripts/agent-validation-runtime ]]; then exit 0; fi
+if [ "${2:-}" = "--frozen-lockfile" ]; then
+  case "$PWD" in
+  */scripts/agent-validation-runtime | */plugins/ansible) exit 0 ;;
+  esac
+fi
 [ "${PUPPETEER_SKIP_DOWNLOAD:-}" = "1" ]
 [ "${1:-}" = "install" ]
 case " $* " in

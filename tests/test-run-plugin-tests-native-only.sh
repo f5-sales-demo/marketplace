@@ -5,7 +5,7 @@ set -euo pipefail
 test_repo_root=$(cd "$(dirname "$0")/.." && pwd)
 fixture_root=$(mktemp -d)
 trap 'rm -rf "$fixture_root"' EXIT
-mkdir -p "$fixture_root/scripts/agent-validation-runtime" "$fixture_root/plugins/native-only" "$fixture_root/bin" "$fixture_root/tests"
+mkdir -p "$fixture_root/scripts/agent-validation-runtime" "$fixture_root/plugins/ansible" "$fixture_root/plugins/native-only" "$fixture_root/bin" "$fixture_root/tests"
 cp "$test_repo_root/scripts/run-plugin-tests.sh" "$fixture_root/scripts/run-plugin-tests.sh"
 printf '#!/bin/sh\nexit 0\n' >"$fixture_root/scripts/check-plugin-runtime-dependencies.sh"
 cat >"$fixture_root/scripts/run-plugin-minimum-runtime.sh" <<'MINIMUM'

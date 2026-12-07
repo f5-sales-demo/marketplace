@@ -109,7 +109,7 @@
     {
       "name": "meddpicc",
       "description": "MEDDPICC sales qualification and deal-execution framework — evidence-based deal management, stakeholder mapping, mutual action plans, and forecast integrity for complex enterprise B2B sales",
-      "version": "7.8.3",
+      "version": "7.8.4",
       "homepage": "https://github.com/f5-sales-demo/marketplace/tree/main/plugins/meddpicc",
       "license": "Apache-2.0",
       "author": {
@@ -547,6 +547,39 @@
         "integrations": ["terraform"],
         "requirements": ["Terraform CLI"],
         "setupRequired": true,
+        "collectedData": [],
+        "pluginDependencies": []
+      }
+    },
+    {
+      "name": "ansible",
+      "version": "0.1.0",
+      "description": "Look up Ansible modules and validate, check, and run trusted playbooks",
+      "homepage": "https://f5-sales-demo.github.io/ansible/en/quickstart/",
+      "author": {
+        "name": "f5-sales-demo"
+      },
+      "license": "Apache-2.0",
+      "extensions": ["src/index.ts"],
+      "xcsh": {
+        "name": "Ansible",
+        "version": "0.1.0"
+      },
+      "minimumRuntimeVersion": "25.2.3",
+      "source": "./plugins/ansible",
+      "category": "development",
+      "keywords": ["ansible", "playbook", "f5xc"],
+      "tags": ["ansible", "automation", "xcsh-extension"],
+      "repository": "https://github.com/f5-sales-demo/marketplace",
+      "lifecycle": {
+        "mode": "on_demand",
+        "integrations": [],
+        "requirements": [
+          "Ubuntu controller for playbook execution",
+          "Python 3.12",
+          "Ansible Core 2.21.7 and Ansible Runner 2.4.3 in one environment"
+        ],
+        "setupRequired": false,
         "collectedData": [],
         "pluginDependencies": []
       }

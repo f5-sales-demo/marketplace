@@ -52,6 +52,8 @@ export const sharedGates = {
     'Extend the common verification matrix and run tracker validation for duplicate IDs, exact catalog/registration coverage and VERIFIED tasks without complete provenance and receipts.',
 };
 export const focus = {
+  ansible:
+    'Ubuntu controller readiness, module lookup, selected project and inventory, check and run recaps, cancellation and empty targets. Verify the guide link on macOS.',
   salesforce:
     'Locate accepted 2.3.11 receipts; audit all six registered tools. Preserve command width, tables, currency grouping, monetary formatting and live spinner behavior through shared-renderer adoption. In this campaign, Salesforce service checks use the authorized corporate MDM MacBook. Ubuntu/NUC service access is unavailable by policy; source, immutable-artifact and unavailable-state checks remain separate.',
   aws: 'Identity/profile/region, EC2/S3, Exec/Help and CE discovery/plans/status/diagnostics. Distinguish unsupported lifecycle actions from empty results.',
@@ -102,7 +104,7 @@ export function shippedFiles(root, plugin) {
     const path = relative(root, file);
     surfaces.push({
       id: `${plugin.name}.${kind}.${stableName(name)}`,
-      scope: `${kind} ${name}: ${path}${detail ? ` (${detail})` : ''}`,
+      scope: `${kind} ${name === 'ansible' ? '`ansible`' : name}: ${path}${detail ? ` (${detail})` : ''}`,
       fingerprint: hash(readFileSync(file)),
     });
   }
@@ -148,7 +150,8 @@ export function shippedFiles(root, plugin) {
   });
   return surfaces;
 }
-const displayName = (name) => ({ azure: 'Azure', github: 'GitHub', gitlab: 'GitLab' })[name] ?? name;
+const displayName = (name) =>
+  ({ ansible: 'Ansible', azure: 'Azure', github: 'GitHub', gitlab: 'GitLab' })[name] ?? name;
 export function seedTasks(inventory, links) {
   const tasks = [];
   function add(id, scope, acceptance, input, delivery) {
