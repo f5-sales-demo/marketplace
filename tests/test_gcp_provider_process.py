@@ -241,7 +241,10 @@ class ProviderProcessTests(unittest.TestCase):
     def test_reader_independently_observes_original_group_absence_after_natural_exit(
         self,
     ) -> None:
-        """Final inspection can prove closure after its original executor exits."""
+        """A live original proves presence and natural exit requires an absence scan."""
+        with patch.object(pty, "group_absent") as absent:
+            assert reader.inspect_executor(dict(self.original)) == (True, False)
+            absent.assert_not_called()
         original_pipe(self.parent.stdin).close()
         assert self.parent.wait(timeout=15) == 0
         available, closed = reader.inspect_executor(dict(self.original))

@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import { createHash } from 'node:crypto';
-import { authenticateGoogleAdc } from '../src/google-adc-authentication';
+import { authenticateGoogleAdc, openGoogleAdcComputeReader } from '../src/google-adc-authentication';
 
 const hash = (value: string) => createHash('sha256').update(value).digest('hex');
 const credential = {
@@ -107,6 +107,11 @@ test('real authentication mapping binds refresh, documented token inspection and
     '/v1/projects/example-project',
   ]);
   expect(n.calls[1].options?.method).toBe('POST');
+  expect(n.calls.map((call) => new Headers(call.options?.headers).get('x-goog-user-project'))).toEqual([
+    null,
+    null,
+    credential.quota_project_id,
+  ]);
   expect(new URL(n.calls[1].url).searchParams.get('access_token')).toBe('synthetic-access');
   expect(n.calls.every((c) => c.options?.redirect === 'error')).toBe(true);
   expect(receipt.accountSha256).toBe(hash(info.email));
@@ -115,6 +120,23 @@ test('real authentication mapping binds refresh, documented token inspection and
   expect(guards).toBeGreaterThanOrEqual(6);
   expect(JSON.stringify(receipt)).not.toContain('synthetic-access');
   expect(JSON.stringify(receipt)).not.toContain('synthetic-refresh');
+});
+test('fixed Compute reads carry only an explicitly admitted ADC quota project', async () => {
+  for (const quotaProject of [credential.quota_project_id, undefined]) {
+    const n = network();
+    const reader = await openGoogleAdcComputeReader(
+      { ...request(), credentialBytes: Buffer.from(JSON.stringify({ ...credential, quota_project_id: quotaProject })) },
+      undefined,
+      n.fetcher,
+    );
+    await reader.instance('us-central1-a', 'example-node');
+    expect(n.calls.map((call) => new Headers(call.options?.headers).get('x-goog-user-project'))).toEqual([
+      null,
+      null,
+      quotaProject ?? null,
+      quotaProject ?? null,
+    ]);
+  }
 });
 test('wrong principal, unverified email, missing scope and foreign audience refuse before project reads', async () => {
   for (const change of [

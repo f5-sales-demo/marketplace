@@ -236,11 +236,16 @@ async function authenticateGoogleAdcSession(
     (info.expires_in as number) > 3600
   )
     throw new Error('Google ADC principal, scope, audience or lifetime differs');
+  const quotaProject = credential.quota_project_id === project ? project : undefined;
   const projectData = await read(
     `https://cloudresourcemanager.googleapis.com/v1/projects/${encodeURIComponent(project)}`,
     {
       method: 'GET',
-      headers: { Accept: 'application/json', Authorization: `Bearer ${refresh.access_token}` },
+      headers: {
+        Accept: 'application/json',
+        Authorization: `Bearer ${refresh.access_token}`,
+        ...(quotaProject ? { 'x-goog-user-project': quotaProject } : {}),
+      },
     },
   );
   if (projectData.projectId !== project || projectData.lifecycleState !== 'ACTIVE')
@@ -266,6 +271,7 @@ async function authenticateGoogleAdcSession(
   return {
     receipt: Object.freeze({ ...receipt, authenticationReceiptSha256: hash(JSON.stringify(receipt)) }),
     accessToken: refresh.access_token,
+    quotaProject,
   };
 }
 
@@ -359,6 +365,7 @@ export async function openGoogleAdcComputeReader(
         headers: {
           Accept: 'application/json',
           Authorization: `Bearer ${session.accessToken}`,
+          ...(session.quotaProject ? { 'x-goog-user-project': session.quotaProject } : {}),
           ...(body === undefined ? {} : { 'Content-Type': 'application/json' }),
         },
         ...(body === undefined ? {} : { body }),

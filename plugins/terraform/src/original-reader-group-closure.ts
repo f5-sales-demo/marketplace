@@ -3,6 +3,7 @@ import { basename, dirname, join } from 'node:path';
 import type { CeDeploymentStore } from '../../platform/src/ce/deployment-store';
 import {
   assertRecordedProcessGroupAbsent,
+  assertRecordedProcessGroupsAbsent,
   type RecordedProcessGroupIdentity,
 } from '../../platform/src/ce/process-lock';
 import type { CeOwner } from '../../platform/src/ce/runtime';
@@ -576,7 +577,7 @@ async function inspectBootstrapPublisherOrigin(witness: OriginalReaderGroupClosu
   }
 }
 
-async function inspect(witness: OriginalReaderGroupClosure) {
+async function inspectEvidence(witness: OriginalReaderGroupClosure) {
   const expected = [
     'bootstrap',
     'completion',
@@ -687,6 +688,16 @@ async function inspect(witness: OriginalReaderGroupClosure) {
     await inspectXcshOrigin(witness);
     await inspectAccessOrigin(witness);
     await inspectBootstrapPublisherOrigin(witness);
+    return monitor;
+  } catch (error) {
+    monitor.close();
+    throw error;
+  }
+}
+
+async function inspect(witness: OriginalReaderGroupClosure) {
+  const monitor = await inspectEvidence(witness);
+  try {
     await assertRecordedProcessGroupAbsent(witness.identity);
     await monitor.assertOriginal();
   } finally {
@@ -915,7 +926,7 @@ async function assertSourceCoverage(
       .join(',') !== required.slice().sort().join(',')
   )
     throw new Error('Original reader source coverage differs');
-  const original = new Map<string, string>();
+  const original = new Map<string, OriginalReaderGroupClosure>();
   const unspawnedInputs = new Set<string>();
   for (const source of sources) {
     if (source.unspawned !== undefined) {
@@ -943,12 +954,24 @@ async function assertSourceCoverage(
     for (const witness of source.witnesses) {
       if (witness.origin && !sameOwner(witness.origin.owner, owner))
         throw new Error('Original reader set owner differs');
-      const id = JSON.stringify(witness.identity),
-        value = JSON.stringify(witness);
+      const id = JSON.stringify(witness.identity);
       const prior = original.get(id);
-      if (prior && prior !== value) throw new Error('Original shared reader group evidence differs');
-      original.set(id, value);
-      await assertOriginalReaderGroupClosure(witness);
+      if (prior && JSON.stringify(prior) !== JSON.stringify(witness))
+        throw new Error('Original shared reader group evidence differs');
+      original.set(id, witness);
+    }
+  }
+  const witnesses = [...original.values()];
+  const batchSize = 16;
+  for (let index = 0; index < witnesses.length; index += batchSize) {
+    const batch = witnesses.slice(index, index + batchSize);
+    const monitors: Awaited<ReturnType<typeof inspectEvidence>>[] = [];
+    try {
+      for (const witness of batch) monitors.push(await inspectEvidence(witness));
+      await assertRecordedProcessGroupsAbsent(batch.map((witness) => witness.identity));
+      for (const monitor of monitors) await monitor.assertOriginal();
+    } finally {
+      for (const monitor of monitors) monitor.close();
     }
   }
 }

@@ -238,8 +238,10 @@ var init_bounded_cleanup_observations = __esm(() => {
 });
 
 // plugins/platform/src/ce/bounded-process-group-scan.ts
-async function assertAbsentProcessGroup(group, listNames, readGroup) {
-  if (!Number.isSafeInteger(group) || group < 1) throw new Error('Original process group required');
+async function assertAbsentProcessGroups(groups, listNames, readGroup) {
+  if (!groups.length || groups.some((group) => !Number.isSafeInteger(group) || group < 1))
+    throw new Error('Original process group required');
+  const original = new Set(groups);
   const pids = (await listNames())
     .filter((name) => /^\d+$/.test(name))
     .map((name) => {
@@ -251,7 +253,7 @@ async function assertAbsentProcessGroup(group, listNames, readGroup) {
     const results = await Promise.allSettled(
       pids.slice(start, start + 32).map(async (pid) => {
         try {
-          if ((await readGroup(pid)) === group) throw new Error('Original executor process group remains live');
+          if (original.has(await readGroup(pid))) throw new Error('Original executor process group remains live');
         } catch (error) {
           const code = error?.code;
           if (code !== 'ENOENT' && code !== 'ESRCH') throw error;
@@ -407,26 +409,28 @@ async function requirePhysicalGroupClosed(path, owner) {
   )
     throw new Error('Original executor lifetime changed during closure inspection');
 }
-async function assertRecordedProcessGroupAbsent(identity) {
-  if (
-    !identity ||
-    Object.keys(identity).sort().join(',') !== 'boot,group,pid,start' ||
-    !Number.isSafeInteger(identity.pid) ||
-    identity.pid < 1 ||
-    identity.group !== identity.pid ||
-    typeof identity.start !== 'string' ||
-    !/^[0-9]+$/.test(identity.start) ||
-    typeof identity.boot !== 'string' ||
-    !/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/.test(identity.boot)
-  )
-    throw new Error('Original recorded process group identity required');
-  if (process.platform !== 'linux') throw new Error('Original executor group evidence requires Linux');
-  if ((await bootId()) === identity.boot) {
-    await assertPhysicalProcessGroupAbsent(identity.group);
+async function assertRecordedProcessGroupsAbsent(identities) {
+  const original = identities.map((identity) => ({ ...identity }));
+  for (const identity of original) {
+    if (
+      Object.keys(identity).sort().join(',') !== 'boot,group,pid,start' ||
+      !Number.isSafeInteger(identity.pid) ||
+      identity.pid < 1 ||
+      identity.group !== identity.pid ||
+      typeof identity.start !== 'string' ||
+      !/^[0-9]+$/.test(identity.start) ||
+      typeof identity.boot !== 'string' ||
+      !/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/.test(identity.boot)
+    )
+      throw new Error('Original recorded process group identity required');
   }
+  if (process.platform !== 'linux') throw new Error('Original executor group evidence requires Linux');
+  const boot = await bootId();
+  const groups = original.filter((identity) => identity.boot === boot).map((identity) => identity.group);
+  if (groups.length) await assertAbsentProcessGroups(groups, () => readdir('/proc'), processGroup);
 }
-async function assertPhysicalProcessGroupAbsent(group) {
-  await assertAbsentProcessGroup(group, () => readdir('/proc'), processGroup);
+function assertRecordedProcessGroupAbsent(identity) {
+  return assertRecordedProcessGroupsAbsent([identity]);
 }
 async function assertExecutorProcessGroupAbsent(path) {
   const owner = await readClaim(path);
@@ -5456,7 +5460,7 @@ async function inspectBootstrapPublisherOrigin(witness) {
     monitor.close();
   }
 }
-async function inspect(witness) {
+async function inspectEvidence(witness) {
   const expected = [
     'bootstrap',
     'completion',
@@ -5567,14 +5571,11 @@ async function inspect(witness) {
     await inspectXcshOrigin(witness);
     await inspectAccessOrigin(witness);
     await inspectBootstrapPublisherOrigin(witness);
-    await assertRecordedProcessGroupAbsent(witness.identity);
-    await monitor.assertOriginal();
-  } finally {
+    return monitor;
+  } catch (error) {
     monitor.close();
+    throw error;
   }
-}
-async function assertOriginalReaderGroupClosure(witness) {
-  await inspect(structuredClone(witness));
 }
 async function assertOriginalUnspawnedSource(input, owner) {
   const monitor = await monitorOriginalInputs(input);
@@ -5743,12 +5744,24 @@ async function assertSourceCoverage(sources, required, owner) {
     for (const witness of source.witnesses) {
       if (witness.origin && !sameOwner2(witness.origin.owner, owner))
         throw new Error('Original reader set owner differs');
-      const id = JSON.stringify(witness.identity),
-        value = JSON.stringify(witness);
+      const id = JSON.stringify(witness.identity);
       const prior = original.get(id);
-      if (prior && prior !== value) throw new Error('Original shared reader group evidence differs');
-      original.set(id, value);
-      await assertOriginalReaderGroupClosure(witness);
+      if (prior && JSON.stringify(prior) !== JSON.stringify(witness))
+        throw new Error('Original shared reader group evidence differs');
+      original.set(id, witness);
+    }
+  }
+  const witnesses = [...original.values()];
+  const batchSize = 16;
+  for (let index = 0; index < witnesses.length; index += batchSize) {
+    const batch = witnesses.slice(index, index + batchSize);
+    const monitors = [];
+    try {
+      for (const witness of batch) monitors.push(await inspectEvidence(witness));
+      await assertRecordedProcessGroupsAbsent(batch.map((witness) => witness.identity));
+      for (const monitor of monitors) await monitor.assertOriginal();
+    } finally {
+      for (const monitor of monitors) monitor.close();
     }
   }
 }

@@ -19,7 +19,7 @@ var gcp_capture_source_pins_default = {
     'guest_final_budget.py': 'cdc8265b79abf561cae68b345557733a72f7b7d10c5527c22800daf93be066c9',
     'guest_entrypoint.py': '2f87c6ca08ffd3709d7facd891c05c6747fb87e7ca6ceb4f301bc305468b5a5a',
     'gcp_provider_process.py': 'de9461cf442320a022396c05ccfe6032b1611b664d64fb9368b128e29d5971a5',
-    'gcp_provider_reader.py': 'b7a2e3d1a00faf2e6d7563b642238a6eed487ec8a1f5aa9c5ecdba7e03f5c0f1',
+    'gcp_provider_reader.py': 'fd20dbdbe94888ff746728b40fd03fad45aab0da5cb9a51daeb27abad75c6203',
     'xcsh_creation_observer.py': '6ebd1f53ef6e1ae69c41533a6930351fca4e3a0d928d46fb6d3f0ea0fb918b5b',
     'xcsh_creation_reader.py': '6002507e68f9f57872ce32ee61b4521072721d7ab069c8688a05d61060c852f7',
     'publish_bootstrap_grant.py': '6309afaebcd31730e750d14fb03d12afff5b83e3b9f06f765f1c1178d156ab9a',
@@ -551,8 +551,10 @@ import { lstat, mkdir, readdir, readFile, rename, rm, writeFile } from 'node:fs/
 import { basename, dirname, join } from 'node:path';
 
 // plugins/platform/src/ce/bounded-process-group-scan.ts
-async function assertAbsentProcessGroup(group, listNames, readGroup) {
-  if (!Number.isSafeInteger(group) || group < 1) throw new Error('Original process group required');
+async function assertAbsentProcessGroups(groups, listNames, readGroup) {
+  if (!groups.length || groups.some((group) => !Number.isSafeInteger(group) || group < 1))
+    throw new Error('Original process group required');
+  const original = new Set(groups);
   const pids = (await listNames())
     .filter((name) => /^\d+$/.test(name))
     .map((name) => {
@@ -564,7 +566,7 @@ async function assertAbsentProcessGroup(group, listNames, readGroup) {
     const results = await Promise.allSettled(
       pids.slice(start, start + 32).map(async (pid) => {
         try {
-          if ((await readGroup(pid)) === group) throw new Error('Original executor process group remains live');
+          if (original.has(await readGroup(pid))) throw new Error('Original executor process group remains live');
         } catch (error) {
           const code = error?.code;
           if (code !== 'ENOENT' && code !== 'ESRCH') throw error;
@@ -713,26 +715,28 @@ async function requirePhysicalGroupClosed(path, owner) {
   )
     throw new Error('Original executor lifetime changed during closure inspection');
 }
-async function assertRecordedProcessGroupAbsent(identity) {
-  if (
-    !identity ||
-    Object.keys(identity).sort().join(',') !== 'boot,group,pid,start' ||
-    !Number.isSafeInteger(identity.pid) ||
-    identity.pid < 1 ||
-    identity.group !== identity.pid ||
-    typeof identity.start !== 'string' ||
-    !/^[0-9]+$/.test(identity.start) ||
-    typeof identity.boot !== 'string' ||
-    !/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/.test(identity.boot)
-  )
-    throw new Error('Original recorded process group identity required');
-  if (process.platform !== 'linux') throw new Error('Original executor group evidence requires Linux');
-  if ((await bootId()) === identity.boot) {
-    await assertPhysicalProcessGroupAbsent(identity.group);
+async function assertRecordedProcessGroupsAbsent(identities) {
+  const original = identities.map((identity) => ({ ...identity }));
+  for (const identity of original) {
+    if (
+      Object.keys(identity).sort().join(',') !== 'boot,group,pid,start' ||
+      !Number.isSafeInteger(identity.pid) ||
+      identity.pid < 1 ||
+      identity.group !== identity.pid ||
+      typeof identity.start !== 'string' ||
+      !/^[0-9]+$/.test(identity.start) ||
+      typeof identity.boot !== 'string' ||
+      !/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/.test(identity.boot)
+    )
+      throw new Error('Original recorded process group identity required');
   }
+  if (process.platform !== 'linux') throw new Error('Original executor group evidence requires Linux');
+  const boot = await bootId();
+  const groups = original.filter((identity) => identity.boot === boot).map((identity) => identity.group);
+  if (groups.length) await assertAbsentProcessGroups(groups, () => readdir('/proc'), processGroup);
 }
-async function assertPhysicalProcessGroupAbsent(group) {
-  await assertAbsentProcessGroup(group, () => readdir('/proc'), processGroup);
+function assertRecordedProcessGroupAbsent(identity) {
+  return assertRecordedProcessGroupsAbsent([identity]);
 }
 async function assertExecutorProcessGroupAbsent(path) {
   const owner = await readClaim(path);
@@ -2955,11 +2959,16 @@ async function authenticateGoogleAdcSession(input, signal, fetcher) {
     info.expires_in > 3600
   )
     throw new Error('Google ADC principal, scope, audience or lifetime differs');
+  const quotaProject = credential.quota_project_id === project ? project : undefined;
   const projectData = await read(
     `https://cloudresourcemanager.googleapis.com/v1/projects/${encodeURIComponent(project)}`,
     {
       method: 'GET',
-      headers: { Accept: 'application/json', Authorization: `Bearer ${refresh.access_token}` },
+      headers: {
+        Accept: 'application/json',
+        Authorization: `Bearer ${refresh.access_token}`,
+        ...(quotaProject ? { 'x-goog-user-project': quotaProject } : {}),
+      },
     },
   );
   if (projectData.projectId !== project || projectData.lifecycleState !== 'ACTIVE')
@@ -2982,6 +2991,7 @@ async function authenticateGoogleAdcSession(input, signal, fetcher) {
   return {
     receipt: Object.freeze({ ...receipt, authenticationReceiptSha256: hash3(JSON.stringify(receipt)) }),
     accessToken: refresh.access_token,
+    quotaProject,
   };
 }
 async function authenticateGoogleAdc(input, signal, fetcher) {
@@ -3045,6 +3055,7 @@ async function openGoogleAdcComputeReader(input, signal, fetcher) {
         headers: {
           Accept: 'application/json',
           Authorization: `Bearer ${session.accessToken}`,
+          ...(session.quotaProject ? { 'x-goog-user-project': session.quotaProject } : {}),
           ...(body === undefined ? {} : { 'Content-Type': 'application/json' }),
         },
         ...(body === undefined ? {} : { body }),
@@ -8553,7 +8564,7 @@ async function inspectBootstrapPublisherOrigin(witness) {
     monitor.close();
   }
 }
-async function inspect(witness) {
+async function inspectEvidence(witness) {
   const expected = [
     'bootstrap',
     'completion',
@@ -8664,6 +8675,15 @@ async function inspect(witness) {
     await inspectXcshOrigin(witness);
     await inspectAccessOrigin(witness);
     await inspectBootstrapPublisherOrigin(witness);
+    return monitor;
+  } catch (error) {
+    monitor.close();
+    throw error;
+  }
+}
+async function inspect(witness) {
+  const monitor = await inspectEvidence(witness);
+  try {
     await assertRecordedProcessGroupAbsent(witness.identity);
     await monitor.assertOriginal();
   } finally {
@@ -8882,12 +8902,24 @@ async function assertSourceCoverage(sources, required, owner) {
     for (const witness of source.witnesses) {
       if (witness.origin && !sameOwner2(witness.origin.owner, owner))
         throw new Error('Original reader set owner differs');
-      const id = JSON.stringify(witness.identity),
-        value = JSON.stringify(witness);
+      const id = JSON.stringify(witness.identity);
       const prior = original.get(id);
-      if (prior && prior !== value) throw new Error('Original shared reader group evidence differs');
-      original.set(id, value);
-      await assertOriginalReaderGroupClosure2(witness);
+      if (prior && JSON.stringify(prior) !== JSON.stringify(witness))
+        throw new Error('Original shared reader group evidence differs');
+      original.set(id, witness);
+    }
+  }
+  const witnesses = [...original.values()];
+  const batchSize = 16;
+  for (let index = 0; index < witnesses.length; index += batchSize) {
+    const batch = witnesses.slice(index, index + batchSize);
+    const monitors = [];
+    try {
+      for (const witness of batch) monitors.push(await inspectEvidence(witness));
+      await assertRecordedProcessGroupsAbsent(batch.map((witness) => witness.identity));
+      for (const monitor of monitors) await monitor.assertOriginal();
+    } finally {
+      for (const monitor of monitors) monitor.close();
     }
   }
 }

@@ -29,8 +29,7 @@ if TYPE_CHECKING:
 FILE_FIELDS = ("dev", "ino", "uid", "nlink", "mode", "size", "mtimeNs", "ctimeNs")
 PARENT_FIELDS = ("dev", "ino", "uid", "mode")
 LIMIT = 65536
-ASCII_GRAPHIC_MIN = 32
-ASCII_DELETE = 127
+ASCII_CONTROLS = re.compile(r"[\x00-\x1f\x7f]")
 ARGUMENT_COUNT = 5
 ORIGINAL_BUDGET_MS = 7200000
 FINAL_RESERVE_MS = 300000
@@ -77,7 +76,7 @@ def canonical(path: str) -> Path:
     if (
         not value.is_absolute()
         or value.resolve(strict=True) != value
-        or any(ord(v) < ASCII_GRAPHIC_MIN or ord(v) == ASCII_DELETE for v in path)
+        or ASCII_CONTROLS.search(path)
     ):
         reject("Original canonical input path required")
     return value
@@ -161,12 +160,12 @@ def inspect_executor(executor: dict[str, object]) -> tuple[bool, bool]:
     try:
         current = transport.process_identity(executor["pid"])
     except (FileNotFoundError, ProcessLookupError, ValueError):
-        available = False
-    else:
-        if current != executor:
-            reject("Original executor identity changed")
-        available = True
-    return available, transport.group_absent(executor)
+        return False, transport.group_absent(executor)
+    if current != executor:
+        reject("Original executor identity changed")
+    # The kernel and SDK just verified a live member of the original group.
+    # Scan for surviving members only when checking possible closure.
+    return True, False
 
 
 def original_exit_transition(executor: dict[str, object]) -> bool:
@@ -777,7 +776,7 @@ def main() -> None:
     request = json.loads(raw)
     root = request_path.parent
     require_private_root(root)
-    provider_request_profile(request)
+    profile = provider_request_profile(request)
     if not isinstance(request.get("inputs"), dict):
         reject("Original provider reader admission required")
     deadline = require_capture_budget(request, time.monotonic_ns() // 1000000)
@@ -799,20 +798,18 @@ def main() -> None:
             ):
                 reject("Original admitted provider input identity changed")
             directory = path.parent.lstat()
+            actual_parent = identity(directory)
             if (
                 not stat.S_ISDIR(directory.st_mode)
                 or directory.st_uid != os.getuid()
                 or directory.st_mode & 0o022
                 or any(
-                    identity(directory)[key] != binding["expectedParentIdentity"][key]
+                    actual_parent[key] != binding["expectedParentIdentity"][key]
                     for key in PARENT_FIELDS
                 )
             ):
                 reject("Original admitted provider input parent changed")
-            if (
-                provider_request_profile(request) == "cohort"
-                or str(path) not in verified_bytes
-            ):
+            if profile == "cohort" or str(path) not in verified_bytes:
                 if (
                     hashlib.sha256(read_owned(path, 256 * 1024 * 1024)).hexdigest()
                     != binding["sha256"]
@@ -834,9 +831,9 @@ def main() -> None:
         if binding is None or canonical(binding["path"]) != scripts / name:
             reject("All original provider reader sources required")
     selected_pins = select_provider_pins(request["executables"])
-    for role, expected in selected_pins.items():
+    for role in selected_pins:
         binding = request["executables"][role]
-        if binding["sha256"] != expected or not any(
+        if binding["sha256"] != selected_pins[role] or not any(
             binding == value for value in request["inputs"].values()
         ):
             reject("Original qualified provider executable required")
@@ -873,7 +870,7 @@ def main() -> None:
         )
         return monitor.discover()
 
-    if provider_request_profile(request) == "stderr-verified-window":
+    if profile == "stderr-verified-window":
         record_stderr_window(
             monitor_module, transport, request, root, reader, deadline, verify
         )

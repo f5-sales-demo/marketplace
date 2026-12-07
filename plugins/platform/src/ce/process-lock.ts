@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import type { Stats } from 'node:fs';
 import { lstat, mkdir, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
-import { assertAbsentProcessGroup } from './bounded-process-group-scan';
+import { assertAbsentProcessGroup, assertAbsentProcessGroups } from './bounded-process-group-scan';
 import { readLinuxProcessGroupRecord } from './linux-process-group';
 
 interface Claim {
@@ -104,23 +104,31 @@ async function requirePhysicalGroupClosed(path: string, owner: Claim): Promise<v
 
 /** Physical check of a verified original reader identity. Does not reclaim a
  * lock, clear a failure flag or claim that capture/guest acceptance succeeded. */
-export async function assertRecordedProcessGroupAbsent(identity: RecordedProcessGroupIdentity): Promise<void> {
-  if (
-    !identity ||
-    Object.keys(identity).sort().join(',') !== 'boot,group,pid,start' ||
-    !Number.isSafeInteger(identity.pid) ||
-    identity.pid < 1 ||
-    identity.group !== identity.pid ||
-    typeof identity.start !== 'string' ||
-    !/^[0-9]+$/.test(identity.start) ||
-    typeof identity.boot !== 'string' ||
-    !/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/.test(identity.boot)
-  )
-    throw new Error('Original recorded process group identity required');
-  if (process.platform !== 'linux') throw new Error('Original executor group evidence requires Linux');
-  if ((await bootId()) === identity.boot) {
-    await assertPhysicalProcessGroupAbsent(identity.group);
+export async function assertRecordedProcessGroupsAbsent(
+  identities: readonly RecordedProcessGroupIdentity[],
+): Promise<void> {
+  const original = identities.map((identity) => ({ ...identity }));
+  for (const identity of original) {
+    if (
+      Object.keys(identity).sort().join(',') !== 'boot,group,pid,start' ||
+      !Number.isSafeInteger(identity.pid) ||
+      identity.pid < 1 ||
+      identity.group !== identity.pid ||
+      typeof identity.start !== 'string' ||
+      !/^[0-9]+$/.test(identity.start) ||
+      typeof identity.boot !== 'string' ||
+      !/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/.test(identity.boot)
+    )
+      throw new Error('Original recorded process group identity required');
   }
+  if (process.platform !== 'linux') throw new Error('Original executor group evidence requires Linux');
+  const boot = await bootId();
+  const groups = original.filter((identity) => identity.boot === boot).map((identity) => identity.group);
+  if (groups.length) await assertAbsentProcessGroups(groups, () => readdir('/proc'), processGroup);
+}
+
+export function assertRecordedProcessGroupAbsent(identity: RecordedProcessGroupIdentity): Promise<void> {
+  return assertRecordedProcessGroupsAbsent([identity]);
 }
 
 async function assertPhysicalProcessGroupAbsent(group: number): Promise<void> {

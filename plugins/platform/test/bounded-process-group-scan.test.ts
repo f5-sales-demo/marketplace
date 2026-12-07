@@ -4,6 +4,22 @@ import * as scans from '../src/ce/bounded-process-group-scan';
 const scan = (...args: Parameters<typeof scans.assertAbsentProcessGroup>) => scans.assertAbsentProcessGroup(...args);
 const missing = (code: string) => Object.assign(new Error(code), { code });
 describe('bounded physical process group closure', () => {
+  test('checks every recorded group with one enumeration', async () => {
+    for (const live of [77, 99]) {
+      let enumerations = 0;
+      await expect(
+        scans.assertAbsentProcessGroups(
+          [99, 77],
+          async () => {
+            enumerations++;
+            return ['1', '2'];
+          },
+          async (pid) => (pid === 2 ? live : 5),
+        ),
+      ).rejects.toThrow('Original executor process group remains live');
+      expect(enumerations).toBe(1);
+    }
+  });
   test('reads independent process records concurrently and waits for all of them', async () => {
     const started: number[] = [],
       done: number[] = [];
