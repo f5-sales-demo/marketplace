@@ -138,9 +138,12 @@ export async function openGcpObserverWireKeyReader(
     )
       throw new Error('Original private wire-key directory changed');
   };
-  const guard = async () => {
+  const assertActiveRoot = async () => {
     if (retired) throw new Error('Original observer wire-key reader retired');
     await assertRoot();
+  };
+  const guard = async () => {
+    await assertActiveRoot();
     await readOriginalGcpKeyScanCommand(command);
   };
   const inputGuard = async () => {
@@ -235,6 +238,9 @@ export async function openGcpObserverWireKeyReader(
   const scanOnce = async (): Promise<OriginalGcpObserverWireKeys> => {
     await guard();
     const startedAt = Date.now();
+    // The native executor verifies the full command source before these callbacks.
+    // Fixture executors still need this reader to perform that verification.
+    const assertExecutorSource = executorFactory ? guard : assertActiveRoot;
     let admission: ExecutionCaptureAdmission | undefined;
     let final: FinalExecutionCapture | undefined;
     let completion: OriginalOutputCompletion | undefined;
@@ -251,9 +257,9 @@ export async function openGcpObserverWireKeyReader(
       maxOutputBytes: maximum,
       assertOriginal: inputGuard,
       assertOriginalIdentity: identityGuard,
-      assertFinalInputs: guard,
+      assertFinalInputs: assertExecutorSource,
       beforeRelease: async (value) => {
-        await guard();
+        await assertExecutorSource();
         if (
           admission ||
           value.directory !== root ||

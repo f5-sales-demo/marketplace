@@ -15225,9 +15225,12 @@ async function openGcpObserverWireKeyReader2(vm, callback, profile, options = {}
     )
       throw new Error('Original private wire-key directory changed');
   };
-  const guard = async () => {
+  const assertActiveRoot = async () => {
     if (retired) throw new Error('Original observer wire-key reader retired');
     await assertRoot();
+  };
+  const guard = async () => {
+    await assertActiveRoot();
     await readOriginalGcpKeyScanCommand(command);
   };
   const inputGuard = async () => {
@@ -15316,6 +15319,7 @@ async function openGcpObserverWireKeyReader2(vm, callback, profile, options = {}
   const scanOnce = async () => {
     await guard();
     const startedAt = Date.now();
+    const assertExecutorSource = executorFactory ? guard : assertActiveRoot;
     let admission;
     let final;
     let completion;
@@ -15332,9 +15336,9 @@ async function openGcpObserverWireKeyReader2(vm, callback, profile, options = {}
       maxOutputBytes: maximum3,
       assertOriginal: inputGuard,
       assertOriginalIdentity: identityGuard,
-      assertFinalInputs: guard,
+      assertFinalInputs: assertExecutorSource,
       beforeRelease: async (value) => {
-        await guard();
+        await assertExecutorSource();
         if (
           admission ||
           value.directory !== root ||
