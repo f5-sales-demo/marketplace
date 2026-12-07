@@ -602,9 +602,10 @@ class OriginalProviderCandidates:
             )
         )
         birth = btime + int(candidate.start) / ticks
-        if not self._issued_terminal_sdk_matches(
+        terminal_status = self._issued_terminal_sdk_status(
             candidate, pid, folder, sdk, birth, ticks
-        ):
+        )
+        if terminal_status is None:
             return None
         after = (folder / "stat").read_text()
         final = after[after.rfind(")") + 2 :].split()
@@ -620,7 +621,7 @@ class OriginalProviderCandidates:
         return {
             "originalCandidate": asdict(candidate),
             "kernelStat": after,
-            "independentSdkStatus": sdk.status(),
+            "independentSdkStatus": terminal_status,
             "identityQualified": False,
         }
 
@@ -657,7 +658,7 @@ class OriginalProviderCandidates:
             )
         )
 
-    def _issued_terminal_sdk_matches(
+    def _issued_terminal_sdk_status(
         self,
         candidate: ProviderCandidate,
         pid: int,
@@ -665,17 +666,19 @@ class OriginalProviderCandidates:
         sdk: psutil.Process,
         birth: float,
         ticks: int,
-    ) -> bool:
+    ) -> str | None:
         """Corroborate the original terminal process with independent SDK and kernel reads."""
-        return not (
+        status = sdk.status()
+        invalid = (
             folder.stat().st_uid != os.getuid()
             or sdk.uids().real != os.getuid()
             or sdk.ppid() != candidate.parent
             or (os.getpgid(pid) != candidate.group)
-            or (sdk.status() not in (psutil.STATUS_ZOMBIE, psutil.STATUS_DEAD))
+            or (status not in (psutil.STATUS_ZOMBIE, psutil.STATUS_DEAD))
             or (not math.isfinite(sdk.create_time()))
             or (abs(sdk.create_time() - birth) > 1 / ticks)
         )
+        return None if invalid else status
 
     def _retain_terminal_issued_provider(
         self,

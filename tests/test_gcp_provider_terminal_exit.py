@@ -276,3 +276,75 @@ def test_issued_terminal_and_persistence_errors_both_survive(original):
     assert failures[0] in captured.value.exceptions
     assert persistence in captured.value.exceptions
     assert monitor.retired
+
+
+def test_terminal_sdk_evidence_survives_reaping_after_corroboration(original):
+    monitor, command, row, root = original
+    witness = monitor.acquire_stderr().witnesses[0]
+    inspect = monitor.inspect_candidate
+    process = module.psutil.Process
+    corroborated = False
+    replacement = {}
+
+    def exited(pid):
+        if pid == row["child"]:
+            command("zombie")
+        return inspect(pid)
+
+    class ObservedSdk:
+        def __init__(self, pid):
+            self.original = process(pid)
+            self.pid = pid
+
+        def __getattr__(self, name):
+            return getattr(self.original, name)
+
+        def status(self):
+            nonlocal corroborated
+            status = self.original.status()
+            if self.pid == row["child"] and status == module.psutil.STATUS_ZOMBIE:
+                corroborated = True
+            return status
+
+    def reaped_after_final_kernel_check():
+        if corroborated and not replacement:
+            # This callback runs after SDK and the closing kernel read.
+            # The parent cooperatively reaps its own child through EOF/wait.
+            replacement.update(command("replace"))
+
+    with pytest.MonkeyPatch.context() as patches:
+        patches.setattr(monitor, "inspect_candidate", exited)
+        patches.setattr(module.psutil, "Process", ObservedSdk)
+        patches.setattr(monitor, "assert_inputs", reaped_after_final_kernel_check)
+        acquisition = monitor.acquire_stderr()
+    assert corroborated
+    assert replacement
+    assert replacement["child"] != row["child"]
+    assert row["child"] in acquisition.ended_pids
+    assert row["child"] not in acquisition.terminal_pids
+    assert not any(w.provider.pid == row["child"] for w in acquisition.witnesses)
+    assert not monitor.retired
+    assert monitor.admitted[id(witness)] is witness
+    endings = [
+        json.loads(p.read_text()) for p in root.glob("acquisition-*.private.json")
+    ]
+    ending = next(r for r in endings if r.get("outcome") == "terminal-after-issuance")
+    assert ending["terminalEvidence"]["originalCandidate"]["pid"] == row["child"]
+    assert (
+        ending["terminalEvidence"]["independentSdkStatus"]
+        == module.psutil.STATUS_ZOMBIE
+    )
+    assert not ending["terminalEvidence"]["identityQualified"]
+    assert not ending["samplingComplete"]
+    assert not ending["applyPhaseQualified"]
+    assert not ending["signalsSent"]
+    with pytest.raises(
+        (
+            pty.ActorIdentityUnavailableError,
+            FileNotFoundError,
+            ProcessLookupError,
+            ValueError,
+        )
+    ):
+        monitor.require_stderr(witness)
+    assert monitor.retired
