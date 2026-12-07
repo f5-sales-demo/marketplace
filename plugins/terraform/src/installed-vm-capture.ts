@@ -237,6 +237,23 @@ export async function openInstalledVmCapture(input: InstalledVmCaptureInput) {
     if (!slot) throw new Error('Original declared VM target required');
     return slot;
   };
+  const admitObserver = async (identity: OriginalGcpObserverInsertIdentity, callback: OriginalApplyCallbackContext) => {
+    const value = await assertOriginalGcpObserverInsertContext(identity, callback, baseline);
+    const slot = slotFor(value.name);
+    if (
+      slot.role !== 'observer' ||
+      value.zone !== slot.zone ||
+      value.address !== slot.address ||
+      value.project !== inventory.owner.account ||
+      value.planSha256 !== inventory.planSha256
+    )
+      throw new Error('Original observer insert target differs');
+    if (callback.phase === 'after' && slot.identity === identity) return;
+    if (slot.identity) throw new Error('Original observer insertion already admitted');
+    // Commit the admitted identity only after retaining its source evidence.
+    await retain('insert', { name: slot.name, role: slot.role, identity: value, phase: callback.phase });
+    slot.identity = identity;
+  };
   const checkAnchor = (slot: Slot, view: View) => {
     const anchor = fingerprint(
       'interfaces' in view
@@ -314,21 +331,7 @@ export async function openInstalledVmCapture(input: InstalledVmCaptureInput) {
       });
     },
     admitObserver(identity: OriginalGcpObserverInsertIdentity) {
-      return perform(async () => {
-        const value = await assertOriginalGcpObserverInsertContext(identity, before, baseline);
-        const slot = slotFor(value.name);
-        if (
-          slot.role !== 'observer' ||
-          slot.identity ||
-          value.zone !== slot.zone ||
-          value.address !== slot.address ||
-          value.project !== inventory.owner.account ||
-          value.planSha256 !== inventory.planSha256
-        )
-          throw new Error('Original observer insert target or single-use identity differs');
-        slot.identity = identity;
-        await retain('insert', { name: slot.name, role: slot.role, identity: value });
-      });
+      return perform(() => admitObserver(identity, before));
     },
     reconcile(name: string) {
       return perform(async () => {
@@ -406,7 +409,11 @@ export async function openInstalledVmCapture(input: InstalledVmCaptureInput) {
       await guard(callback, selected);
       inspectFinalReaderReserve(callback.reserve);
     },
-    async finalCapture(callback: OriginalApplyCallbackContext, selected: Reader) {
+    async finalCapture(
+      callback: OriginalApplyCallbackContext,
+      selected: Reader,
+      observerIdentity?: OriginalGcpObserverInsertIdentity,
+    ) {
       if (phase !== 'before') throw new Error('Original VM final capture already started or operation unresolved');
       if (callback.phase !== 'after' || !callback.reserve) throw new Error('Original reserved after callback required');
       await guard(callback, selected);
@@ -439,6 +446,7 @@ export async function openInstalledVmCapture(input: InstalledVmCaptureInput) {
         }
       }
       await guard(callback, selected);
+      if (observerIdentity) await admitObserver(observerIdentity, callback);
       // Before operations share one mutable stage and remain serialized. Final
       // slots have distinct anchors and packets; independent declared targets
       // retain every source check while sharing only in-flight monitor scans.

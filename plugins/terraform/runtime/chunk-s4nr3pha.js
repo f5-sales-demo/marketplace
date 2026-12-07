@@ -6522,9 +6522,10 @@ async function bindOriginalGcpObserverFinalImage2(value, callback, reader) {
 }
 async function collectOriginalGcpObserverInsertIdentity2(input) {
   const { callback, baseline, response, imageReader, image } = input;
-  if (callback.phase !== 'before') throw new Error('Original observer before callback required');
   await assertOriginalApplyGcpInventoryCallback2(baseline, callback);
   const context = callback.original;
+  const admittedAfter = callback.phase === 'after' ? callback : undefined;
+  if (admittedAfter) await assertOriginalInstalledGcpFinalImageReader2(imageReader, context, admittedAfter);
   const profile = resolveInstalledGcpVersionProfile(input.binding);
   if (
     !isOriginalCreationScopeProfile(profile) ||
@@ -6623,7 +6624,7 @@ async function collectOriginalGcpObserverInsertIdentity2(input) {
     beforeExpired = false,
     beforeEnded = false;
   let beforeEndCause;
-  let finalImage;
+  let finalImage = admittedAfter ? { callback: admittedAfter, reader: imageReader } : undefined;
   const expiry = (error) => {
     const seen = new Set();
     let current = error;
@@ -6636,6 +6637,8 @@ async function collectOriginalGcpObserverInsertIdentity2(input) {
   };
   const verify = async (final) => {
     if (refused) throw new Error('Original observer insertion reference retired', { cause: refusedCause });
+    if (admittedAfter && final !== admittedAfter)
+      throw new Error('Original observer insertion requires its final callback');
     if (!final && beforeEnded) throw beforeEndCause;
     try {
       const current = final ?? callback;
@@ -6805,7 +6808,7 @@ async function collectOriginalGcpObserverInsertIdentity2(input) {
     finalImage ??= { callback: final, reader };
     await verify(final);
   };
-  await verify();
+  await verify(admittedAfter);
   const result = Object.freeze({
     schemaVersion: 1,
     kind: 'original-gcp-observer-insert-reference',
@@ -26217,7 +26220,7 @@ function createInstalledRuntimeResolver(environment = process.env, options = {})
         });
         const assertInputs = inputChecks.assertInputs;
         const assertWithinDeadline = inputChecks.assertWithinDeadline;
-        const assertOriginal = async () => {
+        const assertOriginal = async (checkLiveCollector = true) => {
           await cleanupSource?.assertIndependentClosure();
           await assertWithinDeadline();
           if (preparedCreationScope) await assertPreparedCreationScope(preparedCreationScope);
@@ -26225,7 +26228,7 @@ function createInstalledRuntimeResolver(environment = process.env, options = {})
             if (!capture?.readClosedReaderGroupInputs)
               throw new Error('Original closed installed capture source evidence unavailable');
             await capture.readClosedReaderGroupInputs();
-          } else await capture?.assertOriginal();
+          } else if (checkLiveCollector) await capture?.assertOriginal();
         };
         try {
           const authenticated = await authenticateGoogleAdc({
@@ -26445,7 +26448,7 @@ function createInstalledRuntimeResolver(environment = process.env, options = {})
             qualificationSha256: installed_runtime_pins_default.refreshQualificationSha256,
             verifiedAt: authenticated.verifiedAt,
             expiresNoEarlierThan: authenticated.expiresNoEarlierThan,
-            assertOriginal,
+            assertOriginal: () => assertOriginal(false),
             closeAfterExecutorExit: close,
           };
         } catch (error) {

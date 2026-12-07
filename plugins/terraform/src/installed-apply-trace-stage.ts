@@ -18,6 +18,7 @@ import {
 import {
   acknowledgeOriginalApplyGroupClosure,
   assertOriginalApplyCallback,
+  isOriginalApplyLifetimeEndCause,
   type OriginalApplyCallbackContext,
 } from './installed-apply-controller';
 import type { InstalledCaptureContext } from './installed-capture-context';
@@ -269,7 +270,13 @@ export async function openInstalledApplyTraceStage(input: InstalledApplyTraceInp
           await onResponse(Object.freeze({ target: selected.target, response, originalPlan: plan, binding, callback }));
           await assertSettlement();
         } catch (error) {
-          await captureFailure('delivery-refused', error);
+          if (isOriginalApplyLifetimeEndCause(error, callback)) {
+            await retain('delivery-before-ended', {
+              target: selected.target,
+              errorType: error instanceof Error ? error.name : typeof error,
+              controllerLifetimeEndVerified: true,
+            });
+          } else await captureFailure('delivery-refused', error);
         }
         if (retired || finalUnresolved) throw new Error('Original trace capture retired with unresolved delivery');
       }

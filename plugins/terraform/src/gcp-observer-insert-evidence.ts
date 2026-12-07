@@ -163,9 +163,10 @@ export async function bindOriginalGcpObserverFinalImage(
 /** Original source correspondence only; actual VM/disk/NIC/SSH and authorization remain separate gates. */
 export async function collectOriginalGcpObserverInsertIdentity(input: OriginalGcpObserverInsertInput) {
   const { callback, baseline, response, imageReader, image } = input;
-  if (callback.phase !== 'before') throw new Error('Original observer before callback required');
   await assertOriginalApplyGcpInventoryCallback(baseline, callback);
   const context = callback.original;
+  const admittedAfter = callback.phase === 'after' ? callback : undefined;
+  if (admittedAfter) await assertOriginalInstalledGcpFinalImageReader(imageReader, context, admittedAfter);
   const profile = resolveInstalledGcpVersionProfile(input.binding);
   if (
     !isOriginalCreationScopeProfile(profile) ||
@@ -268,7 +269,9 @@ export async function collectOriginalGcpObserverInsertIdentity(input: OriginalGc
     beforeExpired = false,
     beforeEnded = false;
   let beforeEndCause: unknown;
-  let finalImage: { callback: OriginalApplyCallbackContext; reader: ImageReader } | undefined;
+  let finalImage: { callback: OriginalApplyCallbackContext; reader: ImageReader } | undefined = admittedAfter
+    ? { callback: admittedAfter, reader: imageReader }
+    : undefined;
   const expiry = (error: unknown) => {
     const seen = new Set<object>();
     let current = error;
@@ -281,6 +284,8 @@ export async function collectOriginalGcpObserverInsertIdentity(input: OriginalGc
   };
   const verify = async (final?: OriginalApplyCallbackContext): Promise<Readonly<ObserverView>> => {
     if (refused) throw new Error('Original observer insertion reference retired', { cause: refusedCause });
+    if (admittedAfter && final !== admittedAfter)
+      throw new Error('Original observer insertion requires its final callback');
     if (!final && beforeEnded) throw beforeEndCause;
     try {
       const current = final ?? callback;
@@ -453,7 +458,7 @@ export async function collectOriginalGcpObserverInsertIdentity(input: OriginalGc
     finalImage ??= { callback: final, reader: reader as ImageReader };
     await verify(final);
   };
-  await verify();
+  await verify(admittedAfter);
   const result: OriginalGcpObserverInsertIdentity = Object.freeze({
     schemaVersion: 1,
     kind: 'original-gcp-observer-insert-reference',

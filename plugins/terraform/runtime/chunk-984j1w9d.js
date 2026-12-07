@@ -153,7 +153,7 @@ import {
   signalFreeTerraformExecutor,
   TerraformApplyHookParser2,
   validateIntent,
-} from './chunk-yd61js06.js';
+} from './chunk-s4nr3pha.js';
 
 var hash = (value) => createHash('sha256').update(value).digest('hex');
 var auditReasonPrefix = Buffer.from('f2e4b2c0062f1a2d', 'hex');
@@ -4027,7 +4027,13 @@ async function openInstalledApplyTraceStage2(input) {
           await onResponse(Object.freeze({ target: selected.target, response, originalPlan: plan, binding, callback }));
           await assertSettlement();
         } catch (error) {
-          await captureFailure('delivery-refused', error);
+          if (isOriginalApplyLifetimeEndCause(error, callback)) {
+            await retain('delivery-before-ended', {
+              target: selected.target,
+              errorType: error instanceof Error ? error.name : typeof error,
+              controllerLifetimeEndVerified: true,
+            });
+          } else await captureFailure('delivery-refused', error);
         }
         if (retired || finalUnresolved) throw new Error('Original trace capture retired with unresolved delivery');
       }
@@ -5444,6 +5450,22 @@ async function openInstalledVmCapture2(input) {
     if (!slot) throw new Error('Original declared VM target required');
     return slot;
   };
+  const admitObserver = async (identity, callback) => {
+    const value = await assertOriginalGcpObserverInsertContext2(identity, callback, baseline);
+    const slot = slotFor(value.name);
+    if (
+      slot.role !== 'observer' ||
+      value.zone !== slot.zone ||
+      value.address !== slot.address ||
+      value.project !== inventory.owner.account ||
+      value.planSha256 !== inventory.planSha256
+    )
+      throw new Error('Original observer insert target differs');
+    if (callback.phase === 'after' && slot.identity === identity) return;
+    if (slot.identity) throw new Error('Original observer insertion already admitted');
+    await retain('insert', { name: slot.name, role: slot.role, identity: value, phase: callback.phase });
+    slot.identity = identity;
+  };
   const checkAnchor = (slot, view) => {
     const anchor = fingerprint(
       'interfaces' in view
@@ -5517,21 +5539,7 @@ async function openInstalledVmCapture2(input) {
       });
     },
     admitObserver(identity) {
-      return perform(async () => {
-        const value = await assertOriginalGcpObserverInsertContext2(identity, before, baseline);
-        const slot = slotFor(value.name);
-        if (
-          slot.role !== 'observer' ||
-          slot.identity ||
-          value.zone !== slot.zone ||
-          value.address !== slot.address ||
-          value.project !== inventory.owner.account ||
-          value.planSha256 !== inventory.planSha256
-        )
-          throw new Error('Original observer insert target or single-use identity differs');
-        slot.identity = identity;
-        await retain('insert', { name: slot.name, role: slot.role, identity: value });
-      });
+      return perform(() => admitObserver(identity, before));
     },
     reconcile(name) {
       return perform(async () => {
@@ -5605,7 +5613,7 @@ async function openInstalledVmCapture2(input) {
       await guard(callback, selected);
       inspectFinalReaderReserve(callback.reserve);
     },
-    async finalCapture(callback, selected) {
+    async finalCapture(callback, selected, observerIdentity) {
       if (phase !== 'before') throw new Error('Original VM final capture already started or operation unresolved');
       if (callback.phase !== 'after' || !callback.reserve) throw new Error('Original reserved after callback required');
       await guard(callback, selected);
@@ -5638,6 +5646,7 @@ async function openInstalledVmCapture2(input) {
         }
       }
       await guard(callback, selected);
+      if (observerIdentity) await admitObserver(observerIdentity, callback);
       const settled = await Promise.allSettled(
         [...slots.values()].map(async (slot) => {
           try {
@@ -5754,7 +5763,7 @@ function serializeInstalledVmCapture(stage) {
     reconcile: (...args) => enqueue(() => stage.reconcile(...args)),
     captureSerial: (...args) => enqueue(() => stage.captureSerial(...args)),
     readSerialPacket: (...args) => enqueue(() => stage.readSerialPacket(...args), args[1].phase === 'after'),
-    async finalCapture(callback, reader) {
+    async finalCapture(callback, reader, observerIdentity) {
       await stage.assertFinalAdmission(callback, reader);
       if (sealed) return Promise.reject(new Error('Original VM queue final capture already claimed'));
       const reserve = callback.reserve;
@@ -5767,7 +5776,7 @@ function serializeInstalledVmCapture(stage) {
           throw new Error('Original VM queue final reserve required');
         await drainInstalledVmCaptureQueue(pending, inspectFinalReaderReserve(reserve).finalDeadlineMs);
         await assertOriginalApplyCallback(callback);
-        return stage.finalCapture(callback, reader);
+        return stage.finalCapture(callback, reader, observerIdentity);
       })();
       tail = final.then(
         () => {
@@ -6317,8 +6326,32 @@ function createInstalledGcpCaptureFactory2() {
             if (observerIdentity) {
               const finalImageReader = await openInstalledGcpObserverImageReader2(context, callback);
               await bindOriginalGcpObserverFinalImage2(observerIdentity, callback, finalImageReader);
+            } else if (!trace.coverage().failed) {
+              const transcript = await trace.readTranscript(callback);
+              const observerTarget = transcript.targets.find((target) => target.name === observerNode);
+              if (!observerTarget) throw new Error('Original observer trace target unavailable');
+              const responses = transcript.responses.filter(
+                (entry) =>
+                  transcript.bodies.some(
+                    (body) =>
+                      body.rpcRequestId === entry.rpcRequestId && body.requestBodySha256 === entry.requestBodySha256,
+                  ) && decodeEvidenceObject(Buffer.from(entry.requestBody)).name === observerTarget.name,
+              );
+              if (responses.length !== 1) throw new Error('Original final observer response unavailable or ambiguous');
+              const finalImageReader = await openInstalledGcpObserverImageReader2(context, callback);
+              const finalImage = await captureOriginalGcpObserverImage2(finalImageReader);
+              if (finalImage.creationTimestamp !== image.creationTimestamp)
+                throw new Error('Original factory observer image changed before final insertion validation');
+              observerIdentity = await collectOriginalGcpObserverInsertIdentity2({
+                callback,
+                baseline: await inventory.readBaseline(callback),
+                response: responses[0],
+                binding,
+                imageReader: finalImageReader,
+                image: finalImage,
+              });
             }
-            const report = await vm.finalCapture(callback, finalCloud);
+            const report = await vm.finalCapture(callback, finalCloud, observerIdentity);
             await persist({ phase: 'final-vm', report });
             if (!report.vmCoverageComplete || report.failures.length)
               throw new Error('Original factory final VM coverage incomplete');

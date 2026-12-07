@@ -577,7 +577,7 @@ export function createInstalledRuntimeResolver(
         // Executor/authentication/final hooks keep complete byte verification.
         const assertInputs = inputChecks.assertInputs;
         const assertWithinDeadline = inputChecks.assertWithinDeadline;
-        const assertOriginal = async () => {
+        const assertOriginal = async (checkLiveCollector = true) => {
           await cleanupSource?.assertIndependentClosure();
           await assertWithinDeadline();
           if (preparedCreationScope) await assertPreparedCreationScope(preparedCreationScope);
@@ -585,7 +585,7 @@ export function createInstalledRuntimeResolver(
             if (!capture?.readClosedReaderGroupInputs)
               throw new Error('Original closed installed capture source evidence unavailable');
             await capture.readClosedReaderGroupInputs();
-          } else await capture?.assertOriginal();
+          } else if (checkLiveCollector) await capture?.assertOriginal();
         };
         try {
           const authenticated = await authenticateGoogleAdc({
@@ -815,7 +815,9 @@ export function createInstalledRuntimeResolver(
             qualificationSha256: pins.refreshQualificationSha256,
             verifiedAt: authenticated.verifiedAt,
             expiresNoEarlierThan: authenticated.expiresNoEarlierThan,
-            assertOriginal,
+            // The executor owns live collector verification. The lease also
+            // verifies after refusal, when the collector's live phase has ended.
+            assertOriginal: () => assertOriginal(false),
             closeAfterExecutorExit: close,
           } satisfies GoogleAdcLease;
         } catch (error) {

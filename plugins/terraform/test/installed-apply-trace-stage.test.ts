@@ -10,7 +10,7 @@ import type { GcpCeIntent } from '../../gcloud/src/ce/types';
 import { readOriginalGoogleHttpResponseSource } from '../src/gcp-http-rpc-trace';
 import { collectOriginalEarlyGcpInsertIdentity } from '../src/gcp-insert-evidence';
 import { readOriginalGoogleApplyProvider } from '../src/google-provider-lifecycle';
-import { acknowledgeOriginalApplyGroupClosure } from '../src/installed-apply-controller';
+import { acknowledgeOriginalApplyGroupClosure, assertOriginalApplyLifetime } from '../src/installed-apply-controller';
 import { openInstalledApplyTraceStage } from '../src/installed-apply-trace-stage';
 import { readOwnedInstalledInput } from '../src/installed-runtime';
 import { linuxMonotonicMs } from '../src/linux-clock';
@@ -30,6 +30,7 @@ async function campaign(
   earlyClosure = false,
   failedObservation = false,
   settlingObservation = false,
+  retiringDelivery = false,
 ) {
   let reason: ReturnType<typeof createGcpTerraformRequestReason> | undefined;
   let stage: Awaited<ReturnType<typeof openInstalledApplyTraceStage>> | undefined;
@@ -61,13 +62,13 @@ async function campaign(
       expect(starts.filter((result) => result.status === 'fulfilled')).toHaveLength(1);
       expect(starts.filter((result) => result.status === 'rejected')).toHaveLength(1);
       const deadline = Date.now() + 10000;
-      while (delivered.length !== (failedDelivery || unresolvedDelivery ? 1 : expected)) {
+      while (delivered.length !== (failedDelivery || unresolvedDelivery || retiringDelivery ? 1 : expected)) {
         if (!failedDelivery && stage.coverage().failed) await stage.assertOriginal();
         if (Date.now() >= deadline) throw new Error('Original response dispatch fixture expired');
         await Bun.sleep(10);
       }
       expect(stage.coverage().completed).toBe(false);
-      if (settlingObservation || (!failedDelivery && !unresolvedDelivery && !failedObservation)) {
+      if (settlingObservation || (!failedDelivery && !unresolvedDelivery && !failedObservation && !retiringDelivery)) {
         const observedDeadline = Date.now() + 10000;
         while (
           !observations.some((count) => count > 0) ||
@@ -139,6 +140,7 @@ async function campaign(
         }
         return;
       }
+      if (retiringDelivery) releaseDelivery?.();
       if (settlingObservation) {
         const finish = stage.finalCapture(capture, final.reserve, final);
         finish.catch(() => {});
@@ -224,9 +226,10 @@ async function campaign(
             if (failedObservation) throw new Error('Synthetic final-overlap observation refused');
           }
         },
-        onResponse: async ({ target, response, originalPlan: source, binding }) => {
+        onResponse: async ({ target, response, originalPlan: source, binding, callback }) => {
           delivered.push(target.name);
-          if (unresolvedDelivery) await delivery;
+          if (unresolvedDelivery || retiringDelivery) await delivery;
+          if (retiringDelivery) await assertOriginalApplyLifetime(callback);
           if (failedDelivery) throw new Error('Synthetic downstream delivery refused');
           if (ceNames.has(target.name)) {
             const identity = await collectOriginalEarlyGcpInsertIdentity({ originalPlan: source, response, binding });
@@ -362,7 +365,7 @@ async function campaign(
     false,
     unresolvedDelivery ? () => finalNow ?? linuxMonotonicMs() : undefined,
   );
-  expect(delivered).toHaveLength(failedDelivery || unresolvedDelivery ? 1 : expected);
+  expect(delivered).toHaveLength(failedDelivery || unresolvedDelivery || retiringDelivery ? 1 : expected);
   expect(eligibleProviders).toEqual([3456]);
   return expected;
 }
@@ -405,4 +408,8 @@ test('final capture drains a successful original observation without borrowing i
 }, 60000);
 test('a real observation failure during final settlement remains incomplete with its original transcript', async () => {
   expect(await campaign(false, false, false, true, true)).toBe(4);
+}, 60000);
+
+test('controller-retired delivery preserves original bytes for final trace without reopening before work', async () => {
+  await campaign(false, false, false, false, false, true);
 }, 60000);

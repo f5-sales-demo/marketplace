@@ -49,7 +49,7 @@ export function serializeInstalledVmCapture(stage: Stage): Stage {
     captureSerial: (...args: Parameters<Stage['captureSerial']>) => enqueue(() => stage.captureSerial(...args)),
     readSerialPacket: (...args: Parameters<Stage['readSerialPacket']>) =>
       enqueue(() => stage.readSerialPacket(...args), args[1].phase === 'after'),
-    async finalCapture(callback, reader) {
+    async finalCapture(callback, reader, observerIdentity) {
       await stage.assertFinalAdmission(callback, reader);
       if (sealed) return Promise.reject(new Error('Original VM queue final capture already claimed'));
       const reserve = callback.reserve;
@@ -62,7 +62,7 @@ export function serializeInstalledVmCapture(stage: Stage): Stage {
           throw new Error('Original VM queue final reserve required');
         await drainInstalledVmCaptureQueue(pending, inspectFinalReaderReserve(reserve).finalDeadlineMs);
         await assertOriginalApplyCallback(callback);
-        return stage.finalCapture(callback, reader);
+        return stage.finalCapture(callback, reader, observerIdentity);
       })();
       tail = final.then(
         () => undefined,

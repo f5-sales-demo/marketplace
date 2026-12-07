@@ -90,9 +90,11 @@ and this project adheres to
   Reader closure verification shares each process scan across a bounded batch
   of original reader groups (#1559).
 
-- **`terraform`** v2.4.284 binds observer and CE creation times to their original insert requests
+- **`terraform`** v2.4.285 binds observer and CE creation times to their original insert requests
   and matching operation/VM identities, including asynchronous completion. It refreshes original
   targets after reader completion during grant publication and retains incomplete coverage refusals.
+  Final capture can verify the observer response when delivery outlives the original callback.
+  ADC lease verification uses original inputs and timing after the collector retires.
   It keeps bootstrap startup polling on original admitted input identities while preserving full
   signer checks at release and final capture.
   It selects authenticated Terraform 1.17.3 and XC 15.17.14 with their exact executable identities and native provider lock.

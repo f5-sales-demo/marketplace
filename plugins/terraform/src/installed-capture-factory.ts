@@ -4,6 +4,7 @@ import { fingerprint } from '../../gcloud/src/ce/discovery';
 import type { GcpCeIntent } from '../../gcloud/src/ce/types';
 import { validateIntent } from '../../gcloud/src/ce/validation';
 import type { CeDeploymentStore } from '../../platform/src/ce/deployment-store';
+import { decodeEvidenceObject } from './evidence-json';
 import {
   handoffOriginalEarlyGcpBootstrapVm,
   joinOriginalEarlyGcpBootstrapVm,
@@ -586,8 +587,32 @@ export function createInstalledGcpCaptureFactory() {
             if (observerIdentity) {
               const finalImageReader = await openInstalledGcpObserverImageReader(context, callback);
               await bindOriginalGcpObserverFinalImage(observerIdentity, callback, finalImageReader);
+            } else if (!trace.coverage().failed) {
+              const transcript = await trace.readTranscript(callback);
+              const observerTarget = transcript.targets.find((target) => target.name === observerNode);
+              if (!observerTarget) throw new Error('Original observer trace target unavailable');
+              const responses = transcript.responses.filter(
+                (entry) =>
+                  transcript.bodies.some(
+                    (body) =>
+                      body.rpcRequestId === entry.rpcRequestId && body.requestBodySha256 === entry.requestBodySha256,
+                  ) && decodeEvidenceObject(Buffer.from(entry.requestBody)).name === observerTarget.name,
+              );
+              if (responses.length !== 1) throw new Error('Original final observer response unavailable or ambiguous');
+              const finalImageReader = await openInstalledGcpObserverImageReader(context, callback);
+              const finalImage = await captureOriginalGcpObserverImage(finalImageReader);
+              if (finalImage.creationTimestamp !== image.creationTimestamp)
+                throw new Error('Original factory observer image changed before final insertion validation');
+              observerIdentity = await collectOriginalGcpObserverInsertIdentity({
+                callback,
+                baseline: await inventory.readBaseline(callback),
+                response: responses[0],
+                binding,
+                imageReader: finalImageReader,
+                image: finalImage,
+              });
             }
-            const report = await vm.finalCapture(callback, finalCloud);
+            const report = await vm.finalCapture(callback, finalCloud, observerIdentity);
             await persist({ phase: 'final-vm', report });
             if (!report.vmCoverageComplete || report.failures.length)
               throw new Error('Original factory final VM coverage incomplete');
