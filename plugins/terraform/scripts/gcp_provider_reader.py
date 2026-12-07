@@ -332,16 +332,18 @@ def collect_window_cohort(
     verify: Callable[[], None],
     deadline: int,
     eligible_pids: frozenset[int] | None = None,
+    established: dict[int, ProviderStderrPipe] | None = None,
 ) -> tuple[bool, bool, tuple[ProviderCandidate, ...], dict[int, ProviderStderrPipe]]:
     """Collect one original cohort through joint process and FIFO acquisition."""
     acquired: dict[int, ProviderStderrPipe] = {}
 
     def discover_joint() -> tuple[ProviderCandidate, ...]:
-        acquisition = (
-            monitor.acquire_stderr()
-            if eligible_pids is None
-            else monitor.acquire_stderr(eligible_pids)
-        )
+        if established:
+            acquisition = monitor.acquire_stderr(eligible_pids, established=established)
+        elif eligible_pids is not None:
+            acquisition = monitor.acquire_stderr(eligible_pids)
+        else:
+            acquisition = monitor.acquire_stderr()
         if acquisition.incomplete_pids:
             reject("Prospective original provider acquisition incomplete")
         acquired.update({value.provider.pid: value for value in acquisition.witnesses})
@@ -462,7 +464,7 @@ def capture_stderr_window(
     emit: Callable[[dict[str, object]], None],
     read_eligible_pids: Callable[[], frozenset[int]] | None = None,
     clock: Callable[[], int] = lambda: time.monotonic_ns() // 1000000,
-    pause: Callable[[], None] = lambda: time.sleep(0.01),
+    pause: Callable[[], None] | None = None,
 ) -> ProviderWindowResult:
     """Retain a fixed45s sampling window with an independently fixed command end."""
     started = clock()
@@ -478,7 +480,11 @@ def capture_stderr_window(
         while clock() < ended:
             eligible_pids = read_eligible_pids() if read_eligible_pids else None
             available, closed, candidates, acquired = collect_window_cohort(
-                monitor, verify=verify, deadline=ended, eligible_pids=eligible_pids
+                monitor,
+                verify=verify,
+                deadline=ended,
+                eligible_pids=eligible_pids,
+                established=state.witnesses if read_eligible_pids else None,
             )
             captured = clock()
             if captured >= ended:
@@ -501,7 +507,10 @@ def capture_stderr_window(
             )
             if closed:
                 break
-            pause()
+            if pause is not None:
+                pause()
+            else:
+                time.sleep(0.002 if proposed.candidate_ids else 0.01)
         verify()
         available, closed = inspect_executor(dict(monitor.parent))
         if not available and not closed:

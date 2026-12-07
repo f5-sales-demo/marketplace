@@ -1,6 +1,8 @@
 """Current joint witnesses preserve original identity and denial boundaries."""
 
 import hashlib
+import json
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -167,3 +169,88 @@ def test_apply_window_reads_only_issued_provider_descriptors(
             eligible
         ]
     assert inspected == [eligible]
+
+
+@pytest.mark.parametrize(
+    ("eligible_only", "last_observed"), [(False, 45976), (True, 45998)]
+)
+def test_original_window_retains_a_sample_after_a_short_rpc_tail(
+    original, monkeypatch, eligible_only, last_observed
+):
+    """Repeated durable writes must not crowd out an otherwise observable tail."""
+    monitor, _, row, root = original
+    tick = 1000
+    command_deadline = 61000
+    retained = module.record
+    live = monitor.inspect_prospective_stderr
+    joint_reads: list[int] = []
+
+    def slow_persistence(path, value):
+        nonlocal tick
+        if path.name.startswith(("prospective-", "acquisition-")):
+            tick += 12
+        return retained(path, value)
+
+    def current_witness(candidate):
+        joint_reads.append(candidate.pid)
+        return live(candidate)
+
+    def pause():
+        nonlocal tick
+        tick += 2
+
+    def emit(event):
+        nonlocal tick
+        if event["kind"] == "ready":
+            tick = 45952
+
+    monkeypatch.setattr(module, "record", slow_persistence)
+    monkeypatch.setattr(monitor, "inspect_prospective_stderr", current_witness)
+    result = reader.capture_stderr_window(
+        monitor,
+        deadline=command_deadline,
+        verify=lambda: None,
+        emit=emit,
+        read_eligible_pids=(lambda: frozenset({row["child"]}))
+        if eligible_only
+        else None,
+        clock=lambda: tick,
+        pause=pause,
+    )
+    observed = result["observations"][0]
+    assert observed["firstObservedMs"] == 45976
+    assert observed["lastObservedMs"] == last_observed
+    assert (observed["lastObservedMs"] >= 45994) is eligible_only
+    assert len(joint_reads) >= 2
+    if eligible_only:
+        assert len(list(root.glob("acquisition-*.private.json"))) == 1
+        assert len(list(root.glob("prospective-*.private.json"))) == 1
+
+
+def test_changed_repeat_retains_original_and_current_joint_evidence(
+    original, monkeypatch
+):
+    """An issued witness cannot excuse a changed current descriptor."""
+    monitor, _, row, root = original
+    prior = monitor.acquire_stderr().witnesses[0]
+    inspect = monitor.inspect_prospective_stderr
+
+    def changed(candidate):
+        return replace(inspect(candidate), inode=prior.inode + 1)
+
+    monkeypatch.setattr(monitor, "inspect_prospective_stderr", changed)
+    with pytest.raises(ValueError, match="joint provider witness changed"):
+        monitor.acquire_stderr(
+            frozenset({row["child"]}), established={row["child"]: prior}
+        )
+    acquisitions = [
+        json.loads(path.read_bytes())
+        for path in root.glob("acquisition-*.private.json")
+    ]
+    changed_outcome = next(
+        entry for entry in acquisitions if entry["outcome"] == "changed-after-issuance"
+    )
+    assert changed_outcome["samplingComplete"] is False
+    assert changed_outcome["originalWitness"]["inode"] == prior.inode
+    assert changed_outcome["currentWitness"]["inode"] == prior.inode + 1
+    assert monitor.retired

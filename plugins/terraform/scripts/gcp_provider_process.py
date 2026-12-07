@@ -29,7 +29,7 @@ from .guest_pty import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Mapping
+    from collections.abc import Callable, Iterator, Mapping
 
 
 class ProviderCandidateUnavailableError(ValueError):
@@ -709,9 +709,9 @@ class OriginalProviderCandidates:
             raise ExceptionGroup(message, [error, persistence_error]) from None
         return ending is not None
 
-    def _record_prospect(self, pid: int, raw: str) -> dict[str, object]:
-        """Retain the pending original process snapshot before joint acquisition."""
-        prospective = {
+    def _prospect(self, pid: int, raw: str) -> dict[str, object]:
+        """Take the original kernel snapshot before inspecting the joint witness."""
+        return {
             "schemaVersion": 2,
             "kind": "original-provider-joint-acquisition",
             "executor": dict(self.parent),
@@ -721,14 +721,53 @@ class OriginalProviderCandidates:
             "applyPhaseQualified": False,
             "signalsSent": False,
         }
+
+    def _retain_prospect(self, prospective: dict[str, object]) -> None:
+        """Persist the original attempted kernel observation."""
         record(
             self.root / ("prospective-" + uuid4().hex + ".private.json"),
             {**prospective, "outcome": "pending", "samplingComplete": False},
         )
-        return prospective
+
+    def _inspect_joint(
+        self, pid: int, start: str
+    ) -> tuple[ProviderStderrPipe, dict[str, object]]:
+        """Recheck the process and both ends of its original FIFO."""
+        candidate, evidence = self.inspect_candidate(pid)
+        if candidate.start != start:
+            _reject("Prospective original provider identity changed")
+        return self.inspect_prospective_stderr(candidate), evidence
+
+    def _prospective_stderr_candidates(
+        self, eligible_pids: frozenset[int] | None
+    ) -> Iterator[tuple[Path, int, str, list[str]]]:
+        """Identify eligible children before any descriptor read."""
+        for folder in (
+            Path("/proc").iterdir()
+            if eligible_pids is None
+            else (Path("/proc") / str(pid) for pid in sorted(eligible_pids))
+        ):
+            if not folder.name.isdecimal():
+                continue
+            try:
+                raw = (folder / "stat").read_text()
+                fields = raw[raw.rfind(")") + 2 :].split()
+                if (
+                    int(fields[1]) != self.parent["pid"]
+                    or int(fields[2]) != self.parent["group"]
+                    or (folder / "exe").resolve(strict=True) != self.provider
+                ):
+                    continue
+            except (FileNotFoundError, ProcessLookupError):
+                continue
+            pid = int(folder.name)
+            yield folder, pid, raw, fields
 
     def acquire_stderr(
-        self, eligible_pids: frozenset[int] | None = None
+        self,
+        eligible_pids: frozenset[int] | None = None,
+        *,
+        established: Mapping[int, ProviderStderrPipe] | None = None,
     ) -> ProviderAcquisition:
         """Preserve all joint acquisitions and departures without choosing a PID."""
         if self.retired:
@@ -740,32 +779,18 @@ class OriginalProviderCandidates:
         try:
             self.check_inputs()
             self.require_parent()
-            for folder in (
-                Path("/proc").iterdir()
-                if eligible_pids is None
-                else (Path("/proc") / str(pid) for pid in sorted(eligible_pids))
+            for folder, pid, raw, fields in self._prospective_stderr_candidates(
+                eligible_pids
             ):
-                if not folder.name.isdecimal():
-                    continue
+                prospective = self._prospect(pid, raw)
+                original = established.get(pid) if established is not None else None
+                if original is None:
+                    self._retain_prospect(prospective)
                 try:
-                    raw = (folder / "stat").read_text()
-                    fields = raw[raw.rfind(")") + 2 :].split()
-                    if (
-                        int(fields[1]) != self.parent["pid"]
-                        or int(fields[2]) != self.parent["group"]
-                        or (folder / "exe").resolve(strict=True) != self.provider
-                    ):
-                        continue
+                    witness, evidence = self._inspect_joint(pid, fields[19])
                 except (FileNotFoundError, ProcessLookupError):
-                    continue
-                pid = int(folder.name)
-                prospective = self._record_prospect(pid, raw)
-                try:
-                    candidate, evidence = self.inspect_candidate(pid)
-                    if candidate.start != fields[19]:
-                        _reject("Prospective original provider identity changed")
-                    witness = self.inspect_prospective_stderr(candidate)
-                except (FileNotFoundError, ProcessLookupError):
+                    if original is not None:
+                        self._retain_prospect(prospective)
                     # An unrelated missing input must never excuse a live actor.
                     try:
                         folder.lstat()
@@ -786,6 +811,8 @@ class OriginalProviderCandidates:
                     incomplete.append(pid)
                     continue
                 except ActorIdentityUnavailableError as error:
+                    if original is not None:
+                        self._retain_prospect(prospective)
                     if any(
                         isinstance(value, ProviderCandidate) and value.pid == pid
                         for value in self.admitted.values()
@@ -800,20 +827,11 @@ class OriginalProviderCandidates:
                         terminal.append(pid)
                         continue
                     raise
-                self.check_inputs()
-                self.require_parent()
-                record(
-                    self.root / ("acquisition-" + uuid4().hex + ".private.json"),
-                    {
-                        **prospective,
-                        "outcome": "jointly-acquired",
-                        "samplingComplete": True,
-                        "processEvidence": evidence,
-                        "witness": asdict(witness),
-                    },
-                )
-                self.admitted[id(candidate)] = candidate
-                self.admitted[id(witness)] = witness
+                except Exception:
+                    if original is not None:
+                        self._retain_prospect(prospective)
+                    raise
+                self._accept_acquisition(prospective, witness, evidence, original)
                 witnesses.append(witness)
             self.check_inputs()
             self.require_parent()
@@ -821,6 +839,52 @@ class OriginalProviderCandidates:
             self.failure(error)
             raise
         return self._complete_acquisition(witnesses, incomplete, terminal, ended)
+
+    def _accept_acquisition(
+        self,
+        prospective: dict[str, object],
+        witness: ProviderStderrPipe,
+        evidence: dict[str, object],
+        original: ProviderStderrPipe | None,
+    ) -> None:
+        """Admit a fresh observation. Window endpoints retain unchanged repeats."""
+        try:
+            self.check_inputs()
+            self.require_parent()
+        except Exception:
+            if original is not None:
+                self._retain_prospect(prospective)
+            raise
+        if original is not None and (
+            self.admitted.get(id(original)) is not original
+            or asdict(witness) != asdict(original)
+        ):
+            self._retain_prospect(prospective)
+            record(
+                self.root / ("acquisition-" + uuid4().hex + ".private.json"),
+                {
+                    **prospective,
+                    "outcome": "changed-after-issuance",
+                    "samplingComplete": False,
+                    "processEvidence": evidence,
+                    "originalWitness": asdict(original),
+                    "currentWitness": asdict(witness),
+                },
+            )
+            _reject("Original current joint provider witness changed")
+        if original is None:
+            record(
+                self.root / ("acquisition-" + uuid4().hex + ".private.json"),
+                {
+                    **prospective,
+                    "outcome": "jointly-acquired",
+                    "samplingComplete": True,
+                    "processEvidence": evidence,
+                    "witness": asdict(witness),
+                },
+            )
+        self.admitted[id(witness.provider)] = witness.provider
+        self.admitted[id(witness)] = witness
 
     def _complete_acquisition(
         self,
