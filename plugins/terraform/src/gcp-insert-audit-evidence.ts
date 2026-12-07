@@ -18,7 +18,31 @@ import type { OriginalApplyGcpInventory } from './installed-initial-inventory';
 import { assertOriginalApplyGcpInventoryCallback, readOriginalApplyGcpInventory } from './installed-initial-inventory';
 
 type Json = Record<string, unknown>;
-const hash = (value: string) => createHash('sha256').update(value).digest('hex');
+const hash = (value: string | Uint8Array) => createHash('sha256').update(value).digest('hex');
+const auditReasonPrefix = Buffer.from('f2e4b2c0062f1a2d', 'hex');
+const auditReasonSeparator = Buffer.from('f2e4b2c00630d2012d', 'hex');
+const reviewedReasonBytes = 45;
+
+function matchesAuditReason(value: unknown, expected: string): boolean {
+  if (typeof value !== 'string' || !value) return false;
+  if (hash(value) === expected) return true;
+  // Cloud Audit recorded this exact wire shape for the reviewed UUID reason.
+  // Both copies must agree with the original, with no extra fields or bytes.
+  if (!/^[A-Za-z0-9+/]{143}$/.test(value)) return false;
+  const record = Buffer.from(value, 'base64');
+  const firstStart = auditReasonPrefix.length;
+  const separatorStart = firstStart + reviewedReasonBytes;
+  const secondStart = separatorStart + auditReasonSeparator.length;
+  const first = record.subarray(firstStart, separatorStart);
+  return (
+    record.length === secondStart + reviewedReasonBytes &&
+    record.toString('base64').slice(0, -1) === value &&
+    record.subarray(0, firstStart).equals(auditReasonPrefix) &&
+    record.subarray(separatorStart, secondStart).equals(auditReasonSeparator) &&
+    record.subarray(secondStart).equals(first) &&
+    hash(first) === expected
+  );
+}
 function object(value: unknown): Json {
   if (!value || typeof value !== 'object' || Array.isArray(value))
     throw new Error('Original insert audit object required');
@@ -102,19 +126,12 @@ function matchOriginalAuditPair(
     throw new Error('Original audit first/last chronology differs');
   const payload = object(first.protoPayload);
   const attributes = requestAttributes(payload);
-  if (
-    typeof attributes.reason !== 'string' ||
-    !attributes.reason ||
-    hash(attributes.reason) !== source.requestReasonSha256
-  )
+  if (!matchesAuditReason(attributes.reason, source.requestReasonSha256))
     throw new Error('Original audit request reason is unavailable or differs');
   const lastMetadata = object(last.protoPayload).requestMetadata;
   if (lastMetadata !== undefined) {
     const attributes = requestAttributes(object(last.protoPayload));
-    if (
-      attributes.reason !== undefined &&
-      (typeof attributes.reason !== 'string' || hash(attributes.reason) !== source.requestReasonSha256)
-    )
+    if (attributes.reason !== undefined && !matchesAuditReason(attributes.reason, source.requestReasonSha256))
       throw new Error('Original final audit request reason differs');
   }
   const response = object(payload.response),

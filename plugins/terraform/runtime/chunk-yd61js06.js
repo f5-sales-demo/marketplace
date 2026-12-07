@@ -17998,11 +17998,14 @@ async function checkoutOriginalGcpPreapplyBootstrap2(evidence, store, context) {
 // plugins/terraform/src/original-plan-inputs.ts
 import { join as join32 } from 'node:path';
 
-async function bindOriginalTerraformPlanInputs(context, plan) {
+async function bindOriginalTerraformPlanInputs(context, plan, allowAppliedDestroyArchive = false) {
   await assertOriginalTerraformPlanProjection(plan);
   if (plan.directory !== context.executionDirectory || (await context.readOriginalPlanSource?.()) !== plan)
     throw new Error('Original durable plan context required');
+  if (allowAppliedDestroyArchive && plan.receipt.operation !== 'destroy')
+    throw new Error('Reviewed destroy archive requires an original destroy plan');
   const bindings = [];
+  const originalBytes = new Map();
   for (const [name, sha256] of [
     ['saved.tfplan', plan.receipt.planSha256],
     ['main.tf.json', plan.receipt.configurationSha256],
@@ -18011,9 +18014,37 @@ async function bindOriginalTerraformPlanInputs(context, plan) {
     const file = await owned(join32(context.executionDirectory, name));
     if (file.binding.sha256 !== sha256) throw new Error('Original durable plan input differs');
     bindings.push(file.binding);
+    if (allowAppliedDestroyArchive) originalBytes.set(name, file.bytes);
   }
-  return async () => {
-    for (const binding of bindings) {
+  let archive;
+  if (allowAppliedDestroyArchive) {
+    const savedPlan = originalBytes.get('saved.tfplan');
+    if (!savedPlan) throw new Error('Original reviewed destroy plan required');
+    const files = new Map([
+      ['saved.tfplan', savedPlan],
+      ['plan-receipt.json', Buffer.from(JSON.stringify({ state: 'applied', receipt: plan.receipt }))],
+    ]);
+    for (const name of ['main.tf.json', 'deployment.json', '.terraform.lock.hcl', 'deployment.tfrc']) {
+      const bytes = originalBytes.get(name) ?? (await owned(join32(plan.directory, name))).bytes;
+      files.set(name, bytes);
+    }
+    archive = terraformPlanAttemptArchive(plan.directory, files);
+  }
+  let archived;
+  return async (closed = false) => {
+    if (closed && archive && !archived) {
+      const inventory = await owned(join32(archive.path, 'inventory.json')).catch((error) => {
+        if (error.code === 'ENOENT') return;
+        throw error;
+      });
+      if (inventory) {
+        const file = await owned(join32(archive.path, 'saved.tfplan'));
+        if (!inventory.bytes.equals(archive.inventory) || file.binding.sha256 !== plan.receipt.planSha256)
+          throw new Error('Original applied destroy archive differs');
+        archived = [inventory.binding, file.binding];
+      }
+    }
+    for (const binding of closed && archived ? [...bindings.slice(1), ...archived] : bindings) {
       const file = await owned(binding.path);
       assertSameOriginalInput(binding, file.binding);
     }
@@ -21769,6 +21800,12 @@ async function privateRead(path) {
     throw new Error('Terraform artifact ownership is invalid');
   return readFile6(path);
 }
+function terraformPlanAttemptArchive(directory, files) {
+  const inventory = Buffer.from(
+    JSON.stringify(Object.fromEntries([...files].map(([name, bytes]) => [name, digest2(bytes)]))),
+  );
+  return { path: join39(directory, 'plan-history', digest2(inventory)), inventory };
+}
 async function persist2(path, value) {
   const temporary = `${path}.new`;
   await writeFile4(temporary, JSON.stringify(value), { mode: 384, flag: 'wx' });
@@ -22904,10 +22941,9 @@ class TerraformRunner {
     if (!files.size) return;
     for (const name of ['main.tf.json', 'deployment.json', '.terraform.lock.hcl', 'deployment.tfrc'])
       files.set(name, await privateRead(join39(directory, name)));
-    const inventory = JSON.stringify(Object.fromEntries([...files].map(([name, bytes]) => [name, digest2(bytes)])));
-    const archive = join39(directory, 'plan-history', digest2(inventory));
+    const { path: archive, inventory } = terraformPlanAttemptArchive(directory, files);
     await privateDirectory3(archive);
-    files.set('inventory.json', Buffer.from(inventory));
+    files.set('inventory.json', inventory);
     for (const [name, bytes] of files) {
       try {
         await writeFile4(join39(archive, name), bytes, { mode: 384, flag: 'wx' });

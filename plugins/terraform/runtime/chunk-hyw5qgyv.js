@@ -153,9 +153,30 @@ import {
   signalFreeTerraformExecutor,
   TerraformApplyHookParser2,
   validateIntent,
-} from './chunk-91bmcp1q.js';
+} from './chunk-yd61js06.js';
 
 var hash = (value) => createHash('sha256').update(value).digest('hex');
+var auditReasonPrefix = Buffer.from('f2e4b2c0062f1a2d', 'hex');
+var auditReasonSeparator = Buffer.from('f2e4b2c00630d2012d', 'hex');
+var reviewedReasonBytes = 45;
+function matchesAuditReason(value, expected) {
+  if (typeof value !== 'string' || !value) return false;
+  if (hash(value) === expected) return true;
+  if (!/^[A-Za-z0-9+/]{143}$/.test(value)) return false;
+  const record = Buffer.from(value, 'base64');
+  const firstStart = auditReasonPrefix.length;
+  const separatorStart = firstStart + reviewedReasonBytes;
+  const secondStart = separatorStart + auditReasonSeparator.length;
+  const first = record.subarray(firstStart, separatorStart);
+  return (
+    record.length === secondStart + reviewedReasonBytes &&
+    record.toString('base64').slice(0, -1) === value &&
+    record.subarray(0, firstStart).equals(auditReasonPrefix) &&
+    record.subarray(separatorStart, secondStart).equals(auditReasonSeparator) &&
+    record.subarray(secondStart).equals(first) &&
+    hash(first) === expected
+  );
+}
 function object(value) {
   if (!value || typeof value !== 'object' || Array.isArray(value))
     throw new Error('Original insert audit object required');
@@ -224,19 +245,12 @@ function matchOriginalAuditPair(entries, source, vm, audit, account, canIpForwar
     throw new Error('Original audit first/last chronology differs');
   const payload = object(first.protoPayload);
   const attributes = requestAttributes(payload);
-  if (
-    typeof attributes.reason !== 'string' ||
-    !attributes.reason ||
-    hash(attributes.reason) !== source.requestReasonSha256
-  )
+  if (!matchesAuditReason(attributes.reason, source.requestReasonSha256))
     throw new Error('Original audit request reason is unavailable or differs');
   const lastMetadata = object(last.protoPayload).requestMetadata;
   if (lastMetadata !== undefined) {
     const attributes = requestAttributes(object(last.protoPayload));
-    if (
-      attributes.reason !== undefined &&
-      (typeof attributes.reason !== 'string' || hash(attributes.reason) !== source.requestReasonSha256)
-    )
+    if (attributes.reason !== undefined && !matchesAuditReason(attributes.reason, source.requestReasonSha256))
       throw new Error('Original final audit request reason differs');
   }
   const response = object(payload.response),
@@ -4766,7 +4780,7 @@ async function openInstalledDeleteCapture2(input) {
     if (id?.status !== 'known' || typeof id.value !== 'string' || !id.value)
       throw new Error('Original cleanup resource ID required');
   }
-  const assertDurablePlanInputs = await bindOriginalTerraformPlanInputs(context, plan);
+  const assertDurablePlanInputs = await bindOriginalTerraformPlanInputs(context, plan, true);
   const budget = Object.freeze({ ...context.budget });
   let prepared = false,
     started = false,
@@ -4780,7 +4794,7 @@ async function openInstalledDeleteCapture2(input) {
   const inputs = async (requireLivePlan = true) => {
     await context.assertInputs();
     if (requireLivePlan) await assertOriginalTerraformPlanProjection(plan);
-    await assertDurablePlanInputs();
+    await assertDurablePlanInputs(closed);
     await store.verify();
     if (context.budget.start !== budget.start || context.budget.deadline !== budget.deadline)
       throw new Error('Original cleanup capture budget differs');

@@ -111,7 +111,7 @@ export async function openInstalledDeleteCapture(input: {
     if (id?.status !== 'known' || typeof id.value !== 'string' || !id.value)
       throw new Error('Original cleanup resource ID required');
   }
-  const assertDurablePlanInputs = await bindOriginalTerraformPlanInputs(context, plan);
+  const assertDurablePlanInputs = await bindOriginalTerraformPlanInputs(context, plan, true);
   const budget = Object.freeze({ ...context.budget });
   let prepared = false,
     started = false,
@@ -125,7 +125,7 @@ export async function openInstalledDeleteCapture(input: {
   const inputs = async (requireLivePlan = true) => {
     await context.assertInputs();
     if (requireLivePlan) await assertOriginalTerraformPlanProjection(plan);
-    await assertDurablePlanInputs();
+    await assertDurablePlanInputs(closed);
     await store.verify();
     if (context.budget.start !== budget.start || context.budget.deadline !== budget.deadline)
       throw new Error('Original cleanup capture budget differs');

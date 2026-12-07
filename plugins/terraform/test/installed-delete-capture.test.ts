@@ -5,19 +5,21 @@ import { GCP_OBSERVER_TERRAFORM_ARTIFACTS } from '../../gcloud/src/ce/terraform-
 import { fixture } from './original-gcp-inventory-fixture';
 import { retainOwnedTestCapture } from './retained-test-capture';
 
-for (const [changedOutput, emptyStderr] of [
-  [false, false],
-  [true, false],
-  [false, true],
-  [true, true],
+for (const [changedOutput, emptyStderr, replan] of [
+  [false, false, false],
+  [true, false, false],
+  [false, true, false],
+  [true, true, false],
+  [false, false, true],
 ] as const)
-  test(`delete-only source retains complete native output and refuses changed closure bytes: ${changedOutput}, empty stderr: ${emptyStderr}`, async () => {
+  test(`delete-only capture binds closure output: changed ${changedOutput}, empty stderr ${emptyStderr}, replanned ${replan}`, async () => {
     const { createHash } = await import('node:crypto');
-    const { readFile, readdir, realpath, writeFile } = await import('node:fs/promises');
+    const { mkdir, readFile, readdir, realpath, writeFile } = await import('node:fs/promises');
     const { join } = await import('node:path');
     const { createInstalledApplyController } = await import('../src/installed-apply-controller');
     const { admitFinalReaderReserve } = await import('../src/reader-final-reserve');
     const { signalFreeTerraformExecutor } = await import('../src/signal-free-executor');
+    let verifyReplan: (() => Promise<void>) | undefined;
     await fixture(
       async (context, store) => {
         let outcome: 'success' | 'failure' = 'failure';
@@ -115,11 +117,40 @@ for (const [changedOutput, emptyStderr] of [
             expect(await collectInstalledOriginalDeleteReaderSources(capture)).toEqual([
               { name: 'delete-output', attemptCount: 0, witnesses: [] },
             ]);
-            const target = emptyStderr ? join(originalStdoutPath, '..', 'stderr.private') : originalStdoutPath;
-            await writeFile(target, 'changed after original closure');
-            await expect(collectInstalledOriginalDeleteReaderSources(capture)).rejects.toThrow(
-              'Original input monitor detected',
-            );
+            if (replan) {
+              verifyReplan = async () => {
+                const { terraformPlanAttemptArchive } = await import('../src/runner');
+                const directory = context.executionDirectory;
+                const files = new Map([
+                  ['saved.tfplan', await readFile(join(directory, 'saved.tfplan'))],
+                  ['plan-receipt.json', Buffer.from(JSON.stringify({ state: 'applied', receipt: plan.receipt }))],
+                ]);
+                for (const name of ['main.tf.json', 'deployment.json', '.terraform.lock.hcl', 'deployment.tfrc'])
+                  files.set(name, await readFile(join(directory, name)));
+                const { path: archiveDirectory, inventory } = terraformPlanAttemptArchive(directory, files);
+                await writeFile(join(directory, 'saved.tfplan'), 'next empty destroy plan');
+                await expect(collectInstalledOriginalDeleteReaderSources(capture)).rejects.toThrow(
+                  'Original selected input identity or bytes changed',
+                );
+                await mkdir(archiveDirectory, { recursive: true, mode: 0o700 });
+                for (const [name, bytes] of files)
+                  await writeFile(join(archiveDirectory, name), bytes, { mode: 0o600 });
+                await writeFile(join(archiveDirectory, 'inventory.json'), inventory, { mode: 0o600 });
+                expect(await collectInstalledOriginalDeleteReaderSources(capture)).toEqual([
+                  { name: 'delete-output', attemptCount: 0, witnesses: [] },
+                ]);
+                await writeFile(join(archiveDirectory, 'saved.tfplan'), 'foreign plan history');
+                await expect(collectInstalledOriginalDeleteReaderSources(capture)).rejects.toThrow(
+                  'Original selected input identity or bytes changed',
+                );
+              };
+            } else {
+              const target = emptyStderr ? join(originalStdoutPath, '..', 'stderr.private') : originalStdoutPath;
+              await writeFile(target, 'changed after original closure');
+              await expect(collectInstalledOriginalDeleteReaderSources(capture)).rejects.toThrow(
+                'Original input monitor detected',
+              );
+            }
           }
           const records = await Promise.all(
             (await readdir(store.directory))
@@ -155,7 +186,7 @@ for (const [changedOutput, emptyStderr] of [
         } finally {
           await retainOwnedTestCapture(
             store.directory,
-            `delete-only-original-native-actor-${changedOutput}-empty-stderr-${emptyStderr}`,
+            `delete-original-actor-${changedOutput}-empty-stderr-${emptyStderr}-replan-${replan}`,
             outcome,
           );
         }
@@ -175,6 +206,13 @@ for (const [changedOutput, emptyStderr] of [
       undefined,
       GCP_OBSERVER_TERRAFORM_ARTIFACTS.providerLock,
       true,
+      undefined,
+      replan
+        ? async () => {
+            if (!verifyReplan) throw new Error('Original delete closure required');
+            await verifyReplan();
+          }
+        : undefined,
     );
   }, 60000);
 

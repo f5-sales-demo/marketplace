@@ -11,7 +11,17 @@ import {
 import { withObserverInsert } from './fixtures/observer-insert.fixture';
 import { retainOwnedTestCapture } from './retained-test-capture';
 
-for (const mode of ['complete', 'missing', 'wrong-principal', 'wrong-id', 'wrong-role', 'pending-id'] as const)
+for (const mode of [
+  'complete',
+  'encoded',
+  'encoded-different-copy',
+  'encoded-extra-field',
+  'missing',
+  'wrong-principal',
+  'wrong-id',
+  'wrong-role',
+  'pending-id',
+] as const)
   test(`original final observer audit retains its separate resource role: ${mode}`, async () => {
     const module = await import('../src/gcp-insert-audit-evidence');
     let original: Parameters<Parameters<typeof withObserverInsert>[0]>[0] | undefined;
@@ -55,6 +65,18 @@ for (const mode of ['complete', 'missing', 'wrong-principal', 'wrong-id', 'wrong
         const configuration = JSON.parse(
           await readFile(input.callback.original.inputs['workspace:main.tf.json'].path, 'utf8'),
         );
+        const reviewed = configuration.provider.google[0].request_reason as string;
+        const reason = mode.startsWith('encoded')
+          ? Buffer.concat([
+              Buffer.from('f2e4b2c0062f1a2d', 'hex'),
+              Buffer.from(reviewed),
+              Buffer.from('f2e4b2c00630d2012d', 'hex'),
+              Buffer.from(mode === 'encoded-different-copy' ? reviewed.replace(/^x/, 'y') : reviewed),
+              ...(mode === 'encoded-extra-field' ? [Buffer.from([8, 1])] : []),
+            ])
+              .toString('base64')
+              .replace(/=+$/, '')
+          : reviewed;
         const first = {
           ...entry('first-observer'),
           operation: { id: input.operation.name, producer: 'compute.googleapis.com', first: true },
@@ -62,7 +84,7 @@ for (const mode of ['complete', 'missing', 'wrong-principal', 'wrong-id', 'wrong
             ...entry('first-observer').protoPayload,
             request: { ...input.request, canIpForward: mode === 'wrong-role' },
             response: input.operation,
-            requestMetadata: { requestAttributes: { reason: configuration.provider.google[0].request_reason } },
+            requestMetadata: { requestAttributes: { reason } },
           },
         };
         const last = {
@@ -87,7 +109,7 @@ for (const mode of ['complete', 'missing', 'wrong-principal', 'wrong-id', 'wrong
         try {
           const vm = await collectOriginalGcpObserverVmEvidence({ identity, callback, reader });
           const request = { identity, vm, reader, baseline: original.baseline, callback };
-          if (!['complete', 'pending-id'].includes(mode))
+          if (!['complete', 'encoded', 'pending-id'].includes(mode))
             await expect(module.collectInstalledOriginalObserverAudit(request)).rejects.toThrow();
           else {
             const result = await module.collectInstalledOriginalObserverAudit(request);
