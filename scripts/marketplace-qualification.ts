@@ -35,6 +35,7 @@ export const pluginOrder = [
   'asm-migration',
   'kvm',
   'terraform',
+  'ansible',
   'herdr',
   'xorg',
   'ghostty',
@@ -74,7 +75,7 @@ export function qualificationCatalog(root: string) {
       serviceHosts:
         name === 'salesforce'
           ? ['darwin']
-          : ['xorg', 'zoom', 'kvm', 'ghostty'].includes(name)
+          : ['ansible', 'xorg', 'zoom', 'kvm', 'ghostty'].includes(name)
             ? ['linux']
             : ['darwin', 'linux'],
       requirements: manifest.lifecycle?.requirements ?? [],
