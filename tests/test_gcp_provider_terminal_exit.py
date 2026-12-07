@@ -284,7 +284,7 @@ def test_terminal_sdk_evidence_survives_reaping_after_corroboration(original):
     inspect = monitor.inspect_candidate
     process = module.psutil.Process
     corroborated = False
-    replacement = {}
+    replacement: dict[str, int] = {}
 
     def exited(pid):
         if pid == row["child"]:
