@@ -201,7 +201,7 @@ test('canonical presentation tracker covers actual registrations and every shipp
             const qualifier =
               collection === 'integrations' ? 'integration.' : collection === 'handlers' ? 'event.' : '';
             const id = `${plugin.name}.${kind}.${qualifier}${stableName(name)}`;
-            const scope = `registered ${kind} ${qualifier}${name}: ${origin}`;
+            const scope = `registered ${kind} ${qualifier}${name === 'ansible' ? '`ansible`' : name}: ${origin}`;
             const existing = plugin.surfaces.find((s) => s.id === id);
             if (!existing) plugin.surfaces.push({ id, scope, fingerprint: plugin.fingerprint });
             else if (!existing.scope.includes(origin))

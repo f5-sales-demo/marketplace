@@ -26,7 +26,7 @@ MAX_FAILED_TASKS = 30
 
 def _run_playbook(action: str, playbook: str, inventory: str) -> dict[str, object]:
     canceled = False
-    failures = []
+    failures: list[dict[str, str]] = []
     omitted_failures = 0
     recap = {}
     matched_hosts = 0

@@ -34,7 +34,7 @@ Paths are relative to the xcsh session directory. Execution uses the
 playbook directory as its working directory. If your `ansible.cfg` is
 elsewhere, set the optional `project` to its directory. The optional
 `timeoutSeconds` defaults to 1800. Results include the selected project,
-playbook, inventory, and any failed task and host names. For detailed task
+playbook, inventory, and any failed task and target names. For detailed task
 output, run the equivalent CLI command in a private terminal.
 
 Inventory loading, syntax validation, and check mode can execute code in a
