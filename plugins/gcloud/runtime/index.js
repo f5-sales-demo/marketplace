@@ -8654,6 +8654,12 @@ async function privateRead(path) {
     throw new Error('Terraform artifact ownership is invalid');
   return readFile5(path);
 }
+function terraformPlanAttemptArchive(directory, files) {
+  const inventory = Buffer.from(
+    JSON.stringify(Object.fromEntries([...files].map(([name, bytes]) => [name, digest2(bytes)]))),
+  );
+  return { path: join11(directory, 'plan-history', digest2(inventory)), inventory };
+}
 async function persist(path, value) {
   const temporary = `${path}.new`;
   await writeFile4(temporary, JSON.stringify(value), { mode: 384, flag: 'wx' });
@@ -9788,10 +9794,9 @@ class TerraformRunner {
     if (!files.size) return;
     for (const name of ['main.tf.json', 'deployment.json', '.terraform.lock.hcl', 'deployment.tfrc'])
       files.set(name, await privateRead(join11(directory, name)));
-    const inventory = JSON.stringify(Object.fromEntries([...files].map(([name, bytes]) => [name, digest2(bytes)])));
-    const archive = join11(directory, 'plan-history', digest2(inventory));
+    const { path: archive, inventory } = terraformPlanAttemptArchive(directory, files);
     await privateDirectory(archive);
-    files.set('inventory.json', Buffer.from(inventory));
+    files.set('inventory.json', inventory);
     for (const [name, bytes] of files) {
       try {
         await writeFile4(join11(archive, name), bytes, { mode: 384, flag: 'wx' });
