@@ -18,8 +18,8 @@ var gcp_capture_source_pins_default = {
     'guest_worker.py': 'b333a4288e3ce0522864099e5956b4647a3b11e7002eae3cb6bac842eb2dce3f',
     'guest_final_budget.py': 'cdc8265b79abf561cae68b345557733a72f7b7d10c5527c22800daf93be066c9',
     'guest_entrypoint.py': '2f87c6ca08ffd3709d7facd891c05c6747fb87e7ca6ceb4f301bc305468b5a5a',
-    'gcp_provider_process.py': '2297dbdd2ba3fde3486ae2c9ea5988eca8bf99b5d880e963ec2c7dda27ea13f9',
-    'gcp_provider_reader.py': '89ba45643f062dba3f6ca9224667c448f6f1e319440c95376496af1c9d4b0a31',
+    'gcp_provider_process.py': 'de9461cf442320a022396c05ccfe6032b1611b664d64fb9368b128e29d5971a5',
+    'gcp_provider_reader.py': 'b7a2e3d1a00faf2e6d7563b642238a6eed487ec8a1f5aa9c5ecdba7e03f5c0f1',
     'xcsh_creation_observer.py': '6ebd1f53ef6e1ae69c41533a6930351fca4e3a0d928d46fb6d3f0ea0fb918b5b',
     'xcsh_creation_reader.py': '6002507e68f9f57872ce32ee61b4521072721d7ab069c8688a05d61060c852f7',
     'publish_bootstrap_grant.py': '6309afaebcd31730e750d14fb03d12afff5b83e3b9f06f765f1c1178d156ab9a',
@@ -2001,8 +2001,8 @@ import {
   mkdir as mkdir23,
   readFile as readFile6,
   realpath as realpath24,
-  rename as rename3,
-  rm as rm3,
+  rename as rename4,
+  rm as rm4,
   writeFile as writeFile4,
 } from 'node:fs/promises';
 import { dirname as dirname16, isAbsolute as isAbsolute16, join as join39, resolve as resolve16 } from 'node:path';
@@ -11229,6 +11229,12 @@ import {
   resolve as resolve10,
 } from 'node:path';
 
+var applyProviderOrigins = new WeakMap();
+function readOriginalGoogleApplyProvider(source, output) {
+  const read = applyProviderOrigins.get(source);
+  if (!read) throw new Error('An original descriptor-sourced Google apply provider is required');
+  return read(output);
+}
 var rpcOrigins = new WeakMap();
 function readOriginalGoogleProviderRpcSource(candidate) {
   const read = rpcOrigins.get(candidate);
@@ -11268,6 +11274,9 @@ class GoogleProviderLifecycleParser {
   #providers = 0;
   #lastEpochMs = -1;
   #pendingEpochMs = 0;
+  #applyGraph;
+  #applyWalk;
+  #applyProvider;
   #lifetimes = new Map();
   #rpcs = 0;
   constructor(input, binding) {
@@ -11309,6 +11318,26 @@ class GoogleProviderLifecycleParser {
       this.#sourceEnd = source.endOffset;
       this.#sourceHash.update(source.bytes);
       const candidates = this.#consume(source.bytes);
+      const provider = this.#provider;
+      if (!provider) this.#applyProvider = undefined;
+      else if (this.#applyGraph && this.#applyWalk && this.#applyProvider?.providerPid !== provider.pid) {
+        const issued = Object.freeze({
+          providerPid: provider.pid,
+          providerPathSha256: hash15(this.#scope.providerPath),
+          planSha256: this.#scope.planSha256,
+          applyGraphRecordSha256: this.#applyGraph,
+          applyWalkRecordSha256: this.#applyWalk,
+          startingRecordSha256: provider.starting,
+          startedRecordSha256: provider.started,
+        });
+        applyProviderOrigins.set(issued, (expected) => {
+          if (this.#failed || this.#closed || expected !== output || this.#applyProvider !== issued)
+            throw new Error('Original active Google apply provider required');
+          const original = readOriginalExecutionChunk(output, chunk, 'stderr');
+          return Object.freeze({ directory: original.directory, executor: original.identity });
+        });
+        this.#applyProvider = issued;
+      }
       for (const candidate of candidates)
         rpcOrigins.set(candidate, () => {
           if (this.#failed) throw new Error('Original RPC source was refused');
@@ -11337,6 +11366,10 @@ class GoogleProviderLifecycleParser {
       this.#failed = true;
       throw error;
     }
+  }
+  activeApplyProvider() {
+    this.#open();
+    return this.#applyProvider;
   }
   #consume(chunk) {
     this.#open();
@@ -11367,6 +11400,36 @@ class GoogleProviderLifecycleParser {
     const value = decodeEvidenceObject(raw),
       message = value['@message'];
     if (typeof message !== 'string') throw new Error('Original lifecycle message required');
+    if (
+      value['@module'] === undefined &&
+      (message === 'Building and walking apply graph for NormalMode plan' ||
+        message === 'Starting graph walk: walkApply')
+    ) {
+      if (
+        Object.keys(value).length !== 3 ||
+        value['@level'] !== 'debug' ||
+        this.#provider ||
+        this.#pending ||
+        this.#rpc
+      )
+        throw new Error('Ambiguous original Terraform apply phase');
+      this.#envelope(value);
+      const fingerprint = hash15(
+        Buffer.concat([
+          Buffer.from(raw),
+          Buffer.from(`
+`),
+        ]),
+      );
+      if (message === 'Building and walking apply graph for NormalMode plan') {
+        if (this.#applyGraph) throw new Error('Repeated original Terraform apply graph');
+        this.#applyGraph = fingerprint;
+      } else {
+        if (!this.#applyGraph || this.#applyWalk) throw new Error('Unpaired original Terraform apply graph walk');
+        this.#applyWalk = fingerprint;
+      }
+      return;
+    }
     if (value['@module'] === 'provider') {
       if (/reattach/i.test(message)) throw new Error('Reattached provider lifecycle is not original');
       const path = value.path ?? value.plugin;
@@ -11567,7 +11630,14 @@ class GoogleProviderLifecycleParser {
 // plugins/terraform/src/original-google-provider-source.ts
 // plugins/terraform/src/installed-provider-reader.ts
 import { createHash as createHash24, createHash as createHash25, randomUUID as randomUUID12 } from 'node:crypto';
-import { lstat as lstat15, mkdir as mkdir13, open as open14, realpath as realpath14 } from 'node:fs/promises';
+import {
+  lstat as lstat15,
+  mkdir as mkdir13,
+  open as open14,
+  realpath as realpath14,
+  rename as rename3,
+  rm as rm3,
+} from 'node:fs/promises';
 import { dirname as dirname10, join as join22 } from 'node:path';
 
 // plugins/terraform/src/installed-runtime-pins.json
@@ -11706,10 +11776,17 @@ async function openInstalledProviderReader2(context, input, options = {}) {
   if (!google || google.sha256 !== versionProfile.googleProviderSha256 || Object.keys(providers).length !== 6)
     throw new Error('All original qualified installed provider inputs required');
   const allInputs = freezeAdmittedCaptureInputs({ ...inputs, ...providers });
+  const applyPlanSha256 = options.applyPlanSha256;
+  if (applyPlanSha256 !== undefined && !/^[a-f0-9]{64}$/.test(applyPlanSha256))
+    throw new Error('Original provider apply plan digest required');
   await context.assertInputs();
   const root = join22(context.executionDirectory, `gcp-provider-readers-${randomUUID12()}`);
   await mkdir13(root, { mode: 448 });
   const originalRoot = await lstat15(root, { bigint: true });
+  const applyRoot = join22(root, 'apply-providers');
+  if (applyPlanSha256) await mkdir13(applyRoot, { mode: 448 });
+  const originalApplyRoot = applyPlanSha256 ? await lstat15(applyRoot, { bigint: true }) : undefined;
+  const applySources = new Map();
   let retired = false;
   let windowReadyOnce = false;
   let parentClosed = false;
@@ -11757,7 +11834,26 @@ async function openInstalledProviderReader2(context, input, options = {}) {
       (await realpath14(root)) !== root
     )
       throw new Error('Original provider reader directory changed');
+    if (originalApplyRoot) {
+      const actual = await lstat15(applyRoot, { bigint: true });
+      if (
+        !actual.isDirectory() ||
+        actual.dev !== originalApplyRoot.dev ||
+        actual.ino !== originalApplyRoot.ino ||
+        actual.uid !== originalApplyRoot.uid ||
+        actual.mode !== originalApplyRoot.mode
+      )
+        throw new Error('Original provider apply source directory changed');
+    }
     await context.assertInputs();
+  };
+  const assertApplySources = async (observations) => {
+    if (!applyPlanSha256) return;
+    for (const { candidate } of observations) {
+      const binding = applySources.get(candidate.pid);
+      if (!binding) throw new Error('Original provider observation has no issued apply source');
+      assertSameOriginalInput(binding, (await owned(binding.path, 65536)).binding);
+    }
   };
   const persist = async (path, raw) => {
     const parent = await lstat15(dirname10(path), { bigint: true });
@@ -11839,6 +11935,7 @@ async function openInstalledProviderReader2(context, input, options = {}) {
           const request = {
             schemaVersion: startup ? windowVersion : 1,
             ...(startup ? { kind: windowKind, windowMs: 45000 } : {}),
+            ...(startup && applyPlanSha256 ? { applyPlanSha256 } : {}),
             inputs: allInputs,
             executables: { bootstrap: inputs.python, terraform: inputs.terraform, provider: google },
             originalStartMs: context.budget.start,
@@ -12121,6 +12218,7 @@ async function openInstalledProviderReader2(context, input, options = {}) {
                 stderr: Object.freeze({ ...pipe }),
               });
             });
+            await assertApplySources(observations);
             await guard();
             parentClosed = value.executorGroupClosed;
             const window = Object.freeze({
@@ -12174,6 +12272,7 @@ async function openInstalledProviderReader2(context, input, options = {}) {
                 if (retired) throw new Error('Original provider window source retired');
                 await assertOriginal();
                 await assertProviderSnapshot();
+                await assertApplySources(window.observations);
                 const current = await owned(path, 65536);
                 assertSameOriginalInput(resultInput.binding, current.binding);
                 if (hash16(current.bytes) !== window.evidenceSha256)
@@ -12277,6 +12376,7 @@ async function openInstalledProviderReader2(context, input, options = {}) {
     startStderrWindow() {
       if (retired) throw new Error('Original installed provider reader is retired');
       if (parentClosed) throw new Error('Original provider window parent already closed');
+      if (!applyPlanSha256 && !options.executorFactory) throw new Error('Original provider apply plan required');
       let resolveReady;
       let rejectReady;
       const ready = new Promise((resolve, reject) => {
@@ -12291,6 +12391,37 @@ async function openInstalledProviderReader2(context, input, options = {}) {
       );
       complete.catch(rejectReady);
       return Object.freeze({ ready, complete });
+    },
+    async publishApplyProvider(source) {
+      return run(async () => {
+        await assertOriginal();
+        if (
+          !applyPlanSha256 ||
+          source.planSha256 !== applyPlanSha256 ||
+          source.providerPathSha256 !== hash16(Buffer.from(google.path))
+        )
+          throw new Error('Original Google apply provider scope differs');
+        const original = readOriginalGoogleApplyProvider(source, admission.output);
+        if (original.directory !== admission.directory || !equalIdentity(original.executor, admission.identity))
+          throw new Error('Original Google apply provider executor differs');
+        const pid = source.providerPid;
+        if (applySources.has(pid)) throw new Error('Original Google apply provider replayed');
+        const raw = Buffer.from(JSON.stringify({ schemaVersion: 1, executor: admission.identity, ...source }));
+        const staged = join22(root, `apply-provider-${randomUUID12()}.partial`);
+        const path = join22(applyRoot, `${pid}.private.json`);
+        try {
+          await persist(staged, raw);
+          await assertOriginal();
+          readOriginalGoogleApplyProvider(source, admission.output);
+          await rename3(staged, path);
+          const { binding, bytes } = await owned(path, 65536);
+          if (hash16(bytes) !== hash16(raw)) throw new Error('Original Google apply provider publication differs');
+          applySources.set(pid, binding);
+          await assertOriginal();
+        } finally {
+          await rm3(staged, { force: true });
+        }
+      });
     },
     close() {
       if (closure) return closure;
@@ -21584,7 +21715,7 @@ async function privateRead(path) {
 async function persist2(path, value) {
   const temporary = `${path}.new`;
   await writeFile4(temporary, JSON.stringify(value), { mode: 384, flag: 'wx' });
-  await rename3(temporary, path);
+  await rename4(temporary, path);
 }
 async function startTerraformGate(child, acquire, timeoutMs = 15000, killAfterMs = 5000, transition = async () => {}) {
   let stopped = false;
@@ -22320,7 +22451,7 @@ class TerraformRunner {
   async #replacePrivate(path, content) {
     const temporary = `${path}.${randomUUID20()}.new`;
     await writeFile4(temporary, content, { mode: 384, flag: 'wx' });
-    await rename3(temporary, path);
+    await rename4(temporary, path);
   }
   async #recoverRevision() {
     const { directory } = this.#state();
@@ -22377,7 +22508,7 @@ class TerraformRunner {
     await this.#replacePrivate(join39(directory, 'main.tf.json'), transition.configuration);
     await this.#replacePrivate(join39(directory, 'deployment.json'), JSON.stringify(next));
     this.#manifest = next;
-    await rm3(join39(directory, 'configuration-transition.json'));
+    await rm4(join39(directory, 'configuration-transition.json'));
   }
   async resume(deploymentId, expected, configurationMode = 'exact') {
     if (

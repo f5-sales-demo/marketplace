@@ -9,6 +9,7 @@ import {
 } from './installed-version-profile';
 import {
   type OriginalExecutionOutput,
+  type OriginalExecutionPrefix,
   type OriginalOutputChunk,
   type OriginalOutputCompletion,
   readOriginalExecutionChunk,
@@ -49,6 +50,25 @@ export interface OriginalGoogleProviderRpcSource {
   readonly stderrBytes: number;
   readonly stderrSha256: string;
   readonly planSha256: string;
+}
+export interface OriginalGoogleApplyProvider {
+  readonly providerPid: number;
+  readonly providerPathSha256: string;
+  readonly planSha256: string;
+  readonly applyGraphRecordSha256: string;
+  readonly applyWalkRecordSha256: string;
+  readonly startingRecordSha256: string;
+  readonly startedRecordSha256: string;
+}
+const applyProviderOrigins = new WeakMap<
+  OriginalGoogleApplyProvider,
+  (output: OriginalExecutionOutput) => Readonly<{ directory: string; executor: OriginalExecutionPrefix['identity'] }>
+>();
+/** A live source hint for independent sampling, with no process or RPC qualification. */
+export function readOriginalGoogleApplyProvider(source: OriginalGoogleApplyProvider, output: OriginalExecutionOutput) {
+  const read = applyProviderOrigins.get(source);
+  if (!read) throw new Error('An original descriptor-sourced Google apply provider is required');
+  return read(output);
 }
 const rpcOrigins = new WeakMap<GoogleProviderRpcCandidate, () => OriginalGoogleProviderRpcSource>();
 export function readOriginalGoogleProviderRpcSource(
@@ -111,6 +131,9 @@ export class GoogleProviderLifecycleParser {
   #providers = 0;
   #lastEpochMs = -1;
   #pendingEpochMs = 0;
+  #applyGraph: string | undefined;
+  #applyWalk: string | undefined;
+  #applyProvider: OriginalGoogleApplyProvider | undefined;
   readonly #lifetimes = new Map<number, Provider>();
   #rpcs = 0;
   constructor(input: GoogleProviderLifecycleScope, binding?: InstalledGcpVersionBinding) {
@@ -152,6 +175,26 @@ export class GoogleProviderLifecycleParser {
       this.#sourceEnd = source.endOffset;
       this.#sourceHash.update(source.bytes);
       const candidates = this.#consume(source.bytes);
+      const provider = this.#provider;
+      if (!provider) this.#applyProvider = undefined;
+      else if (this.#applyGraph && this.#applyWalk && this.#applyProvider?.providerPid !== provider.pid) {
+        const issued = Object.freeze({
+          providerPid: provider.pid,
+          providerPathSha256: hash(this.#scope.providerPath),
+          planSha256: this.#scope.planSha256,
+          applyGraphRecordSha256: this.#applyGraph,
+          applyWalkRecordSha256: this.#applyWalk,
+          startingRecordSha256: provider.starting,
+          startedRecordSha256: provider.started,
+        });
+        applyProviderOrigins.set(issued, (expected) => {
+          if (this.#failed || this.#closed || expected !== output || this.#applyProvider !== issued)
+            throw new Error('Original active Google apply provider required');
+          const original = readOriginalExecutionChunk(output, chunk, 'stderr');
+          return Object.freeze({ directory: original.directory, executor: original.identity });
+        });
+        this.#applyProvider = issued;
+      }
       for (const candidate of candidates)
         rpcOrigins.set(candidate, () => {
           if (this.#failed) throw new Error('Original RPC source was refused');
@@ -180,6 +223,10 @@ export class GoogleProviderLifecycleParser {
       this.#failed = true;
       throw error;
     }
+  }
+  activeApplyProvider(): OriginalGoogleApplyProvider | undefined {
+    this.#open();
+    return this.#applyProvider;
   }
   #consume(chunk: Uint8Array): readonly GoogleProviderRpcCandidate[] {
     this.#open();
@@ -210,6 +257,30 @@ export class GoogleProviderLifecycleParser {
     const value = decodeEvidenceObject(raw),
       message = value['@message'];
     if (typeof message !== 'string') throw new Error('Original lifecycle message required');
+    if (
+      value['@module'] === undefined &&
+      (message === 'Building and walking apply graph for NormalMode plan' ||
+        message === 'Starting graph walk: walkApply')
+    ) {
+      if (
+        Object.keys(value).length !== 3 ||
+        value['@level'] !== 'debug' ||
+        this.#provider ||
+        this.#pending ||
+        this.#rpc
+      )
+        throw new Error('Ambiguous original Terraform apply phase');
+      this.#envelope(value);
+      const fingerprint = hash(Buffer.concat([Buffer.from(raw), Buffer.from('\n')]));
+      if (message === 'Building and walking apply graph for NormalMode plan') {
+        if (this.#applyGraph) throw new Error('Repeated original Terraform apply graph');
+        this.#applyGraph = fingerprint;
+      } else {
+        if (!this.#applyGraph || this.#applyWalk) throw new Error('Unpaired original Terraform apply graph walk');
+        this.#applyWalk = fingerprint;
+      }
+      return;
+    }
     if (value['@module'] === 'provider') {
       if (/reattach/i.test(message)) throw new Error('Reattached provider lifecycle is not original');
       const path = value.path ?? value.plugin;

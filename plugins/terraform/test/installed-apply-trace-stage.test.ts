@@ -9,11 +9,16 @@ import {
 import type { GcpCeIntent } from '../../gcloud/src/ce/types';
 import { readOriginalGoogleHttpResponseSource } from '../src/gcp-http-rpc-trace';
 import { collectOriginalEarlyGcpInsertIdentity } from '../src/gcp-insert-evidence';
+import { readOriginalGoogleApplyProvider } from '../src/google-provider-lifecycle';
 import { acknowledgeOriginalApplyGroupClosure } from '../src/installed-apply-controller';
 import { openInstalledApplyTraceStage } from '../src/installed-apply-trace-stage';
 import { readOwnedInstalledInput } from '../src/installed-runtime';
 import { linuxMonotonicMs } from '../src/linux-clock';
-import { readOriginalExecutionCompletion, readOriginalExecutionPrefix } from '../src/original-output-stream';
+import {
+  type OriginalExecutionOutput,
+  readOriginalExecutionCompletion,
+  readOriginalExecutionPrefix,
+} from '../src/original-output-stream';
 import { inspectFinalReaderReserve } from '../src/reader-final-reserve';
 import { operationFixture, requestFixture, traceFixture } from './fixtures/gcp-insert.fixture';
 import { withApplyInventory } from './fixtures/original-apply-inventory.fixture';
@@ -29,6 +34,8 @@ async function campaign(
   let reason: ReturnType<typeof createGcpTerraformRequestReason> | undefined;
   let stage: Awaited<ReturnType<typeof openInstalledApplyTraceStage>> | undefined;
   const delivered: string[] = [];
+  const eligibleProviders: number[] = [];
+  let originalOutput: OriginalExecutionOutput | undefined;
   const ceNames = new Set<string>();
   const observations: number[] = [];
   let expected = 0;
@@ -44,6 +51,7 @@ async function campaign(
   await withApplyInventory(
     async ({ before }) => {
       if (!stage) throw new Error('Original trace stage fixture required');
+      originalOutput = before.execution.output;
       await expect(stage.start({ ...before.execution }, before)).rejects.toThrow('exact admission');
       await expect(stage.start(before.execution, { ...before, original: before.original })).rejects.toThrow('callback');
       const starts = await Promise.allSettled([
@@ -190,6 +198,15 @@ async function campaign(
         context,
         store,
         providerPath,
+        onApplyProvider: async (source) => {
+          const output = originalOutput;
+          if (!output) throw new Error('Original fixture output required');
+          expect(delivered).toHaveLength(0);
+          expect(source.planSha256).toBe(originalPlan.receipt.planSha256);
+          expect(readOriginalGoogleApplyProvider(source, output).directory).toBe(context.executionDirectory);
+          expect(() => readOriginalGoogleApplyProvider({ ...source }, output)).toThrow('original');
+          eligibleProviders.push(source.providerPid);
+        },
         onObservation: async ({ callback, originalPlan: source, responses }) => {
           if (failedObservation && !settlingObservation) throw new Error('Synthetic original observation refused');
           if (observations.some((count) => count > 0)) return;
@@ -235,6 +252,11 @@ async function campaign(
         row('original fixture UI', { type, ...extra }, 'terraform.ui', 'info');
       let stdout = ui('version', { terraform: '1.17.3', ui: '1.3' });
       let stderr =
+        row('starting plugin', { path: providerPath, args: [providerPath] }) +
+        row('plugin started', { path: providerPath, pid: 1234 }) +
+        row('plugin process exited', { plugin: providerPath, id: '1234' }) +
+        row('Building and walking apply graph for NormalMode plan', { '@module': undefined }) +
+        row('Starting graph walk: walkApply', { '@module': undefined }) +
         row('starting plugin', { path: providerPath, args: [providerPath] }) +
         row('plugin started', { path: providerPath, pid: 3456 });
       for (const resource of originalPlan.resources) {
@@ -341,6 +363,7 @@ async function campaign(
     unresolvedDelivery ? () => finalNow ?? linuxMonotonicMs() : undefined,
   );
   expect(delivered).toHaveLength(failedDelivery || unresolvedDelivery ? 1 : expected);
+  expect(eligibleProviders).toEqual([3456]);
   return expected;
 }
 

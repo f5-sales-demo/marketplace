@@ -727,7 +727,9 @@ class OriginalProviderCandidates:
         )
         return prospective
 
-    def acquire_stderr(self) -> ProviderAcquisition:
+    def acquire_stderr(
+        self, eligible_pids: frozenset[int] | None = None
+    ) -> ProviderAcquisition:
         """Preserve all joint acquisitions and departures without choosing a PID."""
         if self.retired:
             _reject("Original provider capture is retired")
@@ -738,7 +740,11 @@ class OriginalProviderCandidates:
         try:
             self.check_inputs()
             self.require_parent()
-            for folder in Path("/proc").iterdir():
+            for folder in (
+                Path("/proc").iterdir()
+                if eligible_pids is None
+                else (Path("/proc") / str(pid) for pid in sorted(eligible_pids))
+            ):
                 if not folder.name.isdecimal():
                     continue
                 try:

@@ -7,6 +7,7 @@ import importlib.util
 import json
 import math
 import os
+import re
 import stat
 import sys
 import time
@@ -331,12 +332,17 @@ def collect_window_cohort(
     *,
     verify: Callable[[], None],
     deadline: int,
+    eligible_pids: frozenset[int] | None = None,
 ) -> tuple[bool, bool, tuple[ProviderCandidate, ...], dict[int, ProviderStderrPipe]]:
     """Collect one original cohort through joint process and FIFO acquisition."""
     acquired: dict[int, ProviderStderrPipe] = {}
 
     def discover_joint() -> tuple[ProviderCandidate, ...]:
-        acquisition = monitor.acquire_stderr()
+        acquisition = (
+            monitor.acquire_stderr()
+            if eligible_pids is None
+            else monitor.acquire_stderr(eligible_pids)
+        )
         if acquisition.incomplete_pids:
             reject("Prospective original provider acquisition incomplete")
         acquired.update({value.provider.pid: value for value in acquisition.witnesses})
@@ -455,6 +461,7 @@ def capture_stderr_window(
     deadline: int,
     verify: Callable[[], None],
     emit: Callable[[dict[str, object]], None],
+    read_eligible_pids: Callable[[], frozenset[int]] | None = None,
     clock: Callable[[], int] = lambda: time.monotonic_ns() // 1000000,
     pause: Callable[[], None] = lambda: time.sleep(0.01),
 ) -> ProviderWindowResult:
@@ -470,8 +477,9 @@ def capture_stderr_window(
         verify()
         emit({"kind": "ready", "windowStartedMs": started, "windowDeadlineMs": ended})
         while clock() < ended:
+            eligible_pids = read_eligible_pids() if read_eligible_pids else None
             available, closed, candidates, acquired = collect_window_cohort(
-                monitor, verify=verify, deadline=ended
+                monitor, verify=verify, deadline=ended, eligible_pids=eligible_pids
             )
             captured = clock()
             if captured >= ended:
@@ -479,6 +487,8 @@ def capture_stderr_window(
                 break
             proposed = state.propose(monitor, candidates, acquired, captured)
             verify()
+            if read_eligible_pids:
+                read_eligible_pids()
             verified = clock()
             if verified >= ended:
                 state.boundary(verified, proposed, emit)
@@ -537,6 +547,82 @@ def require_private_root(root: Path) -> None:
         reject("Original private provider reader directory required")
 
 
+def apply_provider_sources(
+    directory: Path, executor: object, plan_sha256: object, provider_path: str
+) -> Callable[[], frozenset[int]]:
+    """Read immutable PID hints issued by the sole original Terraform output reader."""
+    if not isinstance(plan_sha256, str) or not re.fullmatch(
+        r"[a-f0-9]{64}", plan_sha256
+    ):
+        reject("Original provider apply plan digest required")
+    require_private_root(directory)
+
+    def directory_identity() -> dict[str, str]:
+        current = identity(directory.lstat())
+        return {key: current[key] for key in PARENT_FIELDS}
+
+    original = directory_identity()
+    path_digest = hashlib.sha256(provider_path.encode()).hexdigest()
+    known: dict[Path, dict[str, str]] = {}
+    hashes = {
+        "applyGraphRecordSha256",
+        "applyWalkRecordSha256",
+        "startingRecordSha256",
+        "startedRecordSha256",
+    }
+    scope = {
+        "executor": executor,
+        "providerPathSha256": path_digest,
+        "planSha256": plan_sha256,
+    }
+    fields = hashes | scope.keys() | {"schemaVersion", "providerPid"}
+
+    def read_pids() -> frozenset[int]:
+        if directory_identity() != original:
+            reject("Original provider apply source directory changed")
+        current = set(directory.iterdir())
+        if len(current) > WINDOW_PROVIDER_LIMIT or not known.keys() <= current:
+            reject("Original provider apply sources changed")
+        result: set[int] = set()
+        for path in current:
+            match = re.fullmatch(r"([1-9][0-9]{0,9})[.]private[.]json", path.name)
+            if not match:
+                reject("Original provider apply source filename differs")
+            pid = int(match[1])
+            before = identity(path.lstat())
+            if path in known:
+                if known[path] != before:
+                    reject("Original provider apply source changed")
+            else:
+                value = json.loads(read_owned(path, LIMIT, private=True))
+                if (
+                    not isinstance(value, dict)
+                    or value.keys() != fields
+                    or not exact_integer(value["schemaVersion"])
+                    or value["schemaVersion"] != 1
+                ):
+                    reject("Original provider apply source format differs")
+                if (
+                    not exact_integer(value["providerPid"])
+                    or value["providerPid"] != pid
+                    or any(value[key] != expected for key, expected in scope.items())
+                    or any(
+                        not isinstance(value[key], str)
+                        or not re.fullmatch(r"[a-f0-9]{64}", value[key])
+                        for key in hashes
+                    )
+                    or identity(path.lstat()) != before
+                ):
+                    reject("Original provider apply source attribution differs")
+                known[path] = before
+            result.add(pid)
+        if directory_identity() != original:
+            reject("Original provider apply source directory changed")
+        return frozenset(result)
+
+    return read_pids
+
+
 class AdmittedReaderSourceLoader(SourceFileLoader):
     """Load only captured source bytes through Python's standard source loader."""
 
@@ -593,6 +679,12 @@ def record_stderr_window(
     """Dispatch the fixed window through the original verified modules."""
     executables = cast("dict[str,dict[str,str]]", request["executables"])
     selected_pins = select_provider_pins(executables)
+    read_eligible_pids = apply_provider_sources(
+        root.parent / "apply-providers",
+        request["executor"],
+        request.get("applyPlanSha256"),
+        executables["provider"]["path"],
+    )
     monitor = monitor_module.OriginalProviderCandidates(
         root / "provider-window-captures",
         request["executor"],
@@ -649,6 +741,7 @@ def record_stderr_window(
         deadline=deadline,
         verify=verify,
         emit=emit,
+        read_eligible_pids=read_eligible_pids,
     )
     verify()
     transport.record(

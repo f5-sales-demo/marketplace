@@ -1,8 +1,9 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { lstat, mkdir, open, realpath } from 'node:fs/promises';
+import { lstat, mkdir, open, realpath, rename, rm } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { decodeEvidenceObject } from './evidence-json';
 import sources from './gcp-capture-source-pins.json';
+import { type OriginalGoogleApplyProvider, readOriginalGoogleApplyProvider } from './google-provider-lifecycle';
 import { freezeAdmittedCaptureInputs, type InstalledCaptureContext } from './installed-capture-context';
 import { readOwnedInstalledInput } from './installed-runtime';
 import pins from './installed-runtime-pins.json';
@@ -138,6 +139,8 @@ interface WindowStartup {
 }
 
 export interface InstalledProviderReaderOptions {
+  /** The reviewed plan for compiled apply-phase descriptor acquisition. */
+  applyPlanSha256?: string;
   /** Offline fixture seam only; installed capture uses the real executor by default. */
   executorFactory?: (policy: SignalFreeExecutionPolicy, reserve?: FinalReaderReserve) => Executor;
   /** Offline clock seam must be paired with the explicit fixture executor. */
@@ -213,10 +216,17 @@ export async function openInstalledProviderReader(
   if (!google || google.sha256 !== versionProfile.googleProviderSha256 || Object.keys(providers).length !== 6)
     throw new Error('All original qualified installed provider inputs required');
   const allInputs = freezeAdmittedCaptureInputs({ ...inputs, ...providers });
+  const applyPlanSha256 = options.applyPlanSha256;
+  if (applyPlanSha256 !== undefined && !/^[a-f0-9]{64}$/.test(applyPlanSha256))
+    throw new Error('Original provider apply plan digest required');
   await context.assertInputs();
   const root = join(context.executionDirectory, `gcp-provider-readers-${randomUUID()}`);
   await mkdir(root, { mode: 0o700 });
   const originalRoot = await lstat(root, { bigint: true });
+  const applyRoot = join(root, 'apply-providers');
+  if (applyPlanSha256) await mkdir(applyRoot, { mode: 0o700 });
+  const originalApplyRoot = applyPlanSha256 ? await lstat(applyRoot, { bigint: true }) : undefined;
+  const applySources = new Map<number, OriginalInputBinding>();
   let retired = false;
   let windowReadyOnce = false;
   let parentClosed = false;
@@ -269,7 +279,26 @@ export async function openInstalledProviderReader(
       (await realpath(root)) !== root
     )
       throw new Error('Original provider reader directory changed');
+    if (originalApplyRoot) {
+      const actual = await lstat(applyRoot, { bigint: true });
+      if (
+        !actual.isDirectory() ||
+        actual.dev !== originalApplyRoot.dev ||
+        actual.ino !== originalApplyRoot.ino ||
+        actual.uid !== originalApplyRoot.uid ||
+        actual.mode !== originalApplyRoot.mode
+      )
+        throw new Error('Original provider apply source directory changed');
+    }
     await context.assertInputs();
+  };
+  const assertApplySources = async (observations: readonly InstalledProviderWindowObservation[]) => {
+    if (!applyPlanSha256) return;
+    for (const { candidate } of observations) {
+      const binding = applySources.get(candidate.pid);
+      if (!binding) throw new Error('Original provider observation has no issued apply source');
+      assertSameOriginalInput(binding, (await readOwnedInstalledInput(binding.path, 65536)).binding);
+    }
   };
   const persist = async (path: string, raw: Uint8Array): Promise<OriginalInputBinding> => {
     const parent = await lstat(dirname(path), { bigint: true });
@@ -356,6 +385,7 @@ export async function openInstalledProviderReader(
           const request = {
             schemaVersion: startup ? windowVersion : 1,
             ...(startup ? { kind: windowKind, windowMs: 45000 } : {}),
+            ...(startup && applyPlanSha256 ? { applyPlanSha256 } : {}),
             inputs: allInputs,
             executables: { bootstrap: inputs.python, terraform: inputs.terraform, provider: google },
             originalStartMs: context.budget.start,
@@ -639,6 +669,7 @@ export async function openInstalledProviderReader(
                 stderr: Object.freeze({ ...pipe }),
               }) as unknown as InstalledProviderWindowObservation;
             });
+            await assertApplySources(observations);
             await guard();
             parentClosed = value.executorGroupClosed;
             const window = Object.freeze({
@@ -692,6 +723,7 @@ export async function openInstalledProviderReader(
                 if (retired) throw new Error('Original provider window source retired');
                 await assertOriginal();
                 await assertProviderSnapshot();
+                await assertApplySources(window.observations);
                 const current = await readOwnedInstalledInput(path, 65536);
                 assertSameOriginalInput(resultInput.binding, current.binding);
                 if (hash(current.bytes) !== window.evidenceSha256)
@@ -798,6 +830,7 @@ export async function openInstalledProviderReader(
     startStderrWindow() {
       if (retired) throw new Error('Original installed provider reader is retired');
       if (parentClosed) throw new Error('Original provider window parent already closed');
+      if (!applyPlanSha256 && !options.executorFactory) throw new Error('Original provider apply plan required');
       let resolveReady!: (value: InstalledProviderWindowReady) => void;
       let rejectReady!: (error: unknown) => void;
       const ready = new Promise<InstalledProviderWindowReady>((resolve, reject) => {
@@ -812,6 +845,37 @@ export async function openInstalledProviderReader(
       );
       complete.catch(rejectReady);
       return Object.freeze({ ready, complete });
+    },
+    async publishApplyProvider(source: OriginalGoogleApplyProvider) {
+      return run(async () => {
+        await assertOriginal();
+        if (
+          !applyPlanSha256 ||
+          source.planSha256 !== applyPlanSha256 ||
+          source.providerPathSha256 !== hash(Buffer.from(google.path))
+        )
+          throw new Error('Original Google apply provider scope differs');
+        const original = readOriginalGoogleApplyProvider(source, admission.output);
+        if (original.directory !== admission.directory || !equalIdentity(original.executor, admission.identity))
+          throw new Error('Original Google apply provider executor differs');
+        const pid = source.providerPid;
+        if (applySources.has(pid)) throw new Error('Original Google apply provider replayed');
+        const raw = Buffer.from(JSON.stringify({ schemaVersion: 1, executor: admission.identity, ...source }));
+        const staged = join(root, `apply-provider-${randomUUID()}.partial`);
+        const path = join(applyRoot, `${pid}.private.json`);
+        try {
+          await persist(staged, raw);
+          await assertOriginal();
+          readOriginalGoogleApplyProvider(source, admission.output);
+          await rename(staged, path);
+          const { binding, bytes } = await readOwnedInstalledInput(path, 65536);
+          if (hash(bytes) !== hash(raw)) throw new Error('Original Google apply provider publication differs');
+          applySources.set(pid, binding);
+          await assertOriginal();
+        } finally {
+          await rm(staged, { force: true });
+        }
+      });
     },
     close() {
       if (closure) return closure;

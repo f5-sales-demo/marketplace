@@ -2896,11 +2896,12 @@ var init_gcp_observer_qualified_clients = __esm(() => {
 });
 
 // plugins/terraform/src/google-provider-lifecycle.ts
-var _rpcOrigins, _maximumLine2, _maximumStream2;
+var _applyProviderOrigins, _rpcOrigins, _maximumLine2, _maximumStream2;
 var init_google_provider_lifecycle = __esm(() => {
   init_evidence_json();
   init_installed_version_profile();
   init_original_output_stream();
+  _applyProviderOrigins = new WeakMap();
   _rpcOrigins = new WeakMap();
   _maximumLine2 = 1024 * 1024;
   _maximumStream2 = 64 * 1024 * 1024;
@@ -2913,6 +2914,7 @@ var _windowOrigins, _windowClockOrigins;
 var init_installed_provider_reader = __esm(() => {
   init_evidence_json();
   init_gcp_capture_source_pins();
+  init_google_provider_lifecycle();
   init_installed_capture_context();
   init_installed_runtime();
   init_installed_runtime_pins();

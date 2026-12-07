@@ -153,7 +153,7 @@ import {
   signalFreeTerraformExecutor,
   TerraformApplyHookParser2,
   validateIntent,
-} from './chunk-gvmy6t9h.js';
+} from './chunk-3b4vgeck.js';
 
 var hash = (value) => createHash('sha256').update(value).digest('hex');
 function object(value) {
@@ -3839,7 +3839,7 @@ import { randomUUID as randomUUID5, randomUUID as randomUUID9 } from 'node:crypt
 import { join as join8 } from 'node:path';
 
 async function openInstalledApplyTraceStage2(input) {
-  const { context, store, providerPath, onResponse, onObservation } = input;
+  const { context, store, providerPath, onApplyProvider, onResponse, onObservation } = input;
   const directory = store.directory;
   const plan = await context.readOriginalPlanSource?.();
   if (!plan) throw new Error('Original apply trace owning plan required');
@@ -3937,6 +3937,7 @@ async function openInstalledApplyTraceStage2(input) {
   const responses = [],
     bodies = [];
   const responded = new Set();
+  let publishedApplyProvider;
   let prepared = false,
     started = false,
     finalStarted = false,
@@ -4028,6 +4029,13 @@ async function openInstalledApplyTraceStage2(input) {
       if (channel === 'stdout') hooks.push(...ui.pushOriginal(actor.output, chunk));
       else {
         rpcs.push(...lifecycle.pushOriginal(actor.output, chunk));
+        if (onApplyProvider && !finalStarted && !retired && !failure) {
+          const provider = lifecycle.activeApplyProvider();
+          if (provider && provider !== publishedApplyProvider) {
+            await onApplyProvider(provider);
+            publishedApplyProvider = provider;
+          }
+        }
         for (const selected of parsers) {
           for (const candidate of selected.parser.pushOriginal(actor.output, chunk))
             bodies.push(selected.parser.consumeBodies(candidate));
@@ -6185,6 +6193,10 @@ function createInstalledGcpCaptureFactory2() {
           context,
           store,
           providerPath: provider.path,
+          async onApplyProvider(source) {
+            if (!providerReader) throw new Error('Original provider source unavailable');
+            await providerReader.publishApplyProvider(source);
+          },
           onResponse: admit,
           onObservation: async () => {
             scheduleObservation();
@@ -6195,7 +6207,9 @@ function createInstalledGcpCaptureFactory2() {
             if (!callback || callback.original !== context || callback.phase !== 'before')
               throw new Error('Original factory provider callback required');
             before = callback;
-            providerReader = await openInstalledProviderReader2(context, admission);
+            providerReader = await openInstalledProviderReader2(context, admission, {
+              applyPlanSha256: plan.receipt.planSha256,
+            });
             const startWindow = () => {
               if (!providerReader) throw new Error('Original provider source unavailable');
               const pending = providerReader.startStderrWindow();

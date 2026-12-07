@@ -477,6 +477,10 @@ export function createInstalledGcpCaptureFactory() {
           context,
           store,
           providerPath: provider.path,
+          async onApplyProvider(source) {
+            if (!providerReader) throw new Error('Original provider source unavailable');
+            await providerReader.publishApplyProvider(source);
+          },
           onResponse: admit,
           onObservation: async () => {
             scheduleObservation();
@@ -487,7 +491,9 @@ export function createInstalledGcpCaptureFactory() {
             if (!callback || callback.original !== context || callback.phase !== 'before')
               throw new Error('Original factory provider callback required');
             before = callback;
-            providerReader = await openInstalledProviderReader(context, admission);
+            providerReader = await openInstalledProviderReader(context, admission, {
+              applyPlanSha256: plan.receipt.planSha256,
+            });
             const startWindow = () => {
               if (!providerReader) throw new Error('Original provider source unavailable');
               const pending = providerReader.startStderrWindow();

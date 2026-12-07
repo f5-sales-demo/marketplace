@@ -10,7 +10,11 @@ import {
   type OriginalGoogleHttpRpcBodies,
   readOriginalGoogleHttpResponseSource,
 } from './gcp-http-rpc-trace';
-import { GoogleProviderLifecycleParser, type GoogleProviderRpcCandidate } from './google-provider-lifecycle';
+import {
+  GoogleProviderLifecycleParser,
+  type GoogleProviderRpcCandidate,
+  type OriginalGoogleApplyProvider,
+} from './google-provider-lifecycle';
 import {
   acknowledgeOriginalApplyGroupClosure,
   assertOriginalApplyCallback,
@@ -49,6 +53,7 @@ export interface InstalledApplyTraceInput {
   readonly store: CeDeploymentStore;
   /** Compiled provider route; independent process/window admission remains required. */
   readonly providerPath: string;
+  readonly onApplyProvider?: (source: OriginalGoogleApplyProvider) => Promise<void>;
   readonly onResponse: (source: InstalledApplyTraceDispatch) => Promise<void>;
   /** Compiled observation scheduler, including the existing 45s guest rounds.
    * Source checks settle here; this callback must not consume apply output. */
@@ -68,7 +73,7 @@ export interface InstalledApplyTraceInput {
  * evidence; a complete transcript alone grants no execution authority.
  */
 export async function openInstalledApplyTraceStage(input: InstalledApplyTraceInput) {
-  const { context, store, providerPath, onResponse, onObservation } = input;
+  const { context, store, providerPath, onApplyProvider, onResponse, onObservation } = input;
   const directory = store.directory;
   const plan = await context.readOriginalPlanSource?.();
   if (!plan) throw new Error('Original apply trace owning plan required');
@@ -170,6 +175,7 @@ export async function openInstalledApplyTraceStage(input: InstalledApplyTraceInp
   const responses: OriginalGoogleHttpResponseObservation[] = [],
     bodies: OriginalGoogleHttpRpcBodies[] = [];
   const responded = new Set<string>();
+  let publishedApplyProvider: OriginalGoogleApplyProvider | undefined;
   let prepared = false,
     started = false,
     finalStarted = false,
@@ -279,6 +285,13 @@ export async function openInstalledApplyTraceStage(input: InstalledApplyTraceInp
       if (channel === 'stdout') hooks.push(...ui.pushOriginal(actor.output, chunk));
       else {
         rpcs.push(...lifecycle.pushOriginal(actor.output, chunk));
+        if (onApplyProvider && !finalStarted && !retired && !failure) {
+          const provider = lifecycle.activeApplyProvider();
+          if (provider && provider !== publishedApplyProvider) {
+            await onApplyProvider(provider);
+            publishedApplyProvider = provider;
+          }
+        }
         for (const selected of parsers) {
           for (const candidate of selected.parser.pushOriginal(actor.output, chunk))
             bodies.push(selected.parser.consumeBodies(candidate));
