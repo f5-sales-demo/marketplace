@@ -14,13 +14,12 @@ environment before starting xcsh. Install Ansible Core and Runner together.
 python3.12 -m venv .venv
 . .venv/bin/activate
 python -m pip install ansible-core==2.21.7 ansible-runner==2.4.3
-xcsh plugin marketplace add f5-sales-demo/marketplace
 xcsh plugin install ansible@f5-sales-demo-marketplace
 ```
 
 | Command | Purpose |
 | --- | --- |
-| `/ansible guide` | Open the documentation links. |
+| `/ansible guide` | Show the documentation links. |
 | `/ansible status` | Verify controller discovery and report Python, Core, and Runner versions. |
 | `/ansible doc {"module":"ansible.builtin.uri"}` | Show options for a module. |
 | `/ansible validate {"playbook":"apply.yml","inventory":"inventory.yml"}` | Check playbook syntax. |
