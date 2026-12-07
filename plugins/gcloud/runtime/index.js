@@ -20751,9 +20751,10 @@ async function applyInitialGcpQualificationCleanup(runtime, intent, origin, poli
     const authorizationRecord = await optional(runtime, referenceName);
     let journal = await optional(runtime, journalName),
       submitted = false;
-    let absent = await verifyPublicTerraformLiveOwnership(runtime, intent, proof.owned, signal);
+    let absent;
     const count = proof.review.scope.inventory.all.length;
     if (authorizationRecord) {
+      absent = await verifyPublicTerraformLiveOwnership(runtime, intent, proof.owned, signal);
       if (authorizationRecord.name !== authorizationName)
         throw new Error('Original cleanup authorization source differs');
       const consumed = JSON.parse((await runtime.store.readImmutableBytes(authorizationRecord)).toString());
@@ -20793,7 +20794,6 @@ async function applyInitialGcpQualificationCleanup(runtime, intent, origin, poli
       };
       await check();
       await ready();
-      await check();
       const checkpoint = await runtime.session.readApplyCheckpoint(review.savedPlan);
       if (
         checkpoint.schemaVersion !== 1 ||

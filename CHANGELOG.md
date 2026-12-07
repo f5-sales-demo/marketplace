@@ -42,7 +42,7 @@ and this project adheres to
 - **`salesforce`** v3.0.0 discovers reviewed private org configuration, reuses valid authentication, pins verified user/org scope and reports generic owner-or-team pipeline with separate currencies and product values. Requires xcsh 25.1.0 (#1941).
   Breaking change: embedded organization aliases, custom-field/product assumptions and inferred renewal/quota rules are removed; optional business mappings require confirmation.
 
-- **`gcloud`** v1.7.178 connects explicit initial Terraform HA
+- **`gcloud`** v1.7.179 connects explicit initial Terraform HA
   tools to reviewed apply and typed cleanup.
   Cleanup failures retain their original causes privately and return a fixed
   refusal with an evidence digest for diagnosis. Original invocations whose native
@@ -76,6 +76,9 @@ and this project adheres to
   Discovery and preflight require explicit publisher architecture instead of
   inferring x86 identity from missing metadata; license observations remain separate.
   The installed runtime tracks the updated Terraform apply capture bundle (#1559).
+  Reviewed initial cleanup checks ownership and the saved plan before readiness
+  and again after the runner checkpoint, within the existing review lifetime
+  (#1559).
 
 - **`terraform`** v2.4.278 binds observer and CE creation times to their original insert requests
   and matching operation/VM identities, including asynchronous completion. It refreshes original

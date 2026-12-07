@@ -135,18 +135,67 @@ test('interrupted cleanup retains consumed authority; two resumes inspect withou
   }
 });
 
-test('cleanup readiness input race cannot consume authority or submit', async () => {
+for (const phase of ['readiness', 'checkpoint'] as const)
+  test(`cleanup ${phase} input race cannot consume authority or submit`, async () => {
+    const f = await fixture();
+    try {
+      const p = await f.planCleanup();
+      if (phase === 'readiness') {
+        f.runtime.session.assertApplyReady = async () => {
+          f.stateChanged();
+        };
+      } else {
+        const read = f.runtime.session.readApplyCheckpoint?.bind(f.runtime.session);
+        if (!read) throw new Error('Original cleanup fixture checkpoint required');
+        f.runtime.session.readApplyCheckpoint = async (receipt) => {
+          const checkpoint = await read(receipt);
+          f.stateChanged();
+          return checkpoint;
+        };
+      }
+      await expect(f.applyCleanup(p.record, p.review.planHash)).rejects.toThrow();
+      expect(f.attempts()).toBe(0);
+      await expect(
+        f.store.read(`immutable-gcp-initial-cleanup-authorization-${p.review.planHash.slice(7)}.json`),
+      ).rejects.toThrow();
+    } finally {
+      f.origin.close();
+    }
+  });
+
+test('cleanup verifies the reviewed projection on each side of readiness and checkpoint reads', async () => {
   const f = await fixture();
   try {
     const p = await f.planCleanup();
-    f.runtime.session.assertApplyReady = async () => {
-      f.stateChanged();
+    const session = f.runtime.session;
+    const readFields = session.readPlannedResourceFields.bind(session);
+    const readCheckpoint = session.readApplyCheckpoint?.bind(session);
+    const apply = session.apply.bind(session);
+    if (!readCheckpoint) throw new Error('Original cleanup fixture checkpoint required');
+    const events: string[] = [];
+    session.readPlannedResourceFields = async (...args) => {
+      events.push('projection');
+      return readFields(...args);
     };
-    await expect(f.applyCleanup(p.record, p.review.planHash)).rejects.toThrow();
-    expect(f.attempts()).toBe(0);
-    await expect(
-      f.store.read(`immutable-gcp-initial-cleanup-authorization-${p.review.planHash.slice(7)}.json`),
-    ).rejects.toThrow();
+    session.assertApplyReady = async () => {
+      events.push('ready');
+    };
+    session.readApplyCheckpoint = async (...args) => {
+      events.push('checkpoint');
+      return readCheckpoint(...args);
+    };
+    session.apply = async (...args) => {
+      events.push('apply');
+      return apply(...args);
+    };
+    expect((await f.applyCleanup(p.record, p.review.planHash)).state).toBe('done');
+    expect(events.slice(0, events.indexOf('apply') + 1)).toEqual([
+      'projection',
+      'ready',
+      'checkpoint',
+      'projection',
+      'apply',
+    ]);
   } finally {
     f.origin.close();
   }
