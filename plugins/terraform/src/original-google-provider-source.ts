@@ -50,12 +50,22 @@ export async function corroborateOriginalGoogleRpcProvider(input: {
     const firstUpper = witness.firstObservedMs + clock.offsetUpperMs;
     const lastLower = witness.lastObservedMs + clock.offsetLowerMs;
     const lastUpper = witness.lastObservedMs + clock.offsetUpperMs;
-    if (
-      ![firstLower, firstUpper, lastLower, lastUpper].every(Number.isSafeInteger) ||
-      source.providerStartedEpochMs > firstLower ||
-      source.providerExitedEpochMs < lastUpper
-    )
+    if (![firstLower, firstUpper, lastLower, lastUpper].every(Number.isSafeInteger))
       throw new Error('Original provider temporal lifetime does not contain independent observations');
+    if (source.providerStartedEpochMs > firstLower || source.providerExitedEpochMs < lastUpper) {
+      const evidence = new Error(
+        JSON.stringify({
+          providerPid: rpc.providerPid,
+          observationBeforeStartMs: Math.max(0, source.providerStartedEpochMs - firstLower),
+          observationAfterExitMs: Math.max(0, lastUpper - source.providerExitedEpochMs),
+          clockOffsetWidthMs: clock.offsetUpperMs - clock.offsetLowerMs,
+        }),
+      );
+      evidence.name = 'OriginalProviderTemporalLifetimeEvidence';
+      throw new Error('Original provider temporal lifetime does not contain independent observations', {
+        cause: evidence,
+      });
+    }
     temporalWindows.push({ lowerEpochMs: firstUpper, upperEpochMs: lastLower });
     witnesses.push(witness);
   }

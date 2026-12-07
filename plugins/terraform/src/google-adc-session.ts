@@ -169,14 +169,18 @@ export async function openGoogleAdcSession(input: GoogleAdcLease, expectedInput:
   };
   const verify = async (env: Record<string, string | undefined>) => {
     if (refused || retiring) throw new Error('Original Google ADC session remains refused');
+    let stage = 'environment';
     try {
       if (
         env.GOOGLE_APPLICATION_CREDENTIALS !== lease.snapshotPath ||
         googleCredentialAlternatives.some((key) => env[key] !== undefined)
       )
         throw new Error('Google ADC source substitution refused');
+      stage = 'lease-before-snapshot';
       await lease.assertOriginal();
+      stage = 'workspace-before-snapshot';
       await directory();
+      stage = 'snapshot-identity-and-bytes';
       if (!sameMetadata(original, await fileMetadata(lease.snapshotPath)))
         throw new Error('Original Google ADC snapshot identity changed');
       const handle = await open(lease.snapshotPath, constants.O_RDONLY | constants.O_NOFOLLOW);
@@ -187,6 +191,7 @@ export async function openGoogleAdcSession(input: GoogleAdcLease, expectedInput:
         const bytes = await handle.readFile();
         if (hash(bytes) !== lease.snapshotSha256 || !sameMetadata(original, await fileMetadata(lease.snapshotPath)))
           throw new Error('Original Google ADC snapshot bytes changed');
+        stage = 'authorized-user-mapping';
         const credential = JSON.parse(bytes.toString('utf8'));
         if (
           credential?.type !== 'authorized_user' ||
@@ -210,13 +215,18 @@ export async function openGoogleAdcSession(input: GoogleAdcLease, expectedInput:
       } finally {
         await handle.close();
       }
+      stage = 'workspace-after-snapshot';
       await directory();
+      stage = 'lease-after-snapshot';
       await lease.assertOriginal();
+      stage = 'snapshot-watcher';
       if (refused || retiring) throw new Error('Original Google ADC input event observed');
     } catch {
       refused = true;
       watcher.close();
-      throw new Error('Original reviewed Google ADC session verification failed');
+      const evidence = new Error(stage);
+      evidence.name = 'OriginalGoogleAdcVerificationStage';
+      throw new Error('Original reviewed Google ADC session verification failed', { cause: evidence });
     }
   };
   const environment = () => Object.freeze({ GOOGLE_APPLICATION_CREDENTIALS: lease.snapshotPath });

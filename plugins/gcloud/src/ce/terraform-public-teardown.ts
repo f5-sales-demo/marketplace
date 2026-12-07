@@ -152,6 +152,7 @@ async function projectDestroy(
   if (fingerprint(Object.keys(fields).sort()) !== fingerprint(Object.keys(selections).sort()))
     throw new Error('Destroy projection escaped owning configuration');
   const remaining: string[] = [];
+  const firewalls: Array<{ fields: Record<string, unknown>; id: string }> = [];
   for (const [address, value] of Object.entries(fields)) {
     if (!value) {
       if (!absent.includes(address)) throw new Error('Live object is missing from owning state');
@@ -185,19 +186,24 @@ async function projectDestroy(
             : address.startsWith('google_compute_firewall.')
               ? 'firewall_id'
               : 'subnetwork_id';
-      if (resource && address.startsWith('google_compute_firewall.'))
-        await assertOriginalFirewallInsert(runtime, intent, value, resource.id, signal);
       if (
         !resource ||
-        (address.startsWith('google_compute_firewall.') ? false : String(value[field]) !== resource.id) ||
+        (!address.startsWith('google_compute_firewall.') && String(value[field]) !== resource.id) ||
         value.project !== intent.project ||
         value.name !== resource.selfLink.split('/').at(-1)
       )
         throw new Error('Destroy cloud original identity differs');
+      if (address.startsWith('google_compute_firewall.')) firewalls.push({ fields: value, id: resource.id });
     }
     remaining.push(address);
   }
   assertDeleteOnly(intent, receipt, remaining);
+  await mapCleanupObservations(
+    firewalls,
+    ({ fields: firewall, id }) => assertOriginalFirewallInsert(runtime, intent, firewall, id, signal),
+    signal,
+    readCleanupObservationConcurrency(runtime.api),
+  );
   return { remaining, projectionHash: fingerprint(fields) };
 }
 export async function planPublicTerraformTeardown(

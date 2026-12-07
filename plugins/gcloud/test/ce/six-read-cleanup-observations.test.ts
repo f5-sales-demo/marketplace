@@ -6,7 +6,7 @@ import {
 } from '../../src/ce/bounded-cleanup-observations';
 import { boundedGcpCleanupObservers } from '../../src/ce/capture-cleanup-admission';
 import { inspectPublicTerraformOwnership } from '../../src/ce/terraform-public-ownership';
-import { verifyPublicTerraformLiveOwnership } from '../../src/ce/terraform-public-teardown';
+import { projectGcpTerraformDestroy, verifyPublicTerraformLiveOwnership } from '../../src/ce/terraform-public-teardown';
 import type { GcloudExecApi } from '../../src/gcloud/exec';
 import { observerOwnershipFixture } from './observer-ownership-fixtures';
 
@@ -135,6 +135,45 @@ test('both original inventory passes preserve identities through six-read owners
   expect(active).toBe(0);
 });
 
+test('destroy projection checks all five firewall identities under the issued read limit', async () => {
+  const f = observerOwnershipFixture();
+  const owned = await inspectPublicTerraformOwnership(f.runtime, f.i, f.receipt);
+  const original = f.runtime.api.exec.bind(f.runtime.api);
+  let active = 0,
+    maximum = 0,
+    describes = 0,
+    operations = 0;
+  const api = bindCleanupObservationConcurrency<GcloudExecApi>(
+    {
+      exec: async (command, args, options) => {
+        active++;
+        maximum = Math.max(maximum, active);
+        if (args.includes('operations')) operations++;
+        else if (args.includes('firewall-rules')) describes++;
+        try {
+          await Promise.resolve();
+          return await original(command, args, options);
+        } finally {
+          active--;
+        }
+      },
+    },
+    3,
+  );
+  const runtime = {
+    ...f.runtime,
+    api,
+    session: { ...f.runtime.session, readPlannedResourceFields: async () => f.fields },
+  };
+  const receipt = {
+    ...f.receipt,
+    operation: 'destroy' as const,
+    changes: f.receipt.changes.map((row) => ({ ...row, actions: ['delete'] })),
+  };
+  const result = await projectGcpTerraformDestroy(runtime, f.i, receipt, owned, []);
+  expect(result.remaining).toEqual(f.addresses);
+  expect([describes, operations, maximum, active]).toEqual([5, 5, 3, 0]);
+});
 test('unsupported concurrency still refuses before granting authority or starting observations', async () => {
   for (const concurrency of [2, 4, 7]) {
     let calls = 0;

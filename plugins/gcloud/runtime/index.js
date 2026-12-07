@@ -6296,14 +6296,18 @@ async function openGoogleAdcSession(input, expectedInput) {
   };
   const verify = async (env) => {
     if (refused || retiring) throw new Error('Original Google ADC session remains refused');
+    let stage = 'environment';
     try {
       if (
         env.GOOGLE_APPLICATION_CREDENTIALS !== lease.snapshotPath ||
         googleCredentialAlternatives.some((key) => env[key] !== undefined)
       )
         throw new Error('Google ADC source substitution refused');
+      stage = 'lease-before-snapshot';
       await lease.assertOriginal();
+      stage = 'workspace-before-snapshot';
       await directory();
+      stage = 'snapshot-identity-and-bytes';
       if (!sameMetadata(original, await fileMetadata(lease.snapshotPath)))
         throw new Error('Original Google ADC snapshot identity changed');
       const handle = await open4(lease.snapshotPath, constants4.O_RDONLY | constants4.O_NOFOLLOW);
@@ -6314,6 +6318,7 @@ async function openGoogleAdcSession(input, expectedInput) {
         const bytes = await handle.readFile();
         if (hash3(bytes) !== lease.snapshotSha256 || !sameMetadata(original, await fileMetadata(lease.snapshotPath)))
           throw new Error('Original Google ADC snapshot bytes changed');
+        stage = 'authorized-user-mapping';
         const credential = JSON.parse(bytes.toString('utf8'));
         if (
           credential?.type !== 'authorized_user' ||
@@ -6337,13 +6342,18 @@ async function openGoogleAdcSession(input, expectedInput) {
       } finally {
         await handle.close();
       }
+      stage = 'workspace-after-snapshot';
       await directory();
+      stage = 'lease-after-snapshot';
       await lease.assertOriginal();
+      stage = 'snapshot-watcher';
       if (refused || retiring) throw new Error('Original Google ADC input event observed');
     } catch {
       refused = true;
       watcher.close();
-      throw new Error('Original reviewed Google ADC session verification failed');
+      const evidence = new Error(stage);
+      evidence.name = 'OriginalGoogleAdcVerificationStage';
+      throw new Error('Original reviewed Google ADC session verification failed', { cause: evidence });
     }
   };
   const environment = () => Object.freeze({ GOOGLE_APPLICATION_CREDENTIALS: lease.snapshotPath });
@@ -14074,6 +14084,7 @@ async function projectDestroy(runtime, intent, receipt, owned, absent, signal) {
   if (fingerprint(Object.keys(fields).sort()) !== fingerprint(Object.keys(selections).sort()))
     throw new Error('Destroy projection escaped owning configuration');
   const remaining = [];
+  const firewalls = [];
   for (const [address, value] of Object.entries(fields)) {
     if (!value) {
       if (!absent.includes(address)) throw new Error('Live object is missing from owning state');
@@ -14107,19 +14118,24 @@ async function projectDestroy(runtime, intent, receipt, owned, absent, signal) {
             : address.startsWith('google_compute_firewall.')
               ? 'firewall_id'
               : 'subnetwork_id';
-      if (resource && address.startsWith('google_compute_firewall.'))
-        await assertOriginalFirewallInsert(runtime, intent, value, resource.id, signal);
       if (
         !resource ||
-        (address.startsWith('google_compute_firewall.') ? false : String(value[field]) !== resource.id) ||
+        (!address.startsWith('google_compute_firewall.') && String(value[field]) !== resource.id) ||
         value.project !== intent.project ||
         value.name !== resource.selfLink.split('/').at(-1)
       )
         throw new Error('Destroy cloud original identity differs');
+      if (address.startsWith('google_compute_firewall.')) firewalls.push({ fields: value, id: resource.id });
     }
     remaining.push(address);
   }
   assertDeleteOnly(intent, receipt, remaining);
+  await mapCleanupObservations(
+    firewalls,
+    ({ fields: firewall, id }) => assertOriginalFirewallInsert(runtime, intent, firewall, id, signal),
+    signal,
+    readCleanupObservationConcurrency(runtime.api),
+  );
   return { remaining, projectionHash: fingerprint(fields) };
 }
 async function planPublicTerraformTeardown(runtime, intent, contract, policy, signal) {

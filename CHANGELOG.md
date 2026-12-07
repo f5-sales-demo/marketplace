@@ -15,6 +15,8 @@ and this project adheres to
 
 ## [Unreleased]
 
+- Bound parallel firewall identity reads during GCP destroy review and retain private ADC verification stages and provider clock margins (#1559).
+
 - Original Google ADC authentication uses the installed Google auth SDK HTTP transport with unchanged credential, principal, audience, scope, lifetime and project checks. Responses remain bounded, original inputs rechecked and retries disabled; HTTP and stream-closure failures are retained together (#1559).
 
 - BYOL authorization retains bounded private funding and terms failure evidence with fixed public stage/digest guidance. Native authentication errors and original review, funding, document and no-procurement guards remain enforced (#1559).
@@ -42,7 +44,7 @@ and this project adheres to
 - **`salesforce`** v3.0.0 discovers reviewed private org configuration, reuses valid authentication, pins verified user/org scope and reports generic owner-or-team pipeline with separate currencies and product values. Requires xcsh 25.1.0 (#1941).
   Breaking change: embedded organization aliases, custom-field/product assumptions and inferred renewal/quota rules are removed; optional business mappings require confirmation.
 
-- **`gcloud`** v1.7.180 connects explicit initial Terraform HA
+- **`gcloud`** v1.7.181 connects explicit initial Terraform HA
   tools to reviewed apply and typed cleanup.
   Cleanup failures retain their original causes privately and return a fixed
   refusal with an evidence digest for diagnosis. Original invocations whose native
@@ -82,7 +84,7 @@ and this project adheres to
   Reader closure verification shares each process scan across a bounded batch
   of original reader groups (#1559).
 
-- **`terraform`** v2.4.280 binds observer and CE creation times to their original insert requests
+- **`terraform`** v2.4.281 binds observer and CE creation times to their original insert requests
   and matching operation/VM identities, including asynchronous completion. It refreshes original
   targets after reader completion during grant publication and retains incomplete coverage refusals.
   It keeps bootstrap startup polling on original admitted input identities while preserving full

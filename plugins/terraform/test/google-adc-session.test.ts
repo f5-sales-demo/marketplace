@@ -78,6 +78,21 @@ test('owned reviewed ADC returns only its snapshot path and validates both invoc
   await session.verify({ ...session.environment() });
   expect(f.checks()).toBeGreaterThanOrEqual(3);
 });
+test('ADC diagnostics disclose the failed lease stage without the underlying error', async () => {
+  const f = await fixture();
+  const session = await openGoogleAdcSession(f.lease, f.expected);
+  try {
+    f.latch();
+    const error = await session.verify(session.environment()).catch((reason) => reason);
+    expect(error).toBeInstanceOf(Error);
+    expect(error.message).toBe('Original reviewed Google ADC session verification failed');
+    expect(error.cause.name).toBe('OriginalGoogleAdcVerificationStage');
+    expect(error.cause.message).toBe('lease-before-snapshot');
+    expect(error.cause.cause).toBeUndefined();
+  } finally {
+    await session.close();
+  }
+});
 test('wrong owner principal audience qualification and stale or future authentication refuse', async () => {
   const f = await fixture();
   for (const changed of [

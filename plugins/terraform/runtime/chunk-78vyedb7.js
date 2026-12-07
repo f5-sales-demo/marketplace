@@ -12529,12 +12529,22 @@ async function corroborateOriginalGoogleRpcProvider(input) {
     const firstUpper = witness.firstObservedMs + clock.offsetUpperMs;
     const lastLower = witness.lastObservedMs + clock.offsetLowerMs;
     const lastUpper = witness.lastObservedMs + clock.offsetUpperMs;
-    if (
-      ![firstLower, firstUpper, lastLower, lastUpper].every(Number.isSafeInteger) ||
-      source.providerStartedEpochMs > firstLower ||
-      source.providerExitedEpochMs < lastUpper
-    )
+    if (![firstLower, firstUpper, lastLower, lastUpper].every(Number.isSafeInteger))
       throw new Error('Original provider temporal lifetime does not contain independent observations');
+    if (source.providerStartedEpochMs > firstLower || source.providerExitedEpochMs < lastUpper) {
+      const evidence = new Error(
+        JSON.stringify({
+          providerPid: rpc.providerPid,
+          observationBeforeStartMs: Math.max(0, source.providerStartedEpochMs - firstLower),
+          observationAfterExitMs: Math.max(0, lastUpper - source.providerExitedEpochMs),
+          clockOffsetWidthMs: clock.offsetUpperMs - clock.offsetLowerMs,
+        }),
+      );
+      evidence.name = 'OriginalProviderTemporalLifetimeEvidence';
+      throw new Error('Original provider temporal lifetime does not contain independent observations', {
+        cause: evidence,
+      });
+    }
     temporalWindows.push({ lowerEpochMs: firstUpper, upperEpochMs: lastLower });
     witnesses.push(witness);
   }
@@ -16680,14 +16690,18 @@ async function openGoogleAdcSession(input, expectedInput) {
   };
   const verify = async (env) => {
     if (refused || retiring) throw new Error('Original Google ADC session remains refused');
+    let stage = 'environment';
     try {
       if (
         env.GOOGLE_APPLICATION_CREDENTIALS !== lease.snapshotPath ||
         googleCredentialAlternatives.some((key) => env[key] !== undefined)
       )
         throw new Error('Google ADC source substitution refused');
+      stage = 'lease-before-snapshot';
       await lease.assertOriginal();
+      stage = 'workspace-before-snapshot';
       await directory();
+      stage = 'snapshot-identity-and-bytes';
       if (!sameMetadata(original, await fileMetadata(lease.snapshotPath)))
         throw new Error('Original Google ADC snapshot identity changed');
       const handle = await open21(lease.snapshotPath, constants6.O_RDONLY | constants6.O_NOFOLLOW);
@@ -16698,6 +16712,7 @@ async function openGoogleAdcSession(input, expectedInput) {
         const bytes = await handle.readFile();
         if (hash23(bytes) !== lease.snapshotSha256 || !sameMetadata(original, await fileMetadata(lease.snapshotPath)))
           throw new Error('Original Google ADC snapshot bytes changed');
+        stage = 'authorized-user-mapping';
         const credential = JSON.parse(bytes.toString('utf8'));
         if (
           credential?.type !== 'authorized_user' ||
@@ -16721,13 +16736,18 @@ async function openGoogleAdcSession(input, expectedInput) {
       } finally {
         await handle.close();
       }
+      stage = 'workspace-after-snapshot';
       await directory();
+      stage = 'lease-after-snapshot';
       await lease.assertOriginal();
+      stage = 'snapshot-watcher';
       if (refused || retiring) throw new Error('Original Google ADC input event observed');
     } catch {
       refused = true;
       watcher.close();
-      throw new Error('Original reviewed Google ADC session verification failed');
+      const evidence = new Error(stage);
+      evidence.name = 'OriginalGoogleAdcVerificationStage';
+      throw new Error('Original reviewed Google ADC session verification failed', { cause: evidence });
     }
   };
   const environment = () => Object.freeze({ GOOGLE_APPLICATION_CREDENTIALS: lease.snapshotPath });

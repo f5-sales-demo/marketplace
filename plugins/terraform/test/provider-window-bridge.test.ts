@@ -20,6 +20,7 @@ for (const mode of [
   'changed-start',
   'changed-fifo',
   'outside',
+  'after-exit',
   'restoration',
   'copied',
 ] as const)
@@ -100,7 +101,7 @@ for (const mode of [
             row(-2999, 'plugin started', { path: providerPath, pid: 3456 }) +
             rpc(1000, 'Received request') +
             rpc(mode === 'outside' ? 80000 : 70000, 'Served request') +
-            row(90000, 'plugin process exited', { plugin: providerPath, id: '3456' });
+            row(mode === 'after-exit' ? 74000 : 90000, 'plugin process exited', { plugin: providerPath, id: '3456' });
           await writeFile(script, `import sys\nsys.stderr.write(${JSON.stringify(raw)})\n`);
         } catch (error) {
           failure = error;
@@ -120,7 +121,11 @@ for (const mode of [
             mode === 'copied' ? [windows[0], { ...windows[1] }] : mode === 'reverse' ? [...windows].reverse() : windows,
           binding,
         };
-        if (['gap', 'one-ms-gap', 'clock', 'changed-start', 'changed-fifo', 'outside', 'copied'].includes(mode)) {
+        if (
+          ['gap', 'one-ms-gap', 'clock', 'changed-start', 'changed-fifo', 'outside', 'after-exit', 'copied'].includes(
+            mode,
+          )
+        ) {
           const refused = await corroborateOriginalGoogleRpcProvider(input).catch((error) => error);
           expect(refused).toBeInstanceOf(Error);
           if (['gap', 'one-ms-gap', 'outside'].includes(mode)) {
@@ -132,6 +137,18 @@ for (const mode of [
             expect(evidence.servedEpochMs).toBe(epochForEvidence + (mode === 'outside' ? 80000 : 70000));
             if (mode === 'one-ms-gap')
               expect(evidence.coverage[1].lowerEpochMs - evidence.coverage[0].upperEpochMs).toBe(1);
+          }
+          if (mode === 'after-exit') {
+            expect(refused.message).toBe(
+              'Original provider temporal lifetime does not contain independent observations',
+            );
+            expect(refused.cause.name).toBe('OriginalProviderTemporalLifetimeEvidence');
+            expect(JSON.parse(refused.cause.message)).toEqual({
+              providerPid: 3456,
+              observationBeforeStartMs: 0,
+              observationAfterExitMs: 999,
+              clockOffsetWidthMs: 0,
+            });
           }
           return;
         }
