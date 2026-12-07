@@ -31,7 +31,7 @@ import {
   readOriginalFinalGcpSerialSource,
   readOriginalFinalGcpVmEvidence,
 } from './gcp-vm-evidence';
-import type { OriginalApplyCallbackContext } from './installed-apply-controller';
+import { isOriginalApplyLifetimeEndCause, type OriginalApplyCallbackContext } from './installed-apply-controller';
 import {
   assertOriginalApplyGcpInventoryCallback,
   type OriginalApplyGcpInventory,
@@ -219,8 +219,9 @@ export async function openInstalledVmCapture(input: InstalledVmCaptureInput) {
       await guard(before, reader);
       return result;
     } catch (error) {
-      refused = true;
-      await retain('failure', {
+      const ended = isOriginalApplyLifetimeEndCause(error, before);
+      if (!ended) refused = true;
+      await retain(ended ? 'before-ended' : 'failure', {
         errorName: error instanceof Error ? error.name : typeof error,
         ...(error instanceof Error ? { errorMessage: error.message } : {}),
       });

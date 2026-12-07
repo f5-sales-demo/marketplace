@@ -80,7 +80,7 @@ and this project adheres to
   and again after the runner checkpoint, within the existing review lifetime
   (#1559).
 
-- **`terraform`** v2.4.278 binds observer and CE creation times to their original insert requests
+- **`terraform`** v2.4.279 binds observer and CE creation times to their original insert requests
   and matching operation/VM identities, including asynchronous completion. It refreshes original
   targets after reader completion during grant publication and retains incomplete coverage refusals.
   It keeps bootstrap startup polling on original admitted input identities while preserving full
@@ -112,6 +112,8 @@ and this project adheres to
   Observer wire-key capture uses the native executor's command verification
   at release and final input validation, and verifies its private capture directory
   at both boundaries (#1559).
+  VM capture retains controller-verified before-callback retirement and allows
+  an independently validated final sample for an already admitted target (#1559).
   Actual installed/live qualification remains required.
 
 - **`platform`** v6.3.107 refreshes the shared GCP image verification, closed-create

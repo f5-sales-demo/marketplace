@@ -1,4 +1,5 @@
 import { expect, test } from 'bun:test';
+import { isOriginalApplyLifetimeEndCause, type OriginalApplyCallbackContext } from '../src/installed-apply-controller';
 import { openInstalledVmCapture } from '../src/installed-vm-capture';
 import { withEarlyVmFixture } from './fixtures/early-gcp-vm.fixture';
 import { retainOwnedTestCapture } from './retained-test-capture';
@@ -108,14 +109,16 @@ test('factory VM queue refuses an invalid final admission without retiring valid
   );
 }, 60000);
 
-test('factory VM queue drains actual before work before final source handoff and retains its refusal', async () => {
+test('factory VM queue drains retired before work before independent final validation', async () => {
   const { serializeInstalledVmCapture } = await import('../src/installed-vm-operation-queue');
   let stage: ReturnType<typeof serializeInstalledVmCapture> | undefined;
   const entered = Promise.withResolvers<void>(),
     release = Promise.withResolvers<void>();
   let pending: Promise<unknown> | undefined, queued: Promise<unknown> | undefined;
+  let before: OriginalApplyCallbackContext | undefined;
   await withEarlyVmFixture(
     async (input) => {
+      before = input.callback;
       stage = serializeInstalledVmCapture(await openInstalledVmCapture(input));
       await stage.admitCe(input.identity);
       await stage.reconcile(input.identity.nodeName);
@@ -130,7 +133,7 @@ test('factory VM queue drains actual before work before final source handoff and
       expect(input.state.serialReads).toBe(0);
     },
     async (input) => {
-      if (!stage || !pending || !queued) throw new Error('Original in-flight VM queue required');
+      if (!stage || !before || !pending || !queued) throw new Error('Original in-flight VM queue required');
       const final = stage.finalCapture(input.callback, input.reader);
       try {
         await Bun.sleep(50);
@@ -138,9 +141,9 @@ test('factory VM queue drains actual before work before final source handoff and
         expect(input.state.serialReads).toBe(0);
         release.resolve();
         const report = await final;
-        expect(await pending).toBeInstanceOf(Error);
-        expect(await queued).toBeInstanceOf(Error);
-        expect(stage.coverage().refused).toBe(true);
+        expect(isOriginalApplyLifetimeEndCause(await pending, before)).toBe(true);
+        expect(isOriginalApplyLifetimeEndCause(await queued, before)).toBe(true);
+        expect(stage.coverage().refused).toBe(false);
         expect(stage.coverage().phase).toBe('closed');
         expect(report.capturedNames).toContain(input.identity.nodeName);
         expect(report.finalDeadlineMs - report.finalStartedMs).toBe(300000);

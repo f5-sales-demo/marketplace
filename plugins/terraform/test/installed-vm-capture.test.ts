@@ -2,6 +2,7 @@ import { expect, test } from 'bun:test';
 import { mkdirSync, renameSync } from 'node:fs';
 import { readdir } from 'node:fs/promises';
 import { collectOriginalGcpObserverInsertIdentity } from '../src/gcp-observer-insert-evidence';
+import { isOriginalApplyLifetimeEndCause, type OriginalApplyCallbackContext } from '../src/installed-apply-controller';
 import { openInstalledVmCapture } from '../src/installed-vm-capture';
 import { withEarlyVmFixture } from './fixtures/early-gcp-vm.fixture';
 import { withObserverInsert } from './fixtures/observer-insert.fixture';
@@ -235,6 +236,41 @@ test('final capture samples an admitted CE that was not observed before the exec
       expect(packet.source.instanceId).toBe(String(input.identity.targetId));
       expect(report.finalDeadlineMs - report.finalStartedMs).toBe(300000);
       expect(report.vmCoverageComplete).toBe(false);
+      expect(report.guestAcceptanceComplete).toBe(false);
+    },
+    undefined,
+    true,
+  );
+}, 60000);
+
+test('an original before callback retirement preserves an admitted target for independent final sampling', async () => {
+  let stage: Awaited<ReturnType<typeof openInstalledVmCapture>> | undefined;
+  let before: OriginalApplyCallbackContext | undefined;
+  let pending: Promise<unknown> | undefined;
+  const entered = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  await withEarlyVmFixture(
+    async (input) => {
+      before = input.callback;
+      stage = await openInstalledVmCapture(input);
+      await stage.admitCe(input.identity);
+      input.state.beforeVmRead = () => {
+        input.state.beforeVmRead = undefined;
+        entered.resolve();
+        return release.promise;
+      };
+      pending = stage.reconcile(input.identity.nodeName).catch((error: unknown) => error);
+      await entered.promise;
+    },
+    async (input) => {
+      if (!stage || !before || !pending) throw new Error('Original pending stage required');
+      release.resolve();
+      expect(isOriginalApplyLifetimeEndCause(await pending, before)).toBe(true);
+      const report = await stage.finalCapture(input.callback, input.reader);
+      expect(report.capturedNames).toContain(input.identity.nodeName);
+      expect((await stage.readSerialPacket(input.identity.nodeName, input.callback)).source.instanceId).toBe(
+        String(input.identity.targetId),
+      );
       expect(report.guestAcceptanceComplete).toBe(false);
     },
     undefined,
