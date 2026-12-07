@@ -215,7 +215,7 @@ fi
 mkdir -p "$BAD_INSTALL/scripts" "$BAD_INSTALL/plugins/aws/scripts/tests"
 cp "$CHECK" "$BAD_INSTALL/scripts/check-plugin-runtime-dependencies.sh"
 cp "$RUNNER" "$BAD_INSTALL/scripts/run-plugin-tests.sh"
-mkdir -p "$BAD_INSTALL/scripts/agent-validation-runtime"
+mkdir -p "$BAD_INSTALL/scripts/agent-validation-runtime" "$BAD_INSTALL/plugins/ansible"
 # The canonical runner now includes a real Python capture regression before Bun suites.
 mkdir -p "$BAD_INSTALL/tests"
 cp "$REPO_ROOT/tests/test_native_capture_tools.py" "$BAD_INSTALL/tests/test_native_capture_tools.py"
@@ -236,7 +236,11 @@ set -euo pipefail
 if [ "${1:-}" = "test" ] || [ "${1:-}" = "scripts/validate-agent-permissions.ts" ]; then
   exit 0
 fi
-if [ "${2:-}" = "--frozen-lockfile" ] && [[ "$PWD" = */scripts/agent-validation-runtime ]]; then exit 0; fi
+if [ "${2:-}" = "--frozen-lockfile" ]; then
+  case "$PWD" in
+  */scripts/agent-validation-runtime | */plugins/ansible) exit 0 ;;
+  esac
+fi
 [ "${PUPPETEER_SKIP_DOWNLOAD:-}" = "1" ]
 [ "${1:-}" = "install" ]
 case " $* " in

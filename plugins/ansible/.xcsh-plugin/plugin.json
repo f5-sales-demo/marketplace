@@ -21,7 +21,11 @@
   "lifecycle": {
     "mode": "on_demand",
     "integrations": [],
-    "requirements": ["Ubuntu controller for playbook execution", "Python 3.12", "Ansible Core 2.21.7 and Ansible Runner 2.4.3 in one environment"],
+    "requirements": [
+      "Ubuntu controller for playbook execution",
+      "Python 3.12",
+      "Ansible Core 2.21.7 and Ansible Runner 2.4.3 in one environment"
+    ],
     "setupRequired": false,
     "collectedData": [],
     "pluginDependencies": []

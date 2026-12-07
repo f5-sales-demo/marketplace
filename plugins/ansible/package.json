@@ -7,7 +7,9 @@
   "xcsh": {
     "name": "Ansible",
     "version": "0.1.0",
-    "extensions": ["src/index.ts"]
+    "extensions": [
+      "src/index.ts"
+    ]
   },
   "devDependencies": {
     "@f5-sales-demo/xcsh": "25.2.3"
