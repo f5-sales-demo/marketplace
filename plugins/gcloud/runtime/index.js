@@ -6801,6 +6801,10 @@ function originalExecutor(input, reserve, lockName = '.terraform-executor-lock')
         !policy.assertOriginalIdentity ||
         !policy.assertFinalInputs)) ||
     (policy.assertFinalInputs !== undefined && typeof policy.assertFinalInputs !== 'function') ||
+    (policy.assertFinalOutputIdentity !== undefined &&
+      (typeof policy.assertFinalOutputIdentity !== 'function' ||
+        !policy.assertOriginalIdentity ||
+        !policy.assertFinalInputs)) ||
     (policy.assertOriginalIdentity !== undefined) !== (policy.assertFinalInputs !== undefined) ||
     (beforeRelease !== undefined && typeof beforeRelease !== 'function') ||
     typeof policy.finalCapture !== 'function'
@@ -7158,9 +7162,15 @@ function originalExecutor(input, reserve, lockName = '.terraform-executor-lock')
                     await python.require();
                     await executable.require();
                     if (finalCaptureActive && policy.assertFinalInputs) {
-                      await generatedInputs?.assertOriginal();
-                      if (reserve) await assertFinalReaderReserve(reserve);
-                      await policy.assertFinalInputs();
+                      if (policy.assertFinalOutputIdentity) {
+                        await generatedInputs?.assertOriginalIdentity();
+                        if (reserve) await assertFinalReaderReserve(reserve);
+                        await policy.assertFinalOutputIdentity();
+                      } else {
+                        await generatedInputs?.assertOriginal();
+                        if (reserve) await assertFinalReaderReserve(reserve);
+                        await policy.assertFinalInputs();
+                      }
                       if (reserve) await assertFinalReaderReserve(reserve);
                     } else if (policy.assertOutputIdentity) {
                       await generatedInputs?.assertOriginalIdentity();

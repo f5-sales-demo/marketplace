@@ -49,6 +49,7 @@ import { openInstalledInventoryCaptureStage } from './installed-inventory-captur
 import { openInstalledGcpObserverAccess } from './installed-observer-access';
 import { collectInstalledObserverInsertWitnesses } from './installed-observer-insert-witnesses';
 import { type InstalledProviderWindow, openInstalledProviderReader } from './installed-provider-reader';
+import { startScheduledInstalledProviderWindow } from './installed-provider-scheduling';
 import { type InstalledGcpCapture, readOwnedInstalledInput } from './installed-runtime';
 import { openInstalledGcpSshClientProfile } from './installed-ssh-clients';
 import { resolveInstalledGcpVersionProfile } from './installed-version-profile';
@@ -507,8 +508,11 @@ export function createInstalledGcpCaptureFactory() {
               while (!finishing) {
                 await Bun.sleep(100);
                 if (!finishing && linuxMonotonicMs() >= next) {
-                  await useBefore();
-                  await startWindow();
+                  await startScheduledInstalledProviderWindow({
+                    isFinishing: () => finishing,
+                    assertBefore: useBefore,
+                    startWindow,
+                  });
                   next = linuxMonotonicMs() + 30000;
                 }
               }

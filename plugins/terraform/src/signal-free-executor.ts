@@ -127,6 +127,9 @@ export interface SignalFreeExecutionPolicy {
   assertOutputIdentity?(): Promise<void>;
   /** Full byte check independent of the expired operation clock; required with identity polling. */
   assertFinalInputs?(): Promise<void>;
+  /** Primitive identity guard over the same admitted inputs during final output
+   * reads. Full pre-capture and closing byte checks remain mandatory. */
+  assertFinalOutputIdentity?(): Promise<void>;
   /** Start trusted readers against the verified gated identity before command release.
    * Failure or late completion prevents submission. Pending startup must settle
    * before final capture can prove reader closure; its original reserve cannot reset.
@@ -437,6 +440,7 @@ export function signalFreeGcpCleanupExecutor(
   const assertOriginal = input.assertOriginal;
   const assertIdentity = input.assertOriginalIdentity;
   const assertFinal = input.assertFinalInputs;
+  const assertFinalOutput = input.assertFinalOutputIdentity;
   const guard = async (check: () => Promise<void>) => {
     await assertClosure();
     await absenceSource?.assertOriginal();
@@ -450,6 +454,7 @@ export function signalFreeGcpCleanupExecutor(
       assertOriginal: () => guard(assertOriginal),
       ...(assertIdentity ? { assertOriginalIdentity: () => guard(assertIdentity) } : {}),
       ...(assertFinal ? { assertFinalInputs: () => guard(assertFinal) } : {}),
+      ...(assertFinalOutput ? { assertFinalOutputIdentity: () => guard(assertFinalOutput) } : {}),
     },
     undefined,
     absenceSource ? '.terraform-absence-verification-executor-lock' : '.terraform-cleanup-executor-lock',
@@ -564,7 +569,7 @@ export async function signalFreeGcpObserverClientDeliveryExecutor(
         if (!reserve) throw new Error('Original final observer delivery reserve required');
         await assertFinalReaderReserve(reserve);
       }
-      const execute = originalExecutor(policy, reserve);
+      const execute = originalExecutor({ ...policy, assertFinalOutputIdentity: undefined }, reserve);
       return execute;
     },
     async () => {
@@ -651,7 +656,7 @@ export async function signalFreeGcpObserverSshExecutor(
     )
       throw new Error('Original observer SSH parent reserve differs');
   }
-  const execute = originalExecutor(policy, reserve);
+  const execute = originalExecutor({ ...policy, assertFinalOutputIdentity: undefined }, reserve);
   return originalGuardedCommandExecutor(input, reserve, async (invocation) => {
     if (
       JSON.stringify(invocation.args) !== JSON.stringify(source.args) ||
@@ -726,7 +731,7 @@ export async function signalFreeGcpKeyScanExecutor(
     )
       throw new Error('Original final key-scan parent reserve differs');
   }
-  const execute = originalExecutor(policy, reserve);
+  const execute = originalExecutor({ ...policy, assertFinalOutputIdentity: undefined }, reserve);
   return originalGuardedCommandExecutor(input, reserve, async (invocation) => {
     await readOriginalGcpKeyScanCommand(command);
     if (
@@ -753,7 +758,10 @@ export function signalFreeFinalReaderExecutor(input: SignalFreeExecutionPolicy, 
     throw new Error('Original parent reader operation budget differs');
   if (input.timeoutMs !== undefined && input.timeoutMs > 60_000)
     throw new Error('Final reader commands have a sixty-second limit');
-  const execute = originalExecutor({ ...input, timeoutMs: input.timeoutMs ?? 60_000 }, reserve);
+  const execute = originalExecutor(
+    { ...input, assertFinalOutputIdentity: undefined, timeoutMs: input.timeoutMs ?? 60_000 },
+    reserve,
+  );
   return originalGuardedCommandExecutor(input, reserve, async (invocation) => {
     if (
       invocation.args.length < 3 ||
@@ -781,7 +789,10 @@ export function signalFreeFinalGuestWorkerExecutor(
     throw new Error('Original final guest operation budget differs');
   if (input.timeoutMs !== undefined && input.timeoutMs > 300000)
     throw new Error('Original final guest worker exceeds its five-minute reserve');
-  const execute = originalExecutor({ ...input, timeoutMs: input.timeoutMs ?? 300000 }, reserve);
+  const execute = originalExecutor(
+    { ...input, assertFinalOutputIdentity: undefined, timeoutMs: input.timeoutMs ?? 300000 },
+    reserve,
+  );
   return originalGuardedCommandExecutor(input, reserve, async (invocation) => {
     if (
       invocation.args.length < 3 ||
@@ -828,6 +839,10 @@ function originalExecutor(
         !policy.assertOriginalIdentity ||
         !policy.assertFinalInputs)) ||
     (policy.assertFinalInputs !== undefined && typeof policy.assertFinalInputs !== 'function') ||
+    (policy.assertFinalOutputIdentity !== undefined &&
+      (typeof policy.assertFinalOutputIdentity !== 'function' ||
+        !policy.assertOriginalIdentity ||
+        !policy.assertFinalInputs)) ||
     (policy.assertOriginalIdentity !== undefined) !== (policy.assertFinalInputs !== undefined) ||
     (beforeRelease !== undefined && typeof beforeRelease !== 'function') ||
     typeof policy.finalCapture !== 'function'
@@ -1204,9 +1219,17 @@ function originalExecutor(
                     // Output binding and prefix reads retain continuous identity checks;
                     // command release and final capture still require full digests.
                     if (finalCaptureActive && policy.assertFinalInputs) {
-                      await generatedInputs?.assertOriginal();
-                      if (reserve) await assertFinalReaderReserve(reserve);
-                      await policy.assertFinalInputs();
+                      // Same immutable input set and watchers between the full
+                      // pre-capture and closing checks below. No verdict cache.
+                      if (policy.assertFinalOutputIdentity) {
+                        await generatedInputs?.assertOriginalIdentity();
+                        if (reserve) await assertFinalReaderReserve(reserve);
+                        await policy.assertFinalOutputIdentity();
+                      } else {
+                        await generatedInputs?.assertOriginal();
+                        if (reserve) await assertFinalReaderReserve(reserve);
+                        await policy.assertFinalInputs();
+                      }
                       if (reserve) await assertFinalReaderReserve(reserve);
                     } else if (policy.assertOutputIdentity) {
                       await generatedInputs?.assertOriginalIdentity();
@@ -1605,7 +1628,7 @@ export async function signalFreeGcpObserverClientAbiExecutor(
         if (!reserve) throw new Error('Original final observer ABI reserve required');
         await assertFinalReaderReserve(reserve);
       }
-      const execute = originalExecutor(policy, reserve);
+      const execute = originalExecutor({ ...policy, assertFinalOutputIdentity: undefined }, reserve);
       return execute;
     },
     async () => {
@@ -1700,7 +1723,7 @@ export async function signalFreeGcpObserverClientAbiRenewalExecutor(
         if (!reserve) throw new Error('Original final observer ABI renewal reserve required');
         await assertFinalReaderReserve(reserve);
       }
-      const execute = originalExecutor(policy, reserve);
+      const execute = originalExecutor({ ...policy, assertFinalOutputIdentity: undefined }, reserve);
       return execute;
     },
     async () => {
@@ -1795,7 +1818,7 @@ export async function signalFreeGcpCeKeyScanExecutor(
         if (!reserve) throw new Error('Original final CE keyscan reserve required');
         await assertFinalReaderReserve(reserve);
       }
-      const execute = originalExecutor(policy, reserve);
+      const execute = originalExecutor({ ...policy, assertFinalOutputIdentity: undefined }, reserve);
       return execute;
     },
     async () => {

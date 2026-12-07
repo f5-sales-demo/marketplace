@@ -736,6 +736,7 @@ export function createInstalledRuntimeResolver(
               if (preparedCreationScope) await assertPreparedCreationScope(preparedCreationScope);
             },
             assertFinalInputs: assertInputs,
+            assertFinalOutputIdentity: inputChecks.assertCaptureInputs,
             beforeRelease: async (admission) => {
               const currentGroup = join(directory, 'google-runtime-groups', randomUUID());
               await privateDirectory(currentGroup);
@@ -797,6 +798,7 @@ export function createInstalledRuntimeResolver(
                 assertInputs: executionPolicy.assertOriginal,
                 assertInputIdentity: executionPolicy.assertOriginalIdentity,
                 assertFinalInputs: executionPolicy.assertFinalInputs,
+                assertFinalOutputIdentity: executionPolicy.assertFinalOutputIdentity,
                 beforeRelease: executionPolicy.beforeRelease,
                 finalCapture: executionPolicy.finalCapture,
               })

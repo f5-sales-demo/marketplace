@@ -15,6 +15,7 @@ interface InstalledCleanupExecutorOptions {
   assertInputs(): Promise<void>;
   assertInputIdentity?(): Promise<void>;
   assertFinalInputs?(): Promise<void>;
+  assertFinalOutputIdentity?(): Promise<void>;
   readonly beforeRelease?: SignalFreeExecutionPolicy['beforeRelease'];
   readonly finalCapture: SignalFreeExecutionPolicy['finalCapture'];
 }
@@ -28,7 +29,11 @@ export function createInstalledCleanupExecutor(options: InstalledCleanupExecutor
     resolve(directory) !== directory ||
     typeof options.assertInputs !== 'function' ||
     (options.assertInputIdentity !== undefined && typeof options.assertInputIdentity !== 'function') ||
-    (options.assertFinalInputs !== undefined && typeof options.assertFinalInputs !== 'function')
+    (options.assertFinalInputs !== undefined && typeof options.assertFinalInputs !== 'function') ||
+    (options.assertFinalOutputIdentity !== undefined &&
+      (typeof options.assertFinalOutputIdentity !== 'function' ||
+        !options.assertInputIdentity ||
+        !options.assertFinalInputs))
   )
     throw new Error('Original cleanup workspace and source input guards required');
   assertRecoveredClosedGcpCreateSource(options.originalCreate, directory);
@@ -47,6 +52,7 @@ export function createInstalledCleanupExecutor(options: InstalledCleanupExecutor
   const assertInputs = options.assertInputs.bind(options);
   const assertIdentity = options.assertInputIdentity?.bind(options);
   const assertFinal = options.assertFinalInputs?.bind(options) ?? assertInputs;
+  const assertFinalOutput = options.assertFinalOutputIdentity?.bind(options);
   const executionPolicy: SignalFreeExecutionPolicy = {
     python: options.python,
     executable: options.terraform,
@@ -54,6 +60,7 @@ export function createInstalledCleanupExecutor(options: InstalledCleanupExecutor
     originalDeadlineMs: options.originalDeadlineMs,
     assertOriginal: assertInputs,
     ...(assertIdentity ? { assertOriginalIdentity: assertIdentity, assertFinalInputs: assertFinal } : {}),
+    ...(assertFinalOutput ? { assertFinalOutputIdentity: assertFinalOutput } : {}),
     ...(options.beforeRelease ? { beforeRelease: options.beforeRelease } : {}),
     finalCapture: options.finalCapture,
   };

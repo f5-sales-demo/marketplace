@@ -18846,6 +18846,7 @@ function signalFreeGcpCleanupExecutor(input, originalCreate, absenceSource) {
   const assertOriginal = input.assertOriginal;
   const assertIdentity = input.assertOriginalIdentity;
   const assertFinal = input.assertFinalInputs;
+  const assertFinalOutput = input.assertFinalOutputIdentity;
   const guard = async (check) => {
     await assertClosure();
     await absenceSource?.assertOriginal();
@@ -18859,6 +18860,7 @@ function signalFreeGcpCleanupExecutor(input, originalCreate, absenceSource) {
       assertOriginal: () => guard(assertOriginal),
       ...(assertIdentity ? { assertOriginalIdentity: () => guard(assertIdentity) } : {}),
       ...(assertFinal ? { assertFinalInputs: () => guard(assertFinal) } : {}),
+      ...(assertFinalOutput ? { assertFinalOutputIdentity: () => guard(assertFinalOutput) } : {}),
     },
     undefined,
     absenceSource ? '.terraform-absence-verification-executor-lock' : '.terraform-cleanup-executor-lock',
@@ -18966,7 +18968,7 @@ async function signalFreeGcpObserverClientDeliveryExecutor(input, command) {
         if (!reserve) throw new Error('Original final observer delivery reserve required');
         await assertFinalReaderReserve(reserve);
       }
-      const execute = originalExecutor(policy, reserve);
+      const execute = originalExecutor({ ...policy, assertFinalOutputIdentity: undefined }, reserve);
       return execute;
     },
     async () => {
@@ -19047,7 +19049,7 @@ async function signalFreeGcpObserverSshExecutor(input, command) {
     )
       throw new Error('Original observer SSH parent reserve differs');
   }
-  const execute = originalExecutor(policy, reserve);
+  const execute = originalExecutor({ ...policy, assertFinalOutputIdentity: undefined }, reserve);
   return originalGuardedCommandExecutor(input, reserve, async (invocation) => {
     if (
       JSON.stringify(invocation.args) !== JSON.stringify(source.args) ||
@@ -19110,7 +19112,7 @@ async function signalFreeGcpKeyScanExecutor(input, command) {
     )
       throw new Error('Original final key-scan parent reserve differs');
   }
-  const execute = originalExecutor(policy, reserve);
+  const execute = originalExecutor({ ...policy, assertFinalOutputIdentity: undefined }, reserve);
   return originalGuardedCommandExecutor(input, reserve, async (invocation) => {
     await readOriginalGcpKeyScanCommand(command);
     if (
@@ -19132,7 +19134,10 @@ function signalFreeFinalReaderExecutor(input, reserve) {
     throw new Error('Original parent reader operation budget differs');
   if (input.timeoutMs !== undefined && input.timeoutMs > 60000)
     throw new Error('Final reader commands have a sixty-second limit');
-  const execute = originalExecutor({ ...input, timeoutMs: input.timeoutMs ?? 60000 }, reserve);
+  const execute = originalExecutor(
+    { ...input, assertFinalOutputIdentity: undefined, timeoutMs: input.timeoutMs ?? 60000 },
+    reserve,
+  );
   return originalGuardedCommandExecutor(input, reserve, async (invocation) => {
     if (
       invocation.args.length < 3 ||
@@ -19153,7 +19158,10 @@ function signalFreeFinalGuestWorkerExecutor(input, reserve) {
     throw new Error('Original final guest operation budget differs');
   if (input.timeoutMs !== undefined && input.timeoutMs > 300000)
     throw new Error('Original final guest worker exceeds its five-minute reserve');
-  const execute = originalExecutor({ ...input, timeoutMs: input.timeoutMs ?? 300000 }, reserve);
+  const execute = originalExecutor(
+    { ...input, assertFinalOutputIdentity: undefined, timeoutMs: input.timeoutMs ?? 300000 },
+    reserve,
+  );
   return originalGuardedCommandExecutor(input, reserve, async (invocation) => {
     if (
       invocation.args.length < 3 ||
@@ -19192,6 +19200,10 @@ function originalExecutor(input, reserve, lockName = '.terraform-executor-lock')
         !policy.assertOriginalIdentity ||
         !policy.assertFinalInputs)) ||
     (policy.assertFinalInputs !== undefined && typeof policy.assertFinalInputs !== 'function') ||
+    (policy.assertFinalOutputIdentity !== undefined &&
+      (typeof policy.assertFinalOutputIdentity !== 'function' ||
+        !policy.assertOriginalIdentity ||
+        !policy.assertFinalInputs)) ||
     (policy.assertOriginalIdentity !== undefined) !== (policy.assertFinalInputs !== undefined) ||
     (beforeRelease !== undefined && typeof beforeRelease !== 'function') ||
     typeof policy.finalCapture !== 'function'
@@ -19549,9 +19561,15 @@ function originalExecutor(input, reserve, lockName = '.terraform-executor-lock')
                     await python.require();
                     await executable.require();
                     if (finalCaptureActive && policy.assertFinalInputs) {
-                      await generatedInputs?.assertOriginal();
-                      if (reserve) await assertFinalReaderReserve(reserve);
-                      await policy.assertFinalInputs();
+                      if (policy.assertFinalOutputIdentity) {
+                        await generatedInputs?.assertOriginalIdentity();
+                        if (reserve) await assertFinalReaderReserve(reserve);
+                        await policy.assertFinalOutputIdentity();
+                      } else {
+                        await generatedInputs?.assertOriginal();
+                        if (reserve) await assertFinalReaderReserve(reserve);
+                        await policy.assertFinalInputs();
+                      }
                       if (reserve) await assertFinalReaderReserve(reserve);
                     } else if (policy.assertOutputIdentity) {
                       await generatedInputs?.assertOriginalIdentity();
@@ -19929,7 +19947,7 @@ async function signalFreeGcpObserverClientAbiExecutor(input, command) {
         if (!reserve) throw new Error('Original final observer ABI reserve required');
         await assertFinalReaderReserve(reserve);
       }
-      const execute = originalExecutor(policy, reserve);
+      const execute = originalExecutor({ ...policy, assertFinalOutputIdentity: undefined }, reserve);
       return execute;
     },
     async () => {
@@ -20013,7 +20031,7 @@ async function signalFreeGcpObserverClientAbiRenewalExecutor(input, command) {
         if (!reserve) throw new Error('Original final observer ABI renewal reserve required');
         await assertFinalReaderReserve(reserve);
       }
-      const execute = originalExecutor(policy, reserve);
+      const execute = originalExecutor({ ...policy, assertFinalOutputIdentity: undefined }, reserve);
       return execute;
     },
     async () => {
@@ -20097,7 +20115,7 @@ async function signalFreeGcpCeKeyScanExecutor(input, command) {
         if (!reserve) throw new Error('Original final CE keyscan reserve required');
         await assertFinalReaderReserve(reserve);
       }
-      const execute = originalExecutor(policy, reserve);
+      const execute = originalExecutor({ ...policy, assertFinalOutputIdentity: undefined }, reserve);
       return execute;
     },
     async () => {
@@ -24966,7 +24984,11 @@ function createInstalledCleanupExecutor2(options) {
     resolve17(directory) !== directory ||
     typeof options.assertInputs !== 'function' ||
     (options.assertInputIdentity !== undefined && typeof options.assertInputIdentity !== 'function') ||
-    (options.assertFinalInputs !== undefined && typeof options.assertFinalInputs !== 'function')
+    (options.assertFinalInputs !== undefined && typeof options.assertFinalInputs !== 'function') ||
+    (options.assertFinalOutputIdentity !== undefined &&
+      (typeof options.assertFinalOutputIdentity !== 'function' ||
+        !options.assertInputIdentity ||
+        !options.assertFinalInputs))
   )
     throw new Error('Original cleanup workspace and source input guards required');
   assertRecoveredClosedGcpCreateSource(options.originalCreate, directory);
@@ -24984,6 +25006,7 @@ function createInstalledCleanupExecutor2(options) {
   const assertInputs = options.assertInputs.bind(options);
   const assertIdentity = options.assertInputIdentity?.bind(options);
   const assertFinal = options.assertFinalInputs?.bind(options) ?? assertInputs;
+  const assertFinalOutput = options.assertFinalOutputIdentity?.bind(options);
   const executionPolicy = {
     python: options.python,
     executable: options.terraform,
@@ -24991,6 +25014,7 @@ function createInstalledCleanupExecutor2(options) {
     originalDeadlineMs: options.originalDeadlineMs,
     assertOriginal: assertInputs,
     ...(assertIdentity ? { assertOriginalIdentity: assertIdentity, assertFinalInputs: assertFinal } : {}),
+    ...(assertFinalOutput ? { assertFinalOutputIdentity: assertFinalOutput } : {}),
     ...(options.beforeRelease ? { beforeRelease: options.beforeRelease } : {}),
     finalCapture: options.finalCapture,
   };
@@ -26120,6 +26144,7 @@ function createInstalledRuntimeResolver(environment = process.env, options = {})
               if (preparedCreationScope) await assertPreparedCreationScope(preparedCreationScope);
             },
             assertFinalInputs: assertInputs,
+            assertFinalOutputIdentity: inputChecks.assertCaptureInputs,
             beforeRelease: async (admission) => {
               const currentGroup = join49(directory, 'google-runtime-groups', randomUUID21());
               await privateDirectory4(currentGroup);
@@ -26179,6 +26204,7 @@ function createInstalledRuntimeResolver(environment = process.env, options = {})
                 assertInputs: executionPolicy.assertOriginal,
                 assertInputIdentity: executionPolicy.assertOriginalIdentity,
                 assertFinalInputs: executionPolicy.assertFinalInputs,
+                assertFinalOutputIdentity: executionPolicy.assertFinalOutputIdentity,
                 beforeRelease: executionPolicy.beforeRelease,
                 finalCapture: executionPolicy.finalCapture,
               })

@@ -153,7 +153,7 @@ import {
   signalFreeTerraformExecutor,
   TerraformApplyHookParser2,
   validateIntent,
-} from './chunk-4w4kq56q.js';
+} from './chunk-nd0k0cea.js';
 
 var hash = (value) => createHash('sha256').update(value).digest('hex');
 function object(value) {
@@ -5196,6 +5196,16 @@ async function collectInstalledObserverInsertWitnesses2(input) {
   });
 }
 
+// plugins/terraform/src/installed-provider-scheduling.ts
+async function startScheduledInstalledProviderWindow(input) {
+  const { isFinishing, assertBefore, startWindow } = input;
+  if (isFinishing()) return false;
+  await assertBefore();
+  if (isFinishing()) return false;
+  await startWindow();
+  return true;
+}
+
 // plugins/terraform/src/installed-ssh-clients.ts
 import { homedir } from 'node:os';
 import { join as join6 } from 'node:path';
@@ -6206,8 +6216,11 @@ function createInstalledGcpCaptureFactory2() {
               while (!finishing) {
                 await Bun.sleep(100);
                 if (!finishing && linuxMonotonicMs() >= next) {
-                  await useBefore();
-                  await startWindow();
+                  await startScheduledInstalledProviderWindow({
+                    isFinishing: () => finishing,
+                    assertBefore: useBefore,
+                    startWindow,
+                  });
                   next = linuxMonotonicMs() + 30000;
                 }
               }

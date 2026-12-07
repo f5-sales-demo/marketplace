@@ -891,3 +891,146 @@ for (const boundary of ['identity', 'full'] as const) {
     expect(await readFile(capture.stdoutPath, 'utf8')).toBe('');
   });
 }
+
+test('final prefix polling retains admitted identities between mandatory full admission and closing checks', async () => {
+  let admission: import('../src/signal-free-executor').ExecutionCaptureAdmission | undefined;
+  let full = 0,
+    identities = 0,
+    observed = false,
+    boundary = 0;
+  const limits = {
+    assertOriginalIdentity: async () => {},
+    assertFinalInputs: async () => {
+      full++;
+    },
+    assertFinalOutputIdentity: async () => {
+      identities++;
+    },
+    beforeRelease: async (value: import('../src/signal-free-executor').ExecutionCaptureAdmission) => {
+      admission = value;
+    },
+    finalCapture: async (capture: FinalExecutionCapture) => {
+      if (!admission) throw new Error('Original output admission required');
+      boundary = full;
+      expect(boundary).toBeGreaterThan(0);
+      for (const channel of ['stdout', 'stderr'] as const) while (await admission.output.read(channel)) {}
+      expect(full).toBe(boundary);
+      for (let i = 0; i < 3; i++) {
+        const prefix = await readOriginalExecutionPrefix(admission.output);
+        expect(prefix.identity).toEqual(admission.identity);
+        expect(prefix.stdout.bytes).toBeGreaterThan(0);
+        expect(full).toBe(boundary);
+      }
+      expect(identities).toBeGreaterThan(0);
+      expect(capture.finalDeadlineMs - capture.finalStartedMs).toBe(300000);
+      observed = true;
+    },
+  };
+  const run = await fixture('print("original-final-output")\n', limits);
+  const result = await run.executor({ cwd: run.root, args: [run.script], env: {} });
+  expect(observed).toBe(true);
+  expect(result.code).toBe(0);
+  expect(full).toBeGreaterThan(boundary);
+});
+
+test('legacy final prefix callers retain their full verification path', async () => {
+  let admission: import('../src/signal-free-executor').ExecutionCaptureAdmission | undefined;
+  let full = 0,
+    observed = false;
+  const limits = {
+    assertOriginalIdentity: async () => {},
+    assertFinalInputs: async () => {
+      full++;
+    },
+    beforeRelease: async (value: import('../src/signal-free-executor').ExecutionCaptureAdmission) => {
+      admission = value;
+    },
+    finalCapture: async () => {
+      if (!admission) throw new Error('Original output admission required');
+      const before = full;
+      await readOriginalExecutionPrefix(admission.output);
+      expect(full).toBeGreaterThan(before);
+      observed = true;
+    },
+  };
+  const run = await fixture('print("original-legacy-output")\n', limits);
+  expect((await run.executor({ cwd: run.root, args: [run.script], env: {} })).code).toBe(0);
+  expect(observed).toBe(true);
+});
+
+test('final output identity polling cannot be selected without paired admitted identities and full closing checks', () => {
+  const policy = {
+    python: { path: '/example/python', sha256: 'a'.repeat(64) },
+    executable: { path: '/example/executable', sha256: 'a'.repeat(64) },
+    originalStartMs: 1000,
+    originalDeadlineMs: 7201000,
+    assertOriginal: async () => {},
+    finalCapture: async () => {},
+    assertFinalOutputIdentity: async () => {},
+  };
+  expect(() => signalFreeTerraformExecutor(policy)).toThrow('policy');
+});
+
+test('actual file replacement during final prefix reads stays refused after restoration and full closing checks', async () => {
+  const { monitorOriginalInputs } = await import('../src/original-input-monitor');
+  const { readOwnedInstalledInput } = await import('../src/installed-runtime');
+  let monitor: Awaited<ReturnType<typeof monitorOriginalInputs>> | undefined;
+  let admission: import('../src/signal-free-executor').ExecutionCaptureAdmission | undefined;
+  let path = '',
+    entered = false;
+  const original = () => {
+    if (!monitor) throw new Error('Original monitor admission required');
+    return monitor;
+  };
+  const limits = {
+    assertOriginalIdentity: async () => {
+      await original().assertOriginalIdentity();
+    },
+    assertFinalInputs: async () => {
+      await original().assertOriginal();
+    },
+    assertFinalOutputIdentity: async () => {
+      await original().assertOriginalIdentity();
+    },
+    beforeRelease: async (value: import('../src/signal-free-executor').ExecutionCaptureAdmission) => {
+      admission = value;
+    },
+    finalCapture: async () => {
+      if (!admission) throw new Error('Original output admission required');
+      entered = true;
+      await readOriginalExecutionPrefix(admission.output);
+      const { rename } = await import('node:fs/promises');
+      await rename(path, [path, 'original'].join('-'));
+      await writeFile(path, 'original', { mode: 0o400 });
+      await expect(readOriginalExecutionPrefix(admission.output)).rejects.toThrow();
+      await rm(path);
+      await rename([path, 'original'].join('-'), path);
+      await expect(readOriginalExecutionPrefix(admission.output)).rejects.toThrow();
+    },
+  };
+  const run = await fixture('print("original-final-guarded-output")\n', limits);
+  path = join(run.root, 'input.private');
+  await writeFile(path, 'original', { mode: 0o400 });
+  monitor = await monitorOriginalInputs({ input: (await readOwnedInstalledInput(path)).binding });
+  run.checks.push(() => original().assertOriginal());
+  try {
+    let failed = false;
+    try {
+      const result = await run.executor({ cwd: run.root, args: [run.script], env: {} });
+      failed = result.code !== 0;
+    } catch {
+      failed = true;
+    }
+    expect(entered).toBe(true);
+    expect(failed).toBe(true);
+    await expect(original().assertOriginal()).rejects.toThrow();
+    const completions = await Array.fromAsync(
+      new Bun.Glob('executor-diagnostics/*/completion.private.json').scan({ cwd: run.root, onlyFiles: true }),
+    );
+    expect(completions).toHaveLength(1);
+    const completion = JSON.parse(await readFile(join(run.root, completions[0]), 'utf8'));
+    expect(completion.captureClosed).toBe(false);
+  } finally {
+    monitor.close();
+  }
+});
