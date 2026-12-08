@@ -6,6 +6,7 @@ apply RPC. The compiled controller must join its original execution events.
 
 from __future__ import annotations
 
+import errno
 import math
 import os
 import re
@@ -30,6 +31,9 @@ from .guest_pty import (
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator, Mapping
+
+
+PROVIDER_STDERR_FD = 2
 
 
 class ProviderCandidateUnavailableError(ValueError):
@@ -463,7 +467,7 @@ class OriginalProviderCandidates:
     ) -> ProviderStderrPipe:
         """Corroborate fd2 with exactly one original parent's read descriptor."""
         require_candidate()
-        writer = self.descriptor(candidate.pid, 2)
+        writer = self.descriptor(candidate.pid, PROVIDER_STDERR_FD)
         if writer[2] & os.O_ACCMODE != os.O_WRONLY:
             _reject("Original provider stderr write end required")
         readers = []
@@ -489,7 +493,7 @@ class OriginalProviderCandidates:
         parent_fd, reader = readers[0]
         require_candidate()
         if (
-            self.descriptor(candidate.pid, 2) != writer
+            self.descriptor(candidate.pid, PROVIDER_STDERR_FD) != writer
             or self.descriptor(candidate.parent, parent_fd) != reader
         ):
             _reject("Original provider stderr pipe changed during capture")
@@ -571,7 +575,7 @@ class OriginalProviderCandidates:
         return terminal
 
     def _terminal_issued_provider(
-        self, pid: int, discovered: list[str], error: ActorIdentityUnavailableError
+        self, pid: int, discovered: list[str], snapshot: Mapping[str, object]
     ) -> dict[str, object] | None:
         """Corroborate an original issued actor's exit; never issue live identity."""
         known = [
@@ -582,7 +586,6 @@ class OriginalProviderCandidates:
         if not known or any(asdict(value) != asdict(known[0]) for value in known):
             return None
         candidate = known[0]
-        snapshot = error.snapshot
         raw = snapshot.get("kernelStat")
         if not isinstance(raw, str):
             return None
@@ -685,22 +688,32 @@ class OriginalProviderCandidates:
         pid: int,
         discovered: list[str],
         prospective: dict[str, object],
-        error: ActorIdentityUnavailableError,
+        error: ActorIdentityUnavailableError | ProviderDescriptorAccessDeniedError,
     ) -> bool:
         """Persist the original terminal outcome before retiring an issued actor."""
-        ending = self._terminal_issued_provider(pid, discovered, error)
+        if isinstance(error, ProviderDescriptorAccessDeniedError):
+            snapshot = self._terminal_stderr_denial(pid, error)
+            failure_key = "descriptorAccessFailure"
+            refused = "descriptor-unavailable-after-issuance"
+        else:
+            snapshot = error.snapshot
+            failure_key = "identityFailure"
+            refused = "identity-unavailable-after-issuance"
+        ending = (
+            self._terminal_issued_provider(pid, discovered, snapshot)
+            if snapshot
+            else None
+        )
         try:
             record(
                 self.root / ("acquisition-" + uuid4().hex + ".private.json"),
                 {
                     **prospective,
                     "outcome": (
-                        "terminal-after-issuance"
-                        if ending is not None
-                        else "identity-unavailable-after-issuance"
+                        "terminal-after-issuance" if ending is not None else refused
                     ),
                     "samplingComplete": False,
-                    "identityFailure": dict(error.snapshot),
+                    failure_key: dict(error.snapshot),
                     **({"terminalEvidence": ending} if ending is not None else {}),
                 },
             )
@@ -708,6 +721,29 @@ class OriginalProviderCandidates:
             message = "Issued terminal observation and persistence failed"
             raise ExceptionGroup(message, [error, persistence_error]) from None
         return ending is not None
+
+    @staticmethod
+    def _terminal_stderr_denial(
+        pid: int, error: ProviderDescriptorAccessDeniedError
+    ) -> Mapping[str, object] | None:
+        """Use the later kernel snapshot only to corroborate a terminal actor."""
+        denied = error.snapshot
+        raw = denied.get("actorStatAfterFailure")
+        if (
+            denied["pid"] != pid
+            or denied["descriptor"] != PROVIDER_STDERR_FD
+            or denied["errno"] != errno.EACCES
+            or not isinstance(raw, str)
+        ):
+            return None
+        fields = raw[raw.rfind(")") + 2 :].split()
+        if not fields or fields[0] not in ("Z", "X"):
+            return None
+        try:
+            uid = (Path("/proc") / str(pid)).stat().st_uid
+        except (FileNotFoundError, ProcessLookupError):
+            return None
+        return {"pid": pid, "uid": uid, "state": fields[0], "kernelStat": raw}
 
     def _prospect(self, pid: int, raw: str) -> dict[str, object]:
         """Take the original kernel snapshot before inspecting the joint witness."""
@@ -827,6 +863,19 @@ class OriginalProviderCandidates:
                         terminal.append(pid)
                         continue
                     raise
+                except ProviderDescriptorAccessDeniedError as error:
+                    if original is not None:
+                        self._retain_prospect(prospective)
+                        if (
+                            original.provider.pid == pid
+                            and self.admitted.get(id(original)) is original
+                            and self._retain_terminal_issued_provider(
+                                pid, fields, prospective, error
+                            )
+                        ):
+                            ended.append(pid)
+                            continue
+                    raise
                 except Exception:
                     if original is not None:
                         self._retain_prospect(prospective)
@@ -922,7 +971,7 @@ class OriginalProviderCandidates:
                         "parent": candidate.parent,
                         "executableSha256": candidate.executable_sha256,
                     },
-                    "providerFd": 2,
+                    "providerFd": PROVIDER_STDERR_FD,
                     "parentFd": witness.parent_fd,
                     "pipeIdentity": {
                         "dev": str(witness.device),

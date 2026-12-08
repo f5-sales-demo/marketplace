@@ -1,5 +1,6 @@
 """Terminal provider races retain original identity and capability boundaries."""
 
+import errno
 import json
 import os
 from pathlib import Path
@@ -348,3 +349,67 @@ def test_terminal_sdk_evidence_survives_reaping_after_corroboration(original):
     ):
         monitor.require_stderr(witness)
     assert monitor.retired
+
+
+@pytest.mark.parametrize("denial", ["terminal-provider", "live-provider", "parent"])
+def test_established_stderr_denial_requires_original_provider_exit(
+    original, monkeypatch, denial
+):
+    """Terminal descriptor loss cannot extend the last verified sample."""
+    monitor, command, row, root = original
+    pid = row["child"]
+    eligible = frozenset({pid})
+    witness = monitor.acquire_stderr(eligible).witnesses[0]
+    inspect = monitor._inspect_descriptor
+    writer_reads = 0
+    denied = False
+
+    def deny_descriptor(actor, descriptor):
+        nonlocal writer_reads, denied
+        if (actor, descriptor) == (pid, 2):
+            writer_reads += 1
+        if denial == "parent":
+            matches = (actor, descriptor) == (row["parent"], witness.parent_fd)
+        else:
+            matches = (actor, descriptor) == (pid, 2) and writer_reads == 2
+        if matches:
+            if denial != "live-provider":
+                command("zombie")
+            denied = True
+            message = os.strerror(errno.EACCES)
+            raise PermissionError(
+                errno.EACCES, message, f"/proc/{actor}/fd/{descriptor}"
+            )
+        return inspect(actor, descriptor)
+
+    monkeypatch.setattr(
+        module.OriginalProviderCandidates,
+        "_inspect_descriptor",
+        staticmethod(deny_descriptor),
+    )
+    if denial != "terminal-provider":
+        with pytest.raises(module.ProviderDescriptorAccessDeniedError):
+            monitor.acquire_stderr(eligible, established={pid: witness})
+        assert denied
+        assert monitor.retired
+        return
+
+    result = monitor.acquire_stderr(eligible, established={pid: witness})
+    assert denied
+    assert not monitor.retired
+    assert result.ended_pids == (pid,)
+    assert not result.witnesses
+    assert not result.incomplete_pids
+    assert monitor.admitted[id(witness)] is witness
+    endings = [
+        json.loads(path.read_text()) for path in root.glob("acquisition-*.private.json")
+    ]
+    (ending,) = [r for r in endings if r["outcome"] == "terminal-after-issuance"]
+    assert ending["descriptorAccessFailure"]["errno"] == errno.EACCES
+    assert ending["descriptorAccessFailure"]["stateAtDenial"] == "unknown"
+    assert (
+        ending["terminalEvidence"]["independentSdkStatus"]
+        == module.psutil.STATUS_ZOMBIE
+    )
+    assert not ending["samplingComplete"]
+    assert not ending["applyPhaseQualified"]
