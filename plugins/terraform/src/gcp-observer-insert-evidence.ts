@@ -510,7 +510,7 @@ const vmOrigins = new WeakMap<
     readonly callback: OriginalApplyCallbackContext;
     read(): Promise<Readonly<ObserverVmView>>;
     serial(start: string): Promise<Awaited<ReturnType<CloudReader['serial']>>>;
-    readSerial(value: unknown): Promise<OriginalGcpSerialSource>;
+    readSerial(value: unknown): Promise<Readonly<{ vm: Readonly<ObserverVmView>; serial: OriginalGcpSerialSource }>>;
   }
 >();
 export async function readOriginalGcpObserverVmEvidence(value: unknown) {
@@ -535,8 +535,21 @@ export async function assertOriginalGcpObserverVmCaptureCallback(
 export async function readOriginalGcpObserverSerialSource(vm: unknown, serial: unknown) {
   const source = vm && typeof vm === 'object' ? vmOrigins.get(vm as OriginalGcpObserverVmEvidence) : undefined;
   if (!source) throw new Error('Original observer VM serial source required');
+  return (await source.readSerial(serial)).serial;
+}
+
+/** Recheck the admitted VM on both sides of the issued serial read. */
+export async function readOriginalGcpObserverVmAndSerial(
+  vm: unknown,
+  serial: unknown,
+  callback: OriginalApplyCallbackContext,
+) {
+  const source = vm && typeof vm === 'object' ? vmOrigins.get(vm as OriginalGcpObserverVmEvidence) : undefined;
+  if (!source || source.callback !== callback)
+    throw new Error('Original observer VM and actual capture callback required');
   return source.readSerial(serial);
 }
+
 function fresh(value: { startedAt: number; finishedAt: number }) {
   if (
     !Number.isSafeInteger(value.startedAt) ||
@@ -665,8 +678,15 @@ export async function collectOriginalGcpObserverVmEvidence(input: OriginalGcpObs
         isIP(external.natIP) !== 4
       )
         throw new Error('Original observer external access mapping differs');
-      const currentVm = await reader.instance(identity.zone, identity.name),
-        currentDisk = await reader.resource(target);
+      const [vmRead, diskRead] = await Promise.allSettled([
+        reader.instance(identity.zone, identity.name),
+        reader.resource(target),
+      ]);
+      // Settle both reads and retain the owning VM check's original refusal.
+      if (vmRead.status === 'rejected') throw vmRead.reason;
+      if (diskRead.status === 'rejected') throw diskRead.reason;
+      const currentVm = vmRead.value,
+        currentDisk = diskRead.value;
       if (
         !currentVm.present ||
         !currentDisk.present ||
@@ -734,7 +754,7 @@ export async function collectOriginalGcpObserverVmEvidence(input: OriginalGcpObs
         await reader.readEvidence(serial);
         fresh(serial);
         if (Date.now() - serial.startedAt > 300000) throw new Error('Fresh original observer serial source required');
-        return Object.freeze({
+        const source: OriginalGcpSerialSource = Object.freeze({
           schemaVersion: 1,
           kind: 'original-gcp-vm-serial-source',
           project: vm.project,
@@ -751,6 +771,7 @@ export async function collectOriginalGcpObserverVmEvidence(input: OriginalGcpObs
           finishedAt: serial.finishedAt,
           sshTrustQualified: false,
         });
+        return Object.freeze({ vm, serial: source });
       } catch (error) {
         refused = true;
         throw error;

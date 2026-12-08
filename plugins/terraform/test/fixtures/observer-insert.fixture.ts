@@ -52,6 +52,7 @@ export async function withObserverInsert(
     current?: boolean;
     factoryImageGuard?: boolean;
     operationRemainingMs?: number;
+    finalClock?: () => number;
     completeTraceBeforeExit?: boolean;
     observeChunk?: (
       channel: 'stdout' | 'stderr',
@@ -293,7 +294,7 @@ export async function withObserverInsert(
         : { prefix: `${lines.join('\n')}\n`, tail: `${tail}\n` };
       return options.prepareTrace ? options.prepareTrace(_context, trace) : trace;
     },
-    options.operationRemainingMs ? 'deadline' : undefined,
+    options.operationRemainingMs ? 'deadline' : options.finalClock ? 'capture' : undefined,
     (value) => {
       intent = value;
       if (!value.observer) throw new Error('Original observer scope required');
@@ -310,7 +311,7 @@ export async function withObserverInsert(
         ? GCP_OBSERVER_TERRAFORM_ARTIFACTS.providerLock
         : undefined,
     false,
-    undefined,
+    options.finalClock,
     false,
     options.operationRemainingMs ?? 7200000,
   );

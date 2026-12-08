@@ -13,15 +13,25 @@ import {
   collectOriginalGcpObserverVmEvidence,
 } from '../src/gcp-observer-insert-evidence';
 import { closeOriginalGcpSshClientProfile, openGcpSshClientProfile } from '../src/gcp-ssh-client-profile';
+import { assertOriginalApplyCallback, type OriginalApplyCallbackContext } from '../src/installed-apply-controller';
 import { openInstalledGcpObserverAccess } from '../src/installed-observer-access';
-import { withObserverInsert } from './fixtures/observer-insert.fixture';
+import { linuxMonotonicMs } from '../src/linux-clock';
+import { inspectFinalReaderReserve } from '../src/reader-final-reserve';
+import { type ObserverInsertFixtureInput, withObserverInsert } from './fixtures/observer-insert.fixture';
 
 function copyOpaque(value: unknown) {
   if (!value || typeof value !== 'object') throw new Error('Original fixture reference required');
   return { ...value };
 }
 
-async function withAccess(run: (input: Parameters<typeof openInstalledGcpObserverAccess>[0]) => Promise<void>) {
+async function withAccess(
+  run: (
+    input: Parameters<typeof openInstalledGcpObserverAccess>[0],
+    cloud: ObserverInsertFixtureInput['cloudHook'],
+  ) => Promise<void>,
+  finalRun?: (callback: OriginalApplyCallbackContext) => Promise<void>,
+  finalClock?: () => number,
+) {
   let store: CeDeploymentStore | undefined;
   await withObserverInsert(
     async (input) => {
@@ -43,13 +53,13 @@ async function withAccess(run: (input: Parameters<typeof openInstalledGcpObserve
       }
       const profile = await openGcpSshClientProfile(root, { pins: { version: '10.6p2', files } });
       try {
-        await run({ vm, serial, callback: input.callback, store, profile });
+        await run({ vm, serial, callback: input.callback, store, profile }, input.cloudHook);
       } finally {
         closeOriginalGcpSshClientProfile(profile);
       }
     },
     undefined,
-    undefined,
+    finalRun,
     async (intent, originalStore) => {
       store = originalStore;
       if (!intent.observer || !intent.initialAccess) throw new Error('Original campaign scope required');
@@ -59,6 +69,8 @@ async function withAccess(run: (input: Parameters<typeof openInstalledGcpObserve
       intent.initialAccess.publicKey = access.cePublicKey;
       await bindOriginalGcpCampaignAccess(store, { ...request, ...access, intentSha256: fingerprint(intent).slice(7) });
     },
+    false,
+    finalClock ? { finalClock } : {},
   );
 }
 
@@ -137,4 +149,70 @@ test('a refused final closure retains its unresolved state and cannot report sou
     expect(access.coverage().clientDeliveryAttempted).toBe(false);
     await expect(access.initialize()).rejects.toThrow('retired');
   });
+}, 120000);
+
+test('observer access verifies its VM and serial together at each admission boundary', async () => {
+  await withAccess(async (input, cloud) => {
+    const hits = { vm: 0, disk: 0 };
+    const overlap = Promise.withResolvers<void>();
+    let active = 0,
+      peak = 0;
+    cloud.run = async (path) => {
+      const collection = path.split('/').at(-2);
+      if (collection === 'instances') hits.vm++;
+      else if (collection === 'disks') hits.disk++;
+      else return;
+      if (hits.vm + hits.disk > 2) return;
+      peak = Math.max(peak, ++active);
+      if (active === 2) overlap.resolve();
+      const bound = setTimeout(overlap.resolve, 2000);
+      try {
+        await overlap.promise;
+      } finally {
+        clearTimeout(bound);
+        active--;
+      }
+    };
+    const access = await openInstalledGcpObserverAccess(input);
+    try {
+      expect(hits).toEqual({ vm: 4, disk: 4 });
+      expect(peak).toBe(2);
+    } finally {
+      await access.close();
+    }
+  });
+}, 120000);
+
+test('acknowledged original closure retires observer access after the capture reserve expires', async () => {
+  let access: Awaited<ReturnType<typeof openInstalledGcpObserverAccess>> | undefined;
+  let now: number | undefined;
+  let verified = false;
+  await withAccess(
+    async (input) => {
+      access = await openInstalledGcpObserverAccess(input);
+      await expect(access.initialize()).rejects.toThrow('One complete original VM wire key');
+    },
+    async (final) => {
+      if (!access || !final.reserve) throw new Error('Original observer access and final reserve required');
+      const reserve = inspectFinalReaderReserve(final.reserve);
+      now = reserve.finalDeadlineMs + 1;
+      await expect(assertOriginalApplyCallback(final)).rejects.toThrow('reserve is exhausted');
+      const closing = access.close(final);
+      expect(access.close(final)).toBe(closing);
+      await closing;
+      expect(access.coverage()).toMatchObject({
+        closed: true,
+        failed: true,
+        initialized: false,
+        guestAcceptanceComplete: false,
+        closureUnresolved: false,
+      });
+      await expect(access.read()).rejects.toThrow('retired');
+      await expect(assertOriginalApplyCallback(final)).rejects.toThrow('reserve is exhausted');
+      expect(inspectFinalReaderReserve(final.reserve)).toEqual(reserve);
+      verified = true;
+    },
+    () => now ?? linuxMonotonicMs(),
+  );
+  expect(verified).toBe(true);
 }, 120000);

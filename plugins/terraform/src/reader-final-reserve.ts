@@ -98,3 +98,9 @@ export async function assertFinalReaderReserve(reserve: FinalReaderReserve): Pro
   await admission.assertOriginal();
   withinWindow(snapshot, admission.clock);
 }
+
+export function hasFinalReaderReserveExpired(reserve: FinalReaderReserve): boolean {
+  const admission = admissions.get(reserve);
+  if (!admission) throw new Error('An admitted original final reader reserve is required');
+  return admission.clock() >= admission.snapshot.finalDeadlineMs;
+}

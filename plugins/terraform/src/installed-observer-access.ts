@@ -28,10 +28,7 @@ import {
   openOriginalGcpObserverClientPayload,
 } from './gcp-observer-client-payload';
 import { openGcpObserverHostTrustReader } from './gcp-observer-host-trust-reader';
-import {
-  assertOriginalGcpObserverVmCaptureCallback,
-  readOriginalGcpObserverSerialSource,
-} from './gcp-observer-insert-evidence';
+import { readOriginalGcpObserverVmAndSerial } from './gcp-observer-insert-evidence';
 import { assertOriginalQualifiedGcpObserverClientsContext } from './gcp-observer-qualified-clients';
 import { closeOriginalGcpObserverSshCommand, openOriginalGcpObserverSshCommand } from './gcp-observer-ssh-command';
 import { openOriginalGcpObserverSshInputLease } from './gcp-observer-ssh-local-inputs';
@@ -41,12 +38,13 @@ import { openGcpObserverWireKeyReader } from './gcp-observer-wire-key-reader';
 import { type OriginalGcpSshClientProfile, readOriginalGcpSshClientProfile } from './gcp-ssh-client-profile';
 import {
   assertOriginalApplyCallback,
+  assertOriginalApplyGroupClosed,
   assertOriginalApplyLifetime,
   type OriginalApplyCallbackContext,
 } from './installed-apply-controller';
 import { linuxMonotonicMs } from './linux-clock';
 import { bindOriginalAccessReaderCollection } from './original-access-reader-source';
-import { inspectFinalReaderReserve } from './reader-final-reserve';
+import { hasFinalReaderReserveExpired, inspectFinalReaderReserve } from './reader-final-reserve';
 
 type OriginalInstalledGcpObserverAccessView = Awaited<
   ReturnType<Awaited<ReturnType<typeof openInstalledGcpObserverAccess>>['read']>
@@ -88,8 +86,7 @@ export async function openInstalledGcpObserverAccess(input: InstalledGcpObserver
   const lifetime = () =>
     callback.phase === 'after' ? assertOriginalApplyCallback(callback) : assertOriginalApplyLifetime(callback);
   await lifetime();
-  const original = await assertOriginalGcpObserverVmCaptureCallback(vm, callback);
-  const originalSerial = await readOriginalGcpObserverSerialSource(vm, serial);
+  const { vm: original, serial: originalSerial } = await readOriginalGcpObserverVmAndSerial(vm, serial, callback);
   await readOriginalGcpSshClientProfile(profile);
   await store.verify();
   if (
@@ -145,8 +142,7 @@ export async function openInstalledGcpObserverAccess(input: InstalledGcpObserver
   const guard = async () => {
     await lifetime();
     await context.assertInputs();
-    const current = await assertOriginalGcpObserverVmCaptureCallback(vm, callback);
-    const currentSerial = await readOriginalGcpObserverSerialSource(vm, serial);
+    const { vm: current, serial: currentSerial } = await readOriginalGcpObserverVmAndSerial(vm, serial, callback);
     if (current.instanceId !== original.instanceId || JSON.stringify(currentSerial) !== JSON.stringify(originalSerial))
       throw new Error('Original observer access VM or serial source changed');
     await readOriginalGcpSshClientProfile(profile);
@@ -305,7 +301,6 @@ export async function openInstalledGcpObserverAccess(input: InstalledGcpObserver
       closure = (async () => {
         let deadline = Math.min(context.budget.deadline + 300000, linuxMonotonicMs() + 300000);
         if (finalCallback) {
-          await assertOriginalApplyCallback(finalCallback);
           if (
             finalCallback.phase !== 'after' ||
             !finalCallback.reserve ||
@@ -314,7 +309,17 @@ export async function openInstalledGcpObserverAccess(input: InstalledGcpObserver
             finalCallback.execution.output !== callback.execution.output
           )
             throw new Error('Original observer final closure callback differs');
-          deadline = inspectFinalReaderReserve(finalCallback.reserve).finalDeadlineMs;
+          const reserve = finalCallback.reserve;
+          try {
+            await assertOriginalApplyCallback(finalCallback);
+          } catch (error) {
+            if (!hasFinalReaderReserveExpired(reserve)) throw error;
+          }
+          if (hasFinalReaderReserveExpired(reserve)) {
+            await assertOriginalApplyGroupClosed(finalCallback);
+            // Drain already-owned sources after proof of physical closure.
+            deadline = linuxMonotonicMs() + 300000;
+          } else deadline = inspectFinalReaderReserve(reserve).finalDeadlineMs;
         }
         let watching = true;
         const watch = (async () => {

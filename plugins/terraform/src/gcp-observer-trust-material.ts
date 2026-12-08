@@ -1,10 +1,7 @@
 import { createHash } from 'node:crypto';
 import { assertOriginalQualifiedGcpCeObserverScanContext, readOriginalGcpCeSliSerialSource } from './gcp-ce-sli-target';
 import { assertOriginalGcpCeWireKeysContext } from './gcp-ce-wire-key-reader';
-import {
-  assertOriginalGcpObserverVmCaptureCallback,
-  readOriginalGcpObserverSerialSource,
-} from './gcp-observer-insert-evidence';
+import { readOriginalGcpObserverVmAndSerial } from './gcp-observer-insert-evidence';
 import { assertOriginalGcpObserverWireKeysOrigin } from './gcp-observer-wire-key-reader';
 import { type GcpSerialTextFidelity, inspectGcpSerialTextFidelity } from './gcp-serial-text-fidelity';
 import type { OriginalApplyCallbackContext } from './installed-apply-controller';
@@ -87,9 +84,8 @@ export async function compileOriginalGcpObserverTrustMaterial(
   callback: OriginalApplyCallbackContext,
 ): Promise<OriginalGcpObserverTrustMaterial> {
   const collect = async (): Promise<Readonly<TrustMaterial>> => {
-    const original = await assertOriginalGcpObserverVmCaptureCallback(vm, callback);
     const wire = await assertOriginalGcpObserverWireKeysOrigin(keys, vm, callback);
-    const source = await readOriginalGcpObserverSerialSource(vm, serial);
+    const { vm: original, serial: source } = await readOriginalGcpObserverVmAndSerial(vm, serial, callback);
     const bytes = Buffer.from(source.contents);
     const fidelity = inspectGcpSerialTextFidelity(source.start, source.next, source.contents);
     if (JSON.stringify(fidelity) !== JSON.stringify(source.fidelity))

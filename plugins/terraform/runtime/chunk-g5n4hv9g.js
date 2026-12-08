@@ -71,6 +71,7 @@ import {
   gcp_ssh_client_pins_default,
   handoffOriginalEarlyGcpVmEvidence2,
   hasAuditControlCharacters,
+  hasFinalReaderReserveExpired,
   inspectFinalReaderReserve,
   inspectOriginalGcpInsertBodies2,
   inspectOriginalGcpInventoryScope2,
@@ -138,6 +139,7 @@ import {
   readOriginalGcpObserverClientInstallation2,
   readOriginalGcpObserverSerialSource2,
   readOriginalGcpObserverSshCommand,
+  readOriginalGcpObserverVmAndSerial,
   readOriginalGcpObserverVmEvidence2,
   readOriginalGcpPreapplyBootstrapJwt2,
   readOriginalGcpPreapplySiteAccess,
@@ -153,7 +155,7 @@ import {
   signalFreeTerraformExecutor,
   TerraformApplyHookParser2,
   validateIntent,
-} from './chunk-tbe3xnaz.js';
+} from './chunk-qrs048k5.js';
 
 var hash = (value) => createHash('sha256').update(value).digest('hex');
 var auditReasonPrefix = Buffer.from('f2e4b2c0062f1a2d', 'hex');
@@ -1876,8 +1878,7 @@ async function openInstalledGcpObserverAccess(input) {
   const lifetime = () =>
     callback.phase === 'after' ? assertOriginalApplyCallback(callback) : assertOriginalApplyLifetime(callback);
   await lifetime();
-  const original = await assertOriginalGcpObserverVmCaptureCallback(vm, callback);
-  const originalSerial = await readOriginalGcpObserverSerialSource2(vm, serial);
+  const { vm: original, serial: originalSerial } = await readOriginalGcpObserverVmAndSerial(vm, serial, callback);
   await readOriginalGcpSshClientProfile(profile);
   await store.verify();
   if (
@@ -1918,8 +1919,7 @@ async function openInstalledGcpObserverAccess(input) {
   const guard = async () => {
     await lifetime();
     await context.assertInputs();
-    const current = await assertOriginalGcpObserverVmCaptureCallback(vm, callback);
-    const currentSerial = await readOriginalGcpObserverSerialSource2(vm, serial);
+    const { vm: current, serial: currentSerial } = await readOriginalGcpObserverVmAndSerial(vm, serial, callback);
     if (current.instanceId !== original.instanceId || JSON.stringify(currentSerial) !== JSON.stringify(originalSerial))
       throw new Error('Original observer access VM or serial source changed');
     await readOriginalGcpSshClientProfile(profile);
@@ -2075,7 +2075,6 @@ async function openInstalledGcpObserverAccess(input) {
       closure = (async () => {
         let deadline = Math.min(context.budget.deadline + 300000, linuxMonotonicMs() + 300000);
         if (finalCallback) {
-          await assertOriginalApplyCallback(finalCallback);
           if (
             finalCallback.phase !== 'after' ||
             !finalCallback.reserve ||
@@ -2084,7 +2083,16 @@ async function openInstalledGcpObserverAccess(input) {
             finalCallback.execution.output !== callback.execution.output
           )
             throw new Error('Original observer final closure callback differs');
-          deadline = inspectFinalReaderReserve(finalCallback.reserve).finalDeadlineMs;
+          const reserve = finalCallback.reserve;
+          try {
+            await assertOriginalApplyCallback(finalCallback);
+          } catch (error) {
+            if (!hasFinalReaderReserveExpired(reserve)) throw error;
+          }
+          if (hasFinalReaderReserveExpired(reserve)) {
+            await assertOriginalApplyGroupClosed2(finalCallback);
+            deadline = linuxMonotonicMs() + 300000;
+          } else deadline = inspectFinalReaderReserve(reserve).finalDeadlineMs;
         }
         let watching = true;
         const watch = (async () => {

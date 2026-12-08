@@ -3777,6 +3777,11 @@ async function assertFinalReaderReserve(reserve) {
   await admission.assertOriginal();
   withinWindow(snapshot, admission.clock);
 }
+function hasFinalReaderReserveExpired(reserve) {
+  const admission = admissions.get(reserve);
+  if (!admission) throw new Error('An admitted original final reader reserve is required');
+  return admission.clock() >= admission.snapshot.finalDeadlineMs;
+}
 
 // plugins/terraform/src/installed-apply-controller.ts
 var callbacks = new WeakMap();
@@ -6913,6 +6918,12 @@ async function assertOriginalGcpObserverVmCaptureCallback(vm, callback) {
 async function readOriginalGcpObserverSerialSource2(vm, serial) {
   const source = vm && typeof vm === 'object' ? vmOrigins.get(vm) : undefined;
   if (!source) throw new Error('Original observer VM serial source required');
+  return (await source.readSerial(serial)).serial;
+}
+async function readOriginalGcpObserverVmAndSerial(vm, serial, callback) {
+  const source = vm && typeof vm === 'object' ? vmOrigins.get(vm) : undefined;
+  if (!source || source.callback !== callback)
+    throw new Error('Original observer VM and actual capture callback required');
   return source.readSerial(serial);
 }
 function fresh(value) {
@@ -7042,8 +7053,14 @@ async function collectOriginalGcpObserverVmEvidence2(input) {
         isIP(external.natIP) !== 4
       )
         throw new Error('Original observer external access mapping differs');
-      const currentVm = await reader.instance(identity.zone, identity.name),
-        currentDisk = await reader.resource(target);
+      const [vmRead, diskRead] = await Promise.allSettled([
+        reader.instance(identity.zone, identity.name),
+        reader.resource(target),
+      ]);
+      if (vmRead.status === 'rejected') throw vmRead.reason;
+      if (diskRead.status === 'rejected') throw diskRead.reason;
+      const currentVm = vmRead.value,
+        currentDisk = diskRead.value;
       if (
         !currentVm.present ||
         !currentDisk.present ||
@@ -7110,7 +7127,7 @@ async function collectOriginalGcpObserverVmEvidence2(input) {
         await reader.readEvidence(serial);
         fresh(serial);
         if (Date.now() - serial.startedAt > 300000) throw new Error('Fresh original observer serial source required');
-        return Object.freeze({
+        const source = Object.freeze({
           schemaVersion: 1,
           kind: 'original-gcp-vm-serial-source',
           project: vm.project,
@@ -7127,6 +7144,7 @@ async function collectOriginalGcpObserverVmEvidence2(input) {
           finishedAt: serial.finishedAt,
           sshTrustQualified: false,
         });
+        return Object.freeze({ vm, serial: source });
       } catch (error) {
         refused = true;
         throw error;
@@ -15700,9 +15718,8 @@ async function assertOriginalGcpObserverTrustMaterialContext(value, callback) {
 }
 async function compileOriginalGcpObserverTrustMaterial2(vm, serial, keys, callback) {
   const collect = async () => {
-    const original = await assertOriginalGcpObserverVmCaptureCallback(vm, callback);
     const wire = await assertOriginalGcpObserverWireKeysOrigin(keys, vm, callback);
-    const source = await readOriginalGcpObserverSerialSource2(vm, serial);
+    const { vm: original, serial: source } = await readOriginalGcpObserverVmAndSerial(vm, serial, callback);
     const bytes = Buffer.from(source.contents);
     const fidelity = inspectGcpSerialTextFidelity(source.start, source.next, source.contents);
     if (JSON.stringify(fidelity) !== JSON.stringify(source.fidelity))
@@ -27096,6 +27113,7 @@ export {
   gcp_ssh_client_pins_default,
   handoffOriginalEarlyGcpVmEvidence2,
   hasAuditControlCharacters,
+  hasFinalReaderReserveExpired,
   inspectFinalReaderReserve,
   inspectOriginalGcpInsertBodies2,
   inspectOriginalGcpInventoryScope2,
@@ -27178,6 +27196,7 @@ export {
   readOriginalGcpObserverSerialSource2,
   readOriginalGcpObserverSshCommand,
   readOriginalGcpObserverTrustMaterial2,
+  readOriginalGcpObserverVmAndSerial,
   readOriginalGcpObserverVmEvidence2,
   readOriginalGcpObserverWireKeys2,
   readOriginalGcpPreapplyBootstrapJwt2,
