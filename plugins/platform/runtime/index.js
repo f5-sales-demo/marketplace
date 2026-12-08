@@ -2410,6 +2410,16 @@ var init_failure = __esm(() => {
 var init_installed_capture_context = __esm(() => {
   init_runner();
 });
+// plugins/terraform/src/completed-cleanup-executor.ts
+var _sources;
+var init_completed_cleanup_executor = __esm(() => {
+  init_process_lock();
+  init_evidence_json();
+  init_installed_runtime();
+  init_original_input_monitor();
+  _sources = new WeakMap();
+});
+
 // plugins/gcloud/src/ce/terraform-public-artifacts.ts
 var GCP_PUBLIC_TERRAFORM_ARTIFACTS, GCP_OBSERVER_TERRAFORM_ARTIFACTS, packagedProfiles;
 var init_terraform_public_artifacts = __esm(() => {
@@ -3224,7 +3234,7 @@ var init_prepared_creation_scope = __esm(() => {
 });
 
 // plugins/terraform/src/installed-gcp-invocation.ts
-var _originalLoaderAlternatives, _hostKeys;
+var _originalLoaderAlternatives, _hostKeys, verificationArgs, _ordinaryArgs;
 var init_installed_gcp_invocation = __esm(() => {
   init_google_adc_session();
   init_prepared_creation_scope();
@@ -3256,12 +3266,21 @@ var init_installed_gcp_invocation = __esm(() => {
     'SSL_CERT_FILE',
     'SSL_CERT_DIR',
   ]);
+  verificationArgs = [
+    ['version', '-json'],
+    ['init', '-input=false', '-lockfile=readonly'],
+    ['validate', '-json'],
+    ['show', '-json', 'saved.tfplan'],
+    ['show', '-json', 'terraform.tfstate'],
+  ];
+  _ordinaryArgs = [...verificationArgs, ['output', '-json']];
 });
 // plugins/terraform/src/signal-free-executor.ts
 var _unspawnedExecutors;
 var init_signal_free_executor = __esm(() => {
   init_process_lock();
   init_closed_gcp_create_recovery();
+  init_completed_cleanup_executor();
   init_failure();
   init_gcp_keyscan_command();
   init_gcp_observer_client_delivery_command();
@@ -3314,7 +3333,7 @@ var init_unsubmitted_gcp_create = __esm(() => {
 });
 
 // plugins/terraform/src/unreleased-gcp-create.ts
-var files, _staticFiles2, _sources;
+var files, _staticFiles2, _sources2;
 var init_unreleased_gcp_create = __esm(() => {
   init_discovery();
   init_closed_gcp_create_recovery();
@@ -3332,7 +3351,7 @@ var init_unreleased_gcp_create = __esm(() => {
     'plan-receipt.json',
   ];
   _staticFiles2 = files.slice(0, 4);
-  _sources = new WeakMap();
+  _sources2 = new WeakMap();
 });
 
 // plugins/terraform/src/runner.ts
@@ -3926,6 +3945,7 @@ var init_installed_final_capture = __esm(() => {
 var init_installed_runtime_source_closure = __esm(() => {
   init_process_lock();
   init_closed_gcp_create_recovery();
+  init_completed_cleanup_executor();
   init_original_input_monitor();
   init_unreleased_gcp_create();
 });
@@ -3947,6 +3967,7 @@ var init_installed_runtime = __esm(() => {
   init_process_lock();
   init_state_directory();
   init_closed_gcp_create_recovery();
+  init_completed_cleanup_executor();
   init_gcp_capture_source_pins();
   init_google_adc_authentication();
   init_installed_apply_controller();

@@ -15,7 +15,7 @@ and this project adheres to
 
 ## [Unreleased]
 
-- **Terraform 2.4.292** verifies an empty destroy in a separate read-only executor after proving the original failed cleanup group has exited. The original lock and owning state remain bound to the verification. **GCloud 1.7.185** ships the updated cleanup runtime (#1559).
+- **Terraform 2.4.292** verifies an empty destroy in a separate read-only executor after proving the original failed cleanup group has exited. The original lock and owning state remain bound to the verification. **GCloud 1.7.185** and **Platform 6.3.109** include the rebuilt shared runtime (#1559).
 
 - **GCloud 1.7.184** ships the updated Terraform cleanup runtime (#1559).
 
