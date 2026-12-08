@@ -116,6 +116,63 @@ def record(path: Path, value: object) -> None:
     partial.unlink()
 
 
+def sdk_actor_start_matches(sdk: psutil.Process, start: str) -> bool:
+    """Bind the SDK creation time to the original kernel start tick."""
+    ticks = os.sysconf("SC_CLK_TCK")
+    btime = int(
+        next(
+            line.split()[1]
+            for line in Path("/proc/stat").read_text().splitlines()
+            if line.startswith("btime ")
+        )
+    )
+    birth = sdk.create_time()
+    expected = btime + int(start) / ticks
+    return math.isfinite(birth) and abs(birth - expected) <= 1 / ticks
+
+
+def terminal_actor_snapshot(pid: int, raw: object) -> Mapping[str, object] | None:
+    """Read the owner of an observer's retained terminal kernel snapshot."""
+    if not isinstance(raw, str):
+        return None
+    fields = raw[raw.rfind(")") + 2 :].split()
+    if not fields or fields[0] not in ("Z", "X"):
+        return None
+    try:
+        uid = (Path("/proc") / str(pid)).stat().st_uid
+    except (FileNotFoundError, ProcessLookupError):
+        return None
+    return {"pid": pid, "uid": uid, "state": fields[0], "kernelStat": raw}
+
+
+def corroborate_terminal_actor(
+    pid: int, parent: int, group: int, fields: list[str]
+) -> tuple[str, str] | None:
+    """Corroborate the original terminal PID using independent SDK and kernel reads."""
+    folder = Path("/proc") / str(pid)
+    sdk = psutil.Process(pid)
+    status = sdk.status()
+    if (
+        folder.stat().st_uid != os.getuid()
+        or sdk.uids().real != os.getuid()
+        or sdk.ppid() != parent
+        or os.getpgid(pid) != group
+        or status not in (psutil.STATUS_ZOMBIE, psutil.STATUS_DEAD)
+        or not sdk_actor_start_matches(sdk, fields[19])
+    ):
+        return None
+    after = (folder / "stat").read_text()
+    final = after[after.rfind(")") + 2 :].split()
+    if (
+        len(final) < PROC_STAT_MIN_FIELDS
+        or after.split(" ", 1)[0] != str(pid)
+        or final[0] not in ("Z", "X")
+        or any(final[index] != fields[index] for index in (1, 2, 19))
+    ):
+        return None
+    return after, status
+
+
 def process_identity(pid: int) -> ActorIdentity:
     """Join original kernel and psutil identity before execution."""
     folder = Path("/proc") / str(pid)
@@ -128,20 +185,10 @@ def process_identity(pid: int) -> ActorIdentity:
     if len(fields) < PROC_STAT_MIN_FIELDS or fields[0] not in ("R", "S", "D", "I"):
         raise ActorIdentityUnavailableError(pid, raw, uid)
     sdk = psutil.Process(pid)
-    ticks = os.sysconf("SC_CLK_TCK")
-    btime = int(
-        next(
-            line.split()[1]
-            for line in Path("/proc/stat").read_text().splitlines()
-            if line.startswith("btime ")
-        )
-    )
-    birth = btime + int(fields[19]) / ticks
     if (
         sdk.ppid() != int(fields[1])
         or sdk.uids().real != os.getuid()
-        or not math.isfinite(sdk.create_time())
-        or abs(sdk.create_time() - birth) > 1 / ticks
+        or not sdk_actor_start_matches(sdk, fields[19])
     ):
         msg = "Independent SDK actor identity differs"
         _source_error(msg)

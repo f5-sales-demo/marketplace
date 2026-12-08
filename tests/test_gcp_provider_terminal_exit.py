@@ -217,7 +217,7 @@ def test_issued_terminal_requires_independent_sdk_exit_status(original):
     monitor, command, row, _ = original
     witness = monitor.acquire_stderr().witnesses[0]
     inspect = monitor.inspect_candidate
-    process = module.psutil.Process
+    process = pty.psutil.Process
 
     class ChangedSdk:
         def __init__(self, pid):
@@ -229,7 +229,7 @@ def test_issued_terminal_requires_independent_sdk_exit_status(original):
 
         def status(self):
             if self.pid == row["child"]:
-                return module.psutil.STATUS_RUNNING
+                return pty.psutil.STATUS_RUNNING
             return self.original.status()
 
     def exited(pid):
@@ -239,7 +239,7 @@ def test_issued_terminal_requires_independent_sdk_exit_status(original):
 
     with pytest.MonkeyPatch.context() as patches:
         patches.setattr(monitor, "inspect_candidate", exited)
-        patches.setattr(module.psutil, "Process", ChangedSdk)
+        patches.setattr(pty.psutil, "Process", ChangedSdk)
         with pytest.raises(pty.ActorIdentityUnavailableError):
             monitor.acquire_stderr()
     assert monitor.retired
@@ -283,7 +283,7 @@ def test_terminal_sdk_evidence_survives_reaping_after_corroboration(original):
     monitor, command, row, root = original
     witness = monitor.acquire_stderr().witnesses[0]
     inspect = monitor.inspect_candidate
-    process = module.psutil.Process
+    process = pty.psutil.Process
     corroborated = False
     replacement: dict[str, int] = {}
 
@@ -303,7 +303,7 @@ def test_terminal_sdk_evidence_survives_reaping_after_corroboration(original):
         def status(self):
             nonlocal corroborated
             status = self.original.status()
-            if self.pid == row["child"] and status == module.psutil.STATUS_ZOMBIE:
+            if self.pid == row["child"] and status == pty.psutil.STATUS_ZOMBIE:
                 corroborated = True
             return status
 
@@ -315,7 +315,7 @@ def test_terminal_sdk_evidence_survives_reaping_after_corroboration(original):
 
     with pytest.MonkeyPatch.context() as patches:
         patches.setattr(monitor, "inspect_candidate", exited)
-        patches.setattr(module.psutil, "Process", ObservedSdk)
+        patches.setattr(pty.psutil, "Process", ObservedSdk)
         patches.setattr(monitor, "assert_inputs", reaped_after_final_kernel_check)
         acquisition = monitor.acquire_stderr()
     assert corroborated
@@ -332,8 +332,7 @@ def test_terminal_sdk_evidence_survives_reaping_after_corroboration(original):
     ending = next(r for r in endings if r.get("outcome") == "terminal-after-issuance")
     assert ending["terminalEvidence"]["originalCandidate"]["pid"] == row["child"]
     assert (
-        ending["terminalEvidence"]["independentSdkStatus"]
-        == module.psutil.STATUS_ZOMBIE
+        ending["terminalEvidence"]["independentSdkStatus"] == pty.psutil.STATUS_ZOMBIE
     )
     assert not ending["terminalEvidence"]["identityQualified"]
     assert not ending["samplingComplete"]
@@ -360,7 +359,7 @@ def test_established_stderr_denial_requires_original_provider_exit(
     pid = row["child"]
     eligible = frozenset({pid})
     witness = monitor.acquire_stderr(eligible).witnesses[0]
-    inspect = monitor._inspect_descriptor
+    inspect = monitor.descriptor
     writer_reads = 0
     denied = False
 
@@ -377,16 +376,15 @@ def test_established_stderr_denial_requires_original_provider_exit(
                 command("zombie")
             denied = True
             message = os.strerror(errno.EACCES)
-            raise PermissionError(
+            error = PermissionError(
                 errno.EACCES, message, f"/proc/{actor}/fd/{descriptor}"
             )
+            raise module.ProviderDescriptorAccessDeniedError(
+                actor, descriptor, error, pty.now_ms()
+            ) from error
         return inspect(actor, descriptor)
 
-    monkeypatch.setattr(
-        module.OriginalProviderCandidates,
-        "_inspect_descriptor",
-        staticmethod(deny_descriptor),
-    )
+    monkeypatch.setattr(monitor, "descriptor", deny_descriptor)
     if denial != "terminal-provider":
         with pytest.raises(module.ProviderDescriptorAccessDeniedError):
             monitor.acquire_stderr(eligible, established={pid: witness})
@@ -408,8 +406,7 @@ def test_established_stderr_denial_requires_original_provider_exit(
     assert ending["descriptorAccessFailure"]["errno"] == errno.EACCES
     assert ending["descriptorAccessFailure"]["stateAtDenial"] == "unknown"
     assert (
-        ending["terminalEvidence"]["independentSdkStatus"]
-        == module.psutil.STATUS_ZOMBIE
+        ending["terminalEvidence"]["independentSdkStatus"] == pty.psutil.STATUS_ZOMBIE
     )
     assert not ending["samplingComplete"]
     assert not ending["applyPhaseQualified"]

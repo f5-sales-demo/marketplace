@@ -7,7 +7,6 @@ apply RPC. The compiled controller must join its original execution events.
 from __future__ import annotations
 
 import errno
-import math
 import os
 import re
 import stat
@@ -18,15 +17,15 @@ from types import MappingProxyType
 from typing import TYPE_CHECKING, NoReturn, cast
 from uuid import uuid4
 
-import psutil
-
 from .guest_pty import (
     PROC_STAT_MIN_FIELDS,
     ActorIdentity,
     ActorIdentityUnavailableError,
+    corroborate_terminal_actor,
     pinned,
     process_identity,
     record,
+    terminal_actor_snapshot,
 )
 
 if TYPE_CHECKING:
@@ -594,31 +593,12 @@ class OriginalProviderCandidates:
             candidate, pid, discovered, snapshot, raw, fields
         ):
             return None
-        folder = Path("/proc") / str(pid)
-        sdk = psutil.Process(pid)
-        ticks = os.sysconf("SC_CLK_TCK")
-        btime = int(
-            next(
-                line.split()[1]
-                for line in Path("/proc/stat").read_text().splitlines()
-                if line.startswith("btime ")
-            )
+        ending = corroborate_terminal_actor(
+            pid, candidate.parent, candidate.group, fields
         )
-        birth = btime + int(candidate.start) / ticks
-        terminal_status = self._issued_terminal_sdk_status(
-            candidate, pid, folder, sdk, birth, ticks
-        )
-        if terminal_status is None:
+        if ending is None:
             return None
-        after = (folder / "stat").read_text()
-        final = after[after.rfind(")") + 2 :].split()
-        if (
-            len(final) < PROC_STAT_MIN_FIELDS
-            or after.split(" ", 1)[0] != str(pid)
-            or final[0] not in ("Z", "X")
-            or any(final[index] != fields[index] for index in (1, 2, 19))
-        ):
-            return None
+        after, terminal_status = ending
         self.check_inputs()
         self.require_parent()
         return {
@@ -661,28 +641,6 @@ class OriginalProviderCandidates:
             )
         )
 
-    def _issued_terminal_sdk_status(
-        self,
-        candidate: ProviderCandidate,
-        pid: int,
-        folder: Path,
-        sdk: psutil.Process,
-        birth: float,
-        ticks: int,
-    ) -> str | None:
-        """Corroborate the original terminal process with independent SDK and kernel reads."""
-        status = sdk.status()
-        invalid = (
-            folder.stat().st_uid != os.getuid()
-            or sdk.uids().real != os.getuid()
-            or sdk.ppid() != candidate.parent
-            or (os.getpgid(pid) != candidate.group)
-            or (status not in (psutil.STATUS_ZOMBIE, psutil.STATUS_DEAD))
-            or (not math.isfinite(sdk.create_time()))
-            or (abs(sdk.create_time() - birth) > 1 / ticks)
-        )
-        return None if invalid else status
-
     def _retain_terminal_issued_provider(
         self,
         pid: int,
@@ -692,7 +650,13 @@ class OriginalProviderCandidates:
     ) -> bool:
         """Persist the original terminal outcome before retiring an issued actor."""
         if isinstance(error, ProviderDescriptorAccessDeniedError):
-            snapshot = self._terminal_stderr_denial(pid, error)
+            denied = error.snapshot
+            snapshot = (
+                terminal_actor_snapshot(pid, denied["actorStatAfterFailure"])
+                if (denied["pid"], denied["descriptor"], denied["errno"])
+                == (pid, PROVIDER_STDERR_FD, errno.EACCES)
+                else None
+            )
             failure_key = "descriptorAccessFailure"
             refused = "descriptor-unavailable-after-issuance"
         else:
@@ -721,29 +685,6 @@ class OriginalProviderCandidates:
             message = "Issued terminal observation and persistence failed"
             raise ExceptionGroup(message, [error, persistence_error]) from None
         return ending is not None
-
-    @staticmethod
-    def _terminal_stderr_denial(
-        pid: int, error: ProviderDescriptorAccessDeniedError
-    ) -> Mapping[str, object] | None:
-        """Use the later kernel snapshot only to corroborate a terminal actor."""
-        denied = error.snapshot
-        raw = denied.get("actorStatAfterFailure")
-        if (
-            denied["pid"] != pid
-            or denied["descriptor"] != PROVIDER_STDERR_FD
-            or denied["errno"] != errno.EACCES
-            or not isinstance(raw, str)
-        ):
-            return None
-        fields = raw[raw.rfind(")") + 2 :].split()
-        if not fields or fields[0] not in ("Z", "X"):
-            return None
-        try:
-            uid = (Path("/proc") / str(pid)).stat().st_uid
-        except (FileNotFoundError, ProcessLookupError):
-            return None
-        return {"pid": pid, "uid": uid, "state": fields[0], "kernelStat": raw}
 
     def _prospect(self, pid: int, raw: str) -> dict[str, object]:
         """Take the original kernel snapshot before inspecting the joint witness."""
@@ -799,6 +740,37 @@ class OriginalProviderCandidates:
             pid = int(folder.name)
             yield folder, pid, raw, fields
 
+    def _retain_acquisition_terminal(
+        self,
+        pid: int,
+        fields: list[str],
+        prospective: dict[str, object],
+        error: ActorIdentityUnavailableError | ProviderDescriptorAccessDeniedError,
+        original: ProviderStderrPipe | None,
+    ) -> str | None:
+        """Accept exact terminal evidence without admitting a new descriptor witness."""
+        if isinstance(error, ProviderDescriptorAccessDeniedError):
+            if (
+                original is None
+                or original.provider.pid != pid
+                or self.admitted.get(id(original)) is not original
+            ):
+                return None
+        elif not any(
+            isinstance(value, ProviderCandidate) and value.pid == pid
+            for value in self.admitted.values()
+        ):
+            return (
+                "prospect"
+                if self._retain_terminal_prospect(pid, fields, prospective, error)
+                else None
+            )
+        return (
+            "issued"
+            if self._retain_terminal_issued_provider(pid, fields, prospective, error)
+            else None
+        )
+
     def acquire_stderr(
         self,
         eligible_pids: frozenset[int] | None = None,
@@ -846,36 +818,19 @@ class OriginalProviderCandidates:
                     )
                     incomplete.append(pid)
                     continue
-                except ActorIdentityUnavailableError as error:
+                except (
+                    ActorIdentityUnavailableError,
+                    ProviderDescriptorAccessDeniedError,
+                ) as error:
                     if original is not None:
                         self._retain_prospect(prospective)
-                    if any(
-                        isinstance(value, ProviderCandidate) and value.pid == pid
-                        for value in self.admitted.values()
-                    ):
-                        if self._retain_terminal_issued_provider(
-                            pid, fields, prospective, error
-                        ):
-                            ended.append(pid)
-                            continue
+                    terminal_kind = self._retain_acquisition_terminal(
+                        pid, fields, prospective, error, original
+                    )
+                    if terminal_kind is None:
                         raise
-                    if self._retain_terminal_prospect(pid, fields, prospective, error):
-                        terminal.append(pid)
-                        continue
-                    raise
-                except ProviderDescriptorAccessDeniedError as error:
-                    if original is not None:
-                        self._retain_prospect(prospective)
-                        if (
-                            original.provider.pid == pid
-                            and self.admitted.get(id(original)) is original
-                            and self._retain_terminal_issued_provider(
-                                pid, fields, prospective, error
-                            )
-                        ):
-                            ended.append(pid)
-                            continue
-                    raise
+                    (ended if terminal_kind == "issued" else terminal).append(pid)
+                    continue
                 except Exception:
                     if original is not None:
                         self._retain_prospect(prospective)
