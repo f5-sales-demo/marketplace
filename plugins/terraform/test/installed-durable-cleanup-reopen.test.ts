@@ -2,7 +2,7 @@
  * credentials/provider/cloud responses are synthetic. Not live acceptance. */
 import { expect, test } from 'bun:test';
 import { createHash, randomUUID } from 'node:crypto';
-import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
+import { mkdir, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import {
   openInitialGcpAppliedCleanupRuntime,
@@ -55,6 +55,7 @@ async function fixture(successful: boolean, closedCreate = false) {
     providerLock: await readFile(join(directory, '.terraform.lock.hcl'), 'utf8'),
   };
   let selections = 0;
+  let failCleanupFinalization = false;
   const service = createCeTerraformService(async () => f.args.platform, {
     resolveRuntime: async (request) => {
       if (!request.cleanupSource) throw new Error('Original installed cleanup source required');
@@ -93,7 +94,13 @@ async function fixture(successful: boolean, closedCreate = false) {
           };
         },
       };
-      return { googleAdc: policy, execute: f.args.execute };
+      return {
+        googleAdc: policy,
+        execute: async (request: Parameters<typeof f.args.execution.execute>[0]) => {
+          const result = await f.args.execution.execute(request);
+          return failCleanupFinalization && request.args[0] === 'apply' ? { ...result, code: 1 } : result;
+        },
+      };
     },
   });
   const open = successful
@@ -126,6 +133,9 @@ async function fixture(successful: boolean, closedCreate = false) {
     review,
     resume,
     selections: () => selections,
+    failCleanupFinalization: () => {
+      failCleanupFinalization = true;
+    },
   };
 }
 for (const kind of ['applied', 'captured', 'closed'] as const)
@@ -390,6 +400,107 @@ test('installed durable partial cleanup requires a new surviving-resource review
     expect(done.state).toBe('done');
     expect(done.absentObjects).toBe(21);
     expect(f.commands.filter((c) => c[0] === 'apply')).toHaveLength(2);
+  } finally {
+    opened?.close();
+    await execution?.close();
+    await rm(f.root, { recursive: true, force: true });
+  }
+}, 60000);
+
+test('installed durable cleanup waits through an in-progress write to the owning state', async () => {
+  const f = await fixture(false);
+  let execution: InstalledGcpCleanupExecution | undefined;
+  try {
+    execution = await f.resume();
+    const statePath = join(f.directory, 'terraform.tfstate');
+    const state = await readFile(statePath);
+    await writeFile(statePath, '');
+    const completeWrite = Bun.sleep(180).then(() => writeFile(statePath, state));
+    try {
+      await execution.assertIndependentClosure();
+    } finally {
+      await completeWrite;
+    }
+    await execution.assertIndependentClosure();
+    expect(f.commands.filter((command) => command[0] === 'apply')).toHaveLength(0);
+  } finally {
+    await execution?.close();
+    await rm(f.root, { recursive: true, force: true });
+  }
+}, 60000);
+
+test('installed captured cleanup reconciles a consumed destroy after executor finalization fails with empty state', async () => {
+  const f = await fixture(false);
+  let execution: InstalledGcpCleanupExecution | undefined;
+  let opened: Awaited<ReturnType<typeof resumeInitialGcpCapturedCleanupRuntime>> | undefined;
+  const resume = async () => {
+    execution = await f.resume();
+    opened = await resumeInitialGcpCapturedCleanupRuntime({
+      intent: f.i,
+      platform: f.args.platform,
+      review: f.args.review,
+      approvedPlanHash: f.args.approvedPlanHash,
+      reference: f.original.reference,
+      reviewReference: f.review.captureReviewReference,
+      executionDirectory: f.directory,
+      api: f.args.api,
+      execution,
+      assertIndependentClosure: async () => {
+        if (!execution) throw new Error('Original execution retired');
+        await execution.assertIndependentClosure();
+      },
+    });
+    return opened;
+  };
+  const finish = (session: Awaited<ReturnType<typeof resume>>) =>
+    applyInitialGcpQualificationCleanup(
+      session.runtime,
+      f.i,
+      session.origin,
+      f.policy,
+      f.review.record,
+      f.review.review.planHash,
+    );
+  try {
+    f.failCleanupFinalization();
+    await expect(finish(await resume())).rejects.toThrow();
+    expect(f.commands.filter((command) => command[0] === 'apply')).toHaveLength(1);
+    const statePath = join(f.directory, 'terraform.tfstate');
+    const emptyState = await readFile(statePath);
+    expect(JSON.parse(emptyState.toString()).resources).toEqual([]);
+    opened?.close();
+    await execution?.close();
+    execution = undefined;
+    opened = undefined;
+
+    const recovery = await resume();
+    expect(recovery.mode).toBe('completed-readonly');
+    const reviewed = f.review.review.savedPlan;
+    await expect(recovery.runtime.session.reconcileApplyFromEvidence(f.receipt, hash('foreign'))).rejects.toThrow();
+    await expect(recovery.runtime.session.apply(reviewed, f.environment)).rejects.toThrow();
+    const done = await finish(recovery);
+    expect(done.state).toBe('done');
+    expect(done.executionSubmitted).toBe(false);
+    expect(done.absentObjects).toBe(21);
+    expect(f.commands.filter((command) => command[0] === 'apply')).toHaveLength(1);
+    expect(await readFile(statePath)).toEqual(emptyState);
+    const history = join(f.directory, 'plan-history');
+    const archives = await Promise.all(
+      (await readdir(history)).map(async (name) => {
+        const directory = join(history, name);
+        return {
+          receipt: JSON.parse(await readFile(join(directory, 'plan-receipt.json'), 'utf8')),
+          directory,
+        };
+      }),
+    );
+    const archive = archives.find(({ receipt }) => receipt.receipt.planSha256 === reviewed.planSha256);
+    if (!archive) throw new Error('Original destroy archive missing');
+    expect(archive.receipt.state).toBe('applied');
+    expect(archive.receipt.receipt).toEqual(reviewed);
+    const archivedPlan = await readFile(join(archive.directory, 'saved.tfplan'));
+    expect(createHash('sha256').update(archivedPlan).digest('hex')).toBe(reviewed.planSha256);
+    expect(await readdir(archive.directory)).toHaveLength(7);
   } finally {
     opened?.close();
     await execution?.close();

@@ -22511,7 +22511,10 @@ class TerraformRunner {
     });
   }
   async reconcileApplyFromEvidence(receipt, evidenceSha256) {
-    if (this.#cleanup) throw new Error('Capture-independent cleanup cannot reconcile creation');
+    receipt = structuredClone(receipt);
+    const verification = this.#cleanup?.verification;
+    if (this.#cleanup && (!verification || receipt.operation !== 'destroy'))
+      throw new Error('Original completed destroy verification required for cleanup reconciliation');
     return this.#exclusive(async () => {
       await this.#verifyInputs();
       const { directory, manifest } = this.#state();
@@ -22528,6 +22531,20 @@ class TerraformRunner {
         !/^[a-f0-9]{64}$/.test(evidenceSha256)
       )
         throw new Error('Terraform interrupted apply evidence differs from the exact saved plan');
+      if (verification) {
+        await this.#verifyCaptureCleanup();
+        const evidence = await privateRead(verification.checkpoint.path);
+        if (
+          digest2(evidence) !== verification.checkpoint.sha256 ||
+          canonical5(decode3(evidence.toString()).receipt) !== canonical5(receipt)
+        )
+          throw new Error('Original completed destroy receipt differs from the exact saved plan');
+        if (journal.state === 'applied') {
+          if (journal.reconciledEvidenceSha256 !== evidenceSha256)
+            throw new Error('Original destroy reconciliation evidence differs');
+          return;
+        }
+      }
       await this.#replacePrivate(
         join39(directory, 'plan-receipt.json'),
         JSON.stringify({ state: 'applied', receipt, reconciledEvidenceSha256: evidenceSha256 }),
@@ -24964,7 +24981,7 @@ async function openDurableGcpCreateSource(input) {
         publicTerraformContextHash(intent, environment.XCSH_API_URL) !== origin.contextHash
       )
         throw new Error('Original durable GCP selected context changed');
-      const current = await owned(join42(directory, 'terraform.tfstate'), 16 * 1024 * 1024);
+      const current = await readOwnedTerraformState(directory);
       if (decodeEvidenceObject(current.bytes).terraform_version !== deployment.terraformVersion)
         throw new Error('Original durable GCP current state Terraform version changed');
       const state = readGcpCaptureCleanupStateCandidate({
@@ -25810,6 +25827,8 @@ async function inspectInstalledCaptureScripts(directory = join49(import.meta.dir
     throw new InstalledCaptureSourcesUnavailable();
   }
 }
+
+class OriginalRuntimeInputWrite extends Error {}
 async function owned(path, maximum = 256 * 1024 * 1024) {
   if (!isAbsolute21(path) || resolve21(path) !== path || (await realpath27(path)) !== path)
     throw new Error('Canonical owned runtime input required');
@@ -25820,18 +25839,26 @@ async function owned(path, maximum = 256 * 1024 * 1024) {
     before.uid !== BigInt(process.getuid?.() ?? -1) ||
     before.nlink !== 1n ||
     (before.mode & 0o022n) !== 0n ||
-    before.size < 1n ||
     before.size > BigInt(maximum)
   )
     throw new Error('Owned original runtime input required');
+  if (before.size === 0n) throw new OriginalRuntimeInputWrite('Owned original runtime input required');
   const handle = await open25(path, constants9.O_RDONLY | constants9.O_NOFOLLOW);
   try {
     const opened = await handle.stat({ bigint: true });
-    const keys = ['dev', 'ino', 'uid', 'nlink', 'mode', 'size', 'mtimeNs', 'ctimeNs'];
-    if (keys.some((key) => opened[key] !== before[key])) throw new Error('Original runtime input changed during open');
+    const fileKeys = ['dev', 'ino', 'uid', 'nlink', 'mode'];
+    const keys = [...fileKeys, 'size', 'mtimeNs', 'ctimeNs'];
+    const assertUnchanged = (current, phase) => {
+      const message = `Original runtime input changed during ${phase}`;
+      if (fileKeys.some((key) => current[key] !== before[key]) || current.size > BigInt(maximum))
+        throw new Error(message);
+      if (keys.some((key) => current[key] !== before[key])) throw new OriginalRuntimeInputWrite(message);
+    };
+    assertUnchanged(opened, 'open');
     const bytes = await handle.readFile();
-    const after = await lstat32(path, { bigint: true });
-    if (keys.some((key) => after[key] !== before[key])) throw new Error('Original runtime input changed during read');
+    assertUnchanged(await lstat32(path, { bigint: true }), 'read');
+    if (BigInt(bytes.length) !== before.size)
+      throw new OriginalRuntimeInputWrite('Original runtime input extent changed');
     const parent = await lstat32(dirname18(path), { bigint: true });
     return {
       bytes,
@@ -25849,6 +25876,18 @@ async function owned(path, maximum = 256 * 1024 * 1024) {
     };
   } finally {
     await handle.close();
+  }
+}
+async function readOwnedTerraformState(directory) {
+  const path = join49(directory, 'terraform.tfstate');
+  const deadline = performance.now() + 400;
+  for (;;) {
+    try {
+      return await owned(path, 16 * 1024 * 1024);
+    } catch (error) {
+      if (!(error instanceof OriginalRuntimeInputWrite) || performance.now() >= deadline) throw error;
+      await Bun.sleep(25);
+    }
   }
 }
 async function privateDirectory4(path) {

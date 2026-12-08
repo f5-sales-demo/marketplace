@@ -1072,7 +1072,10 @@ export class TerraformRunner {
   }
   /** The cloud adapter has independently proved the exact isolated action outcome. */
   async reconcileApplyFromEvidence(receipt: PlanReceipt, evidenceSha256: string): Promise<void> {
-    if (this.#cleanup) throw new Error('Capture-independent cleanup cannot reconcile creation');
+    receipt = structuredClone(receipt);
+    const verification = this.#cleanup?.verification;
+    if (this.#cleanup && (!verification || receipt.operation !== 'destroy'))
+      throw new Error('Original completed destroy verification required for cleanup reconciliation');
     return this.#exclusive(async () => {
       await this.#verifyInputs();
       const { directory, manifest } = this.#state();
@@ -1089,6 +1092,20 @@ export class TerraformRunner {
         !/^[a-f0-9]{64}$/.test(evidenceSha256)
       )
         throw new Error('Terraform interrupted apply evidence differs from the exact saved plan');
+      if (verification) {
+        await this.#verifyCaptureCleanup();
+        const evidence = await privateRead(verification.checkpoint.path);
+        if (
+          digest(evidence) !== verification.checkpoint.sha256 ||
+          canonical(decode(evidence.toString()).receipt) !== canonical(receipt)
+        )
+          throw new Error('Original completed destroy receipt differs from the exact saved plan');
+        if (journal.state === 'applied') {
+          if (journal.reconciledEvidenceSha256 !== evidenceSha256)
+            throw new Error('Original destroy reconciliation evidence differs');
+          return;
+        }
+      }
       await this.#replacePrivate(
         join(directory, 'plan-receipt.json'),
         JSON.stringify({ state: 'applied', receipt, reconciledEvidenceSha256: evidenceSha256 }),

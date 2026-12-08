@@ -15,6 +15,10 @@ and this project adheres to
 
 ## [Unreleased]
 
+- **GCloud 1.7.184** ships the updated Terraform cleanup runtime (#1559).
+
+- **Terraform 2.4.291** retries short writes to the owning cleanup state and finalizes an already-consumed destroy from verified empty state and the exact review receipt (#1559).
+
 - **`terraform`** v2.4.290 preserves the last verified provider sample when independent kernel and SDK observations confirm that a previously sampled provider exited during a stderr read. Live descriptor denials still fail (#1559).
 
 - Verify the recorded Google audit reason encoding and retain original destroy-plan evidence across empty destroy planning (#1559).

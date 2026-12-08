@@ -11,7 +11,7 @@ import type { CeOwner } from '../../platform/src/ce/runtime';
 import type { CePlatformService } from '../../platform/src/ce/service';
 import { decodeEvidenceObject } from './evidence-json';
 import { recoverInstalledCreateReaderReference } from './installed-reader-input-retention';
-import { readOwnedInstalledInput } from './installed-runtime';
+import { readOwnedInstalledInput, readOwnedTerraformState } from './installed-runtime';
 import { monitorOriginalInputs, type OriginalInputBinding } from './original-input-monitor';
 import type { Deployment, PlanReceipt } from './runner';
 import { type AbsentGcpCreateSource, assertAbsentGcpCreateSource } from './unreleased-gcp-create';
@@ -314,7 +314,7 @@ export async function openDurableGcpCreateSource(input: {
         publicTerraformContextHash(intent, environment.XCSH_API_URL) !== origin.contextHash
       )
         throw new Error('Original durable GCP selected context changed');
-      const current = await readOwnedInstalledInput(join(directory, 'terraform.tfstate'), 16 * 1024 * 1024);
+      const current = await readOwnedTerraformState(directory);
       if (decodeEvidenceObject(current.bytes).terraform_version !== deployment.terraformVersion)
         throw new Error('Original durable GCP current state Terraform version changed');
       const state = readGcpCaptureCleanupStateCandidate({

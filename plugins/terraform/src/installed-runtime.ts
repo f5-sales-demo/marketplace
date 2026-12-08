@@ -124,6 +124,8 @@ export interface InstalledRuntimeFactoryOptions {
   /** Compiled server implementation only; never accepted as a tool argument or receipt flag. */
   capture?: (request: CeTerraformRuntimeRequest, context: InstalledCaptureContext) => InstalledGcpCapture;
 }
+class OriginalRuntimeInputWrite extends Error {}
+
 async function owned(path: string, maximum = 256 * 1024 * 1024) {
   if (!isAbsolute(path) || resolve(path) !== path || (await realpath(path)) !== path)
     throw new Error('Canonical owned runtime input required');
@@ -134,18 +136,26 @@ async function owned(path: string, maximum = 256 * 1024 * 1024) {
     before.uid !== BigInt(process.getuid?.() ?? -1) ||
     before.nlink !== 1n ||
     (before.mode & 0o022n) !== 0n ||
-    before.size < 1n ||
     before.size > BigInt(maximum)
   )
     throw new Error('Owned original runtime input required');
+  if (before.size === 0n) throw new OriginalRuntimeInputWrite('Owned original runtime input required');
   const handle = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW);
   try {
     const opened = await handle.stat({ bigint: true });
-    const keys = ['dev', 'ino', 'uid', 'nlink', 'mode', 'size', 'mtimeNs', 'ctimeNs'] as const;
-    if (keys.some((key) => opened[key] !== before[key])) throw new Error('Original runtime input changed during open');
+    const fileKeys = ['dev', 'ino', 'uid', 'nlink', 'mode'] as const;
+    const keys = [...fileKeys, 'size', 'mtimeNs', 'ctimeNs'] as const;
+    const assertUnchanged = (current: typeof before, phase: 'open' | 'read') => {
+      const message = `Original runtime input changed during ${phase}`;
+      if (fileKeys.some((key) => current[key] !== before[key]) || current.size > BigInt(maximum))
+        throw new Error(message);
+      if (keys.some((key) => current[key] !== before[key])) throw new OriginalRuntimeInputWrite(message);
+    };
+    assertUnchanged(opened, 'open');
     const bytes = await handle.readFile();
-    const after = await lstat(path, { bigint: true });
-    if (keys.some((key) => after[key] !== before[key])) throw new Error('Original runtime input changed during read');
+    assertUnchanged(await lstat(path, { bigint: true }), 'read');
+    if (BigInt(bytes.length) !== before.size)
+      throw new OriginalRuntimeInputWrite('Original runtime input extent changed');
     const parent = await lstat(dirname(path), { bigint: true });
     return {
       bytes,
@@ -169,6 +179,21 @@ async function owned(path: string, maximum = 256 * 1024 * 1024) {
 }
 
 export { owned as readOwnedInstalledInput };
+
+/** The owning local backend can truncate and rewrite state during a delete.
+ * All other runtime inputs still use one exact read. */
+export async function readOwnedTerraformState(directory: string) {
+  const path = join(directory, 'terraform.tfstate');
+  const deadline = performance.now() + 400;
+  for (;;) {
+    try {
+      return await owned(path, 16 * 1024 * 1024);
+    } catch (error) {
+      if (!(error instanceof OriginalRuntimeInputWrite) || performance.now() >= deadline) throw error;
+      await Bun.sleep(25);
+    }
+  }
+}
 
 async function privateDirectory(path: string) {
   if (!isAbsolute(path) || resolve(path) !== path) throw new Error('Canonical private runtime directory required');
