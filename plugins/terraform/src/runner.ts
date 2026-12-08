@@ -1693,6 +1693,11 @@ export class TerraformRunner {
       const { changes, noChanges, actionInvocations } = this.#inspectPlan(decode(raw), action, destroy);
       if (this.#unsubmitted && (!destroy || !noChanges || changes.length || actionInvocations.length))
         throw new Error('No-submission verification requires an empty destroy without resource or action changes');
+      if (this.#cleanup?.verification) {
+        if (!noChanges || changes.length || actionInvocations.length)
+          throw new Error('Completed cleanup requires an empty destroy without resource or action changes');
+        await this.#verifyCaptureCleanup();
+      }
       const manifest = this.#state().manifest;
       const receipt: PlanReceipt = {
         schemaVersion: 1,

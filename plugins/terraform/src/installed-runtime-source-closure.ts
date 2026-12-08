@@ -2,6 +2,11 @@ import { lstat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { assertExecutorProcessGroupAbsent } from '../../platform/src/ce/process-lock';
 import { assertRecoveredClosedGcpCreateSource, type ClosedGcpCreateRecovery } from './closed-gcp-create-recovery';
+import {
+  assertCompletedCleanupSource,
+  type CompletedCleanupSource,
+  completedCleanupExecutorLock,
+} from './completed-cleanup-executor';
 import { monitorOriginalInputs, type OriginalInputBinding } from './original-input-monitor';
 import { type AbsentGcpCreateSource, assertAbsentGcpCreateSource } from './unreleased-gcp-create';
 
@@ -18,6 +23,7 @@ export async function closeInstalledOriginalRuntimeSources(input: {
   readonly groups: readonly OriginalInstalledRuntimeGroup[];
   readonly originalCreate?: ClosedGcpCreateRecovery;
   readonly absenceSource?: AbsentGcpCreateSource;
+  readonly completedCleanup?: CompletedCleanupSource;
   readonly closeCapture: () => Promise<void>;
   readonly retainCaptureSources?: () => Promise<void>;
   readonly retire: () => void;
@@ -41,11 +47,19 @@ export async function closeInstalledOriginalRuntimeSources(input: {
     assertRecoveredClosedGcpCreateSource(originalCreate, input.executionDirectory);
     await originalCreate.assertIndependentClosure();
   }
-  const lockName = absenceSource
-    ? '.terraform-absence-verification-executor-lock'
-    : originalCreate
-      ? '.terraform-cleanup-executor-lock'
-      : '.terraform-executor-lock';
+  const completedCleanup = input.completedCleanup;
+  if (completedCleanup) {
+    if (!originalCreate || absenceSource) throw new Error('Original cleanup executor recovery source required');
+    assertCompletedCleanupSource(completedCleanup, input.executionDirectory);
+    await completedCleanup.assertOriginal();
+  }
+  const lockName = completedCleanup
+    ? completedCleanupExecutorLock
+    : absenceSource
+      ? '.terraform-absence-verification-executor-lock'
+      : originalCreate
+        ? '.terraform-cleanup-executor-lock'
+        : '.terraform-executor-lock';
   const monitors: Awaited<ReturnType<typeof monitorOriginalInputs>>[] = [];
   try {
     for (const group of input.groups) {
@@ -90,6 +104,7 @@ export async function closeInstalledOriginalRuntimeSources(input: {
     if (failures.length)
       throw new AggregateError(failures, 'Original installed source closure and capture remain unresolved');
     await originalCreate?.assertIndependentClosure();
+    await completedCleanup?.assertOriginal();
     input.retire();
   } finally {
     for (const monitor of monitors) monitor.close();

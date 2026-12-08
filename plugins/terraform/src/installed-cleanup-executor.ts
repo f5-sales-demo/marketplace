@@ -1,5 +1,6 @@
 import { isAbsolute, join, resolve } from 'node:path';
 import { assertRecoveredClosedGcpCreateSource, type ClosedGcpCreateRecovery } from './closed-gcp-create-recovery';
+import type { CompletedCleanupSource } from './completed-cleanup-executor';
 import type { Executor } from './runner';
 import { type SignalFreeExecutionPolicy, signalFreeGcpCleanupExecutor } from './signal-free-executor';
 import { type AbsentGcpCreateSource, assertAbsentGcpCreateSource } from './unreleased-gcp-create';
@@ -8,6 +9,7 @@ interface InstalledCleanupExecutorOptions {
   readonly directory: string;
   readonly originalCreate: ClosedGcpCreateRecovery;
   readonly absenceSource?: AbsentGcpCreateSource;
+  readonly completedCleanup?: CompletedCleanupSource;
   readonly python: SignalFreeExecutionPolicy['python'];
   readonly terraform: SignalFreeExecutionPolicy['executable'];
   readonly originalStartMs: number;
@@ -64,11 +66,17 @@ export function createInstalledCleanupExecutor(options: InstalledCleanupExecutor
     ...(options.beforeRelease ? { beforeRelease: options.beforeRelease } : {}),
     finalCapture: options.finalCapture,
   };
-  const applyExecute = signalFreeGcpCleanupExecutor(executionPolicy, options.originalCreate, absenceSource);
+  const applyExecute = signalFreeGcpCleanupExecutor(
+    executionPolicy,
+    options.originalCreate,
+    absenceSource,
+    options.completedCleanup,
+  );
   const readExecute = signalFreeGcpCleanupExecutor(
     { ...executionPolicy, timeoutMs: 60000 },
     options.originalCreate,
     absenceSource,
+    options.completedCleanup,
   );
   let active = false,
     retired = false;

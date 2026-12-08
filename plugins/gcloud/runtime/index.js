@@ -4039,6 +4039,16 @@ function projectReviewedDataSources(
   };
 }
 
+// plugins/terraform/src/completed-cleanup-executor.ts
+var _sources;
+var init_completed_cleanup_executor = __esm(() => {
+  init_process_lock();
+  init_evidence_json();
+  init_installed_runtime();
+  init_original_input_monitor();
+  _sources = new WeakMap();
+});
+
 // plugins/gcloud/src/ce/terraform-public-artifacts.ts
 function resolveGcpTerraformArtifacts(input) {
   if (!input || typeof input !== 'object' || Array.isArray(input))
@@ -6586,7 +6596,7 @@ var init_prepared_creation_scope = __esm(() => {
 });
 
 // plugins/terraform/src/installed-gcp-invocation.ts
-var originalLoaderAlternatives, _hostKeys;
+var originalLoaderAlternatives, _hostKeys, verificationArgs, _ordinaryArgs;
 var init_installed_gcp_invocation = __esm(() => {
   init_google_adc_session();
   init_prepared_creation_scope();
@@ -6618,6 +6628,14 @@ var init_installed_gcp_invocation = __esm(() => {
     'SSL_CERT_FILE',
     'SSL_CERT_DIR',
   ]);
+  verificationArgs = [
+    ['version', '-json'],
+    ['init', '-input=false', '-lockfile=readonly'],
+    ['validate', '-json'],
+    ['show', '-json', 'saved.tfplan'],
+    ['show', '-json', 'terraform.tfstate'],
+  ];
+  _ordinaryArgs = [...verificationArgs, ['output', '-json']];
 });
 
 // plugins/terraform/src/pinned-executable.ts
@@ -7605,6 +7623,7 @@ os.execve(sys.argv[2],[sys.argv[2],*sys.argv[3:]],dict(os.environ))
 var init_signal_free_executor = __esm(() => {
   init_process_lock();
   init_closed_gcp_create_recovery();
+  init_completed_cleanup_executor();
   init_failure();
   init_gcp_keyscan_command();
   init_gcp_observer_client_delivery_command();
@@ -8050,7 +8069,7 @@ import { lstat as lstat9, readdir as readdir2 } from 'node:fs/promises';
 import { join as join10 } from 'node:path';
 
 function assertUnreleasedGcpCreateSource(value, owner, deployment, receipt) {
-  const original = sources.get(value);
+  const original = sources2.get(value);
   if (
     !original ||
     original.owner !== fingerprint(owner) ||
@@ -8488,7 +8507,7 @@ async function recoverUnreleasedGcpCreateSource(input) {
         capture.close();
       },
     });
-    sources.set(value, {
+    sources2.set(value, {
       owner: fingerprint(owner),
       deployment: fingerprint(deployment),
       receipt: fingerprint(receipt),
@@ -8526,7 +8545,7 @@ var files,
     }
     return value;
   },
-  sources,
+  sources2,
   nameFor = (receipt, reference = false) =>
     `immutable-gcp-unreleased-${reference ? 'reference-' : 'create-'}${receipt.planSha256}.json`;
 var init_unreleased_gcp_create = __esm(() => {
@@ -8546,7 +8565,7 @@ var init_unreleased_gcp_create = __esm(() => {
     'plan-receipt.json',
   ];
   staticFiles2 = files.slice(0, 4);
-  sources = new WeakMap();
+  sources2 = new WeakMap();
 });
 
 // plugins/terraform/src/runner.ts
@@ -9931,6 +9950,11 @@ class TerraformRunner {
       const { changes, noChanges, actionInvocations } = this.#inspectPlan(decode(raw), action, destroy);
       if (this.#unsubmitted && (!destroy || !noChanges || changes.length || actionInvocations.length))
         throw new Error('No-submission verification requires an empty destroy without resource or action changes');
+      if (this.#cleanup?.verification) {
+        if (!noChanges || changes.length || actionInvocations.length)
+          throw new Error('Completed cleanup requires an empty destroy without resource or action changes');
+        await this.#verifyCaptureCleanup();
+      }
       const manifest = this.#state().manifest;
       const receipt = {
         schemaVersion: 1,
@@ -19085,6 +19109,7 @@ var init_installed_final_capture = __esm(() => {
 var init_installed_runtime_source_closure = __esm(() => {
   init_process_lock();
   init_closed_gcp_create_recovery();
+  init_completed_cleanup_executor();
   init_original_input_monitor();
   init_unreleased_gcp_create();
 });
@@ -19173,6 +19198,7 @@ var init_installed_runtime = __esm(() => {
   init_process_lock();
   init_state_directory();
   init_closed_gcp_create_recovery();
+  init_completed_cleanup_executor();
   init_gcp_capture_source_pins();
   init_google_adc_authentication();
   init_installed_apply_controller();

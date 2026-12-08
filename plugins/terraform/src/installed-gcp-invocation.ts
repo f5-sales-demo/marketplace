@@ -77,15 +77,19 @@ export function selectInstalledGcpEnvironment(environment: Record<string, string
 
 const applyArgs = ['apply', '-input=false', '-lock=true', '-lock-timeout=60s', 'saved.tfplan'];
 const planArgs = ['plan', '-input=false', '-lock=true', '-lock-timeout=60s', '-refresh=true', '-out=saved.tfplan'];
-const ordinaryArgs = [
+const verificationArgs = [
   ['version', '-json'],
   ['init', '-input=false', '-lockfile=readonly'],
   ['validate', '-json'],
   ['show', '-json', 'saved.tfplan'],
   ['show', '-json', 'terraform.tfstate'],
-  ['output', '-json'],
 ];
+const ordinaryArgs = [...verificationArgs, ['output', '-json']];
 const equal = (a: readonly string[], b: readonly string[]) => a.length === b.length && a.every((v, i) => v === b[i]);
+export function assertCompletedCleanupArguments(args: readonly string[]) {
+  if (verificationArgs.some((expected) => equal(args, expected)) || equal(args, [...planArgs, '-destroy'])) return;
+  throw new Error('Completed cleanup permits only original empty destroy verification commands');
+}
 const actionAddress = /^-invoke=action\.[a-z][a-z0-9_]*\.[a-z][a-z0-9_]*(?:\["[a-z][a-z0-9_-]*"\])?$/;
 function owningArgs(args: readonly string[], absent = false) {
   if (absent) {

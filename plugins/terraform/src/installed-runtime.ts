@@ -7,6 +7,7 @@ import { fingerprint } from '../../gcloud/src/ce/discovery';
 import { assertExecutorProcessGroupAbsent } from '../../platform/src/ce/process-lock';
 import { admitCeContextDirectory, admitCeStateDirectory } from '../../platform/src/ce/state-directory';
 import { assertRecoveredClosedGcpCreateSource } from './closed-gcp-create-recovery';
+import { completedCleanupExecutorLock, openCompletedCleanupSource } from './completed-cleanup-executor';
 import captureSources from './gcp-capture-source-pins.json';
 import { authenticateGoogleAdc } from './google-adc-authentication';
 import type { GoogleAdcLease } from './google-adc-session';
@@ -394,11 +395,17 @@ export function createInstalledRuntimeResolver(
     if (!/^[a-z][a-z0-9-]{0,62}$/.test(deployment.deploymentId))
       throw new Error('Original Terraform deployment identity required');
     const executionDirectory = join(directory, deployment.deploymentId);
-    const executorLockName = absenceSource
-      ? '.terraform-absence-verification-executor-lock'
-      : cleanupSource
-        ? '.terraform-cleanup-executor-lock'
-        : '.terraform-executor-lock';
+    const completedCleanup =
+      cleanupSource && !absenceSource
+        ? await openCompletedCleanupSource(executionDirectory, deployment.terraformVersion)
+        : undefined;
+    const executorLockName = completedCleanup
+      ? completedCleanupExecutorLock
+      : absenceSource
+        ? '.terraform-absence-verification-executor-lock'
+        : cleanupSource
+          ? '.terraform-cleanup-executor-lock'
+          : '.terraform-executor-lock';
     const store = await platform.storage(owner);
     let mode: unknown;
     try {
@@ -483,6 +490,7 @@ export function createInstalledRuntimeResolver(
         groups,
         ...(cleanupSource ? { originalCreate: cleanupSource } : {}),
         ...(absenceSource ? { absenceSource } : {}),
+        ...(completedCleanup ? { completedCleanup } : {}),
         closeCapture: async () => {
           await capture?.closeAfterExecutorExit();
         },
@@ -816,6 +824,7 @@ export function createInstalledRuntimeResolver(
                 directory: executionDirectory,
                 originalCreate: cleanupSource,
                 ...(absenceSource ? { absenceSource } : {}),
+                ...(completedCleanup ? { completedCleanup } : {}),
                 python: executionPolicy.python,
                 terraform: executionPolicy.executable,
                 originalStartMs: start,
@@ -863,6 +872,8 @@ export function createInstalledRuntimeResolver(
         throw new Error('Original selected Platform environment changed');
       if (!['version', 'init', 'validate', 'plan', 'show', 'output', 'apply'].includes(invocation.args[0]))
         throw new Error('Installed Terraform invocation is outside the owning runner');
+      if (completedCleanup && invocation.args[0] === 'apply')
+        throw new Error('Completed cleanup cannot submit an apply');
       if (cleanupSource && invocation.args[0] === 'plan' && !invocation.args.includes('-destroy'))
         throw new Error('Original installed cleanup admits only destroy planning');
       active++;

@@ -4,6 +4,11 @@ import { lstat, mkdir, open, readFile, readlink, realpath, stat, writeFile } fro
 import { dirname, isAbsolute, join, resolve } from 'node:path';
 import { acquireProcessLock, assertExecutorGroupClosed } from '../../platform/src/ce/process-lock';
 import { assertRecoveredClosedGcpCreateSource, type ClosedGcpCreateRecovery } from './closed-gcp-create-recovery';
+import {
+  assertCompletedCleanupSource,
+  type CompletedCleanupSource,
+  completedCleanupExecutorLock,
+} from './completed-cleanup-executor';
 import { type TerraformFailureCategory, terraformFailureCategories } from './failure';
 import {
   assertOriginalGcpKeyScanIdentity,
@@ -23,7 +28,7 @@ import {
   readOriginalGcpObserverSshCommand,
 } from './gcp-observer-ssh-command';
 import { freezeAdmittedCaptureInputs } from './installed-capture-context';
-import { originalLoaderAlternatives } from './installed-gcp-invocation';
+import { assertCompletedCleanupArguments, originalLoaderAlternatives } from './installed-gcp-invocation';
 import { readOwnedInstalledInput } from './installed-runtime';
 import { linuxMonotonicMs } from './linux-clock';
 import { assertSameOriginalInput, monitorOriginalInputs, type OriginalInputBinding } from './original-input-monitor';
@@ -37,6 +42,7 @@ import {
   inspectFinalReaderReserve,
 } from './reader-final-reserve';
 import type { Executor } from './runner';
+import { withFinalCheck } from './session-lifetime';
 import { type AbsentGcpCreateSource, assertAbsentGcpCreateSource } from './unreleased-gcp-create';
 
 type Reason = 'startup' | 'deadline' | 'cancelled' | 'input-changed' | 'output-limit';
@@ -426,7 +432,10 @@ export function signalFreeGcpCleanupExecutor(
   input: SignalFreeExecutionPolicy,
   originalCreate: ClosedGcpCreateRecovery,
   absenceSource?: AbsentGcpCreateSource,
+  completedCleanup?: CompletedCleanupSource,
 ): Executor {
+  if (absenceSource && completedCleanup)
+    throw new Error('Completed cleanup and absent creation require distinct sources');
   assertRecoveredClosedGcpCreateSource(originalCreate);
   if (absenceSource)
     assertAbsentGcpCreateSource(
@@ -457,10 +466,24 @@ export function signalFreeGcpCleanupExecutor(
       ...(assertFinalOutput ? { assertFinalOutputIdentity: () => guard(assertFinalOutput) } : {}),
     },
     undefined,
-    absenceSource ? '.terraform-absence-verification-executor-lock' : '.terraform-cleanup-executor-lock',
+    completedCleanup
+      ? completedCleanupExecutorLock
+      : absenceSource
+        ? '.terraform-absence-verification-executor-lock'
+        : '.terraform-cleanup-executor-lock',
   );
-  return (request) => {
+  return async (request) => {
     assertRecoveredClosedGcpCreateSource(originalCreate, request.cwd);
+    if (completedCleanup) {
+      assertCompletedCleanupSource(completedCleanup, request.cwd);
+      assertCompletedCleanupArguments(request.args);
+      await completedCleanup.assertOriginal();
+      return withFinalCheck(
+        () => execute(request),
+        completedCleanup.assertOriginal,
+        'Completed cleanup execution and original source verification failed',
+      );
+    }
     if (absenceSource) {
       if (
         absenceSource.originalInputs['deployment.json'].path !== join(request.cwd, 'deployment.json') ||
@@ -811,6 +834,7 @@ function originalExecutor(
   lockName:
     | '.terraform-executor-lock'
     | '.terraform-cleanup-executor-lock'
+    | typeof completedCleanupExecutorLock
     | '.terraform-absence-verification-executor-lock' = '.terraform-executor-lock',
 ): Executor {
   const stdin = input.stdin === undefined ? undefined : freezeAdmittedCaptureInputs({ stdin: input.stdin }).stdin;

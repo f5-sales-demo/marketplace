@@ -3,7 +3,9 @@ import { createHash } from 'node:crypto';
 import { chmod, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { recoverClosedGcpCreateReaders } from '../src/closed-gcp-create-recovery';
+import { type CompletedCleanupSource, openCompletedCleanupSource } from '../src/completed-cleanup-executor';
 import { createInstalledCleanupExecutor } from '../src/installed-cleanup-executor';
+import { closeInstalledOriginalRuntimeSources } from '../src/installed-runtime-source-closure';
 import { linuxMonotonicMs } from '../src/linux-clock';
 import { signalFreeTerraformExecutor } from '../src/signal-free-executor';
 import { closedReaderGroupFixture } from './closed-reader-group-fixture';
@@ -62,28 +64,34 @@ ${body}
   );
   await chmod(executable, 0o700);
   let closureChecks = 0;
-  const execute = createInstalledCleanupExecutor({
-    directory,
-    originalCreate: recovered,
-    originalStartMs: start,
-    originalDeadlineMs: start + 7200000,
-    finalCapture: async (capture) => {
-      expect(capture.signalsSent).toBe(false);
-    },
-    python: { path: python, sha256: hash(await readFile(python)) },
-    terraform: { path: executable, sha256: hash(await readFile(executable)) },
-    assertInputs: async () => {
-      closureChecks++;
-      expect(await readFile(retained)).toEqual(retainedBytes);
-    },
-  });
+  const pinnedTerraform = { path: executable, sha256: hash(await readFile(executable)) };
+  const makeExecutor = (failFinal = false, completedCleanup?: CompletedCleanupSource) =>
+    createInstalledCleanupExecutor({
+      ...(completedCleanup ? { completedCleanup } : {}),
+      directory,
+      originalCreate: recovered,
+      originalStartMs: start,
+      originalDeadlineMs: start + 7200000,
+      finalCapture: async (capture) => {
+        expect(capture.signalsSent).toBe(false);
+        if (failFinal) throw new Error('Synthetic cleanup capture failure');
+      },
+      python: binding,
+      terraform: pinnedTerraform,
+      assertInputs: async () => {
+        closureChecks++;
+        expect(await readFile(retained)).toEqual(retainedBytes);
+      },
+    });
   return {
     root,
     directory,
     diagnosticsDirectory,
     retained,
     retainedBytes,
-    execute,
+    execute: makeExecutor(),
+    makeExecutor,
+    recovered,
     closureChecks: () => closureChecks,
   };
 }
@@ -180,4 +188,55 @@ test('final byte verification does not revive the retired live capture callback'
   expect((await execute({ cwd: f.directory, args: ['version', '-json'], env: {} })).code).toBe(0);
   expect(retired).toBe(true);
   expect(finalChecks).toBeGreaterThan(1);
+});
+
+test('completed empty destroy verification preserves the physically closed failed cleanup lock', async () => {
+  const f = await fixture('print(json.dumps({"args":sys.argv[1:]}))');
+  const dir = f.directory;
+  const state = join(dir, 'terraform.tfstate');
+  const original = JSON.stringify({
+    version: 4,
+    terraform_version: '1.17.3',
+    serial: 45,
+    lineage: 'fixture',
+    resources: [],
+  });
+  await writeFile(state, original, { mode: 0o600 });
+  await expect(f.makeExecutor(true)({ cwd: dir, args: ['apply', 'saved.tfplan'], env: {} })).rejects.toThrow();
+  const lock = join(dir, '.terraform-cleanup-executor-lock');
+  const files = ['claim.json', 'lifetime.json', 'capture-unresolved.json'];
+  const retained = await Promise.all(files.map((name) => readFile(join(lock, name))));
+  const completedCleanup = await openCompletedCleanupSource(dir, '1.17.3');
+  if (!completedCleanup) throw new Error('Original completed cleanup source missing');
+  const plan = [
+    'plan',
+    '-input=false',
+    '-lock=true',
+    '-lock-timeout=60s',
+    '-refresh=true',
+    '-out=saved.tfplan',
+    '-destroy',
+  ];
+  for (const args of [['apply', 'saved.tfplan'], plan.slice(0, -1), [...plan, '-out=unreviewed']])
+    await expect(f.makeExecutor(false, completedCleanup)({ cwd: dir, args, env: {} })).rejects.toThrow();
+  const result = await f.makeExecutor(false, completedCleanup)({ cwd: dir, args: plan, env: {} });
+  expect(result.code).toBe(0);
+  expect(JSON.parse(result.stdout).args).toEqual(plan);
+  expect(await readFile(state, 'utf8')).toBe(original);
+  expect(await Promise.all(files.map((name) => readFile(join(lock, name))))).toEqual(retained);
+  let retired = false;
+  await closeInstalledOriginalRuntimeSources({
+    active: 0,
+    executionDirectory: dir,
+    groups: [],
+    originalCreate: f.recovered,
+    completedCleanup,
+    closeCapture: async () => {},
+    retire: () => {
+      retired = true;
+    },
+  });
+  expect(retired).toBe(true);
+  await writeFile(state, JSON.stringify({ ...JSON.parse(original), serial: 46 }));
+  await expect(completedCleanup.assertOriginal()).rejects.toThrow();
 });
