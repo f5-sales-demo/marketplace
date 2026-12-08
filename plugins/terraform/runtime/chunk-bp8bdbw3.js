@@ -153,7 +153,7 @@ import {
   signalFreeTerraformExecutor,
   TerraformApplyHookParser2,
   validateIntent,
-} from './chunk-1n1qg5rc.js';
+} from './chunk-6q16mct8.js';
 
 var hash = (value) => createHash('sha256').update(value).digest('hex');
 var auditReasonPrefix = Buffer.from('f2e4b2c0062f1a2d', 'hex');
@@ -181,6 +181,24 @@ function object(value) {
   if (!value || typeof value !== 'object' || Array.isArray(value))
     throw new Error('Original insert audit object required');
   return value;
+}
+function auditLabels(value) {
+  if (!Array.isArray(value)) return object(value);
+  const labels = Object.create(null);
+  for (const item of value) {
+    const entry = object(item);
+    if (
+      Object.keys(entry).length !== 2 ||
+      !Object.hasOwn(entry, 'key') ||
+      !Object.hasOwn(entry, 'value') ||
+      typeof entry.key !== 'string' ||
+      typeof entry.value !== 'string' ||
+      Object.hasOwn(labels, entry.key)
+    )
+      throw new Error('Original unique Audit request label entries required');
+    labels[entry.key] = entry.value;
+  }
+  return labels;
 }
 function canonical(value) {
   if (Array.isArray(value)) return `[${value.map(canonical).join(',')}]`;
@@ -269,7 +287,7 @@ function matchOriginalAuditPair(entries, source, vm, audit, account, canIpForwar
     !['PENDING', 'RUNNING', 'DONE'].includes(response.status) ||
     request.name !== source.nodeName ||
     request.canIpForward !== canIpForward ||
-    hash(canonical(object(request.labels))) !== source.labelsSha256
+    hash(canonical(auditLabels(request.labels))) !== source.labelsSha256
   )
     throw new Error('Original audit response or requested ownership differs');
   return { firstSha256: hash(canonical(first)), lastSha256: hash(canonical(last)) };

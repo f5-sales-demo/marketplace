@@ -3231,6 +3231,8 @@ function readOriginalExecutionCompletion(output, completion) {
 class OutputNotReady extends Error {}
 
 class OutputRefusal extends Error {}
+
+class OutputClosed extends OutputRefusal {}
 async function bindOriginalExecutionOutput(input) {
   const directory = input.directory;
   if (!isAbsolute5(directory) || resolve4(directory) !== directory || (await realpath4(directory)) !== directory)
@@ -3248,9 +3250,15 @@ async function bindOriginalExecutionOutput(input) {
   let phase = 'admission';
   let failureRecord;
   let closingLeader;
-  const close = async () => {
+  const descriptorReads = new Set();
+  let closure;
+  const close = () => {
     closed = true;
-    await Promise.all(Object.values(streams).map((s) => s.reader.close()));
+    closure ??= (async () => {
+      await Promise.allSettled(descriptorReads);
+      await Promise.all(Object.values(streams).map((s) => s.reader.close()));
+    })();
+    return closure;
   };
   const retainFailure = (error) => {
     if (!failureRecord)
@@ -3306,8 +3314,20 @@ async function bindOriginalExecutionOutput(input) {
     return failureRecord;
   };
   const assertOpen = () => {
-    if (closed) throw new OutputRefusal('Original output capture closed');
+    if (closed) throw new OutputClosed('Original output capture closed');
     if (refused) throw new OutputRefusal('Original output capture refused');
+  };
+  const readDescriptor = async (read) => {
+    assertOpen();
+    const operation = read();
+    descriptorReads.add(operation);
+    try {
+      const result = await operation;
+      assertOpen();
+      return result;
+    } finally {
+      descriptorReads.delete(operation);
+    }
   };
   const groupClosed = async () => {
     try {
@@ -3364,8 +3384,8 @@ async function bindOriginalExecutionOutput(input) {
     phase = 'file-metadata';
     const [current, writer, opened, parent] = await Promise.all([
       lstat5(stream.path, { bigint: true }),
-      stream.writer.stat({ bigint: true }),
-      stream.reader.stat({ bigint: true }),
+      readDescriptor(() => stream.writer.stat({ bigint: true })),
+      readDescriptor(() => stream.reader.stat({ bigint: true })),
       lstat5(dirname5(stream.path), { bigint: true }),
     ]);
     if (
@@ -3415,7 +3435,7 @@ async function bindOriginalExecutionOutput(input) {
     const bytes = Buffer.allocUnsafe(length);
     let read = 0;
     while (read < length) {
-      const result = await stream.reader.read(bytes, read, length - read, offset + read);
+      const result = await readDescriptor(() => stream.reader.read(bytes, read, length - read, offset + read));
       if (!result.bytesRead) throw new OutputRefusal('Original output retained bytes truncated');
       read += result.bytesRead;
     }
@@ -3447,9 +3467,11 @@ async function bindOriginalExecutionOutput(input) {
     try {
       assertOpen();
       try {
-        return await action();
+        const result = await action();
+        assertOpen();
+        return result;
       } catch (error) {
-        if (error instanceof OutputNotReady) throw error;
+        if (error instanceof OutputNotReady || error instanceof OutputClosed) throw error;
         refused = true;
         try {
           await retainFailure(error);
@@ -3562,7 +3584,7 @@ async function bindOriginalExecutionOutput(input) {
                 const stream = streams[channel];
                 await guard(stream);
                 await verifyPrefix(stream);
-                const metadata = await stream.reader.stat({ bigint: true });
+                const metadata = await readDescriptor(() => stream.reader.stat({ bigint: true }));
                 if (
                   metadata.size !== BigInt(completion[channel].bytes) ||
                   stream.hash.copy().digest('hex') !== completion[channel].sha256
@@ -6624,7 +6646,9 @@ async function collectOriginalGcpObserverInsertIdentity2(input) {
     beforeExpired = false,
     beforeEnded = false;
   let beforeEndCause;
-  let finalImage = admittedAfter ? { callback: admittedAfter, reader: imageReader } : undefined;
+  let finalImage = admittedAfter
+    ? { callback: admittedAfter, reader: imageReader, evidence: Promise.resolve(image) }
+    : undefined;
   const expiry = (error) => {
     const seen = new Set();
     let current = error;
@@ -6731,11 +6755,15 @@ async function collectOriginalGcpObserverInsertIdentity2(input) {
         (op.targetId !== undefined && !uint642(op.targetId))
       )
         throw new Error('Original exact observer insertion operation required');
-      const selectedImageReader = final && finalImage ? finalImage.reader : imageReader;
-      if (finalImage && final && finalImage.callback !== final)
-        throw new Error('Original final image callback changed');
-      if (final && finalImage) await assertOriginalInstalledGcpFinalImageReader2(selectedImageReader, context, final);
-      const currentImage = await captureOriginalGcpObserverImage2(selectedImageReader);
+      const selectedFinalImage = final && finalImage;
+      const selectedImageReader = selectedFinalImage ? selectedFinalImage.reader : imageReader;
+      if (selectedFinalImage) {
+        if (selectedFinalImage.callback !== final) throw new Error('Original final image callback changed');
+        await assertOriginalInstalledGcpFinalImageReader2(selectedImageReader, context, selectedFinalImage.callback);
+      }
+      if (selectedFinalImage) selectedFinalImage.evidence ??= captureOriginalGcpObserverImage2(selectedImageReader);
+      const currentImage = await (selectedFinalImage?.evidence ??
+        captureOriginalGcpObserverImage2(selectedImageReader));
       await readOriginalGcpObserverImageEvidence2(selectedImageReader, currentImage);
       if (
         currentImage.creationTimestamp !== originalImageTimestamp ||

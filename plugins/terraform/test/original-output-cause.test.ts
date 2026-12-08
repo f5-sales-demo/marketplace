@@ -3,7 +3,7 @@ import { mkdtemp, open, readFile, realpath, rm, writeFile } from 'node:fs/promis
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { acquireProcessLock, assertExecutorGroupClosed } from '../../platform/src/ce/process-lock';
-import { bindOriginalExecutionOutput } from '../src/original-output-stream';
+import { bindOriginalExecutionOutput, readOriginalExecutionPrefix } from '../src/original-output-stream';
 import { signalFreeBootstrapSource } from '../src/signal-free-executor';
 
 test('closure refusal retains the underlying OS cause privately', async () => {
@@ -77,3 +77,56 @@ test('closure refusal retains the underlying OS cause privately', async () => {
     await rm(root, { recursive: true });
   }
 }, 60000);
+
+test('closing output refuses a guard-blocked read before it can touch a retired descriptor', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'output-retirement-'));
+  const stdoutPath = join(root, 'stdout.private');
+  const stderrPath = join(root, 'stderr.private');
+  const stdout = await open(stdoutPath, 'wx', 0o600);
+  const stderr = await open(stderrPath, 'wx', 0o600);
+  const entered = Promise.withResolvers<void>();
+  const resume = Promise.withResolvers<void>();
+  let hold = false;
+  let binding: Awaited<ReturnType<typeof bindOriginalExecutionOutput>> | undefined;
+  let active: Promise<unknown> | undefined;
+  let queued: Promise<unknown> | undefined;
+  try {
+    binding = await bindOriginalExecutionOutput({
+      directory: root,
+      identity: { pid: process.pid, group: process.pid, start: '1', boot: 'original-fixture-boot' },
+      stdout: { path: stdoutPath, writer: stdout },
+      stderr: { path: stderrPath, writer: stderr },
+      maximum: 65536,
+      originalGroupClosed: async () => true,
+      assertInputs: async () => {
+        if (!hold) return;
+        entered.resolve();
+        await resume.promise;
+      },
+    });
+    hold = true;
+    active = binding.output.read('stderr').catch((error: unknown) => error);
+    await entered.promise;
+    queued = readOriginalExecutionPrefix(binding.output).catch((error: unknown) => error);
+    const closing = binding.close();
+    expect(binding.close()).toBe(closing);
+    await Promise.race([
+      closing,
+      Bun.sleep(1000).then(() => {
+        throw new Error('Descriptor closure waited for an unrelated input guard');
+      }),
+    ]);
+    resume.resolve();
+    expect(await active).toHaveProperty('message', 'Original output capture closed');
+    expect(await queued).toHaveProperty('message', 'Original output capture closed');
+    expect(await Bun.file(join(root, 'output-capture-failure.private.json')).exists()).toBe(false);
+  } finally {
+    resume.resolve();
+    await active;
+    await queued;
+    await binding?.close();
+    await stdout.close();
+    await stderr.close();
+    await rm(root, { recursive: true });
+  }
+}, 10000);

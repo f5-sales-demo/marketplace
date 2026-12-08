@@ -269,8 +269,14 @@ export async function collectOriginalGcpObserverInsertIdentity(input: OriginalGc
     beforeExpired = false,
     beforeEnded = false;
   let beforeEndCause: unknown;
-  let finalImage: { callback: OriginalApplyCallbackContext; reader: ImageReader } | undefined = admittedAfter
-    ? { callback: admittedAfter, reader: imageReader }
+  let finalImage:
+    | {
+        callback: OriginalApplyCallbackContext;
+        reader: ImageReader;
+        evidence?: Promise<OriginalGcpObserverImageEvidence>;
+      }
+    | undefined = admittedAfter
+    ? { callback: admittedAfter, reader: imageReader, evidence: Promise.resolve(image) }
     : undefined;
   const expiry = (error: unknown) => {
     const seen = new Set<object>();
@@ -381,11 +387,16 @@ export async function collectOriginalGcpObserverInsertIdentity(input: OriginalGc
         (op.targetId !== undefined && !uint64(op.targetId))
       )
         throw new Error('Original exact observer insertion operation required');
-      const selectedImageReader = final && finalImage ? finalImage.reader : imageReader;
-      if (finalImage && final && finalImage.callback !== final)
-        throw new Error('Original final image callback changed');
-      if (final && finalImage) await assertOriginalInstalledGcpFinalImageReader(selectedImageReader, context, final);
-      const currentImage = await captureOriginalGcpObserverImage(selectedImageReader);
+      const selectedFinalImage = final && finalImage;
+      const selectedImageReader = selectedFinalImage ? selectedFinalImage.reader : imageReader;
+      if (selectedFinalImage) {
+        if (selectedFinalImage.callback !== final) throw new Error('Original final image callback changed');
+        await assertOriginalInstalledGcpFinalImageReader(selectedImageReader, context, selectedFinalImage.callback);
+      }
+      // A final guard revalidates the same fresh issued response, including its
+      // original bytes, reader, owner and expiry. It does not restart the query.
+      if (selectedFinalImage) selectedFinalImage.evidence ??= captureOriginalGcpObserverImage(selectedImageReader);
+      const currentImage = await (selectedFinalImage?.evidence ?? captureOriginalGcpObserverImage(selectedImageReader));
       await readOriginalGcpObserverImageEvidence(selectedImageReader, currentImage);
       if (
         currentImage.creationTimestamp !== originalImageTimestamp ||

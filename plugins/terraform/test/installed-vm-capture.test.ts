@@ -96,14 +96,14 @@ test('final capture admits the exact observer response when before delivery neve
       );
       const name = String(original.request.name);
       const observerFetcher = original.cloudFetcher;
-      const fetcher: typeof fetch = (url, init) => {
+      const fetcher = ((url, init) => {
         const pathname = new URL(String(url)).pathname;
         if (pathname.includes('/instances/') && !pathname.split('/instances/')[1].startsWith(name))
           return Promise.resolve(
             Response.json({ error: { code: 404, errors: [{ reason: 'notFound' }] } }, { status: 404 }),
           );
         return observerFetcher(url, init);
-      };
+      }) as typeof fetch;
       const reader = await openInstalledGcpCloudSerialReader(callback.original, undefined, fetcher, {
         admission: callback.execution,
         reserve: callback.reserve,

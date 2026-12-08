@@ -111,6 +111,7 @@ export function readOriginalExecutionCompletion(output: OriginalExecutionOutput,
 }
 class OutputNotReady extends Error {}
 class OutputRefusal extends Error {}
+class OutputClosed extends OutputRefusal {}
 interface Stream {
   path: string;
   reader: FileHandle;
@@ -152,9 +153,17 @@ export async function bindOriginalExecutionOutput(input: {
   let phase = 'admission';
   let failureRecord: Promise<void> | undefined;
   let closingLeader: Readonly<{ state: string; flags: string; exiting: boolean }> | undefined;
-  const close = async () => {
+  const descriptorReads = new Set<Promise<unknown>>();
+  let closure: Promise<void> | undefined;
+  const close = () => {
     closed = true;
-    await Promise.all(Object.values(streams).map((s) => s.reader.close()));
+    closure ??= (async () => {
+      // Wait only for submitted file I/O. A stalled collector or input
+      // verification cannot keep the original descriptors open.
+      await Promise.allSettled(descriptorReads);
+      await Promise.all(Object.values(streams).map((s) => s.reader.close()));
+    })();
+    return closure;
   };
   const retainFailure = (error: unknown) => {
     if (!failureRecord)
@@ -216,8 +225,20 @@ export async function bindOriginalExecutionOutput(input: {
     return failureRecord;
   };
   const assertOpen = () => {
-    if (closed) throw new OutputRefusal('Original output capture closed');
+    if (closed) throw new OutputClosed('Original output capture closed');
     if (refused) throw new OutputRefusal('Original output capture refused');
+  };
+  const readDescriptor = async <T>(read: () => Promise<T>): Promise<T> => {
+    assertOpen();
+    const operation = read();
+    descriptorReads.add(operation);
+    try {
+      const result = await operation;
+      assertOpen();
+      return result;
+    } finally {
+      descriptorReads.delete(operation);
+    }
   };
   const groupClosed = async () => {
     try {
@@ -278,8 +299,8 @@ export async function bindOriginalExecutionOutput(input: {
     phase = 'file-metadata';
     const [current, writer, opened, parent] = await Promise.all([
       lstat(stream.path, { bigint: true }),
-      stream.writer.stat({ bigint: true }),
-      stream.reader.stat({ bigint: true }),
+      readDescriptor(() => stream.writer.stat({ bigint: true })),
+      readDescriptor(() => stream.reader.stat({ bigint: true })),
       lstat(dirname(stream.path), { bigint: true }),
     ]);
     if (
@@ -333,7 +354,7 @@ export async function bindOriginalExecutionOutput(input: {
     const bytes = Buffer.allocUnsafe(length);
     let read = 0;
     while (read < length) {
-      const result = await stream.reader.read(bytes, read, length - read, offset + read);
+      const result = await readDescriptor(() => stream.reader.read(bytes, read, length - read, offset + read));
       if (!result.bytesRead) throw new OutputRefusal('Original output retained bytes truncated');
       read += result.bytesRead;
     }
@@ -368,9 +389,11 @@ export async function bindOriginalExecutionOutput(input: {
     try {
       assertOpen();
       try {
-        return await action();
+        const result = await action();
+        assertOpen();
+        return result;
       } catch (error) {
-        if (error instanceof OutputNotReady) throw error;
+        if (error instanceof OutputNotReady || error instanceof OutputClosed) throw error;
         refused = true;
         try {
           await retainFailure(error);
@@ -485,7 +508,7 @@ export async function bindOriginalExecutionOutput(input: {
                 const stream = streams[channel];
                 await guard(stream);
                 await verifyPrefix(stream);
-                const metadata = await stream.reader.stat({ bigint: true });
+                const metadata = await readDescriptor(() => stream.reader.stat({ bigint: true }));
                 if (
                   metadata.size !== BigInt(completion[channel].bytes) ||
                   stream.hash.copy().digest('hex') !== completion[channel].sha256

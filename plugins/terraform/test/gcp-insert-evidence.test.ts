@@ -256,6 +256,35 @@ test('original audit first/last entries join operation name, numeric incarnation
   expect(JSON.stringify(candidate)).not.toContain('example-private-bootstrap');
 });
 
+for (const format of ['array', 'duplicate', 'unexpected-field', 'changed-value', 'missing-key'] as const)
+  test(`original CE audit checks repeated label entries against the source map: ${format}`, async () => {
+    const input = await auditJoinFixture(([first, last]) => {
+      const payload = first.protoPayload as Record<string, unknown>;
+      const request = payload.request as Record<string, unknown>;
+      const entries: Record<string, unknown>[] = Object.entries(request.labels as Record<string, string>).map(
+        ([key, value]) => ({ key, value }),
+      );
+      switch (format) {
+        case 'duplicate':
+          entries.push({ ...entries[0] });
+          break;
+        case 'unexpected-field':
+          entries[0].unexpected = true;
+          break;
+        case 'changed-value':
+          entries[0].value = 'foreign';
+          break;
+        case 'missing-key':
+          delete entries[0].key;
+          break;
+      }
+      return [{ ...first, protoPayload: { ...payload, request: { ...request, labels: entries.reverse() } } }, last];
+    });
+    const checked = joinOriginalGcpInsertAuditEvidence(input);
+    if (format === 'array') expect((await checked).auditCorroborated).toBe(true);
+    else await expect(checked).rejects.toThrow('Original');
+  });
+
 test('omitted audit reason remains a concrete refusal rather than inferred request attribution', async () => {
   const input = await auditJoinFixture(([first, last]) => {
     const payload = first.protoPayload as Record<string, unknown>;

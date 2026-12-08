@@ -193,3 +193,41 @@ test('a fresh final reader cannot change the original pinned image creation iden
     { current: true, factoryImageGuard: true, completeTraceBeforeExit: true },
   );
 }, 60000);
+
+test('final observer reads reuse the one fresh reply and refuse its same-byte replacement', async () => {
+  let original: Parameters<Parameters<typeof withObserverInsert>[0]>[0] | undefined;
+  let identity: Awaited<ReturnType<typeof collectOriginalGcpObserverInsertIdentity>> | undefined;
+  await withObserverInsert(
+    async (input) => {
+      original = input;
+      identity = await collectOriginalGcpObserverInsertIdentity(input);
+    },
+    undefined,
+    async (final) => {
+      if (!original || !identity) throw new Error('Original final observer fixture required');
+      const requests = original.imageFetcher;
+      let imageReads = 0;
+      const fetcher = ((url, init) => {
+        if (new URL(String(url)).pathname.includes('/images/')) imageReads++;
+        return requests(url, init);
+      }) as typeof fetch;
+      const reader = await openInstalledGcpObserverImageReader(final.original, final, fetcher);
+      await bindOriginalGcpObserverFinalImage(identity, final, reader);
+      for (let count = 0; count < 3; count++)
+        expect((await readOriginalGcpObserverInsertIdentity(identity, final)).finalImageSourceBound).toBe(true);
+      expect(imageReads).toBe(1);
+      const captures = reader.captures();
+      expect(captures).toHaveLength(1);
+      const path = String(captures[0].path);
+      const { readFile, rename, writeFile } = await import('node:fs/promises');
+      const originalBytes = await readFile(path);
+      await rename(path, `${path}.fixture-original`);
+      await writeFile(path, originalBytes, { flag: 'wx', mode: 0o400 });
+      await expect(readOriginalGcpObserverInsertIdentity(identity, final)).rejects.toThrow();
+      expect(imageReads).toBe(1);
+    },
+    undefined,
+    true,
+    { current: true, factoryImageGuard: true, completeTraceBeforeExit: true },
+  );
+}, 60000);

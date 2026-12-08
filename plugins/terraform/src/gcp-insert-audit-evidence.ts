@@ -48,6 +48,24 @@ function object(value: unknown): Json {
     throw new Error('Original insert audit object required');
   return value as Json;
 }
+function auditLabels(value: unknown): Json {
+  if (!Array.isArray(value)) return object(value);
+  const labels: Record<string, string> = Object.create(null);
+  for (const item of value) {
+    const entry = object(item);
+    if (
+      Object.keys(entry).length !== 2 ||
+      !Object.hasOwn(entry, 'key') ||
+      !Object.hasOwn(entry, 'value') ||
+      typeof entry.key !== 'string' ||
+      typeof entry.value !== 'string' ||
+      Object.hasOwn(labels, entry.key)
+    )
+      throw new Error('Original unique Audit request label entries required');
+    labels[entry.key] = entry.value;
+  }
+  return labels;
+}
 function canonical(value: unknown): string {
   if (Array.isArray(value)) return `[${value.map(canonical).join(',')}]`;
   if (value !== null && typeof value === 'object')
@@ -150,7 +168,7 @@ function matchOriginalAuditPair(
     !['PENDING', 'RUNNING', 'DONE'].includes(response.status as string) ||
     request.name !== source.nodeName ||
     request.canIpForward !== canIpForward ||
-    hash(canonical(object(request.labels))) !== source.labelsSha256
+    hash(canonical(auditLabels(request.labels))) !== source.labelsSha256
   )
     throw new Error('Original audit response or requested ownership differs');
   return { firstSha256: hash(canonical(first)), lastSha256: hash(canonical(last)) };

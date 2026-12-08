@@ -14,6 +14,7 @@ import { retainOwnedTestCapture } from './retained-test-capture';
 for (const mode of [
   'complete',
   'encoded',
+  'encoded-label-array',
   'encoded-different-copy',
   'encoded-extra-field',
   'missing',
@@ -82,7 +83,13 @@ for (const mode of [
           operation: { id: input.operation.name, producer: 'compute.googleapis.com', first: true },
           protoPayload: {
             ...entry('first-observer').protoPayload,
-            request: { ...input.request, canIpForward: mode === 'wrong-role' },
+            request: {
+              ...input.request,
+              canIpForward: mode === 'wrong-role',
+              ...(mode === 'encoded-label-array'
+                ? { labels: Object.entries(input.request.labels as object).map(([key, value]) => ({ key, value })) }
+                : {}),
+            },
             response: input.operation,
             requestMetadata: { requestAttributes: { reason } },
           },
@@ -109,7 +116,7 @@ for (const mode of [
         try {
           const vm = await collectOriginalGcpObserverVmEvidence({ identity, callback, reader });
           const request = { identity, vm, reader, baseline: original.baseline, callback };
-          if (!['complete', 'encoded', 'pending-id'].includes(mode))
+          if (!['complete', 'encoded', 'encoded-label-array', 'pending-id'].includes(mode))
             await expect(module.collectInstalledOriginalObserverAudit(request)).rejects.toThrow();
           else {
             const result = await module.collectInstalledOriginalObserverAudit(request);
