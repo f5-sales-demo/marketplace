@@ -15,7 +15,7 @@ and this project adheres to
 
 ## [Unreleased]
 
-- **`terraform`** v2.4.289 preserves the last verified provider sample when independent kernel and SDK observations confirm that a previously sampled provider exited during a stderr read. Live descriptor denials still fail (#1559).
+- **`terraform`** v2.4.290 preserves the last verified provider sample when independent kernel and SDK observations confirm that a previously sampled provider exited during a stderr read. Live descriptor denials still fail (#1559).
 
 - Verify the recorded Google audit reason encoding and retain original destroy-plan evidence across empty destroy planning (#1559).
 

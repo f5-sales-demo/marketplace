@@ -152,12 +152,13 @@ def corroborate_terminal_actor(
     folder = Path("/proc") / str(pid)
     sdk = psutil.Process(pid)
     status = sdk.status()
+    if status not in (psutil.STATUS_ZOMBIE, psutil.STATUS_DEAD):
+        return None
     if (
         folder.stat().st_uid != os.getuid()
         or sdk.uids().real != os.getuid()
         or sdk.ppid() != parent
         or os.getpgid(pid) != group
-        or status not in (psutil.STATUS_ZOMBIE, psutil.STATUS_DEAD)
         or not sdk_actor_start_matches(sdk, fields[19])
     ):
         return None
