@@ -96,6 +96,7 @@ export async function fixture(executorIdentity = parent) {
   let finishWindow: () => void = () => {};
   let mutateReady: (value: Record<string, unknown>) => void = () => {};
   let prematureWindow = false;
+  let executorClosed = false;
 
   let substituteRequest = false;
   let aliasResult = false;
@@ -150,6 +151,41 @@ export async function fixture(executorIdentity = parent) {
         signalsSent: false,
         cloudSubmissions: 0,
       };
+      const finish = async () => {
+        const capture = {
+          invocationStartedMs: windowClock,
+          finalStartedMs: now,
+          finalDeadlineMs: now + 300_000,
+          originalDeadlineMs: admission.originalDeadlineMs,
+          finishedMs: windowClock,
+          stdoutPath: join(invocation.cwd, 'stdout'),
+          stderrPath: join(invocation.cwd, 'stderr'),
+          identity: readerActor,
+          pid: readerActor.pid,
+          submitted: true,
+          actualExitCode: 0,
+          originalGroupClosed: true,
+          signalsSent: false as const,
+        };
+        mutateCapture(capture);
+        await policy.finalCapture(capture);
+        return { code: 0, stdout: '' };
+      };
+      if (executorClosed) {
+        await writeFile(
+          join(invocation.cwd, 'provider-closed-before-ready.private.json'),
+          JSON.stringify({
+            schemaVersion: request.schemaVersion,
+            kind: 'original-provider-executor-closed-before-readiness',
+            requestSha256: hash(bytes),
+            executor: request.executor,
+            reader: readerActor,
+            observedAtMs: windowClock,
+          }),
+          { flag: 'wx', mode: 0o400 },
+        );
+        return finish();
+      }
       if (request.schemaVersion === 3 || request.schemaVersion === 4) {
         const windowStartedMs = windowClock;
         const windowDeadlineMs = Math.min(windowStartedMs + 45000, request.deadlineMs);
@@ -214,24 +250,7 @@ export async function fixture(executorIdentity = parent) {
         await rename(path, foreign);
         await symlink(foreign, path);
       }
-      const capture = {
-        invocationStartedMs: now,
-        finalStartedMs: now,
-        finalDeadlineMs: now + 300_000,
-        originalDeadlineMs: admission.originalDeadlineMs,
-        finishedMs: now,
-        stdoutPath: join(invocation.cwd, 'stdout'),
-        stderrPath: join(invocation.cwd, 'stderr'),
-        identity: readerActor,
-        pid: readerActor.pid,
-        submitted: true,
-        actualExitCode: 0,
-        originalGroupClosed: true,
-        signalsSent: false as const,
-      };
-      mutateCapture(capture);
-      await policy.finalCapture(capture);
-      return { code: 0, stdout: '' };
+      return finish();
     };
   return {
     root,
@@ -242,6 +261,9 @@ export async function fixture(executorIdentity = parent) {
     },
     prematureWindow: () => {
       prematureWindow = true;
+    },
+    closeExecutor: () => {
+      executorClosed = true;
     },
     context,
     admission,

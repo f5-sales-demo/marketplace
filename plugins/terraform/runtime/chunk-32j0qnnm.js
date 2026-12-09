@@ -13,13 +13,13 @@ var gcp_capture_source_pins_default = {
     '__init__.py': 'e15c038a408c0c4c10311bdec72a98327f2fb24b1d132132691fa2e69fd26fcb',
     'guest_pty.py': 'e439dc3f8a0527dd0c7fed86c6f5e1eb33926f5112c404718ebaa919e18f271b',
     'gcp_guest_session.py': 'ca4d621aa9e4e0527351078206bab7ce8d2d29fe08491139cead6e89bed1e264',
-    'gcp_host_trust.py': 'b60e21a70b96a08192ff2d533b7bba89c9a46a80680aa04540e241b6d16e4589',
+    'gcp_host_trust.py': '1cb0cb6c2931da36f39a0e79f09149d3ba76d62ca04184a5d305f405526c990c',
     'guest_control.py': '6fee424ef312d2c42b5b5c594993d8ab3db9f75d1268a6173ff348fa5220de7d',
     'guest_worker.py': 'b333a4288e3ce0522864099e5956b4647a3b11e7002eae3cb6bac842eb2dce3f',
     'guest_final_budget.py': 'cdc8265b79abf561cae68b345557733a72f7b7d10c5527c22800daf93be066c9',
     'guest_entrypoint.py': '2f87c6ca08ffd3709d7facd891c05c6747fb87e7ca6ceb4f301bc305468b5a5a',
     'gcp_provider_process.py': '7e8368b647370686bdc1c1a061c6ab705b0e7b28d7b274e11506971eeb06a5da',
-    'gcp_provider_reader.py': 'a638d741e5b475f8f4bb67451960ba695f5df5ce763263730d2a73252f40dbcb',
+    'gcp_provider_reader.py': 'fcd9a41f017c27a8f1c92e09e06aa7631288ad2871565c47144c6b0a4aaa7c9d',
     'xcsh_creation_observer.py': 'ee00dac17727b7445f5a17e6b51b81e13c5cec0a8a7d7ca408d818e86bd4e6d8',
     'xcsh_creation_reader.py': '6002507e68f9f57872ce32ee61b4521072721d7ab069c8688a05d61060c852f7',
     'publish_bootstrap_grant.py': '6309afaebcd31730e750d14fb03d12afff5b83e3b9f06f765f1c1178d156ab9a',
@@ -11820,6 +11820,16 @@ async function withFinalCheck(operation, finalCheck, combinedFailureMessage) {
 }
 
 // plugins/terraform/src/installed-provider-reader.ts
+var parentClosedBeforeReadiness;
+function originalProviderParentClosed() {
+  const error = new Error('Original provider executor closed before readiness');
+  parentClosedBeforeReadiness ??= new WeakSet();
+  parentClosedBeforeReadiness.add(error);
+  return error;
+}
+function isOriginalProviderClosedBeforeReadiness(error) {
+  return error instanceof Error && parentClosedBeforeReadiness?.has(error) === true;
+}
 var windowOrigins = new WeakMap();
 async function readOriginalInstalledProviderWindow2(window) {
   const read = windowOrigins.get(window);
@@ -11941,7 +11951,7 @@ async function openInstalledProviderReader2(context, input, options = {}) {
       if (retired) throw new Error('Original installed provider reader is retired');
       return result;
     } catch (error) {
-      retired = true;
+      if (!isOriginalProviderClosedBeforeReadiness(error)) retired = true;
       throw error;
     } finally {
       pendingReads.delete(pending);
@@ -12150,7 +12160,43 @@ async function openInstalledProviderReader2(context, input, options = {}) {
               const path = join23(directory, 'provider-ready.private.json');
               while (!(await Bun.file(path).exists())) {
                 await guard();
-                if (terminal) throw new Error('Original provider window ended before readiness');
+                if (terminal) {
+                  const path = join23(directory, 'provider-closed-before-ready.private.json');
+                  if (initialWindow || !(await Bun.file(path).exists()))
+                    throw new Error('Original provider window ended before readiness');
+                  const outcome = await pending;
+                  const capture = attempt.capture;
+                  const { binding, bytes: closureBytes } = await owned(path, 65536);
+                  const value = decodeEvidenceObject(closureBytes);
+                  const observed = value.observedAtMs;
+                  if (
+                    !complete ||
+                    outcome.code !== 0 ||
+                    !capture?.submitted ||
+                    capture.signalsSent !== false ||
+                    !binding.expectedIdentity ||
+                    (BigInt(binding.expectedIdentity.mode) & 0o077n) !== 0n ||
+                    Object.keys(value).sort().join(',') !==
+                      'executor,kind,observedAtMs,reader,requestSha256,schemaVersion' ||
+                    value.schemaVersion !== windowVersion ||
+                    value.kind !== 'original-provider-executor-closed-before-readiness' ||
+                    value.requestSha256 !== hash16(bytes) ||
+                    !equalIdentity(value.executor, admission.identity) ||
+                    !equalIdentity(value.reader, readerIdentity) ||
+                    !Number.isSafeInteger(observed) ||
+                    observed < capture.invocationStartedMs ||
+                    observed > capture.finishedMs ||
+                    observed >= context.budget.deadline ||
+                    (await Bun.file(join23(directory, 'provider-ready.private.json')).exists()) ||
+                    (await Bun.file(join23(directory, 'provider-result.private.json')).exists())
+                  )
+                    throw new Error('Original provider startup closure attribution differs');
+                  readyMonitor = await monitorOriginalInputs2({ startupClosure: binding });
+                  await guard();
+                  attempt.startupClosure = binding;
+                  parentClosed = true;
+                  throw originalProviderParentClosed();
+                }
                 if (
                   clock() >=
                   Math.min(
@@ -12350,7 +12396,7 @@ async function openInstalledProviderReader2(context, input, options = {}) {
             });
             await assertApplySources(observations);
             await guard();
-            parentClosed = value.executorGroupClosed;
+            parentClosed ||= value.executorGroupClosed;
             const window = Object.freeze({
               ...value,
               executor: admission.identity,
@@ -12441,7 +12487,7 @@ async function openInstalledProviderReader2(context, input, options = {}) {
       );
     } catch (error) {
       startup?.reject(error);
-      retired = true;
+      if (!isOriginalProviderClosedBeforeReadiness(error)) retired = true;
       throw error;
     } finally {
       readyMonitor?.close();
@@ -12479,6 +12525,8 @@ async function openInstalledProviderReader2(context, input, options = {}) {
           )
             throw new Error('Original provider reader actor or capture source unavailable');
           assertSameOriginalInput(attempt.binding, (await owned(attempt.binding.path, 65536)).binding);
+          if (attempt.startupClosure)
+            assertSameOriginalInput(attempt.startupClosure, (await owned(attempt.startupClosure.path, 65536)).binding);
           witnesses.push(
             await collectOriginalReaderGroupClosure2({
               directory: attempt.directory,
@@ -12505,7 +12553,7 @@ async function openInstalledProviderReader2(context, input, options = {}) {
     },
     startStderrWindow() {
       if (retired) throw new Error('Original installed provider reader is retired');
-      if (parentClosed) throw new Error('Original provider window parent already closed');
+      if (parentClosed) throw originalProviderParentClosed();
       if (!applyPlanSha256 && !options.executorFactory) throw new Error('Original provider apply plan required');
       let resolveReady;
       let rejectReady;
@@ -12581,6 +12629,8 @@ async function openInstalledProviderReader2(context, input, options = {}) {
           )
             throw new Error('Original provider reader child closure incomplete');
           assertSameOriginalInput(binding, (await owned(binding.path, 65536)).binding);
+          if (attempt.startupClosure)
+            assertSameOriginalInput(attempt.startupClosure, (await owned(attempt.startupClosure.path, 65536)).binding);
         }
         await assertOriginal();
         await assertProviderSnapshot();
@@ -27123,6 +27173,7 @@ export {
   isOriginalApplyLifetimeEnd,
   isOriginalApplyLifetimeEndCause,
   isOriginalApplyLifetimeExpiry,
+  isOriginalProviderClosedBeforeReadiness,
   joinOriginalFinalXcshCreationBody,
   joinOriginalGcpVmEvidence2,
   joinOriginalXcshCreationBody2,

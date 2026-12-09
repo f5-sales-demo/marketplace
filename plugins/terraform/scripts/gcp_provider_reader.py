@@ -687,28 +687,58 @@ def record_stderr_window(
     """Dispatch the fixed window through the original verified modules."""
     executables = cast("dict[str,dict[str,str]]", request["executables"])
     selected_pins = select_provider_pins(executables)
+    executor = cast("dict[str, object]", request["executor"])
     read_eligible_pids = apply_provider_sources(
         root.parent / "apply-providers",
-        request["executor"],
+        executor,
         request.get("applyPlanSha256"),
         executables["provider"]["path"],
     )
-    monitor = monitor_module.OriginalProviderCandidates(
-        root / "provider-window-captures",
-        request["executor"],
-        executables=monitor_module.ProviderExecutables(
-            terraform=monitor_module.PinnedExecutable(
-                canonical(executables["terraform"]["path"]), selected_pins["terraform"]
+    try:
+        monitor = monitor_module.OriginalProviderCandidates(
+            root / "provider-window-captures",
+            executor,
+            executables=monitor_module.ProviderExecutables(
+                terraform=monitor_module.PinnedExecutable(
+                    canonical(executables["terraform"]["path"]),
+                    selected_pins["terraform"],
+                ),
+                provider=monitor_module.PinnedExecutable(
+                    canonical(executables["provider"]["path"]),
+                    selected_pins["provider"],
+                ),
+                bootstrap=monitor_module.PinnedExecutable(
+                    canonical(executables["bootstrap"]["path"]),
+                    selected_pins["bootstrap"],
+                ),
             ),
-            provider=monitor_module.PinnedExecutable(
-                canonical(executables["provider"]["path"]), selected_pins["provider"]
-            ),
-            bootstrap=monitor_module.PinnedExecutable(
-                canonical(executables["bootstrap"]["path"]), selected_pins["bootstrap"]
-            ),
-        ),
-        assert_inputs=verify,
-    )
+            assert_inputs=verify,
+        )
+    except FileNotFoundError as error:
+        # The admitted Terraform parent can exit between scheduling and monitor
+        # initialization. Record only its verified closure before any readiness.
+        executor_path = f"/proc/{executor['pid']}"
+        if executor["group"] != executor["pid"] or error.filename not in (
+            executor_path,
+            f"{executor_path}/stat",
+        ):
+            raise
+        verify()
+        if inspect_executor(executor) != (False, True):
+            raise
+        verify()
+        transport.record(
+            root / "provider-closed-before-ready.private.json",
+            {
+                "schemaVersion": request["schemaVersion"],
+                "kind": "original-provider-executor-closed-before-readiness",
+                "requestSha256": sys.argv[4],
+                "executor": request["executor"],
+                "reader": reader,
+                "observedAtMs": time.monotonic_ns() // 1000000,
+            },
+        )
+        return
 
     def emit(value: dict[str, object]) -> None:
         """Persist readiness and incomplete observations in the original root."""

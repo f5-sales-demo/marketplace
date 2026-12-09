@@ -1,26 +1,4 @@
 // @bun
-
-import {
-  assertInstalledGcpSshClientSetup,
-  collectInstalledCeInsertWitnesses2,
-  collectInstalledObserverInsertWitnesses2,
-  collectInstalledOriginalBootstrapReaderSources2,
-  collectInstalledOriginalCeAudit2,
-  collectInstalledOriginalGuestReaderClosures2,
-  collectInstalledOriginalGuestRound2,
-  collectInstalledOriginalObserverAudit2,
-  createInstalledGcpCaptureFactory2,
-  joinOriginalGcpBootstrapVm2,
-  joinOriginalGcpInsertAuditEvidence2,
-  openInstalledApplyTraceStage2,
-  openInstalledBootstrapCapture2,
-  openInstalledDeleteCapture2,
-  openInstalledFinalGuestWorker2,
-  openInstalledGcpGuestBinding2,
-  openInstalledGuestWorker2,
-  openInstalledVmCapture2,
-  scheduleInstalledBeforeGuestRound2,
-} from './chunk-g5n4hv9g.js';
 import {
   acknowledgeOriginalApplyGroupClosure2,
   assertInstalledRuntime2,
@@ -142,7 +120,28 @@ import {
   requestPlatform,
   resolveInstalledGcpVersionProfile,
   TerraformApplyHookParser2,
-} from './chunk-qrs048k5.js';
+} from './chunk-32j0qnnm.js';
+import {
+  assertInstalledGcpSshClientSetup,
+  collectInstalledCeInsertWitnesses2,
+  collectInstalledObserverInsertWitnesses2,
+  collectInstalledOriginalBootstrapReaderSources2,
+  collectInstalledOriginalCeAudit2,
+  collectInstalledOriginalGuestReaderClosures2,
+  collectInstalledOriginalGuestRound2,
+  collectInstalledOriginalObserverAudit2,
+  createInstalledGcpCaptureFactory2,
+  joinOriginalGcpBootstrapVm2,
+  joinOriginalGcpInsertAuditEvidence2,
+  openInstalledApplyTraceStage2,
+  openInstalledBootstrapCapture2,
+  openInstalledDeleteCapture2,
+  openInstalledFinalGuestWorker2,
+  openInstalledGcpGuestBinding2,
+  openInstalledGuestWorker2,
+  openInstalledVmCapture2,
+  scheduleInstalledBeforeGuestRound2,
+} from './chunk-w5kdc43a.js';
 
 // plugins/terraform/src/installed-access-preparation.ts
 class GcpCapturePreparationUnavailable extends Error {

@@ -81,6 +81,7 @@ import {
   isOriginalApplyLifetimeEnd,
   isOriginalApplyLifetimeEndCause,
   isOriginalApplyLifetimeExpiry,
+  isOriginalProviderClosedBeforeReadiness,
   joinOriginalFinalXcshCreationBody,
   joinOriginalGcpVmEvidence2,
   joinOriginalXcshCreationBody2,
@@ -155,7 +156,7 @@ import {
   signalFreeTerraformExecutor,
   TerraformApplyHookParser2,
   validateIntent,
-} from './chunk-qrs048k5.js';
+} from './chunk-32j0qnnm.js';
 
 var hash = (value) => createHash('sha256').update(value).digest('hex');
 var auditReasonPrefix = Buffer.from('f2e4b2c0062f1a2d', 'hex');
@@ -6268,7 +6269,11 @@ function createInstalledGcpCaptureFactory2() {
                 return window;
               });
               result.catch((error) => {
-                if (before && isOriginalApplyLifetimeEndCause(error, before)) providerBeforeEnd ??= error;
+                if (
+                  isOriginalProviderClosedBeforeReadiness(error) ||
+                  (before && isOriginalApplyLifetimeEndCause(error, before))
+                )
+                  providerBeforeEnd ??= error;
                 else providerFailure ??= error;
               });
               windowPromises.push(result);
@@ -6289,7 +6294,11 @@ function createInstalledGcpCaptureFactory2() {
                 }
               }
             })().catch((error) => {
-              if (before && isOriginalApplyLifetimeEndCause(error, before)) providerBeforeEnd ??= error;
+              if (
+                isOriginalProviderClosedBeforeReadiness(error) ||
+                (before && isOriginalApplyLifetimeEndCause(error, before))
+              )
+                providerBeforeEnd ??= error;
               else providerFailure ??= error;
             });
           },
@@ -6306,16 +6315,19 @@ function createInstalledGcpCaptureFactory2() {
             if (providerBeforeEnd)
               await persist({
                 phase: 'provider-before-ended',
-                controllerLifetimeEndVerified: true,
+                controllerLifetimeEndVerified: !!before && isOriginalApplyLifetimeEndCause(providerBeforeEnd, before),
+                executorClosureBeforeReadiness: isOriginalProviderClosedBeforeReadiness(providerBeforeEnd),
                 errorType: providerBeforeEnd instanceof Error ? providerBeforeEnd.name : typeof providerBeforeEnd,
                 beforeFailureRetained: true,
               });
-            if (providerFailure || !windows.length || results.some((result) => result.status === 'rejected'))
+            const failures = results.flatMap((result) =>
+              result.status === 'rejected' && !isOriginalProviderClosedBeforeReadiness(result.reason)
+                ? [result.reason]
+                : [],
+            );
+            if (providerFailure || !windows.length || failures.length)
               throw new AggregateError(
-                [
-                  ...(providerFailure ? [providerFailure] : []),
-                  ...results.flatMap((result) => (result.status === 'rejected' ? [result.reason] : [])),
-                ],
+                [...(providerFailure ? [providerFailure] : []), ...failures],
                 'Original factory provider observation incomplete',
               );
             await assertOriginalApplyCallback(callback);

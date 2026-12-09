@@ -246,6 +246,26 @@ test('subsequent windows keep the original operation budget after its initial st
   expect(reader.captures().every((value) => value.originalDeadlineMs === run.admission.originalDeadlineMs)).toBe(true);
 });
 
+test('a scheduled window that verifies executor closure before readiness keeps prior observations readable', async () => {
+  const run = await fixture();
+  const reader = await openInstalledProviderReader(run.context, run.admission, {
+    executorFactory: run.factory,
+    clock: run.clock,
+  });
+  const first = reader.startStderrWindow();
+  await first.ready;
+  run.releaseWindow();
+  const issued = await first.complete;
+
+  run.closeExecutor();
+  const terminal = reader.startStderrWindow();
+  await expect(terminal.ready).rejects.toThrow('closed before readiness');
+  await expect(terminal.complete).rejects.toThrow('closed before readiness');
+  expect((await readOriginalInstalledProviderWindow(issued)).length).toBeGreaterThan(0);
+  expect(reader.captures()).toHaveLength(2);
+  await reader.close();
+});
+
 test('issued provider window retains its exact result file and rejects copied or replaced evidence', async () => {
   const run = await fixture();
   const reader = await openInstalledProviderReader(run.context, run.admission, {

@@ -42,14 +42,23 @@ ANSI = re.compile(rb"\x1b\[[0-?]*[ -/]*[@-~]")
 BEGIN = "-----BEGIN SSH HOST KEY FINGERPRINTS-----"
 END = "-----END SSH HOST KEY FINGERPRINTS-----"
 GENERATION_START = "Generating public/private ed25519 key pair."
+GENERATION_ROWS = 17
 GENERATION_FORMAT = "cloud-init-24.4-keygen-ed25519-sha256-v1"
+NOBLE_CLOUD_INIT_VERSION = "26.2-0ubuntu1~24.04.2"
+NOBLE_GENERATION_FORMAT = "cloud-init-26.2-keygen-ed25519-sha256-v1"
+NOBLE_GENERATION_MARKER = re.escape(NOBLE_CLOUD_INIT_VERSION) + r"(?=\s)"
+SYSTEMD_COLORS = re.compile(r"\x1b\[[0-9;]*m")
+SYSTEMD_STATUS = re.compile(
+    r"(?:\[  OK  \] (?:Reached target|Started|Finished) | {9}Starting )"
+    r"[A-Za-z0-9_.@:-]+\.(?:service|target) - [ -~]+\r\r"
+)
 LEGACY_FORMAT = "cloud-init-host-fingerprints-sha256-v1"
 GENERATION_ENVELOPE = re.compile(
     r"\[ *(?P<uptime>[0-9]+(?:\.[0-9]+)?)\] cloud-init\["
     r"(?P<pid>[1-9][0-9]{0,9})\]: (?P<payload>[^\x00-\x1f\x7f]*)\r?"
 )
 INIT_BANNER = re.compile(
-    r"Cloud-init v\. (?P<version>[A-Za-z0-9._+-]+) running 'init' at "
+    r"Cloud-init v\. (?P<version>[A-Za-z0-9._+~-]+) running 'init' at "
     r"(?P<weekday>Mon|Tue|Wed|Thu|Fri|Sat|Sun), (?P<day>[0-9]{2}) "
     r"(?P<month>Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) (?P<year>[0-9]{4}) "
     r"(?P<hour>[0-9]{2}):(?P<minute>[0-9]{2}):(?P<second>[0-9]{2}) \+0000\. "
@@ -234,8 +243,11 @@ def _generation_origin(rows: list[str], start: int) -> tuple[float, str, str]:
         raise ValueError(msg)
     banner_time, producer, payload = _generation_row(rows[banners[0]])
     banner = INIT_BANNER.fullmatch(payload)
-    if banner is None or not re.fullmatch(
-        r"24\.4(?:-[A-Za-z0-9][A-Za-z0-9._+-]*)?", banner["version"]
+    if banner is None or (
+        banner["version"] != NOBLE_CLOUD_INIT_VERSION
+        and not re.fullmatch(
+            r"24\.4(?:-[A-Za-z0-9][A-Za-z0-9._+-]*)?", banner["version"]
+        )
     ):
         msg = "Unqualified cloud-init generation version or init banner"
         raise ValueError(msg)
@@ -261,13 +273,19 @@ def _generation_origin(rows: list[str], start: int) -> tuple[float, str, str]:
 
 
 def _generation_frame(
-    rows: list[str], start: int, producer: str, banner_time: float
-) -> tuple[list[str], list[float]]:
-    """Retain each generation row with the original producer and ordered uptime."""
-    block = []
-    times = []
+    rows: list[str], start: int, producer: str, banner_time: float, version: str
+) -> tuple[list[str], list[float], set[int]]:
+    """Retain all generation rows with their original producer and ordered uptime."""
+    block: list[str] = []
+    times: list[float] = []
+    indices: set[int] = set()
     previous = banner_time
-    for raw in rows[start : start + 17]:
+    for index in range(start, len(rows) - 1):
+        raw = rows[index]
+        if version == NOBLE_CLOUD_INIT_VERSION and SYSTEMD_STATUS.fullmatch(
+            SYSTEMD_COLORS.sub("", raw)
+        ):
+            continue
         uptime, pid, payload = _generation_row(raw)
         if pid != producer or uptime < previous:
             msg = "Changed cloud-init producer or regressed guest uptime"
@@ -275,7 +293,11 @@ def _generation_frame(
         previous = uptime
         times.append(uptime)
         block.append(payload)
-    return block, times
+        indices.add(index)
+        if len(block) == GENERATION_ROWS:
+            return block, times, indices
+    msg = "Truncated Ed25519 generation block"
+    raise ValueError(msg)
 
 
 def _keygen_block(raw_text: str) -> tuple[str, tuple[str, ...], dict[str, object]]:
@@ -294,11 +316,13 @@ def _keygen_block(raw_text: str) -> tuple[str, tuple[str, ...], dict[str, object
         msg = "Unique complete Ed25519 generation block required"
         raise ValueError(msg)
     start = starts[0]
-    if start + 17 >= len(rows):
+    if start + GENERATION_ROWS >= len(rows):
         msg = "Truncated Ed25519 generation block"
         raise ValueError(msg)
     banner_time, producer, version = _generation_origin(rows, start)
-    block, times = _generation_frame(rows, start, producer, banner_time)
+    block, times, indices = _generation_frame(
+        rows, start, producer, banner_time, version
+    )
     required = {
         0: GENERATION_START,
         1: "Your identification has been saved in /etc/ssh/ssh_host_ed25519_key",
@@ -313,7 +337,7 @@ def _keygen_block(raw_text: str) -> tuple[str, tuple[str, ...], dict[str, object
     if any(
         any(marker in row for marker in identifying)
         for index, row in enumerate(rows)
-        if not start <= index < start + 17
+        if index not in indices
     ):
         msg = "Duplicate or dangling Ed25519 generation evidence"
         raise ValueError(msg)
@@ -338,7 +362,11 @@ def _keygen_block(raw_text: str) -> tuple[str, tuple[str, ...], dict[str, object
         fingerprint,
         randomart,
         {
-            "evidenceFormat": GENERATION_FORMAT,
+            "evidenceFormat": (
+                NOBLE_GENERATION_FORMAT
+                if version == NOBLE_CLOUD_INIT_VERSION
+                else GENERATION_FORMAT
+            ),
             "cloudInitVersion": version,
             "cloudInitProducerPid": producer,
             "generationStartedAtGuestUptime": times[0],
@@ -500,7 +528,10 @@ def _verified_pin(
             msg = "Missing, changed or ambiguous host fingerprint"
             raise ValueError(msg)
         metadata = {"evidenceFormat": LEGACY_FORMAT, "wireKeyMatched": True}
-        qualified_banner = re.search(r"Cloud-init v\. 24\.4(?![0-9.])", raw_text)
+        qualified_banner = re.search(
+            r"Cloud-init v\. (?:24\.4(?![0-9.])|" + NOBLE_GENERATION_MARKER + ")",
+            raw_text,
+        )
         ed25519_output = any(
             marker in raw_text
             for marker in (

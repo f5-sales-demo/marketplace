@@ -229,6 +229,25 @@ class KeyGenerationTrustTests(unittest.TestCase):
             == self.fingerprint
         )
 
+    def test_noble_generation_allows_interleaved_systemd_status(self):
+        rows = self._serial(version="26.2-0ubuntu1~24.04.2").split(b"\n")
+        reached = (
+            b"[\x1b[0;32m  OK  \x1b[0m] Reached target "
+            b"\x1b[0;1;39mbasic.target\x1b[0m - Basic System.\r\r"
+        )
+        started = (
+            b"         Starting \x1b[0;1;39mchrony.service\x1b[0m"
+            b" - chrony, an NTP client/server...\r\r"
+        )
+        rows.insert(2, reached)
+        rows.insert(5, started)
+        assert self._verify(b"\n".join(rows)) == self.fingerprint
+        rows[5] = started.replace(
+            b"chrony, an NTP client/server", b"ssh_host_ed25519_key"
+        )
+        with pytest.raises(ValueError, match="Duplicate or dangling"):
+            self._verify(b"\n".join(rows))
+
     def test_every_generation_row_and_init_banner_are_required(self):
         for index, _row in enumerate(self.outputs[0]):
             rows = self.outputs[0][:index] + self.outputs[0][index + 1 :]

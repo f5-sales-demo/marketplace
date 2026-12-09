@@ -15,6 +15,8 @@ and this project adheres to
 
 ## [Unreleased]
 
+- **Terraform 2.4.294** records a scheduled provider reader that verifies original executor closure before readiness and preserves earlier verified observations. Observer host trust supports the pinned Ubuntu image's cloud-init generation and interleaved systemd status lines (#1559).
+
 - **Terraform 2.4.293** verifies observer VM and serial evidence together, refreshes the VM and disk concurrently, and retires observer access after reserve expiry through acknowledged original group closure (#1559).
 
 - **Terraform 2.4.292** verifies an empty destroy in a separate read-only executor after proving the original failed cleanup group has exited. The original lock and owning state remain bound to the verification. **GCloud 1.7.185** and **Platform 6.3.109** include the rebuilt shared runtime (#1559).

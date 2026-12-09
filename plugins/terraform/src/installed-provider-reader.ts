@@ -27,6 +27,17 @@ import {
   signalFreeTerraformExecutor,
 } from './signal-free-executor';
 
+let parentClosedBeforeReadiness: WeakSet<Error> | undefined;
+function originalProviderParentClosed() {
+  const error = new Error('Original provider executor closed before readiness');
+  parentClosedBeforeReadiness ??= new WeakSet();
+  parentClosedBeforeReadiness.add(error);
+  return error;
+}
+export function isOriginalProviderClosedBeforeReadiness(error: unknown): boolean {
+  return error instanceof Error && parentClosedBeforeReadiness?.has(error) === true;
+}
+
 const windowOrigins = new WeakMap<InstalledProviderWindow, () => Promise<Buffer>>();
 export async function readOriginalInstalledProviderWindow(window: InstalledProviderWindow): Promise<Buffer> {
   const read = windowOrigins.get(window);
@@ -236,6 +247,7 @@ export async function openInstalledProviderReader(
     identity?: Identity;
     capture?: FinalExecutionCapture;
     binding?: OriginalInputBinding;
+    startupClosure?: OriginalInputBinding;
   }> = [];
   const pendingReads = new Set<Promise<unknown>>();
   let closure: Promise<void> | undefined;
@@ -256,7 +268,7 @@ export async function openInstalledProviderReader(
       if (retired) throw new Error('Original installed provider reader is retired');
       return result;
     } catch (error) {
-      retired = true;
+      if (!isOriginalProviderClosedBeforeReadiness(error)) retired = true;
       throw error;
     } finally {
       pendingReads.delete(pending);
@@ -470,7 +482,43 @@ export async function openInstalledProviderReader(
               const path = join(directory, 'provider-ready.private.json');
               while (!(await Bun.file(path).exists())) {
                 await guard();
-                if (terminal) throw new Error('Original provider window ended before readiness');
+                if (terminal) {
+                  const path = join(directory, 'provider-closed-before-ready.private.json');
+                  if (initialWindow || !(await Bun.file(path).exists()))
+                    throw new Error('Original provider window ended before readiness');
+                  const outcome = await pending;
+                  const capture = attempt.capture;
+                  const { binding, bytes: closureBytes } = await readOwnedInstalledInput(path, 65536);
+                  const value = decodeEvidenceObject(closureBytes);
+                  const observed = value.observedAtMs as number;
+                  if (
+                    !complete ||
+                    outcome.code !== 0 ||
+                    !capture?.submitted ||
+                    capture.signalsSent !== false ||
+                    !binding.expectedIdentity ||
+                    (BigInt(binding.expectedIdentity.mode) & 0o077n) !== 0n ||
+                    Object.keys(value).sort().join(',') !==
+                      'executor,kind,observedAtMs,reader,requestSha256,schemaVersion' ||
+                    value.schemaVersion !== windowVersion ||
+                    value.kind !== 'original-provider-executor-closed-before-readiness' ||
+                    value.requestSha256 !== hash(bytes) ||
+                    !equalIdentity(value.executor, admission.identity) ||
+                    !equalIdentity(value.reader, readerIdentity) ||
+                    !Number.isSafeInteger(observed) ||
+                    observed < capture.invocationStartedMs ||
+                    observed > capture.finishedMs ||
+                    observed >= context.budget.deadline ||
+                    (await Bun.file(join(directory, 'provider-ready.private.json')).exists()) ||
+                    (await Bun.file(join(directory, 'provider-result.private.json')).exists())
+                  )
+                    throw new Error('Original provider startup closure attribution differs');
+                  readyMonitor = await monitorOriginalInputs({ startupClosure: binding });
+                  await guard();
+                  attempt.startupClosure = binding;
+                  parentClosed = true;
+                  throw originalProviderParentClosed();
+                }
                 if (
                   clock() >=
                   Math.min(
@@ -671,7 +719,7 @@ export async function openInstalledProviderReader(
             });
             await assertApplySources(observations);
             await guard();
-            parentClosed = value.executorGroupClosed;
+            parentClosed ||= value.executorGroupClosed;
             const window = Object.freeze({
               ...value,
               executor: admission.identity,
@@ -762,7 +810,7 @@ export async function openInstalledProviderReader(
       );
     } catch (error) {
       startup?.reject(error);
-      retired = true;
+      if (!isOriginalProviderClosedBeforeReadiness(error)) retired = true;
       throw error;
     } finally {
       readyMonitor?.close();
@@ -803,6 +851,11 @@ export async function openInstalledProviderReader(
             attempt.binding,
             (await readOwnedInstalledInput(attempt.binding.path, 65536)).binding,
           );
+          if (attempt.startupClosure)
+            assertSameOriginalInput(
+              attempt.startupClosure,
+              (await readOwnedInstalledInput(attempt.startupClosure.path, 65536)).binding,
+            );
           witnesses.push(
             await collectOriginalReaderGroupClosure({
               directory: attempt.directory,
@@ -829,7 +882,7 @@ export async function openInstalledProviderReader(
     },
     startStderrWindow() {
       if (retired) throw new Error('Original installed provider reader is retired');
-      if (parentClosed) throw new Error('Original provider window parent already closed');
+      if (parentClosed) throw originalProviderParentClosed();
       if (!applyPlanSha256 && !options.executorFactory) throw new Error('Original provider apply plan required');
       let resolveReady!: (value: InstalledProviderWindowReady) => void;
       let rejectReady!: (error: unknown) => void;
@@ -907,6 +960,11 @@ export async function openInstalledProviderReader(
           )
             throw new Error('Original provider reader child closure incomplete');
           assertSameOriginalInput(binding, (await readOwnedInstalledInput(binding.path, 65536)).binding);
+          if (attempt.startupClosure)
+            assertSameOriginalInput(
+              attempt.startupClosure,
+              (await readOwnedInstalledInput(attempt.startupClosure.path, 65536)).binding,
+            );
         }
         await assertOriginal();
         await assertProviderSnapshot();
