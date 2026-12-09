@@ -51,7 +51,8 @@ NOBLE_GENERATION_MARKER = re.escape(NOBLE_CLOUD_INIT_VERSION) + r"(?=\s)"
 SYSTEMD_COLORS = re.compile(r"\x1b\[[0-9;]*m")
 SYSTEMD_STATUS = re.compile(
     r"(?:\[  OK  \] (?:Reached target|Started|Finished) | {9}Starting )"
-    r"[A-Za-z0-9_.@:-]+\.(?:service|target) - [ -~]+\r\r"
+    r"(?:[A-Za-z0-9_.@:-]+\.(?:service|target) - [ -~]+(?:…[ -~]+)?"
+    r"|[A-Za-z0-9_.@:-]+…[A-Za-z0-9][ -~]*)\r\r"
 )
 LEGACY_FORMAT = "cloud-init-host-fingerprints-sha256-v1"
 GENERATION_ENVELOPE = re.compile(

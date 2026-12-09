@@ -248,6 +248,22 @@ class KeyGenerationTrustTests(unittest.TestCase):
         with pytest.raises(ValueError, match="Duplicate or dangling"):
             self._verify(b"\n".join(rows))
 
+    def test_noble_generation_allows_ellipsized_systemd_status(self):
+        rows = self._serial(version="26.2-0ubuntu1~24.04.2").split(b"\n")
+        rows.insert(
+            5,
+            (
+                "         Starting e2scrub_reap.service - Re…ne ext4 Metadata Check Snapshots...\r\r"
+            ).encode(),
+        )
+        rows.insert(
+            10,
+            (
+                "         Starting gce-workload-cert-refresh…GCE Workload Certificate refresh...\r\r"
+            ).encode(),
+        )
+        assert self._verify(b"\n".join(rows)) == self.fingerprint
+
     def test_identical_noble_journal_mirror_preserves_original_key_generation(self):
         serial = self._serial(version="26.2-0ubuntu1~24.04.2")
         rows = [line.split(b": ", 1)[1] for line in serial.splitlines()]
