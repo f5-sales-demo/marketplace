@@ -20,9 +20,10 @@ Compute metadata and publisher support remain distinct. The current BYOL image
 has no reported architecture field. The
 [publisher image contract](publisher-image-contract.json) binds its original
 source identity and the current
-[F5 GCP deployment guide](https://docs.cloud.f5.com/docs-v2/multi-cloud-network-connect/how-to/site-management/deploy-sms-gcp-clickops).
+[F5 GCP deployment guide](https://docs.f5.com/distributed-cloud/how-to/site-management/deploy-sms-gcp-clickops).
 The guide explicitly identifies the x86_64 GCP artifact for the same software,
-OS and build, and recommends `n2-standard-8`.
+OS and build, and recommends `n2-standard-8`. Fresh guidance binds its revision to the
+UTC date in the authenticated response’s `Last-Modified` header.
 
 Discovery verifies that the qualified BYOL image is the latest published
 candidate. It independently reads the exact public image, its original source

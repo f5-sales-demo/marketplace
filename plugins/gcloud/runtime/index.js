@@ -979,9 +979,9 @@ var init_publisher_image_contract = __esm(() => {
     originalSourceProjectionSha256: 'sha256:87e2c195300ccc1aea4f40637332eb86db93c4ef6ffe6a39d4d374d7f1ef3e57',
     supportedMachineTypes: ['n2-standard-8'],
     guide: {
-      url: 'https://docs.cloud.f5.com/docs-v2/multi-cloud-network-connect/how-to/site-management/deploy-sms-gcp-clickops',
+      url: 'https://docs.f5.com/distributed-cloud/how-to/site-management/deploy-sms-gcp-clickops',
       title: 'Deploy Secure Mesh Site v2 in GCP (ClickOps)',
-      version: '2026-12-01',
+      version: '2026-12-09',
       artifactUrl:
         'https://downloads.volterra.io/releases/rhel/9/x86_64/images/securemeshV2/gcp/f5xc-ce-crt-20261001-0155-9.2026.27-20261106193142-multi.tar.gz',
       publisherDeclaredMd5: '4e4440981c575ce0e9ed9154adc6d4d2',
@@ -1032,7 +1032,11 @@ function imageIdentity(image, profile) {
     reportedArchitecture: image.architecture ?? null,
   };
 }
-async function readGcpPublisherGuideFacts(bytes) {
+async function readGcpPublisherGuideFacts(document) {
+  const { bytes, lastModified } = document;
+  const revision = new Date(lastModified);
+  if (!Number.isFinite(revision.getTime()) || revision.toUTCString() !== lastModified)
+    throw new Error('Current publisher guidance Last-Modified header malformed');
   if (bytes.length > 4 * 1024 * 1024) throw new Error('Publisher guidance exceeds size limit');
   let html;
   try {
@@ -1040,23 +1044,8 @@ async function readGcpPublisherGuideFacts(bytes) {
   } catch {
     throw new Error('Publisher guidance encoding malformed');
   }
-  let metadata = '';
-  await new HTMLRewriter()
-    .on('script#__NEXT_DATA__', {
-      text(text) {
-        metadata += text.text;
-      },
-    })
-    .transform(new Response(html))
-    .text();
-  let frontmatter;
-  try {
-    frontmatter = row(JSON.parse(metadata).props.pageProps.docData.frontmatter);
-  } catch {
-    throw new Error('Current publisher guidance metadata unavailable');
-  }
   const cleaned = await new HTMLRewriter()
-    .on('script,style,head,header,nav,footer,aside', {
+    .on('script,style,nav,footer,aside', {
       element(element) {
         element.remove();
       },
@@ -1071,21 +1060,26 @@ async function readGcpPublisherGuideFacts(bytes) {
   const text = [],
     titles = [],
     links = [];
+  const article = 'main#content article';
+  let articles = 0;
   await new HTMLRewriter()
-    .on('h1', {
+    .on(article, {
+      element() {
+        articles++;
+      },
+      text(chunk) {
+        text.push(chunk.text);
+      },
+    })
+    .on(`${article} h1`, {
       text(chunk) {
         titles.push(chunk.text);
       },
     })
-    .on('a[href]', {
+    .on(`${article} a[href]`, {
       element(element) {
         const href = element.getAttribute('href');
         if (href?.startsWith('https://downloads.volterra.io/')) links.push(href);
-      },
-    })
-    .onDocument({
-      text(chunk) {
-        text.push(chunk.text);
       },
     })
     .transform(new Response(cleaned))
@@ -1094,10 +1088,8 @@ async function readGcpPublisherGuideFacts(bytes) {
     title = titles.join('').trim();
   const expectedTitle = GCP_PUBLISHER_IMAGE_CONTRACT.guide.title;
   if (
+    articles !== 1 ||
     title !== expectedTitle ||
-    frontmatter.title !== expectedTitle ||
-    typeof frontmatter.f5_updated_published_date !== 'string' ||
-    !/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(frontmatter.f5_updated_published_date) ||
     !content.includes('F5 recommends this method to deploy your CE Site nodes.') ||
     !content.includes('uses the default n2-standard-8 as an example')
   )
@@ -1116,7 +1108,7 @@ async function readGcpPublisherGuideFacts(bytes) {
   return {
     url: GCP_PUBLISHER_IMAGE_CONTRACT.guide.url,
     title,
-    version: frontmatter.f5_updated_published_date,
+    version: revision.toISOString().slice(0, 10),
     artifactUrl,
     publisherDeclaredMd5: checksums[0][1],
     softwareVersion: match[1],
@@ -1281,7 +1273,7 @@ function assertGcpPublisherImageSupportStructure(value, imageValue) {
     ].some((key) => !/^sha256:[a-f0-9]{64}$/.test(String(support[key]))) ||
     Object.keys(guide).length !== guideKeys.length ||
     Object.keys(guide).some((key) => !guideKeys.includes(key)) ||
-    guide.url !== GCP_PUBLISHER_IMAGE_CONTRACT.guide.url ||
+    (guide.url !== GCP_PUBLISHER_IMAGE_CONTRACT.guide.url && guide.url !== LEGACY_PUBLISHER_GUIDE_URL) ||
     guide.title !== GCP_PUBLISHER_IMAGE_CONTRACT.guide.title ||
     !/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(String(guide.version)) ||
     !/^[a-f0-9]{32}$/.test(String(guide.publisherDeclaredMd5)) ||
@@ -1307,8 +1299,11 @@ async function fetchGcpPublisherGuide(fetcher = fetch, signal) {
     signal: bounded,
     headers: { Accept: 'text/html' },
   });
+  const lastModified = response.headers.get('last-modified');
   if (
     !response.ok ||
+    response.redirected ||
+    !lastModified ||
     !response.body ||
     response.headers.get('content-type')?.split(';')[0].trim() !== 'text/html' ||
     (response.url && response.url !== url)
@@ -1331,9 +1326,11 @@ async function fetchGcpPublisherGuide(fetcher = fetch, signal) {
     await reader.cancel();
     reader.releaseLock();
   }
-  return Buffer.concat(parts);
+  return { bytes: Buffer.concat(parts), lastModified };
 }
-var GCP_PUBLISHER_IMAGE_CONTRACT;
+var GCP_PUBLISHER_IMAGE_CONTRACT,
+  LEGACY_PUBLISHER_GUIDE_URL =
+    'https://docs.cloud.f5.com/docs-v2/multi-cloud-network-connect/how-to/site-management/deploy-sms-gcp-clickops';
 var init_publisher_image_support = __esm(() => {
   init_byol_vm_contract();
   init_publisher_image_contract();

@@ -27,6 +27,12 @@ export interface GcpPublisherGuideFacts {
   recommendedDeployment: 'marketplace';
   machineType: 'n2-standard-8';
 }
+export interface GcpPublisherGuideDocument {
+  readonly bytes: Uint8Array;
+  readonly lastModified: string;
+}
+const LEGACY_PUBLISHER_GUIDE_URL =
+  'https://docs.cloud.f5.com/docs-v2/multi-cloud-network-connect/how-to/site-management/deploy-sms-gcp-clickops';
 export interface GcpPublisherImageSupport {
   schemaVersion: 1;
   kind: 'gcp-ce-publisher-image-support';
@@ -76,7 +82,11 @@ function imageIdentity(image: Row, profile: GcpPublisherImageContract) {
   };
 }
 /** Only rendered publisher statements and the exact current document metadata qualify. */
-export async function readGcpPublisherGuideFacts(bytes: Uint8Array): Promise<GcpPublisherGuideFacts> {
+export async function readGcpPublisherGuideFacts(document: GcpPublisherGuideDocument): Promise<GcpPublisherGuideFacts> {
+  const { bytes, lastModified } = document;
+  const revision = new Date(lastModified);
+  if (!Number.isFinite(revision.getTime()) || revision.toUTCString() !== lastModified)
+    throw new Error('Current publisher guidance Last-Modified header malformed');
   if (bytes.length > 4 * 1024 * 1024) throw new Error('Publisher guidance exceeds size limit');
   let html: string;
   try {
@@ -84,23 +94,8 @@ export async function readGcpPublisherGuideFacts(bytes: Uint8Array): Promise<Gcp
   } catch {
     throw new Error('Publisher guidance encoding malformed');
   }
-  let metadata = '';
-  await new HTMLRewriter()
-    .on('script#__NEXT_DATA__', {
-      text(text) {
-        metadata += text.text;
-      },
-    })
-    .transform(new Response(html))
-    .text();
-  let frontmatter: Row;
-  try {
-    frontmatter = row(JSON.parse(metadata).props.pageProps.docData.frontmatter);
-  } catch {
-    throw new Error('Current publisher guidance metadata unavailable');
-  }
   const cleaned = await new HTMLRewriter()
-    .on('script,style,head,header,nav,footer,aside', {
+    .on('script,style,nav,footer,aside', {
       element(element) {
         element.remove();
       },
@@ -115,21 +110,26 @@ export async function readGcpPublisherGuideFacts(bytes: Uint8Array): Promise<Gcp
   const text: string[] = [],
     titles: string[] = [],
     links: string[] = [];
+  const article = 'main#content article';
+  let articles = 0;
   await new HTMLRewriter()
-    .on('h1', {
+    .on(article, {
+      element() {
+        articles++;
+      },
+      text(chunk) {
+        text.push(chunk.text);
+      },
+    })
+    .on(`${article} h1`, {
       text(chunk) {
         titles.push(chunk.text);
       },
     })
-    .on('a[href]', {
+    .on(`${article} a[href]`, {
       element(element) {
         const href = element.getAttribute('href');
         if (href?.startsWith('https://downloads.volterra.io/')) links.push(href);
-      },
-    })
-    .onDocument({
-      text(chunk) {
-        text.push(chunk.text);
       },
     })
     .transform(new Response(cleaned))
@@ -138,10 +138,8 @@ export async function readGcpPublisherGuideFacts(bytes: Uint8Array): Promise<Gcp
     title = titles.join('').trim();
   const expectedTitle = GCP_PUBLISHER_IMAGE_CONTRACT.guide.title;
   if (
+    articles !== 1 ||
     title !== expectedTitle ||
-    frontmatter.title !== expectedTitle ||
-    typeof frontmatter.f5_updated_published_date !== 'string' ||
-    !/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(frontmatter.f5_updated_published_date) ||
     !content.includes('F5 recommends this method to deploy your CE Site nodes.') ||
     !content.includes('uses the default n2-standard-8 as an example')
   )
@@ -160,7 +158,7 @@ export async function readGcpPublisherGuideFacts(bytes: Uint8Array): Promise<Gcp
   return {
     url: GCP_PUBLISHER_IMAGE_CONTRACT.guide.url,
     title,
-    version: frontmatter.f5_updated_published_date,
+    version: revision.toISOString().slice(0, 10),
     artifactUrl,
     publisherDeclaredMd5: checksums[0][1],
     softwareVersion: match[1],
@@ -218,7 +216,7 @@ function supportBody(
 export async function qualifyGcpPublisherImageSupport(
   imageValue: unknown,
   originalSourceValue: unknown,
-  document: Uint8Array,
+  document: GcpPublisherGuideDocument,
   profile: GcpPublisherImageContract = GCP_PUBLISHER_IMAGE_CONTRACT,
 ): Promise<GcpPublisherImageSupport> {
   const image = row(imageValue),
@@ -352,7 +350,7 @@ export function assertGcpPublisherImageSupportStructure(
     ].some((key) => !/^sha256:[a-f0-9]{64}$/.test(String(support[key]))) ||
     Object.keys(guide).length !== guideKeys.length ||
     Object.keys(guide).some((key) => !guideKeys.includes(key)) ||
-    guide.url !== GCP_PUBLISHER_IMAGE_CONTRACT.guide.url ||
+    (guide.url !== GCP_PUBLISHER_IMAGE_CONTRACT.guide.url && guide.url !== LEGACY_PUBLISHER_GUIDE_URL) ||
     guide.title !== GCP_PUBLISHER_IMAGE_CONTRACT.guide.title ||
     !/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(String(guide.version)) ||
     !/^[a-f0-9]{32}$/.test(String(guide.publisherDeclaredMd5)) ||
@@ -368,7 +366,10 @@ export function assertGcpPublisherImageSupportStructure(
   )
     throw new Error('Stored original publisher support differs');
 }
-export async function fetchGcpPublisherGuide(fetcher: typeof fetch = fetch, signal?: AbortSignal): Promise<Uint8Array> {
+export async function fetchGcpPublisherGuide(
+  fetcher: typeof fetch = fetch,
+  signal?: AbortSignal,
+): Promise<GcpPublisherGuideDocument> {
   const bounded = signal ? AbortSignal.any([signal, AbortSignal.timeout(60000)]) : AbortSignal.timeout(60000);
   bounded.throwIfAborted();
   const url = GCP_PUBLISHER_IMAGE_CONTRACT.guide.url;
@@ -378,8 +379,11 @@ export async function fetchGcpPublisherGuide(fetcher: typeof fetch = fetch, sign
     signal: bounded,
     headers: { Accept: 'text/html' },
   });
+  const lastModified = response.headers.get('last-modified');
   if (
     !response.ok ||
+    response.redirected ||
+    !lastModified ||
     !response.body ||
     response.headers.get('content-type')?.split(';')[0].trim() !== 'text/html' ||
     (response.url && response.url !== url)
@@ -402,5 +406,5 @@ export async function fetchGcpPublisherGuide(fetcher: typeof fetch = fetch, sign
     await reader.cancel();
     reader.releaseLock();
   }
-  return Buffer.concat(parts);
+  return { bytes: Buffer.concat(parts), lastModified };
 }

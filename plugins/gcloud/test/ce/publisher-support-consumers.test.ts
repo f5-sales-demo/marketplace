@@ -10,7 +10,12 @@ import { publisherFixture } from './publisher-image-support-fixtures';
 
 async function fixture() {
   const f = publisherFixture();
-  const support = await qualifyGcpPublisherImageSupport(f.image, f.source, Buffer.from(f.document), f.profile);
+  const support = await qualifyGcpPublisherImageSupport(
+    f.image,
+    f.source,
+    { bytes: Buffer.from(f.document), lastModified: f.lastModified },
+    f.profile,
+  );
   const image = {
     id: f.image.id,
     name: f.image.name,
@@ -55,7 +60,12 @@ async function fixture() {
     }),
     publisherSupport: async () => {
       supportReads++;
-      return qualifyGcpPublisherImageSupport(f.image, f.source, Buffer.from(f.document), f.profile);
+      return qualifyGcpPublisherImageSupport(
+        f.image,
+        f.source,
+        { bytes: Buffer.from(f.document), lastModified: f.lastModified },
+        f.profile,
+      );
     },
   };
   return { ...f, support, image, i, port, supportReads: () => supportReads };
@@ -90,7 +100,10 @@ test('changed documents or original identities retain the image gate while licen
         qualifyGcpPublisherImageSupport(
           raw,
           f.source,
-          Buffer.from(f.document.replace(f.profile.guide.publisherDeclaredMd5, '0'.repeat(32))),
+          {
+            bytes: Buffer.from(f.document.replace(f.profile.guide.publisherDeclaredMd5, '0'.repeat(32))),
+            lastModified: f.lastModified,
+          },
           f.profile,
         );
     const result = await collectGcpLaunchPreflight(f.i, f.port, undefined, f.profile);
@@ -122,7 +135,10 @@ test('source reader accepts only its original public observation and never sends
       async (url: string | URL | Request, init?: RequestInit) => {
         const text = String(url);
         requests.push({ url: text, authorization: new Headers(init?.headers).get('Authorization') });
-        if (text === f.profile.guide.url) return new Response(f.document, { headers: { 'Content-Type': 'text/html' } });
+        if (text === f.profile.guide.url)
+          return new Response(f.document, {
+            headers: { 'Content-Type': 'text/html', 'Last-Modified': f.lastModified },
+          });
         if (text.endsWith(`/images/${f.image.name}`)) return Response.json(f.image);
         if (text.endsWith(`/images/${f.source.name}`)) return Response.json(f.source);
         throw new Error('Unexpected source URL');

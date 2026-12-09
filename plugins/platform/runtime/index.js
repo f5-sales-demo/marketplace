@@ -1068,9 +1068,9 @@ var init_publisher_image_contract = __esm(() => {
     originalSourceProjectionSha256: 'sha256:87e2c195300ccc1aea4f40637332eb86db93c4ef6ffe6a39d4d374d7f1ef3e57',
     supportedMachineTypes: ['n2-standard-8'],
     guide: {
-      url: 'https://docs.cloud.f5.com/docs-v2/multi-cloud-network-connect/how-to/site-management/deploy-sms-gcp-clickops',
+      url: 'https://docs.f5.com/distributed-cloud/how-to/site-management/deploy-sms-gcp-clickops',
       title: 'Deploy Secure Mesh Site v2 in GCP (ClickOps)',
-      version: '2026-12-01',
+      version: '2026-12-09',
       artifactUrl:
         'https://downloads.volterra.io/releases/rhel/9/x86_64/images/securemeshV2/gcp/f5xc-ce-crt-20261001-0155-9.2026.27-20261106193142-multi.tar.gz',
       publisherDeclaredMd5: '4e4440981c575ce0e9ed9154adc6d4d2',
@@ -1176,7 +1176,7 @@ function assertGcpPublisherImageSupportStructure(value, imageValue) {
     ].some((key) => !/^sha256:[a-f0-9]{64}$/.test(String(support[key]))) ||
     Object.keys(guide).length !== guideKeys.length ||
     Object.keys(guide).some((key) => !guideKeys.includes(key)) ||
-    guide.url !== GCP_PUBLISHER_IMAGE_CONTRACT.guide.url ||
+    (guide.url !== GCP_PUBLISHER_IMAGE_CONTRACT.guide.url && guide.url !== LEGACY_PUBLISHER_GUIDE_URL) ||
     guide.title !== GCP_PUBLISHER_IMAGE_CONTRACT.guide.title ||
     !/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(String(guide.version)) ||
     !/^[a-f0-9]{32}$/.test(String(guide.publisherDeclaredMd5)) ||
@@ -1192,7 +1192,9 @@ function assertGcpPublisherImageSupportStructure(value, imageValue) {
   )
     throw new Error('Stored original publisher support differs');
 }
-var GCP_PUBLISHER_IMAGE_CONTRACT;
+var GCP_PUBLISHER_IMAGE_CONTRACT,
+  LEGACY_PUBLISHER_GUIDE_URL =
+    'https://docs.cloud.f5.com/docs-v2/multi-cloud-network-connect/how-to/site-management/deploy-sms-gcp-clickops';
 var init_publisher_image_support = __esm(() => {
   init_byol_vm_contract();
   init_publisher_image_contract();

@@ -15,6 +15,8 @@ and this project adheres to
 
 ## [Unreleased]
 
+- **GCloud 1.7.186**, **Platform 6.3.110** and **Terraform 2.4.299** recognize the migrated F5 GCP deployment guide. Fresh image qualification verifies the guide article, its HTTP revision and the pinned artifact facts. Existing receipts remain readable for owned recovery (#1559).
+
 - **Terraform 2.4.298** consolidates the provider reader’s original request and parent checks while retaining its sampling proof (#1559).
 
 - **Terraform 2.4.297** shares directory checks within provider input verification and binds each window request to its verified file identity. This reduces sampling latency while retaining the fixed clock and coverage checks (#1559).
