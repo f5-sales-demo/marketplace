@@ -117,7 +117,7 @@ def test_executor_exit_before_window_start_retains_only_closure(tmp_path, monkey
     root = tmp_path / "reader"
     root.mkdir(mode=0o700)
     (tmp_path / "apply-providers").mkdir(mode=0o700)
-    actor = pty.process_identity(os.getpid())
+    actor: dict[str, object] = dict(pty.process_identity(os.getpid()))
     request = {
         "schemaVersion": 4,
         "executor": identity,
