@@ -15,6 +15,8 @@ and this project adheres to
 
 ## [Unreleased]
 
+- **Terraform 2.4.298** consolidates the provider reader’s original request and parent checks while retaining its sampling proof (#1559).
+
 - **Terraform 2.4.297** shares directory checks within provider input verification and binds each window request to its verified file identity. This reduces sampling latency while retaining the fixed clock and coverage checks (#1559).
 
 - **Terraform 2.4.296** recognizes systemd’s shortened console status lines interleaved with cloud-init host-key generation. Producer, journal mirror, fingerprint and wire-key verification remain required (#1559).

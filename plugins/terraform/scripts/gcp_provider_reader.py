@@ -123,18 +123,9 @@ def bind_provider_input_verifier(
     verify_every_byte: bool,
 ) -> Callable[[], None]:
     """Share ancestor checks within each verification of the original inputs."""
-    if (
-        identity(request_path.lstat()) != request_identity
-        or hashlib.sha256(read_owned(request_path, LIMIT, private=True)).hexdigest()
-        != request_sha256
-        or identity(request_path.lstat()) != request_identity
-    ):
-        reject("Original provider request changed")
     sources = tuple((canonical(binding["path"]), binding) for binding in bindings)
-    parents = {path.parent for path, _ in sources}
     ancestors = set(request_path.parents)
-    for path in parents:
-        ancestors.add(path)
+    for path, _ in sources:
         ancestors.update(path.parents)
     verified_bytes: set[Path] = set()
 
@@ -159,31 +150,23 @@ def bind_provider_input_verifier(
         if (
             before[request_path.parent] != original_request_parent
             or identity(request_path.lstat()) != request_identity
-        ):
-            reject("Original provider request changed")
-        if (
-            hashlib.sha256(read_owned(request_path, LIMIT, private=True)).hexdigest()
+            or hashlib.sha256(read_owned(request_path, LIMIT, private=True)).hexdigest()
             != request_sha256
         ):
             reject("Original provider request changed")
-        observed_parents = {
-            path: dict(zip(PARENT_FIELDS, map(str, before[path]), strict=True))
-            for path in parents
-        }
         for path, binding in sources:
             current = identity(path.lstat())
             if any(
                 current[key] != binding["expectedIdentity"][key] for key in FILE_FIELDS
             ):
                 reject("Original admitted provider input identity changed")
-            parent = observed_parents[path.parent]
+            parent = before[path.parent]
+            expected_parent = binding["expectedParentIdentity"]
             if (
-                before[path.parent][2] != os.getuid()
-                or before[path.parent][3] & 0o022
-                or any(
-                    parent[key] != binding["expectedParentIdentity"][key]
-                    for key in PARENT_FIELDS
-                )
+                parent[2] != os.getuid()
+                or parent[3] & 0o022
+                or tuple(map(str, parent))
+                != tuple(expected_parent[key] for key in PARENT_FIELDS)
             ):
                 reject("Original admitted provider input parent changed")
             if verify_every_byte or path not in verified_bytes:
