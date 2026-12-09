@@ -43,6 +43,7 @@ BEGIN = "-----BEGIN SSH HOST KEY FINGERPRINTS-----"
 END = "-----END SSH HOST KEY FINGERPRINTS-----"
 GENERATION_START = "Generating public/private ed25519 key pair."
 GENERATION_ROWS = 17
+GENERATION_MIRROR_PAIR = 2
 GENERATION_FORMAT = "cloud-init-24.4-keygen-ed25519-sha256-v1"
 NOBLE_CLOUD_INIT_VERSION = "26.2-0ubuntu1~24.04.2"
 NOBLE_GENERATION_FORMAT = "cloud-init-26.2-keygen-ed25519-sha256-v1"
@@ -55,6 +56,11 @@ SYSTEMD_STATUS = re.compile(
 LEGACY_FORMAT = "cloud-init-host-fingerprints-sha256-v1"
 GENERATION_ENVELOPE = re.compile(
     r"\[ *(?P<uptime>[0-9]+(?:\.[0-9]+)?)\] cloud-init\["
+    r"(?P<pid>[1-9][0-9]{0,9})\]: (?P<payload>[^\x00-\x1f\x7f]*)\r?"
+)
+GENERATION_JOURNAL_ENVELOPE = re.compile(
+    r"(?P<stamp>[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\."
+    r"[0-9]{6}\+00:00) (?P<hostname>[A-Za-z0-9.-]{1,253}) cloud-init\["
     r"(?P<pid>[1-9][0-9]{0,9})\]: (?P<payload>[^\x00-\x1f\x7f]*)\r?"
 )
 INIT_BANNER = re.compile(
@@ -300,7 +306,62 @@ def _generation_frame(
     raise ValueError(msg)
 
 
-def _keygen_block(raw_text: str) -> tuple[str, tuple[str, ...], dict[str, object]]:
+def _without_noble_generation_mirror(rows: list[str], hostname: str) -> list[str]:
+    """Remove only a payload-identical journal copy of the original producer output."""
+    starts = [index for index, row in enumerate(rows) if GENERATION_START in row]
+    if len(starts) != GENERATION_MIRROR_PAIR:
+        return rows
+    original, mirror = starts
+    if GENERATION_JOURNAL_ENVELOPE.fullmatch(rows[mirror]) is None:
+        return rows
+    banners = [
+        index
+        for index, row in enumerate(rows)
+        if "Cloud-init v." in row and "running 'init'" in row
+    ]
+    if (
+        len(banners) != GENERATION_MIRROR_PAIR
+        or not banners[0] < original < banners[1] < mirror
+        or mirror + GENERATION_ROWS >= len(rows)
+    ):
+        msg = "Incomplete or unordered mirrored cloud-init generation evidence"
+        raise ValueError(msg)
+    uptime, producer, init_payload = _generation_row(rows[banners[0]])
+    if not init_payload.startswith(
+        f"Cloud-init v. {NOBLE_CLOUD_INIT_VERSION} running 'init'"
+    ):
+        msg = "Unqualified mirrored cloud-init generation producer"
+        raise ValueError(msg)
+    block, _, indices = _generation_frame(
+        rows, original, producer, uptime, NOBLE_CLOUD_INIT_VERSION
+    )
+    if max(indices) >= banners[1]:
+        msg = "Overlapping original and mirrored cloud-init generation evidence"
+        raise ValueError(msg)
+    mirror_indices = [banners[1], *range(mirror, mirror + GENERATION_ROWS)]
+    previous: datetime.datetime | None = None
+    for index, payload in zip(mirror_indices, [init_payload, *block], strict=True):
+        row = GENERATION_JOURNAL_ENVELOPE.fullmatch(rows[index])
+        if (
+            row is None
+            or row["hostname"] != hostname
+            or row["pid"] != producer
+            or row["payload"] != payload
+        ):
+            msg = "Foreign or changed mirrored cloud-init generation evidence"
+            raise ValueError(msg)
+        stamp = datetime.datetime.fromisoformat(row["stamp"])
+        if previous is not None and stamp < previous:
+            msg = "Regressed mirrored cloud-init generation timestamp"
+            raise ValueError(msg)
+        previous = stamp
+    removed = set(mirror_indices)
+    return [row for index, row in enumerate(rows) if index not in removed]
+
+
+def _keygen_block(
+    raw_text: str, *, hostname: str | None = None
+) -> tuple[str, tuple[str, ...], dict[str, object]]:
     """Parse documented generation evidence without claiming wire-key trust.
 
     Keep raw producer framing through validation. A fingerprint and its
@@ -311,6 +372,8 @@ def _keygen_block(raw_text: str) -> tuple[str, tuple[str, ...], dict[str, object
         msg = "Bounded original generation text required"
         raise ValueError(msg)
     rows = raw_text.split("\n")
+    if hostname is not None:
+        rows = _without_noble_generation_mirror(rows, hostname)
     starts = [index for index, row in enumerate(rows) if GENERATION_START in row]
     if len(starts) != 1:
         msg = "Unique complete Ed25519 generation block required"
@@ -541,13 +604,17 @@ def _verified_pin(
             )
         )
         if qualified_banner and ed25519_output:
-            generated, _, generation = _keygen_block(raw_text)
+            generated, _, generation = _keygen_block(
+                raw_text, hostname=str(expected["nodeName"])
+            )
             if final.get("ED25519") != generated:
                 msg = "Conflicting qualified generation and final fingerprints"
                 raise ValueError(msg)
             metadata["corroboratingGeneration"] = generation
     else:
-        generated, _, metadata = _keygen_block(raw_text)
+        generated, _, metadata = _keygen_block(
+            raw_text, hostname=str(expected["nodeName"])
+        )
         if fields[1] != "ssh-ed25519" or generated != fingerprint:
             msg = "Missing, changed or ambiguous original Ed25519 wire key"
             raise ValueError(msg)

@@ -15,6 +15,8 @@ and this project adheres to
 
 ## [Unreleased]
 
+- **Terraform 2.4.295** accepts an exact journal mirror of the original Ubuntu observer host-key generation transcript after verifying the same host, producer, banner and all payload rows (#1559).
+
 - **Terraform 2.4.294** records a scheduled provider reader that verifies original executor closure before readiness and preserves earlier verified observations. Observer host trust supports the pinned Ubuntu image's cloud-init generation and interleaved systemd status lines (#1559).
 
 - **Terraform 2.4.293** verifies observer VM and serial evidence together, refreshes the VM and disk concurrently, and retires observer access after reserve expiry through acknowledged original group closure (#1559).
