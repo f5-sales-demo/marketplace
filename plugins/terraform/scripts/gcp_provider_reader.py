@@ -17,7 +17,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, NoReturn, NotRequired, TypedDict, TypeGuard, cast
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Iterable
     from types import CodeType, ModuleType
 
     from .gcp_provider_process import (
@@ -103,6 +103,107 @@ def read_owned(path: Path, maximum: int, *, private: bool = False) -> bytes:
         ) != identity(before):
             reject("Original input changed during read")
     return raw
+
+
+class ProviderInputBinding(TypedDict):
+    """Retained source file and direct-parent identities."""
+
+    path: str
+    expectedIdentity: dict[str, str]
+    expectedParentIdentity: dict[str, str]
+    sha256: str
+
+
+def bind_provider_input_verifier(
+    request_path: Path,
+    request_sha256: str,
+    request_identity: dict[str, str],
+    bindings: Iterable[ProviderInputBinding],
+    *,
+    verify_every_byte: bool,
+) -> Callable[[], None]:
+    """Share ancestor checks within each verification of the original inputs."""
+    if (
+        identity(request_path.lstat()) != request_identity
+        or hashlib.sha256(read_owned(request_path, LIMIT, private=True)).hexdigest()
+        != request_sha256
+        or identity(request_path.lstat()) != request_identity
+    ):
+        reject("Original provider request changed")
+    sources = tuple((canonical(binding["path"]), binding) for binding in bindings)
+    parents = {path.parent for path, _ in sources}
+    ancestors = set(request_path.parents)
+    for path in parents:
+        ancestors.add(path)
+        ancestors.update(path.parents)
+    verified_bytes: set[Path] = set()
+
+    def directory_snapshot() -> dict[Path, tuple[int, int, int, int]]:
+        result = {}
+        for path in ancestors:
+            current = path.lstat()
+            if not stat.S_ISDIR(current.st_mode):
+                reject("Original canonical provider input directory required")
+            result[path] = (
+                current.st_dev,
+                current.st_ino,
+                current.st_uid,
+                current.st_mode,
+            )
+        return result
+
+    original_request_parent = directory_snapshot()[request_path.parent]
+
+    def verify() -> None:
+        before = directory_snapshot()
+        if (
+            before[request_path.parent] != original_request_parent
+            or identity(request_path.lstat()) != request_identity
+        ):
+            reject("Original provider request changed")
+        if (
+            hashlib.sha256(read_owned(request_path, LIMIT, private=True)).hexdigest()
+            != request_sha256
+        ):
+            reject("Original provider request changed")
+        observed_parents = {
+            path: dict(zip(PARENT_FIELDS, map(str, before[path]), strict=True))
+            for path in parents
+        }
+        for path, binding in sources:
+            current = identity(path.lstat())
+            if any(
+                current[key] != binding["expectedIdentity"][key] for key in FILE_FIELDS
+            ):
+                reject("Original admitted provider input identity changed")
+            parent = observed_parents[path.parent]
+            if (
+                before[path.parent][2] != os.getuid()
+                or before[path.parent][3] & 0o022
+                or any(
+                    parent[key] != binding["expectedParentIdentity"][key]
+                    for key in PARENT_FIELDS
+                )
+            ):
+                reject("Original admitted provider input parent changed")
+            if verify_every_byte or path not in verified_bytes:
+                if (
+                    hashlib.sha256(read_owned(path, 256 * 1024 * 1024)).hexdigest()
+                    != binding["sha256"]
+                ):
+                    reject("Original admitted provider input bytes changed")
+                verified_bytes.add(path)
+            if identity(path.lstat()) != current:
+                reject("Original admitted provider input changed during verification")
+        if (
+            identity(request_path.lstat()) != request_identity
+            or directory_snapshot() != before
+        ):
+            reject(
+                "Original provider request or input directory changed during verification"
+            )
+
+    return verify
 
 
 def ensure_reader_session() -> None:
@@ -809,8 +910,12 @@ def main() -> None:
     ):
         reject("Fixed provider reader arguments required")
     request_path = canonical(sys.argv[2])
+    request_identity = identity(request_path.lstat())
     raw = read_owned(request_path, LIMIT, private=True)
-    if hashlib.sha256(raw).hexdigest() != sys.argv[4]:
+    if (
+        hashlib.sha256(raw).hexdigest() != sys.argv[4]
+        or identity(request_path.lstat()) != request_identity
+    ):
         reject("Original provider request bytes changed")
     request = json.loads(raw)
     root = request_path.parent
@@ -820,44 +925,13 @@ def main() -> None:
         reject("Original provider reader admission required")
     deadline = require_capture_budget(request, time.monotonic_ns() // 1000000)
 
-    verified_bytes: set[str] = set()
-
-    def verify() -> None:
-        """Recheck admitted file and parent identities around every witness."""
-        if (
-            hashlib.sha256(read_owned(request_path, LIMIT, private=True)).hexdigest()
-            != sys.argv[4]
-        ):
-            reject("Original provider request changed")
-        for binding in request["inputs"].values():
-            path = canonical(binding["path"])
-            current = identity(path.lstat())
-            if any(
-                current[key] != binding["expectedIdentity"][key] for key in FILE_FIELDS
-            ):
-                reject("Original admitted provider input identity changed")
-            directory = path.parent.lstat()
-            actual_parent = identity(directory)
-            if (
-                not stat.S_ISDIR(directory.st_mode)
-                or directory.st_uid != os.getuid()
-                or directory.st_mode & 0o022
-                or any(
-                    actual_parent[key] != binding["expectedParentIdentity"][key]
-                    for key in PARENT_FIELDS
-                )
-            ):
-                reject("Original admitted provider input parent changed")
-            if profile == "cohort" or str(path) not in verified_bytes:
-                if (
-                    hashlib.sha256(read_owned(path, 256 * 1024 * 1024)).hexdigest()
-                    != binding["sha256"]
-                ):
-                    reject("Original admitted provider input bytes changed")
-                verified_bytes.add(str(path))
-            if identity(path.lstat()) != current:
-                reject("Original admitted provider input changed during verification")
-
+    verify = bind_provider_input_verifier(
+        request_path,
+        sys.argv[4],
+        request_identity,
+        request["inputs"].values(),
+        verify_every_byte=profile == "cohort",
+    )
     verify()
     scripts = Path(__file__).resolve().parent
     for name in (

@@ -1,0 +1,66 @@
+"""Offline request and source bindings used by the provider sampler."""
+
+import hashlib
+import os
+
+import pytest
+
+from plugins.terraform.scripts import gcp_provider_reader as reader
+
+
+@pytest.mark.parametrize(
+    "replacement", ["request", "source", "ancestor", "request-bytes"]
+)
+def test_warm_provider_input_guard_refuses_identity_and_path_replacement(
+    tmp_path, replacement, monkeypatch
+):
+    """Same bytes and an alias to an original directory cannot satisfy the guard."""
+    request = tmp_path / "request.private.json"
+    request.write_bytes(b"{}")
+    request.chmod(0o400)
+    ancestor = tmp_path / "original"
+    parent = ancestor / "sources"
+    parent.mkdir(parents=True, mode=0o700)
+    source = parent / "provider.py"
+    source.write_bytes(b"pass\\n")
+    binding: reader.ProviderInputBinding = {
+        "path": str(source),
+        "expectedIdentity": reader.identity(source.lstat()),
+        "expectedParentIdentity": reader.identity(parent.lstat()),
+        "sha256": hashlib.sha256(source.read_bytes()).hexdigest(),
+    }
+    request_identity = reader.identity(request.lstat())
+    verify = reader.bind_provider_input_verifier(
+        request,
+        hashlib.sha256(request.read_bytes()).hexdigest(),
+        request_identity,
+        [binding],
+        verify_every_byte=False,
+    )
+    verify()
+    if replacement == "ancestor":
+        displaced = tmp_path / "displaced"
+        ancestor.rename(displaced)
+        ancestor.symlink_to(displaced, target_is_directory=True)
+    elif replacement == "request-bytes":
+        before = request.stat()
+        request.chmod(0o600)
+        request.write_bytes(b"[]")
+        request.chmod(0o400)
+        os.utime(request, ns=(before.st_atime_ns, before.st_mtime_ns))
+        original_identity = reader.identity
+
+        def coarse_identity(value):
+            if os.path.samestat(value, before):
+                return request_identity
+            return original_identity(value)
+
+        monkeypatch.setattr(reader, "identity", coarse_identity)
+    else:
+        target = request if replacement == "request" else source
+        successor = tmp_path / "same-bytes"
+        successor.write_bytes(target.read_bytes())
+        successor.chmod(target.stat().st_mode & 0o777)
+        successor.replace(target)
+    with pytest.raises(ValueError, match="Original"):
+        verify()

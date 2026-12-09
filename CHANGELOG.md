@@ -15,6 +15,8 @@ and this project adheres to
 
 ## [Unreleased]
 
+- **Terraform 2.4.297** shares directory checks within provider input verification and binds each window request to its verified file identity. This reduces sampling latency while retaining the fixed clock and coverage checks (#1559).
+
 - **Terraform 2.4.296** recognizes systemd’s shortened console status lines interleaved with cloud-init host-key generation. Producer, journal mirror, fingerprint and wire-key verification remain required (#1559).
 
 - **Terraform 2.4.295** accepts an exact journal mirror of the original Ubuntu observer host-key generation transcript after verifying the same host, producer, banner and all payload rows (#1559).
