@@ -415,22 +415,27 @@ def collect_window_cohort(
     *,
     verify: Callable[[], None],
     deadline: int,
+    clock: Callable[[], int],
     eligible_pids: frozenset[int] | None = None,
     established: dict[int, ProviderStderrPipe] | None = None,
-) -> tuple[bool, bool, tuple[ProviderCandidate, ...], dict[int, ProviderStderrPipe]]:
+) -> tuple[
+    bool,
+    bool,
+    tuple[ProviderCandidate, ...],
+    dict[int, tuple[ProviderStderrPipe, int]],
+]:
     """Collect one original cohort through joint process and FIFO acquisition."""
-    acquired: dict[int, ProviderStderrPipe] = {}
+    acquired: dict[int, tuple[ProviderStderrPipe, int]] = {}
 
     def discover_joint() -> tuple[ProviderCandidate, ...]:
-        if established:
-            acquisition = monitor.acquire_stderr(eligible_pids, established=established)
-        elif eligible_pids is not None:
-            acquisition = monitor.acquire_stderr(eligible_pids)
-        else:
-            acquisition = monitor.acquire_stderr()
+        acquisition = monitor.acquire_stderr(
+            eligible_pids, established=established or None, clock=clock
+        )
         if acquisition.incomplete_pids:
             reject("Prospective original provider acquisition incomplete")
-        acquired.update({value.provider.pid: value for value in acquisition.witnesses})
+        for witness in acquisition.witnesses:
+            pid = witness.provider.pid
+            acquired[pid] = witness, acquisition.observed_monotonic_ms[pid]
         return tuple(value.provider for value in acquisition.witnesses)
 
     available, closed, candidates = collect_cohort(
@@ -463,8 +468,7 @@ class WindowSamplingState:
         self,
         monitor: OriginalProviderCandidates,
         candidates: tuple[ProviderCandidate, ...],
-        acquired: dict[int, ProviderStderrPipe],
-        captured: int,
+        acquired: dict[int, tuple[ProviderStderrPipe, int]],
     ) -> WindowSample:
         """Retain original witness checks without admitting an unfinished sample."""
         witnesses = dict(self.witnesses)
@@ -475,10 +479,10 @@ class WindowSamplingState:
         for value in observations.values():
             value["presentAtLastSample"] = False
         for candidate in candidates:
+            witness, captured = acquired[candidate.pid]
             if candidate.pid not in witnesses:
                 if len(witnesses) >= WINDOW_PROVIDER_LIMIT:
                     reject("Original provider window candidate limit exceeded")
-                witness = acquired[candidate.pid]
                 monitor.require_current_stderr(witness, witness)
                 witnesses[candidate.pid] = witness
                 observations[candidate.pid] = {
@@ -496,22 +500,15 @@ class WindowSamplingState:
                     "presentAtLastSample": True,
                 }
             else:
-                monitor.require_current_stderr(
-                    witnesses[candidate.pid], acquired[candidate.pid]
-                )
+                monitor.require_current_stderr(witnesses[candidate.pid], witness)
             observations[candidate.pid]["lastObservedMs"] = captured
             observations[candidate.pid]["presentAtLastSample"] = True
         return WindowSample(
             witnesses, observations, tuple(value.pid for value in candidates)
         )
 
-    def commit(self, proposed: WindowSample, verified: int) -> None:
-        """Timestamp v4 evidence at completed verification, never its start."""
-        for pid in proposed.candidate_ids:
-            value = proposed.observations[pid]
-            if pid not in self.observations:
-                value["firstObservedMs"] = verified
-            value["lastObservedMs"] = verified
+    def commit(self, proposed: WindowSample) -> None:
+        """Publish completed verification without moving the live observation."""
         self.witnesses = proposed.witnesses
         self.observations = proposed.observations
 
@@ -567,6 +564,7 @@ def capture_stderr_window(
                 monitor,
                 verify=verify,
                 deadline=ended,
+                clock=clock,
                 eligible_pids=eligible_pids,
                 established=state.witnesses if read_eligible_pids else None,
             )
@@ -574,7 +572,7 @@ def capture_stderr_window(
             if captured >= ended:
                 state.boundary(captured, None, emit)
                 break
-            proposed = state.propose(monitor, candidates, acquired, captured)
+            proposed = state.propose(monitor, candidates, acquired)
             verify()
             if read_eligible_pids:
                 read_eligible_pids()
@@ -582,7 +580,7 @@ def capture_stderr_window(
             if verified >= ended:
                 state.boundary(verified, proposed, emit)
                 break
-            state.commit(proposed, verified)
+            state.commit(proposed)
             emit(
                 {
                     "kind": "sample",

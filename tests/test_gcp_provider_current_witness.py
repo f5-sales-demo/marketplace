@@ -17,6 +17,35 @@ from tests.test_gcp_provider_stderr_pipe import original
 __all__ = ["original"]
 
 
+def test_window_timestamps_live_acquisition_before_a_provider_is_reaped(
+    original, monkeypatch
+):
+    """Input checks can finish after the observed provider has exited."""
+    monitor, command, row, _ = original
+    tick = [1000]
+    acquire = monitor.acquire_stderr
+
+    def reap_after_acquisition(*args, **kwargs):
+        result = acquire(*args, **kwargs)
+        command("zombie")
+        command("reap")
+        tick[0] += 4
+        return result
+
+    monkeypatch.setattr(monitor, "acquire_stderr", reap_after_acquisition)
+    result = reader.capture_stderr_window(
+        monitor,
+        deadline=100000,
+        verify=lambda: None,
+        emit=lambda _value: None,
+        clock=lambda: tick[0],
+        pause=lambda: tick.__setitem__(0, 46000),
+    )
+    (observation,) = result["observations"]
+    assert observation["candidate"]["pid"] == row["child"]
+    assert observation["firstObservedMs"] == observation["lastObservedMs"] == 1000
+
+
 def test_current_joint_witness_avoids_redundant_descriptor_inspection(
     original, monkeypatch
 ):
@@ -24,13 +53,13 @@ def test_current_joint_witness_avoids_redundant_descriptor_inspection(
     monitor, _, row, _ = original
     state = reader.WindowSamplingState()
     first = monitor.acquire_stderr()
-    first_by_pid = {w.provider.pid: w for w in first.witnesses}
+    first_by_pid = {w.provider.pid: (w, 10) for w in first.witnesses}
     proposed = state.propose(
-        monitor, tuple(w.provider for w in first.witnesses), first_by_pid, 10
+        monitor, tuple(w.provider for w in first.witnesses), first_by_pid
     )
-    state.commit(proposed, 10)
+    state.commit(proposed)
     current = monitor.acquire_stderr()
-    current_by_pid = {w.provider.pid: w for w in current.witnesses}
+    current_by_pid = {w.provider.pid: (w, 20) for w in current.witnesses}
 
     def redundant(_witness):
         message = (
@@ -40,14 +69,14 @@ def test_current_joint_witness_avoids_redundant_descriptor_inspection(
 
     monkeypatch.setattr(monitor, "require_stderr", redundant)
     proposed = state.propose(
-        monitor, tuple(w.provider for w in current.witnesses), current_by_pid, 20
+        monitor, tuple(w.provider for w in current.witnesses), current_by_pid
     )
-    state.commit(proposed, 20)
+    state.commit(proposed)
     assert state.observations[row["child"]]["presentAtLastSample"] is True
     assert state.observations[row["child"]]["firstObservedMs"] == 10
     assert state.observations[row["child"]]["lastObservedMs"] == 20
     assert state.observations[row["child"]]["stderr"]["inode"] == str(
-        first_by_pid[row["child"]].inode
+        first_by_pid[row["child"]][0].inode
     )
 
 
@@ -172,7 +201,7 @@ def test_apply_window_reads_only_issued_provider_descriptors(
 
 
 @pytest.mark.parametrize(
-    ("eligible_only", "last_observed"), [(False, 45976), (True, 45998)]
+    ("eligible_only", "last_observed"), [(False, 45964), (True, 45998)]
 )
 def test_original_window_retains_a_sample_after_a_short_rpc_tail(
     original, monkeypatch, eligible_only, last_observed
@@ -218,7 +247,7 @@ def test_original_window_retains_a_sample_after_a_short_rpc_tail(
         pause=pause,
     )
     observed = result["observations"][0]
-    assert observed["firstObservedMs"] == 45976
+    assert observed["firstObservedMs"] == 45964
     assert observed["lastObservedMs"] == last_observed
     assert (observed["lastObservedMs"] >= 45994) is eligible_only
     assert len(joint_reads) >= 2

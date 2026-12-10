@@ -86,6 +86,7 @@ class ProviderAcquisition:
     incomplete_pids: tuple[int, ...]
     terminal_pids: tuple[int, ...] = ()
     ended_pids: tuple[int, ...] = ()
+    observed_monotonic_ms: Mapping[int, int] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -707,12 +708,14 @@ class OriginalProviderCandidates:
         )
 
     def _inspect_joint(
-        self, pid: int, start: str
+        self, pid: int, start: str, clock: Callable[[], int]
     ) -> tuple[ProviderStderrPipe, dict[str, object]]:
         """Recheck the process and both ends of its original FIFO."""
         candidate, evidence = self.inspect_candidate(pid)
         if candidate.start != start:
             _reject("Prospective original provider identity changed")
+        # The same live actor is checked again during the joint FIFO acquisition.
+        evidence["capturedMonotonicMs"] = clock()
         return self.inspect_prospective_stderr(candidate), evidence
 
     def _prospective_stderr_candidates(
@@ -776,6 +779,7 @@ class OriginalProviderCandidates:
         eligible_pids: frozenset[int] | None = None,
         *,
         established: Mapping[int, ProviderStderrPipe] | None = None,
+        clock: Callable[[], int] = lambda: time.monotonic_ns() // 1000000,
     ) -> ProviderAcquisition:
         """Preserve all joint acquisitions and departures without choosing a PID."""
         if self.retired:
@@ -784,6 +788,7 @@ class OriginalProviderCandidates:
         incomplete: list[int] = []
         terminal: list[int] = []
         ended: list[int] = []
+        observed: dict[int, int] = {}
         try:
             self.check_inputs()
             self.require_parent()
@@ -795,7 +800,7 @@ class OriginalProviderCandidates:
                 if original is None:
                     self._retain_prospect(prospective)
                 try:
-                    witness, evidence = self._inspect_joint(pid, fields[19])
+                    witness, evidence = self._inspect_joint(pid, fields[19], clock)
                 except (FileNotFoundError, ProcessLookupError):
                     if original is not None:
                         self._retain_prospect(prospective)
@@ -837,12 +842,20 @@ class OriginalProviderCandidates:
                     raise
                 self._accept_acquisition(prospective, witness, evidence, original)
                 witnesses.append(witness)
+                observed[pid] = cast("int", evidence["capturedMonotonicMs"])
             self.check_inputs()
             self.require_parent()
         except Exception as error:
             self.failure(error)
             raise
-        return self._complete_acquisition(witnesses, incomplete, terminal, ended)
+        self.witness_state.current_acquisition = tuple(witnesses)
+        return ProviderAcquisition(
+            self.witness_state.current_acquisition,
+            tuple(incomplete),
+            tuple(terminal),
+            tuple(ended),
+            MappingProxyType(observed),
+        )
 
     def _accept_acquisition(
         self,
@@ -889,22 +902,6 @@ class OriginalProviderCandidates:
             )
         self.admitted[id(witness.provider)] = witness.provider
         self.admitted[id(witness)] = witness
-
-    def _complete_acquisition(
-        self,
-        witnesses: list[ProviderStderrPipe],
-        incomplete: list[int],
-        terminal: list[int],
-        ended: list[int],
-    ) -> ProviderAcquisition:
-        """Publish the current joint witnesses after every original check."""
-        self.witness_state.current_acquisition = tuple(witnesses)
-        return ProviderAcquisition(
-            self.witness_state.current_acquisition,
-            tuple(incomplete),
-            tuple(terminal),
-            tuple(ended),
-        )
 
     def capture_stderr(self, candidate: ProviderCandidate) -> ProviderStderrPipe:
         """Persist and issue an exact original provider/parent FIFO capability."""

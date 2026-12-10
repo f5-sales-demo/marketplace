@@ -320,9 +320,11 @@ def _without_noble_generation_mirror(rows: list[str], hostname: str) -> list[str
         for index, row in enumerate(rows)
         if "Cloud-init v." in row and "running 'init'" in row
     ]
+    banner_echo = banners[1:]
     if (
-        len(banners) != GENERATION_MIRROR_PAIR
-        or not banners[0] < original < banners[1] < mirror
+        len(banners) not in (1, GENERATION_MIRROR_PAIR)
+        or not banners[0] < original < mirror
+        or (banner_echo and not original < banner_echo[0] < mirror)
         or mirror + GENERATION_ROWS >= len(rows)
     ):
         msg = "Incomplete or unordered mirrored cloud-init generation evidence"
@@ -336,12 +338,13 @@ def _without_noble_generation_mirror(rows: list[str], hostname: str) -> list[str
     block, _, indices = _generation_frame(
         rows, original, producer, uptime, NOBLE_CLOUD_INIT_VERSION
     )
-    if max(indices) >= banners[1]:
+    if max(indices) >= (banner_echo[0] if banner_echo else mirror):
         msg = "Overlapping original and mirrored cloud-init generation evidence"
         raise ValueError(msg)
-    mirror_indices = [banners[1], *range(mirror, mirror + GENERATION_ROWS)]
+    mirror_indices = [*banner_echo, *range(mirror, mirror + GENERATION_ROWS)]
+    mirror_payloads = [init_payload, *block] if banner_echo else block
     previous: datetime.datetime | None = None
-    for index, payload in zip(mirror_indices, [init_payload, *block], strict=True):
+    for index, payload in zip(mirror_indices, mirror_payloads, strict=True):
         row = GENERATION_JOURNAL_ENVELOPE.fullmatch(rows[index])
         if (
             row is None
