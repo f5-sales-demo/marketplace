@@ -271,6 +271,58 @@ class ProviderProcessTests(unittest.TestCase):
         assert closed
         assert not candidates
 
+    def test_executor_executable_link_loss_waits_for_original_group_closure(
+        self,
+    ) -> None:
+        """An executable link can disappear before the original exit is visible."""
+        image = f"/proc/{self.original['pid']}/exe"
+        missing = FileNotFoundError(2, "Original executable link disappeared", image)
+
+        def finish_exit(_seconds: float) -> None:
+            original_pipe(self.parent.stdin).close()
+            assert self.parent.wait(timeout=3) == 0
+
+        with (
+            patch.object(reader, "time", wraps=time) as reader_time,
+            patch.object(
+                self.monitor, "acquire_stderr", side_effect=missing
+            ) as acquire,
+        ):
+            reader_time.sleep.side_effect = finish_exit
+            cohort = reader.collect_window_cohort(
+                self.monitor,
+                verify=self.guard,
+                deadline=time.monotonic_ns() // 1000000 + 3000,
+                clock=lambda: time.monotonic_ns() // 1000000,
+            )
+
+        reader_time.sleep.assert_called_once()
+        acquire.assert_called_once()
+        assert cohort == (False, True, (), {})
+
+    def test_executor_executable_link_loss_preserves_the_closure_deadline(self) -> None:
+        """A live original group cannot qualify after the bounded check."""
+        image = f"/proc/{self.original['pid']}/exe"
+        missing = FileNotFoundError(2, "Original executable link disappeared", image)
+        with (
+            patch.object(reader, "time", wraps=time) as reader_time,
+            patch.object(
+                self.monitor, "acquire_stderr", side_effect=missing
+            ) as acquire,
+            pytest.raises(FileNotFoundError) as failure,
+        ):
+            reader.collect_window_cohort(
+                self.monitor,
+                verify=self.guard,
+                deadline=time.monotonic_ns() // 1000000,
+                clock=lambda: time.monotonic_ns() // 1000000,
+            )
+
+        reader_time.sleep.assert_not_called()
+        acquire.assert_called_once()
+        assert failure.value is missing
+        assert pty.process_identity(self.original["pid"]) == self.original
+
     def test_reader_final_capture_uses_the_original_separate_reserve(self) -> None:
         """Permit final reads after the operation deadline without resetting it."""
         request: dict[str, object] = {"originalStartMs": 1000, "deadlineMs": 7201000}

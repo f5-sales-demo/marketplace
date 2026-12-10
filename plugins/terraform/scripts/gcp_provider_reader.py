@@ -330,15 +330,18 @@ def collect_cohort(
                 raise
             if assert_inputs is not None:
                 assert_inputs()
-            if not original_exit_transition(executor):
+            missing_image = isinstance(error, FileNotFoundError) and (
+                error.filename == f"/proc/{executor['pid']}/exe"
+            )
+            if not missing_image and not original_exit_transition(executor):
                 raise
             available, closed = inspect_executor(executor)
             closure_end = time.monotonic_ns() // 1000000 + 1000
             if closure_deadline_ms is not None:
                 closure_end = min(closure_end, closure_deadline_ms)
             while (
-                not available
-                and not closed
+                not closed
+                and (missing_image or not available)
                 and time.monotonic_ns() // 1000000 < closure_end
             ):
                 time.sleep(0.01)
@@ -572,6 +575,8 @@ def capture_stderr_window(
             if captured >= ended:
                 state.boundary(captured, None, emit)
                 break
+            if closed:
+                break
             proposed = state.propose(monitor, candidates, acquired)
             verify()
             if read_eligible_pids:
@@ -587,8 +592,6 @@ def capture_stderr_window(
                     "capturedMonotonicMs": verified,
                 }
             )
-            if closed:
-                break
             if pause is not None:
                 pause()
             else:
