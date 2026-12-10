@@ -342,9 +342,10 @@ def _without_noble_generation_mirror(rows: list[str], hostname: str) -> list[str
         msg = "Overlapping original and mirrored cloud-init generation evidence"
         raise ValueError(msg)
     mirror_indices = [*banner_echo, *range(mirror, mirror + GENERATION_ROWS)]
-    mirror_payloads = [init_payload, *block] if banner_echo else block
     previous: datetime.datetime | None = None
-    for index, payload in zip(mirror_indices, mirror_payloads, strict=True):
+    for index, payload in zip(
+        mirror_indices, [init_payload, *block] if banner_echo else block, strict=True
+    ):
         row = GENERATION_JOURNAL_ENVELOPE.fullmatch(rows[index])
         if (
             row is None

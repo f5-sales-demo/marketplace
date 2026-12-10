@@ -51,7 +51,8 @@ def test_window_timestamps_live_acquisition_before_a_provider_is_reaped(
         clock=lambda: tick[0],
         pause=lambda: tick.__setitem__(0, 46000),
     )
-    (observation,) = result["observations"]
+    assert len(result["observations"]) == 1
+    observation = result["observations"][0]
     assert observation["candidate"]["pid"] == row["child"]
     assert observation["firstObservedMs"] == observation["lastObservedMs"] == 1002
 

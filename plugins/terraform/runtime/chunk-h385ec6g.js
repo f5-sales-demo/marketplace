@@ -13,7 +13,7 @@ var gcp_capture_source_pins_default = {
     '__init__.py': 'e15c038a408c0c4c10311bdec72a98327f2fb24b1d132132691fa2e69fd26fcb',
     'guest_pty.py': '4c59f0e6685e84f93e4f9c45d3c171dcf7d20a71d833cb29dfafc6819dfa94c1',
     'gcp_guest_session.py': 'ca4d621aa9e4e0527351078206bab7ce8d2d29fe08491139cead6e89bed1e264',
-    'gcp_host_trust.py': '2c271aab4d0b1931d652c9dff3e6fbdf3128d310ccd67df8c9c0a2cf0a5bf763',
+    'gcp_host_trust.py': '836e4651ba7620ffc4dec81a031e940c1d30019088b5a7c2fc1bf794e9e07c36',
     'guest_control.py': '6fee424ef312d2c42b5b5c594993d8ab3db9f75d1268a6173ff348fa5220de7d',
     'guest_worker.py': 'b333a4288e3ce0522864099e5956b4647a3b11e7002eae3cb6bac842eb2dce3f',
     'guest_final_budget.py': 'cdc8265b79abf561cae68b345557733a72f7b7d10c5527c22800daf93be066c9',

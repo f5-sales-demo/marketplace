@@ -267,34 +267,23 @@ class KeyGenerationTrustTests(unittest.TestCase):
     def test_identical_noble_journal_mirror_preserves_original_key_generation(self):
         serial = self._serial(version="26.2-0ubuntu1~24.04.2")
         rows = [line.split(b": ", 1)[1] for line in serial.splitlines()]
-        host = self.expected["nodeName"].encode()
-        prefix = b"2026-10-26T12:00:01.000000+00:00 " + host + b" cloud-init[1198]: "
-        mirror = b"".join(prefix + row + b"\r\n" for row in rows)
-        assert self._verify(serial + mirror) == self.fingerprint
-        for changed in (
-            mirror.replace(host, b"foreign-observer"),
-            mirror.replace(b"cloud-init[1198]", b"cloud-init[1199]"),
-            mirror.replace(b"The key fingerprint is:", b"The wrong fingerprint is:"),
-        ):
-            with pytest.raises(ValueError, match="generation"):
-                self._verify(serial + changed)
-
-    def test_noble_journal_can_echo_generation_rows_without_echoing_the_init_banner(
-        self,
-    ):
-        serial = self._serial(version="26.2-0ubuntu1~24.04.2")
-        rows = [line.split(b": ", 1)[1] for line in serial.splitlines()]
         assert b" running 'init'" in rows[0]
         host = self.expected["nodeName"].encode()
         prefix = b"2026-10-26T12:00:01.000000+00:00 " + host + b" cloud-init[1198]: "
-        mirror = b"".join(prefix + row + b"\r\n" for row in rows[1:])
-        assert self._verify(serial + mirror) == self.fingerprint
-        for changed in (
-            mirror.splitlines(keepends=True)[:-1],
-            [mirror.replace(host, b"foreign-observer")],
-        ):
-            with pytest.raises(ValueError, match="generation"):
-                self._verify(serial + b"".join(changed))
+        for offset in (0, 1):
+            with self.subTest(init_banner_echoed=offset == 0):
+                mirror = b"".join(prefix + row + b"\r\n" for row in rows[offset:])
+                assert self._verify(serial + mirror) == self.fingerprint
+                for changed in (
+                    mirror.replace(host, b"foreign-observer"),
+                    mirror.replace(b"cloud-init[1198]", b"cloud-init[1199]"),
+                    mirror.replace(
+                        b"The key fingerprint is:", b"The wrong fingerprint is:"
+                    ),
+                    b"".join(mirror.splitlines(keepends=True)[:-1]),
+                ):
+                    with pytest.raises(ValueError, match="generation"):
+                        self._verify(serial + changed)
 
     def test_every_generation_row_and_init_banner_are_required(self):
         for index, _row in enumerate(self.outputs[0]):
