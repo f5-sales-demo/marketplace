@@ -389,7 +389,7 @@ def test_known_candidate_terminality_during_discovery(original, issued, corrobor
     assert confirm.call_count == (0 if issued else 1)
     paths = list(observer.monitor.root.glob("terminal-before-creation-*.private.json"))
     if issued or not corroborated:
-        assert paths == []
+        assert not paths
     else:
         assert len(paths) == 1
         evidence = json.loads(paths[0].read_text())

@@ -29,7 +29,7 @@ from .gcp_provider_process import (
     ProviderExecutables,
 )
 from .gcp_provider_reader import canonical, identity, read_owned
-from .guest_pty import ActorIdentity, record
+from .guest_pty import ActorIdentity, ActorIdentityUnavailableError, record
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
@@ -676,6 +676,34 @@ class OriginalXcshCreationObserver:
             },
         )
 
+    def _retain_terminal_creation_candidate(
+        self, pid: int, discovered: list[str], error: ActorIdentityUnavailableError
+    ) -> bool:
+        """Keep a known process exit before any xcsh creation witness was issued."""
+        if pid in self.actors:
+            return False
+        terminal = self.monitor.corroborate_terminal_candidate(
+            pid, discovered, error.snapshot
+        )
+        if terminal is None:
+            return False
+        record(
+            self.monitor.root
+            / ("terminal-before-creation-" + uuid4().hex + ".private.json"),
+            {
+                "schemaVersion": 1,
+                "kind": "original-provider-terminal-before-creation-witness",
+                "executor": dict(self.monitor.parent),
+                "identityFailure": dict(error.snapshot),
+                "terminalEvidence": terminal,
+                "capturedMonotonicMs": self.clock(),
+                "creationQualified": False,
+                "executionAuthorized": False,
+                "signalsSent": False,
+            },
+        )
+        return True
+
     def observe(self) -> OriginalXcshCreationObservation:
         """Require a live original process, descriptor and mature claim together."""
         try:
@@ -684,7 +712,9 @@ class OriginalXcshCreationObserver:
                 reject("Original xcsh observation budget exhausted")
             witnesses = []
             incomplete = []
-            for candidate in self.monitor.discover(creation_witnesses=self.actors):
+            for candidate in self.monitor.discover(
+                retain_terminal=self._retain_terminal_creation_candidate
+            ):
                 try:
                     process = self.process(candidate)
                     descriptors = self.sink_descriptors(candidate)
