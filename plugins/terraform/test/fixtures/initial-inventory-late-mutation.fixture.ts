@@ -18,7 +18,7 @@ const fixturePath = new URL(
   '../test/fixtures/original-apply-inventory.fixture.ts',
   import.meta.resolve('../../src/installed-initial-inventory'),
 ).href;
-const { withApplyInventory } = await import(fixturePath);
+const { withApplyInventory }: typeof import('./original-apply-inventory.fixture') = await import(fixturePath);
 
 for (const kind of ['complete', 'apply-bound', 'platform'] as const) {
   test(`late ${kind} baseline mutation refuses and cannot be restored`, async () => {
@@ -66,3 +66,66 @@ for (const kind of ['complete', 'apply-bound', 'platform'] as const) {
     );
   }, 60000);
 }
+
+test('inventory binding overlaps independent retained cloud evidence reads', async () => {
+  let overlapped = false;
+  let firstInProgress = false;
+  let firstSeen = false;
+  let active = 0;
+  let peak = 0;
+  let observedBindReads = false;
+  const release = Promise.withResolvers<void>();
+  try {
+    await withApplyInventory(
+      async ({ packet }) => {
+        expect(observedBindReads).toBe(true);
+        expect(overlapped).toBe(true);
+        expect(peak).toBeLessThanOrEqual(4);
+        const baseline = await inventories.readOriginalApplyGcpInventory(packet);
+        expect(baseline.resources).toHaveLength(21);
+      },
+      true,
+      undefined,
+      async (_context, store) => {
+        const names = await readdir(store.directory);
+        const name = names.find((entry) => /^gcp-initial-inventory-.*-complete.private.json$/.test(entry));
+        if (!name) throw new Error('Original fixture baseline receipt missing');
+        const receipt = JSON.parse(await readFile(join(store.directory, name), 'utf8')) as {
+          resources: Array<{ type: string; bodyPath: string }>;
+        };
+        const cloud = receipt.resources.filter((row) => row.type.startsWith('google_compute_'));
+        const [first, second] = cloud;
+        if (!first || !second) throw new Error('Original fixture cloud baseline missing');
+        const paths = new Set(cloud.map((row) => row.bodyPath));
+        intercept = async (path) => {
+          if (!paths.has(path)) return;
+          observedBindReads = true;
+          peak = Math.max(peak, ++active);
+          try {
+            if (!firstSeen && path === first.bodyPath) {
+              firstSeen = true;
+              firstInProgress = true;
+              const timeout = setTimeout(release.resolve, 1500);
+              try {
+                await release.promise;
+              } finally {
+                clearTimeout(timeout);
+                firstInProgress = false;
+              }
+            }
+            if (path === second.bodyPath && firstInProgress) {
+              overlapped = true;
+              release.resolve();
+            }
+          } finally {
+            active--;
+          }
+        };
+        return { prefix: '', tail: '' };
+      },
+    );
+  } finally {
+    release.resolve();
+    intercept = undefined;
+  }
+}, 60000);

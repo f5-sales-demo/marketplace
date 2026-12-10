@@ -69,6 +69,26 @@ export interface OriginalApplyGcpInventoryView {
   readonly creationOwnershipQualified: false;
   readonly executionAuthorized: false;
 }
+// Retained reads use independent immutable files. Drain each small batch before
+// publishing a bound receipt or retiring the reader on failure.
+async function readRetainedInventory<T, R>(entries: readonly T[], read: (entry: T, index: number) => Promise<R>) {
+  const results: R[] = [];
+  const batchSize = 4;
+  for (let offset = 0; offset < entries.length; offset += batchSize) {
+    const batch = await Promise.allSettled(
+      entries.slice(offset, offset + batchSize).map(async (entry, index) => read(entry, offset + index)),
+    );
+    const failures: unknown[] = [];
+    for (const result of batch) {
+      if (result.status === 'fulfilled') results.push(result.value);
+      else failures.push(result.reason);
+    }
+    if (failures.length === 1) throw failures[0];
+    if (failures.length > 1) throw new AggregateError(failures, 'Original inventory retained read batch failed');
+  }
+  return results;
+}
+
 const applyInventories = new WeakMap<
   OriginalApplyGcpInventory,
   (final?: OriginalApplyCallbackContext) => Promise<OriginalApplyGcpInventoryView>
@@ -231,6 +251,14 @@ async function openInitialInventory(
     const elapsed = linuxMonotonicMs() - started;
     if (elapsed < 0 || elapsed >= 300000) throw new Error('Original initial inventory freshness exhausted');
   };
+  const readCloudEvidence = (entry: (typeof cloudEvidence)[number]) =>
+    entry.resource
+      ? cloud.readResourceEvidence(entry.value as OriginalGcpInventoryResource)
+      : cloud.readEvidence(entry.value);
+  const assertPlatformEvidence = async (presence: OriginalGcpPlatformPresence) => {
+    await observation.assertPresence(presence);
+    await source.assertBody(presence.body);
+  };
   const assertSnapshot = async (value: OriginalInitialGcpInventory) => {
     if (!snapshot || value !== snapshot) throw new Error('Original initial inventory reference required');
     try {
@@ -238,14 +266,10 @@ async function openInitialInventory(
       fresh();
       if (!receiptBinding) throw new Error('Original initial inventory receipt required');
       assertSameOriginalInput(receiptBinding, (await readOwnedInstalledInput(receiptBinding.path)).binding);
-      for (const entry of cloudEvidence) {
-        if (entry.resource) await cloud.readResourceEvidence(entry.value as OriginalGcpInventoryResource);
-        else await cloud.readEvidence(entry.value);
-      }
-      for (const presence of platformEvidence) {
-        await observation.assertPresence(presence);
-        await source.assertBody(presence.body);
-      }
+      await readRetainedInventory(cloudEvidence, async (entry) => {
+        await readCloudEvidence(entry);
+      });
+      await readRetainedInventory(platformEvidence, assertPlatformEvidence);
       await guard();
       fresh();
       assertSameOriginalInput(receiptBinding, (await readOwnedInstalledInput(receiptBinding.path)).binding);
@@ -374,32 +398,23 @@ async function openInitialInventory(
             callback.execution.args.some((arg, index) => arg !== expectedArgs[index])
           )
             throw new Error('Original inventory owning executor differs');
-          const records: Array<{
-            binding: OriginalInputBinding;
-            evidence: GcpCloudReadEvidence;
-            cloud: OriginalCloudInventoryBinding;
-          }> = [];
-          for (const [index, entry] of cloudEvidence.entries()) {
-            const read = entry.resource
-              ? await cloud.readResourceEvidence(entry.value as OriginalGcpInventoryResource)
-              : await cloud.readEvidence(entry.value);
+          const records = await readRetainedInventory(cloudEvidence, async (entry, index) => {
+            const read = await readCloudEvidence(entry);
             const retained = await readOwnedInstalledInput(entry.value.path, 4 * 1024 * 1024);
             if (
               retained.binding.sha256 !== entry.value.sha256 ||
               createHash('sha256').update(read.raw).digest('hex') !== entry.value.sha256
             )
               throw new Error('Original inventory absence bytes differ');
-            records.push({ binding: retained.binding, evidence: entry.value, cloud: view.cloud[index] });
-          }
-          const platformBindings: OriginalInputBinding[] = [];
-          for (const presence of platformEvidence) {
-            await observation.assertPresence(presence);
-            await source.assertBody(presence.body);
+            return { binding: retained.binding, evidence: entry.value, cloud: view.cloud[index] };
+          });
+          const platformBindings = await readRetainedInventory(platformEvidence, async (presence) => {
+            await assertPlatformEvidence(presence);
             const retained = await readOwnedInstalledInput(presence.body.evidence.bodyPath, 4 * 1024 * 1024);
             if (retained.binding.sha256 !== presence.body.evidence.bodySha256)
               throw new Error('Original Platform baseline bytes differ');
-            platformBindings.push(retained.binding);
-          }
+            return retained.binding;
+          });
           await assertSnapshot(value);
           await assertOriginalApplyCallback(callback);
           const boundMonotonicMs = linuxMonotonicMs();

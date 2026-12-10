@@ -45,7 +45,7 @@ and this project adheres to
 
 - **Terraform 2.4.291** retries short writes to the owning cleanup state and finalizes an already-consumed destroy from verified empty state and the exact review receipt (#1559).
 
-- **`terraform`** v2.4.308 retains verified provider evidence when executable-link revalidation meets an independently corroborated terminal transition. A missing executable link on a live provider still fails. Observer ABI setup reads bound metadata and performs full live validation at execution checkpoints (#1559).
+- **`terraform`** v2.4.309 retains verified provider evidence when executable-link revalidation meets an independently corroborated terminal transition. A missing executable link on a live provider still fails. Observer ABI setup reads bound metadata and performs full live validation at execution checkpoints. Initial inventory binding verifies independent retained reads in bounded batches (#1559).
 
 - Verify the recorded Google audit reason encoding and retain original destroy-plan evidence across empty destroy planning (#1559).
 
