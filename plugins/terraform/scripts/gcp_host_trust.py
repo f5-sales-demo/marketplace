@@ -50,8 +50,8 @@ NOBLE_GENERATION_FORMAT = "cloud-init-26.2-keygen-ed25519-sha256-v1"
 NOBLE_GENERATION_MARKER = re.escape(NOBLE_CLOUD_INIT_VERSION) + r"(?=\s)"
 SYSTEMD_COLORS = re.compile(r"\x1b\[[0-9;]*m")
 SYSTEMD_STATUS = re.compile(
-    r"(?:\[  OK  \] (?:Reached target|Started|Finished) | {9}Starting )"
-    r"(?:[A-Za-z0-9_.@:-]+\.(?:service|target) - [ -~]+(?:…[ -~]+)?"
+    r"(?:\[  OK  \] (?:Reached target|Started|Finished|Listening on) | {9}Starting )"
+    r"(?:[A-Za-z0-9_.@:-]+\.(?:service|target|socket)(?: - [ -~]+(?:…[ -~]+)?| …[ -~]+)"
     r"|[A-Za-z0-9_.@:-]+…[A-Za-z0-9][ -~]*)\r\r"
 )
 LEGACY_FORMAT = "cloud-init-host-fingerprints-sha256-v1"
@@ -64,6 +64,7 @@ GENERATION_JOURNAL_ENVELOPE = re.compile(
     r"[0-9]{6}\+00:00) (?P<hostname>[A-Za-z0-9.-]{1,253}) cloud-init\["
     r"(?P<pid>[1-9][0-9]{0,9})\]: (?P<payload>[^\x00-\x1f\x7f]*)\r?"
 )
+INIT_BANNER_CLAIM = re.compile(r"(?=.*Cloud-init v\.)(?=.*running 'init')")
 INIT_BANNER = re.compile(
     r"Cloud-init v\. (?P<version>[A-Za-z0-9._+~-]+) running 'init' at "
     r"(?P<weekday>Mon|Tue|Wed|Thu|Fri|Sat|Sun), (?P<day>[0-9]{2}) "
@@ -240,11 +241,7 @@ def _generation_row(line: str) -> tuple[float, str, str]:
 
 def _generation_origin(rows: list[str], start: int) -> tuple[float, str, str]:
     """Validate the original supported init producer and clock."""
-    banners = [
-        index
-        for index, row in enumerate(rows)
-        if "Cloud-init v." in row and "running 'init'" in row
-    ]
+    banners = [i for i, row in enumerate(rows) if INIT_BANNER_CLAIM.match(row)]
     if len(banners) != 1 or banners[0] >= start:
         msg = "Unique preceding cloud-init init producer required"
         raise ValueError(msg)
@@ -307,6 +304,34 @@ def _generation_frame(
     raise ValueError(msg)
 
 
+def _split_noble_mirror(rows: list[str], start: int, hostname: str) -> int:
+    """Reattach one journal prefix displaced by the complete final host-key printout."""
+    keys_start = start + len(ALGORITHMS) + 4
+    keys_end = keys_start + len(ALGORITHMS) + 1
+    prefix, priority, separator = rows[start].partition("<14>")
+    header = SYSLOG_HEADER.fullmatch(priority + separator)
+    message = "Incomplete or changed host-key sections in mirrored generation"
+    if (
+        keys_end + GENERATION_ROWS >= len(rows)
+        or header is None
+        or header["payload"] != "#" * 61
+        or rows[keys_start - 1] != priority + separator
+        or rows[keys_start].removesuffix("\r") != "-----BEGIN SSH HOST KEY KEYS-----"
+        or rows[keys_end].removesuffix("\r") != "-----END SSH HOST KEY KEYS-----"
+    ):
+        raise ValueError(message)
+    reported = _legacy_fingerprints("\n".join(rows[start + 1 : keys_start - 1]))
+    for line in rows[keys_start + 1 : keys_end]:
+        fields = line.removesuffix("\r").split(" ")
+        if len(fields) != KNOWN_HOSTS_FIELDS or fields[2] != f"root@{hostname}":
+            raise ValueError(message)
+        _, fingerprint = key_fields(f"{hostname} {fields[0]} {fields[1]}", hostname)
+        if reported.pop(ALGORITHMS[fields[0]], None) != fingerprint:
+            raise ValueError(message)
+    rows[keys_end + 1] = prefix + rows[keys_end + 1]
+    return keys_end + 1
+
+
 def _without_noble_generation_mirror(rows: list[str], hostname: str) -> list[str]:
     """Remove only a payload-identical journal copy of the original producer output."""
     starts = [index for index, row in enumerate(rows) if GENERATION_START in row]
@@ -315,11 +340,7 @@ def _without_noble_generation_mirror(rows: list[str], hostname: str) -> list[str
     original, mirror = starts
     if GENERATION_JOURNAL_ENVELOPE.fullmatch(rows[mirror]) is None:
         return rows
-    banners = [
-        index
-        for index, row in enumerate(rows)
-        if "Cloud-init v." in row and "running 'init'" in row
-    ]
+    banners = [i for i, row in enumerate(rows) if INIT_BANNER_CLAIM.match(row)]
     banner_echo = banners[1:]
     if (
         len(banners) not in (1, GENERATION_MIRROR_PAIR)
@@ -341,7 +362,10 @@ def _without_noble_generation_mirror(rows: list[str], hostname: str) -> list[str
     if max(indices) >= (banner_echo[0] if banner_echo else mirror):
         msg = "Overlapping original and mirrored cloud-init generation evidence"
         raise ValueError(msg)
-    mirror_indices = [*banner_echo, *range(mirror, mirror + GENERATION_ROWS)]
+    tail = mirror + 1
+    if GENERATION_JOURNAL_ENVELOPE.fullmatch(rows[tail]) is None:
+        tail = _split_noble_mirror(rows, tail, hostname)
+    mirror_indices = [*banner_echo, mirror, *range(tail, tail + GENERATION_ROWS - 1)]
     previous: datetime.datetime | None = None
     for index, payload in zip(
         mirror_indices, [init_payload, *block] if banner_echo else block, strict=True

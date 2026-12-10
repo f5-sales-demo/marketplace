@@ -285,6 +285,94 @@ class KeyGenerationTrustTests(unittest.TestCase):
                     with pytest.raises(ValueError, match="generation"):
                         self._verify(serial + changed)
 
+    def test_noble_generation_accepts_exact_split_journal_mirror(self):
+        """Keep a displaced journal payload only with the original complete evidence."""
+        original = self._serial(version="26.2-0ubuntu1~24.04.2")
+        rows = original.splitlines()
+        payloads = [line.split(b": ", 1)[1] for line in rows[1:]]
+        host = self.expected["nodeName"].encode()
+        prefix = b"2026-10-26T12:00:01.000000+00:00 " + host + b" "
+        producer = b"cloud-init[1198]: "
+        console = b"<14>Oct 26 12:00:02 cloud-init: "
+        separator = b"#" * 61
+        key_types = (b"ecdsa-sha2-nistp256", b"ssh-ed25519", b"ssh-rsa")
+
+        def wire_fields(*fields):
+            return base64.b64encode(
+                b"".join(len(field).to_bytes(4, "big") + field for field in fields)
+            )
+
+        keys = (
+            wire_fields(key_types[0], b"nistp256", b"\x04" + b"\x01" * 64),
+            self.key.split(" ")[2].encode(),
+            wire_fields(key_types[2], b"\x03", b"\x7f" * 384),
+        )
+        fingerprints = [
+            console
+            + str(bits).encode()
+            + b" SHA256:"
+            + base64.b64encode(hashlib.sha256(base64.b64decode(key)).digest()).rstrip(
+                b"="
+            )
+            + b" root@"
+            + host
+            + b" ("
+            + candidate.ALGORITHMS[algorithm.decode()].encode()
+            + b")"
+            for algorithm, key, bits in zip(
+                key_types, keys, (256, 256, 3072), strict=True
+            )
+        ]
+        final_keys = [
+            b" ".join((algorithm, key, b"root@" + host))
+            for algorithm, key in zip(key_types, keys, strict=True)
+        ]
+        interleaved = b"\r\n".join(
+            [
+                prefix + console + separator,
+                console + candidate.BEGIN.encode(),
+                *fingerprints,
+                console + candidate.END.encode(),
+                console + separator,
+                b"-----BEGIN SSH HOST KEY KEYS-----",
+                *final_keys,
+                b"-----END SSH HOST KEY KEYS-----",
+                producer + payloads[1],
+                b"",
+            ]
+        )
+        socket_rows = (
+            b"[\x1b[0;32m  OK  \x1b[0m] Listening on ssh.socket - OpenBSD Secure Shell server socket.\r\r\n",
+            b"         Starting snapd.socket - Socket activation for snappy daemon...\r\r\n",
+        )
+        original = original.replace(rows[2], b"".join(socket_rows) + rows[2], 1)
+        mirror = (
+            prefix
+            + producer
+            + payloads[0]
+            + b"\r\n"
+            + interleaved
+            + b"".join(prefix + producer + row + b"\r\n" for row in payloads[2:])
+        )
+        assert self._verify(original + mirror) == self.fingerprint
+
+        for index, changed in enumerate(
+            (
+                interleaved.replace(host, b"foreign-observer", 1),
+                interleaved.replace(b"cloud-init[1198]", b"cloud-init[1199]"),
+                interleaved.replace(final_keys[1], final_keys[0]),
+                interleaved.replace(
+                    b"-----END SSH HOST KEY KEYS-----", b"missing footer"
+                ),
+                interleaved.replace(b"12:00:01.000000", b"12:00:02.000000"),
+            )
+        ):
+            with (
+                self.subTest(change=index),
+                pytest.raises(ValueError, match=r"generation|host fingerprint"),
+            ):
+                self._verify(original + mirror.replace(interleaved, changed, 1))
+
     def test_every_generation_row_and_init_banner_are_required(self):
         for index, _row in enumerate(self.outputs[0]):
             rows = self.outputs[0][:index] + self.outputs[0][index + 1 :]
