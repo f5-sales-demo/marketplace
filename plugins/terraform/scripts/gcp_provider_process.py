@@ -507,11 +507,12 @@ class OriginalProviderCandidates:
         return self.inspect_pipe(candidate, lambda: self.require(candidate))
 
     def inspect_prospective_stderr(
-        self, candidate: ProviderCandidate
+        self, candidate: ProviderCandidate, observe: Callable[[], None] = lambda: None
     ) -> ProviderStderrPipe:
-        """Acquire both pipe ends before issuing any process or FIFO capability."""
+        """Observe identity at both pipe checks and retain only the final time."""
 
         def require_candidate() -> None:
+            observe()
             current, _ = self.inspect_candidate(candidate.pid)
             if asdict(current) != asdict(candidate):
                 _reject("Prospective original provider identity changed")
@@ -714,9 +715,11 @@ class OriginalProviderCandidates:
         candidate, evidence = self.inspect_candidate(pid)
         if candidate.start != start:
             _reject("Prospective original provider identity changed")
-        # The same live actor is checked again during the joint FIFO acquisition.
-        evidence["capturedMonotonicMs"] = clock()
-        return self.inspect_prospective_stderr(candidate), evidence
+
+        def stamp() -> None:
+            evidence["capturedMonotonicMs"] = clock()
+
+        return self.inspect_prospective_stderr(candidate, stamp), evidence
 
     def _prospective_stderr_candidates(
         self, eligible_pids: frozenset[int] | None

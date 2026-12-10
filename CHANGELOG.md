@@ -15,6 +15,8 @@ and this project adheres to
 
 ## [Unreleased]
 
+- **Terraform 2.4.303** anchors the provider observation after the original stderr descriptors have been matched and before their final identity recheck (#1559).
+
 - **Terraform 2.4.302** records observer provider timestamps during the live identity and FIFO observation. The host-trust parser recognizes an exact Noble journal echo whose original init banner remains in the kernel frame (#1559).
 
 - **GCloud 1.7.187**, **Platform 6.3.111** and **Terraform 2.4.301** retain an issued provider terminal observation when both the kernel and SDK confirm it was reaped. Observer ABI validation reuses the peer already verified with the delivery receipt (#1559).

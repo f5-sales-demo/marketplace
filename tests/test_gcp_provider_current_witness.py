@@ -24,6 +24,15 @@ def test_window_timestamps_live_acquisition_before_a_provider_is_reaped(
     monitor, command, row, _ = original
     tick = [1000]
     acquire = monitor.acquire_stderr
+    descriptor = monitor.descriptor
+    observed_writer = False
+
+    def first_writer_read(pid, fd):
+        nonlocal observed_writer
+        if pid == row["child"] and fd == 2 and not observed_writer:
+            observed_writer = True
+            tick[0] += 2
+        return descriptor(pid, fd)
 
     def reap_after_acquisition(*args, **kwargs):
         result = acquire(*args, **kwargs)
@@ -33,6 +42,7 @@ def test_window_timestamps_live_acquisition_before_a_provider_is_reaped(
         return result
 
     monkeypatch.setattr(monitor, "acquire_stderr", reap_after_acquisition)
+    monkeypatch.setattr(monitor, "descriptor", first_writer_read)
     result = reader.capture_stderr_window(
         monitor,
         deadline=100000,
@@ -43,7 +53,7 @@ def test_window_timestamps_live_acquisition_before_a_provider_is_reaped(
     )
     (observation,) = result["observations"]
     assert observation["candidate"]["pid"] == row["child"]
-    assert observation["firstObservedMs"] == observation["lastObservedMs"] == 1000
+    assert observation["firstObservedMs"] == observation["lastObservedMs"] == 1002
 
 
 def test_current_joint_witness_avoids_redundant_descriptor_inspection(
@@ -142,13 +152,13 @@ def test_apply_window_reads_only_issued_provider_descriptors(
     eligible: int | None = None
     inspect = monitor.inspect_prospective_stderr
 
-    def inspect_eligible(candidate: module.ProviderCandidate):
+    def inspect_eligible(candidate: module.ProviderCandidate, observe):
         inspected.append(candidate.pid)
         assert candidate.pid != schema["child"]
         if deny_eligible:
             message = "fixture descriptor access denied"
             raise PermissionError(message)
-        return inspect(candidate)
+        return inspect(candidate, observe)
 
     monkeypatch.setattr(monitor, "inspect_prospective_stderr", inspect_eligible)
 
@@ -220,9 +230,9 @@ def test_original_window_retains_a_sample_after_a_short_rpc_tail(
             tick += 12
         return retained(path, value)
 
-    def current_witness(candidate):
+    def current_witness(candidate, observe):
         joint_reads.append(candidate.pid)
-        return live(candidate)
+        return live(candidate, observe)
 
     def pause():
         nonlocal tick
@@ -264,8 +274,8 @@ def test_changed_repeat_retains_original_and_current_joint_evidence(
     prior = monitor.acquire_stderr().witnesses[0]
     inspect = monitor.inspect_prospective_stderr
 
-    def changed(candidate):
-        return replace(inspect(candidate), inode=prior.inode + 1)
+    def changed(candidate, observe):
+        return replace(inspect(candidate, observe), inode=prior.inode + 1)
 
     monkeypatch.setattr(monitor, "inspect_prospective_stderr", changed)
     with pytest.raises(ValueError, match="joint provider witness changed"):

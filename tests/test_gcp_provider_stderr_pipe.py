@@ -436,9 +436,9 @@ def test_coherent_acquisition_publishes_only_joint_process_and_fifo(original):
     monitor, _, row, root = original
     inspect = monitor.inspect_prospective_stderr
 
-    def guarded(candidate):
+    def guarded(candidate, observe):
         assert not monitor.admitted
-        return inspect(candidate)
+        return inspect(candidate, observe)
 
     with pytest.MonkeyPatch.context() as patches:
         patches.setattr(monitor, "inspect_prospective_stderr", guarded)
@@ -462,10 +462,10 @@ def test_prospective_exit_retains_incomplete_without_issuing_capability(original
     inspect = monitor.inspect_prospective_stderr
     replaced = []
 
-    def departed(candidate):
+    def departed(candidate, observe):
         if candidate.pid == row["child"]:
             replaced.append(command("replace")["child"])
-        return inspect(candidate)
+        return inspect(candidate, observe)
 
     with pytest.MonkeyPatch.context() as patches:
         patches.setattr(monitor, "inspect_prospective_stderr", departed)
@@ -488,7 +488,7 @@ def test_unrelated_missing_input_during_acquisition_cannot_be_excused(original):
     """A live prospective actor cannot hide missing evidence or source bytes."""
     monitor, _, _, root = original
 
-    def missing(_candidate):
+    def missing(_candidate, _observe):
         message = "unrelated evidence missing"
         raise FileNotFoundError(message)
 
@@ -579,9 +579,9 @@ def test_coherent_window_prospective_gap_is_explicitly_incomplete(original):
     inspect = monitor.inspect_prospective_stderr
     events: list[dict[str, object]] = []
 
-    def departed(candidate):
+    def departed(candidate, observe):
         command("replace")
-        return inspect(candidate)
+        return inspect(candidate, observe)
 
     with pytest.MonkeyPatch.context() as patches:
         patches.setattr(monitor, "inspect_prospective_stderr", departed)
