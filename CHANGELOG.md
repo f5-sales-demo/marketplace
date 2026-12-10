@@ -15,6 +15,8 @@ and this project adheres to
 
 ## [Unreleased]
 
+- **`salesforce`** v3.2.0 adds confirmed single-record create and update through the Salesforce CLI (#1975).
+
 - **Terraform 2.4.304** ships the journal-echo and provider timestamp repairs with their grouped regression cases (#1559).
 
 - **Terraform 2.4.303** anchors the provider observation after the original stderr descriptors have been matched and before their final identity recheck (#1559).

@@ -1,9 +1,9 @@
 # Salesforce Plugin
 
-Salesforce account and pipeline intelligence for xcsh. Six native tools discover
+Salesforce account and pipeline intelligence for xcsh. Native tools discover
 org schema, query records, inspect authenticated orgs, generate pipeline reports,
-and run confirmed read-only CLI commands. xcsh owns the theme, layout, expansion
-and keyboard controls.
+and create or update one record with terminal approval. xcsh owns the theme,
+layout, expansion and keyboard controls.
 
 ## Prerequisites
 
@@ -45,7 +45,9 @@ This is a synthetic mapping example, not a shipped product rule. Unmatched or am
 | Tool | Purpose |
 | --- | --- |
 | `sf_query` | Ad-hoc SOQL and account/opportunity investigation |
-| `sf_describe` | Confirm field names, types, picklists and child relationships |
+| `sf_describe` | Confirm field names, types, picklists, relationships and write permissions |
+| `sf_create_record` | Create one record after terminal approval |
+| `sf_update_record` | Update one exact record after terminal approval |
 | `sf_org_display` | Show safe org identity and connection fields |
 | `sf_pipeline_report` | Owner-or-team pipeline, separate product values and supported fiscal sections |
 | `sf_help` | Read CLI command help |
@@ -53,6 +55,35 @@ This is a synthetic mapping example, not a shipped product rule. Unmatched or am
 
 Tools register when the CLI is available and can be discovered progressively.
 Authentication, permission and network failures remain visible errors.
+
+## Create or update one record
+
+Give xcsh the intended Salesforce org alias or username, the object API name,
+and each field and value. An update also requires the exact 15- or 18-character
+record ID. These tools support standard and custom objects, including Case when
+the authenticated user has access. An explicit production org can be selected.
+Record writes require a Salesforce CLI version that supports
+`sf api request rest --json`.
+
+For a synthetic create request, the tool accepts input such as:
+
+```json
+{"target_org":"demo","sobject":"Case","fields":[{"name":"Subject","value":"Example case"}]}
+```
+
+Fields accept strings, finite numbers, booleans and null. Use `sf_describe`
+to check object and field permissions. Salesforce applies its required fields,
+record sharing, validation rules, duplicate rules and automation.
+
+Review the org, user, object, record ID and proposed values in the scrollable
+terminal prompt. The prompt defaults to **No**. Updates require a fresh read
+and approval if the record changes. If the outcome is unknown, verify the
+record in Salesforce before trying again. Each approval permits one attempt.
+
+Write receipts contain the operation, org, object, record ID when known, and
+outcome. Proposed values remain in the approval dialog and are subject to
+normal xcsh conversation handling. `sf_exec` allows read-only commands and
+bodyless GET requests.
 
 ## Project and customer investigation
 

@@ -213,7 +213,7 @@ test_T1_13_extension_registers_tools() {
     echo "SKIP: no src/index.ts"
     return 0
   fi
-  (cd "$PLUGIN_ROOT" && bun test test/host-setup.test.ts --test-name-pattern 'registers six tools')
+  (cd "$PLUGIN_ROOT" && bun test test/host-setup.test.ts --test-name-pattern 'registers eight tools')
 
 }
 
@@ -225,7 +225,7 @@ test_T1_14_tool_factories_exist() {
     return 0
   fi
   local missing=()
-  for f in sf-query.ts sf-org-display.ts sf-pipeline-report.ts shared.ts; do
+  for f in sf-query.ts sf-org-display.ts sf-pipeline-report.ts sf-write.ts shared.ts; do
     [[ -f "$tools_dir/$f" ]] || missing+=("$f")
   done
   if [[ ${#missing[@]} -gt 0 ]]; then

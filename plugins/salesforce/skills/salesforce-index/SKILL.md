@@ -43,6 +43,15 @@ Keywords: "login", "authenticate", "connect org", "sf org", "org list",
   )
   ```
 
+### Create or update a record
+
+Use `sf_create_record` or `sf_update_record` directly for one standard or
+custom object record, including Case when the selected user has access.
+Ask for the intended org, exact record ID for updates, or proposed field values
+when unresolved. The operator reviews and approves the proposal in the xcsh
+terminal. Report the outcome with the org, object, and record ID when known.
+Verify unknown outcomes by reading Salesforce before considering another write.
+
 ### Account and opportunity intelligence
 
 For project-file analysis, customer account discovery, recent opportunities,

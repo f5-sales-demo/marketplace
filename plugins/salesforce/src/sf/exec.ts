@@ -130,8 +130,10 @@ export function parseSfJsonOutput(raw: string): SfJsonResult {
 export interface SfExecApi {
   /** Decorators that change argv record the actual invocation at their transport boundary. */
   readonly recordsCommands?: boolean;
-  exec(command: string, args: string[], options?: { signal?: AbortSignal }): Promise<SfRawResult>;
+  exec(command: string, args: string[], options?: { signal?: AbortSignal; stdin?: string }): Promise<SfRawResult>;
 }
+
+export class SfProcessNotStartedError extends Error {}
 
 export async function execSfJson(
   api: SfExecApi,

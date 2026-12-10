@@ -8,8 +8,9 @@ import { orgView } from './presentation/org';
 import { pipelineView } from './presentation/pipeline';
 import { queryView } from './presentation/query';
 import type { Args, Options, Result, View } from './presentation/shared';
-import { code, context, evidence, incomplete, literal, record, texts } from './presentation/shared';
+import { code, context, evidence, fields, hint, incomplete, literal, record, texts } from './presentation/shared';
 import { type CommandEvidence, commandEvidenceText } from './sf/command-evidence';
+import type { WriteReceipt } from './tools/sf-write';
 
 const adapters = {
   sf_exec: execView,
@@ -24,6 +25,8 @@ export function presentTool<T extends { name: string; label?: string }>(
   p: PresentationAPI,
   symbols: SymbolResolver = () => undefined,
 ) {
+  const writeOperation =
+    tool.name === 'sf_create_record' ? 'Create' : tool.name === 'sf_update_record' ? 'Update' : undefined;
   const styled = (view: View, options: Options) =>
     decorate(
       {
@@ -37,6 +40,8 @@ export function presentTool<T extends { name: string; label?: string }>(
     );
   const presented = p.withPresentation(tool, {
     call: (input: unknown, options: Options): View => {
+      if (writeOperation)
+        return styled({ sections: [hint(`${writeOperation} one Salesforce record with terminal approval`)] }, options);
       const args = record(input);
       if (options.expanded)
         // The host labels expanded call arguments; the result owns the runnable block.
@@ -59,6 +64,34 @@ export function presentTool<T extends { name: string; label?: string }>(
       );
     },
     result: (result: Result, options: Options, input: unknown): View => {
+      if (writeOperation) {
+        const receipt = record(result.details).write as WriteReceipt | undefined;
+        const outcomes: Record<WriteReceipt['outcome'], string> = {
+          created: 'Created',
+          updated: 'Updated',
+          not_sent: 'Never sent',
+          conflict: 'Conflict',
+          rejected: 'Rejected',
+          unknown: 'Unknown',
+        };
+        return styled(
+          {
+            expandedEvidence: 'provided',
+            completeness: 'provided',
+            sections: [
+              fields({
+                Operation: writeOperation,
+                Outcome: receipt ? outcomes[receipt.outcome] : 'Unknown',
+                ...(receipt?.org ? { Org: receipt.org } : {}),
+                ...(receipt?.object ? { Object: receipt.object } : {}),
+                ...(receipt?.recordId ? { 'Record ID': receipt.recordId } : {}),
+              }),
+              ...(result.isError ? texts(result).map((text) => hint(text)) : []),
+            ],
+          },
+          options,
+        );
+      }
       const modelEvidence = record(result.details).commandEvidence as CommandEvidence | undefined;
       if (modelEvidence) {
         const { commandEvidence: _modelEvidence, ...details } = record(result.details);

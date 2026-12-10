@@ -173,14 +173,16 @@ function component(tool: Tool, result: any, args: unknown) {
 }
 const plain = (lines: string[]) => Bun.stripANSI(lines.join('\n'));
 
-test('all six production tools register; unavailable integration is not ready', async () => {
+test('all eight production tools register; unavailable integration is not ready', async () => {
   expect(tools.map((tool) => tool.name).sort()).toEqual([
+    'sf_create_record',
     'sf_describe',
     'sf_exec',
     'sf_help',
     'sf_org_display',
     'sf_pipeline_report',
     'sf_query',
+    'sf_update_record',
   ]);
   expect((await integration.probe()).state).toBe('unavailable');
 });
