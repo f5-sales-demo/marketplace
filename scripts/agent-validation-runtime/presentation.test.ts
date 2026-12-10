@@ -100,11 +100,27 @@ describe('full marketplace presentation through installed-plugin discovery', () 
         .filter((extension) => extension.path.startsWith(root))
         .flatMap((extension) => [...extension.tools.values()]);
       expect(tools.length).toBeGreaterThan(40);
-      expect(tools.filter((tool) => tool.definition.name.startsWith('sf_'))).toHaveLength(6);
+      expect(tools.filter((tool) => tool.definition.name.startsWith('sf_'))).toHaveLength(8);
       for (const registered of tools) {
         expect(registered.definition.presentation).toBeDefined();
-        const ansibleResult = registered.definition.name.startsWith('ansible_');
+        const name = registered.definition.name;
+        const ansibleResult = name.startsWith('ansible_');
+        const salesforceWrite = name === 'sf_create_record' || name === 'sf_update_record';
+        const expectedValues = salesforceWrite
+          ? ['Operation', 'Outcome', name === 'sf_create_record' ? 'Created' : 'Updated', 'fixture-org']
+          : ['total', 'false', 'null'];
         const output = {
+          ...(salesforceWrite
+            ? {
+                details: {
+                  write: {
+                    operation: name === 'sf_create_record' ? 'create' : 'update',
+                    outcome: name === 'sf_create_record' ? 'created' : 'updated',
+                    org: 'fixture-org',
+                  },
+                },
+              }
+            : {}),
           ...(ansibleResult
             ? {
                 details: {
@@ -134,9 +150,7 @@ describe('full marketplace presentation through installed-plugin discovery', () 
           expect(view?.expandedEvidence).not.toBe('provided');
           expect(view?.warnings?.join(' ')).toContain('readiness is unverified');
         } else {
-          expect(data).toContain('total');
-          expect(data).toContain('false');
-          expect(data).toContain('null');
+          for (const value of expectedValues) expect(data).toContain(value);
         }
         expect(output.content[0].text).toContain('"total":0');
         const tool = wrapRegisteredTool(registered, { createContext: () => ({}) } as ExtensionRunner);
@@ -154,9 +168,8 @@ describe('full marketplace presentation through installed-plugin discovery', () 
                 const lines = component.render(width);
                 expect(lines.every((line) => visibleWidth(line) <= width)).toBe(true);
                 if (expanded || !opaqueZoom) {
-                  expect(lines.join('\n')).toContain('total');
-                  expect(lines.join('\n')).toContain('false');
-                  expect(lines.join('\n')).toContain('null');
+                  const rendered = lines.join('\n');
+                  for (const value of expectedValues) expect(rendered).toContain(value);
                 } else {
                   expect(Bun.stripANSI(lines.join('\n'))).toContain('unverified');
                 }
