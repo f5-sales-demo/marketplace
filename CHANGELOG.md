@@ -15,6 +15,8 @@ and this project adheres to
 
 ## [Unreleased]
 
+- **`salesforce`** v3.2.0 adds confirmed single-record create and update through the Salesforce CLI (#1975).
+
 - **`meddpicc`** bumped to v7.8.4
 
 - **`sales-engineer`** v1.2.3 keeps imported workspace timing scoped to supplied context and operational expectations; schedules require an explicit request and remain proposals until agreed (#1943).

@@ -1,8 +1,16 @@
 import type { PipelineReportData } from '../pipeline-report/types';
 import { type CommandEvidence, commandEvidenceText, commandScope } from '../sf/command-evidence';
-import { SfAuthError, type SfExecApi, SfNoDefaultOrgError, SfQueryError, SfSessionExpiredError } from '../sf/exec';
+import {
+  SfAuthError,
+  type SfExecApi,
+  SfNoDefaultOrgError,
+  SfProcessNotStartedError,
+  SfQueryError,
+  SfSessionExpiredError,
+} from '../sf/exec';
 import { sanitize } from '../sf/sanitize';
 import type { SfOrg, SfQueryResult, SfRawResult } from '../sf/types';
+import type { WriteReceipt } from './sf-write';
 
 // ---------------------------------------------------------------------------
 // Shared types
@@ -11,7 +19,16 @@ import type { SfOrg, SfQueryResult, SfRawResult } from '../sf/types';
 export type SfErrorType = 'auth_required' | 'session_expired' | 'no_default_org' | 'invalid_query' | 'exec_error';
 
 export interface SfToolDetails {
-  tool: 'sf_query' | 'sf_org_display' | 'sf_pipeline_report' | 'sf_help' | 'sf_exec' | 'sf_describe';
+  tool:
+    | 'sf_query'
+    | 'sf_org_display'
+    | 'sf_pipeline_report'
+    | 'sf_help'
+    | 'sf_exec'
+    | 'sf_describe'
+    | 'sf_create_record'
+    | 'sf_update_record';
+  write?: WriteReceipt;
   action?: string;
   commandEvidence?: CommandEvidence;
   validation?: { state: 'passed' | 'rejected'; diagnostics: string[] };
@@ -83,7 +100,11 @@ export function makeExecApi(
   resolveExecutable: (name: string) => string | undefined = () => undefined,
 ): SfExecApi {
   return {
-    async exec(command: string, args: string[], options?: { signal?: AbortSignal }): Promise<SfRawResult> {
+    async exec(
+      command: string,
+      args: string[],
+      options?: { signal?: AbortSignal; stdin?: string },
+    ): Promise<SfRawResult> {
       // Thread the AbortSignal so a genuine in-flight cancellation actually
       // terminates the child: Bun kills the process, which surfaces as a
       // non-zero exit that execSf* treats as a real failure/cancellation.
@@ -99,16 +120,23 @@ export function makeExecApi(
       // resurrecting exactly that false cancel. A signal that aborts *during*
       // the run is still honored and cancels for real.
       const signal = options?.signal;
-      const child = Bun.spawn([resolveExecutable(command) ?? command, ...args], {
-        cwd,
-        stdin: 'ignore',
-        stdout: 'pipe',
-        stderr: 'pipe',
-        signal:
-          signal && !signal.aborted
-            ? AbortSignal.any([signal, AbortSignal.timeout(30_000)])
-            : AbortSignal.timeout(30_000),
-      });
+      const stdin = options?.stdin;
+      const timeout = AbortSignal.timeout(30_000);
+      let child: Bun.Subprocess<'ignore' | Buffer, 'pipe', 'pipe'>;
+      try {
+        // Mutation calls must fail closed on an already cancelled tool signal.
+        if (stdin !== undefined) signal?.throwIfAborted();
+        child = Bun.spawn([resolveExecutable(command) ?? command, ...args], {
+          cwd,
+          stdin: stdin === undefined ? 'ignore' : Buffer.from(stdin),
+          stdout: 'pipe',
+          stderr: 'pipe',
+          signal: signal && !signal.aborted ? AbortSignal.any([signal, timeout]) : timeout,
+        });
+      } catch (error) {
+        if (stdin !== undefined) throw new SfProcessNotStartedError();
+        throw error;
+      }
       if (!child.stdout || !child.stderr) {
         return { stdout: '', stderr: 'Failed to capture output', exitCode: 1 };
       }

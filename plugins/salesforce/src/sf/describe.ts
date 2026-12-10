@@ -22,6 +22,9 @@ export interface SfFieldDescription {
   filterable: boolean;
   /** Usable in a GROUP BY. Not every filterable field is groupable — long text is not. */
   groupable: boolean;
+  creatable?: boolean;
+  updateable?: boolean;
+  nillable?: boolean;
   /** Active values only; an inactive value cannot appear in live data. */
   picklistValues?: string[];
   referenceTo?: string[];
@@ -38,6 +41,8 @@ export interface SfChildRelationship {
 export interface SfSObjectDescription {
   name: string;
   label?: string;
+  creatable?: boolean;
+  updateable?: boolean;
   fields: SfFieldDescription[];
   childRelationships: SfChildRelationship[];
 }
@@ -60,9 +65,19 @@ function normalizeField(raw: Record<string, unknown>): SfFieldDescription {
     custom: Boolean(raw.custom),
     filterable: raw.filterable !== false,
     groupable: raw.groupable !== false,
+    ...writePermissions(raw),
+    ...(typeof raw.nillable === 'boolean' ? { nillable: raw.nillable } : {}),
     ...(picklist.length > 0 ? { picklistValues: picklist } : {}),
     ...(referenceTo.length > 0 ? { referenceTo } : {}),
     ...(typeof raw.relationshipName === 'string' ? { relationshipName: raw.relationshipName } : {}),
+  };
+}
+
+function writePermissions(raw: Record<string, unknown>) {
+  const creatable = raw.createable; // codespell:ignore createable
+  return {
+    ...(typeof creatable === 'boolean' ? { creatable } : {}),
+    ...(typeof raw.updateable === 'boolean' ? { updateable: raw.updateable } : {}),
   };
 }
 
@@ -72,6 +87,7 @@ export function normalizeDescribe(raw: unknown): SfSObjectDescription {
   return {
     name,
     label: obj.label ? String(obj.label) : undefined,
+    ...writePermissions(obj),
     fields: asRecordArray(obj.fields).map(normalizeField),
     childRelationships: asRecordArray(obj.childRelationships)
       .map((c) => ({
@@ -117,6 +133,9 @@ function renderFieldRows(fields: SfFieldDescription[]): string[] {
     // Callers are told to pick grouping fields out of this table, so a field that GROUP BY
     // rejects must not look identical to one it accepts.
     if (!f.groupable) detail.push('not groupable');
+    if (f.creatable !== undefined) detail.push(f.creatable ? 'create allowed' : 'create denied');
+    if (f.updateable !== undefined) detail.push(f.updateable ? 'update allowed' : 'update denied');
+    if (f.nillable !== undefined) detail.push(f.nillable ? 'accepts null' : 'requires non-null');
     return `| ${cell(f.name)} | ${cell(f.label)} | ${cell(f.type)} | ${cell(detail.join('; '))} |`;
   });
 }
@@ -128,7 +147,11 @@ function table(fields: SfFieldDescription[]): string[] {
 export function formatDescribe(desc: SfSObjectDescription, match?: string): string {
   const needle = (match ?? '').trim().toLowerCase();
   const total = desc.fields.length;
-  const heading = `**${desc.name}** — ${total} fields`;
+  const permissions = [
+    typeof desc.creatable === 'boolean' ? `Create ${desc.creatable ? 'allowed' : 'denied'}` : '',
+    typeof desc.updateable === 'boolean' ? `Update ${desc.updateable ? 'allowed' : 'denied'}` : '',
+  ].filter(Boolean);
+  const heading = [`**${desc.name}** — ${total} fields`, ...permissions].join(' · ');
 
   if (!needle) {
     // No filter: standard fields only. The custom ones are where orgs diverge, they vastly
