@@ -285,7 +285,10 @@ class KeyGenerationTrustTests(unittest.TestCase):
                     with pytest.raises(ValueError, match="generation"):
                         self._verify(serial + changed)
 
-    def test_noble_generation_accepts_exact_split_journal_mirror(self):
+        with self.subTest(case="journal prefix split by final host keys"):
+            self._assert_exact_split_journal_mirror()
+
+    def _assert_exact_split_journal_mirror(self):
         """Keep a displaced journal payload only with the original complete evidence."""
         original = self._serial(version="26.2-0ubuntu1~24.04.2")
         rows = original.splitlines()

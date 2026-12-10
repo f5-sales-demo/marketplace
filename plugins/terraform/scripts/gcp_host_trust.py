@@ -311,9 +311,10 @@ def _split_noble_mirror(rows: list[str], start: int, hostname: str) -> int:
     prefix, priority, separator = rows[start].partition("<14>")
     header = SYSLOG_HEADER.fullmatch(priority + separator)
     message = "Incomplete or changed host-key sections in mirrored generation"
+    if keys_end + GENERATION_ROWS >= len(rows):
+        raise ValueError(message)
     if (
-        keys_end + GENERATION_ROWS >= len(rows)
-        or header is None
+        header is None
         or header["payload"] != "#" * 61
         or rows[keys_start - 1] != priority + separator
         or rows[keys_start].removesuffix("\r") != "-----BEGIN SSH HOST KEY KEYS-----"
@@ -384,8 +385,7 @@ def _without_noble_generation_mirror(rows: list[str], hostname: str) -> list[str
             msg = "Regressed mirrored cloud-init generation timestamp"
             raise ValueError(msg)
         previous = stamp
-    removed = set(mirror_indices)
-    return [row for index, row in enumerate(rows) if index not in removed]
+    return [row for index, row in enumerate(rows) if index not in mirror_indices]
 
 
 def _keygen_block(

@@ -271,7 +271,7 @@ class ProviderProcessTests(unittest.TestCase):
         assert closed
         assert not candidates
 
-    def test_executor_executable_link_loss_waits_for_original_group_closure(
+    def _assert_executor_image_loss_waits_for_original_group_closure(
         self,
     ) -> None:
         """An executable link can disappear before the original exit is visible."""
@@ -300,7 +300,7 @@ class ProviderProcessTests(unittest.TestCase):
         acquire.assert_called_once()
         assert cohort == (False, True, (), {})
 
-    def test_executor_executable_link_loss_preserves_the_closure_deadline(self) -> None:
+    def _assert_executor_image_loss_preserves_the_closure_deadline(self) -> None:
         """A live original group cannot qualify after the bounded check."""
         image = f"/proc/{self.original['pid']}/exe"
         missing = FileNotFoundError(2, "Original executable link disappeared", image)
@@ -352,6 +352,8 @@ class ProviderProcessTests(unittest.TestCase):
         with pytest.raises(FileNotFoundError, match="unrelated"):
             reader.collect_cohort(dict(self.original), failed, assert_inputs=self.guard)
         assert pty.process_identity(self.original["pid"]) == self.original
+        self._assert_executor_image_loss_preserves_the_closure_deadline()
+        self._assert_executor_image_loss_waits_for_original_group_closure()
 
     def test_reader_changed_inputs_during_exit_cannot_be_accepted(self) -> None:
         """Independent group absence cannot excuse changed admitted inputs."""
