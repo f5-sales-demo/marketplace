@@ -13,7 +13,7 @@ import select
 import subprocess
 import sys
 import time
-from contextlib import ExitStack
+from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
 from types import MappingProxyType
@@ -22,7 +22,7 @@ from typing import TYPE_CHECKING, NoReturn, TypedDict, TypeGuard
 import psutil
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Mapping, Sequence
+    from collections.abc import Callable, Iterator, Mapping, Sequence
     from typing import IO
 
 PROMPT = re.compile(
@@ -143,6 +143,22 @@ def terminal_actor_snapshot(pid: int, raw: object) -> Mapping[str, object] | Non
     except (FileNotFoundError, ProcessLookupError):
         return None
     return {"pid": pid, "uid": uid, "state": fields[0], "kernelStat": raw}
+
+
+@contextmanager
+def check_terminal_executable_loss(pid: int) -> Iterator[None]:
+    """Attribute a lost executable link only to the exact terminal process."""
+    try:
+        yield
+    except FileNotFoundError as error:
+        proc = Path("/proc") / str(pid)
+        if error.filename != str(proc / "exe"):
+            raise
+        raw = (proc / "stat").read_text()
+        snapshot = terminal_actor_snapshot(pid, raw)
+        if snapshot is not None and isinstance(uid := snapshot["uid"], int):
+            raise ActorIdentityUnavailableError(pid, raw, uid) from error
+        raise
 
 
 def corroborate_terminal_actor(

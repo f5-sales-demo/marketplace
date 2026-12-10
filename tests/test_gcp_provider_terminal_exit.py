@@ -401,6 +401,53 @@ def test_terminal_sdk_evidence_survives_reaping_after_corroboration(original):
     assert monitor.retired
 
 
+@pytest.mark.parametrize("terminal", [True, False])
+def test_stderr_executable_disappears_during_original_revalidation(
+    original, monkeypatch, terminal
+):
+    """The original provider can become a zombie while resolving its executable."""
+    monitor, command, row, root = original
+    pid = row["child"]
+    eligible = frozenset({pid})
+    witness = monitor.acquire_stderr(eligible).witnesses[0]
+    executable = Path("/proc") / str(pid) / "exe"
+    original_resolve = Path.resolve
+    reads = 0
+
+    def resolve(path, strict=False):
+        nonlocal reads
+        if path == executable and strict:
+            reads += 1
+            if reads == 3:
+                if terminal:
+                    command("zombie")
+                raise FileNotFoundError(
+                    errno.ENOENT, os.strerror(errno.ENOENT), str(path)
+                )
+        return original_resolve(path, strict=strict)
+
+    monkeypatch.setattr(Path, "resolve", resolve)
+    if not terminal:
+        with pytest.raises(FileNotFoundError):
+            monitor.acquire_stderr(eligible, established={pid: witness})
+        assert monitor.retired
+        return
+    result = monitor.acquire_stderr(eligible, established={pid: witness})
+    assert reads == 3
+    assert result.ended_pids == (pid,)
+    assert not result.witnesses
+    assert not monitor.retired
+    assert monitor.admitted[id(witness)] is witness
+    events = [
+        json.loads(path.read_text()) for path in root.glob("acquisition-*.private.json")
+    ]
+    (ending,) = [r for r in events if r["outcome"] == "terminal-after-issuance"]
+    assert (
+        ending["terminalEvidence"]["independentSdkStatus"] == pty.psutil.STATUS_ZOMBIE
+    )
+    assert not ending["samplingComplete"]
+
+
 @pytest.mark.parametrize("denial", ["terminal-provider", "live-provider", "parent"])
 def test_established_stderr_denial_requires_original_provider_exit(
     original, monkeypatch, denial

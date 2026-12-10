@@ -21,6 +21,7 @@ from .guest_pty import (
     PROC_STAT_MIN_FIELDS,
     ActorIdentity,
     ActorIdentityUnavailableError,
+    check_terminal_executable_loss,
     corroborate_terminal_actor,
     pinned,
     process_identity,
@@ -510,7 +511,8 @@ class OriginalProviderCandidates:
 
         def require_candidate() -> None:
             observe()
-            current, _ = self.inspect_candidate(candidate.pid)
+            with check_terminal_executable_loss(candidate.pid):
+                current, _ = self.inspect_candidate(candidate.pid)
             if asdict(current) != asdict(candidate):
                 _reject("Prospective original provider identity changed")
 
