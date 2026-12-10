@@ -30,6 +30,31 @@ def require(condition: bool, message: str) -> None:
         raise RuntimeError(message)
 
 
+def verify_response(
+    code: int, response: dict[str, Any], method: str, status: HTTPStatus
+) -> None:
+    """Check the CLI envelope and success details."""
+    result = response["result"]
+    require(
+        result["statusCode"] == status,
+        f"Unexpected HTTP status for {method}",
+    )
+    require(
+        code == response["status"] == int(status >= HTTPStatus.BAD_REQUEST),
+        f"Unexpected CLI status for {method}",
+    )
+    if status == HTTPStatus.CREATED:
+        require(
+            result["body"]["id"] == RECORD and result["body"]["success"] is True,
+            "Create response did not confirm the record",
+        )
+    if status == HTTPStatus.NO_CONTENT:
+        require(result["body"] == "", "Update response body was not empty")
+    sys.stdout.write(
+        f"{method} HTTP {status}: exact stdin, one dispatch, CLI status {code}\n"
+    )
+
+
 def main() -> None:
     """Run the REST transport checks with an isolated synthetic org."""
     parser = argparse.ArgumentParser(description=__doc__)
@@ -51,7 +76,7 @@ def main() -> None:
             self.end_headers()
             self.wfile.write(body)
 
-        def do_GET(self) -> None:
+        def do_GET(self) -> None:  # pylint: disable=invalid-name
             path = urlsplit(self.path).path.rstrip("/")
             if path == "/services/oauth2/userinfo":
                 self.reply(HTTPStatus.OK, {"organization_id": ORG, "user_id": USER})
@@ -100,10 +125,10 @@ def main() -> None:
             else:
                 self.reply(HTTPStatus.NOT_FOUND, [{"errorCode": "NOT_FOUND"}])
 
-        def do_POST(self) -> None:
+        def do_POST(self) -> None:  # pylint: disable=invalid-name
             self.mutation("POST")
 
-        def do_PATCH(self) -> None:
+        def do_PATCH(self) -> None:  # pylint: disable=invalid-name
             self.mutation("PATCH")
 
     with ThreadingHTTPServer(("127.0.0.1", 0), Fixture) as server:
@@ -193,30 +218,7 @@ def main() -> None:
                         writes[before:] == [(method, path, BODY.encode(), condition)],
                         f"{method} did not send one request with the expected body and headers",
                     )
-                    result = response["result"]
-                    require(
-                        result["statusCode"] == status,
-                        f"Unexpected HTTP status for {method}",
-                    )
-                    require(
-                        code
-                        == response["status"]
-                        == int(status >= HTTPStatus.BAD_REQUEST),
-                        f"Unexpected CLI status for {method}",
-                    )
-                    if status == HTTPStatus.CREATED:
-                        require(
-                            result["body"]["id"] == RECORD
-                            and result["body"]["success"] is True,
-                            "Create response did not confirm the record",
-                        )
-                    if status == HTTPStatus.NO_CONTENT:
-                        require(
-                            result["body"] == "", "Update response body was not empty"
-                        )
-                    sys.stdout.write(
-                        f"{method} HTTP {status}: exact stdin, one dispatch, CLI status {code}\n"
-                    )
+                    verify_response(code, response, method, status)
         finally:
             server.shutdown()
             thread.join()
