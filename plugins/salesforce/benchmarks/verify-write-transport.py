@@ -5,10 +5,13 @@ import argparse
 import json
 import os
 import subprocess
+import sys
 import tempfile
 import threading
+from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from typing import Any
 from urllib.parse import urlsplit
 
 ORG = "00D000000000001AAA"
@@ -21,19 +24,26 @@ BODY = '{"Subject":"","Count__c":0,"Flag__c":false,"Nullable__c":null}'
 OBJECT_PATH = "/services/data/v59.0/sobjects/Case"
 
 
-def main():
+def require(condition: bool, message: str) -> None:
+    """Fail a verification check regardless of Python optimization settings."""
+    if not condition:
+        raise RuntimeError(message)
+
+
+def main() -> None:
+    """Run the REST transport checks with an isolated synthetic org."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("sf", type=Path, help="Path to the standalone Salesforce CLI")
     cli = parser.parse_args().sf.resolve(strict=True)
-    writes = []
+    writes: list[tuple[str, str, bytes, str | None]] = []
 
     class Fixture(BaseHTTPRequestHandler):
         protocol_version = "HTTP/1.1"
 
-        def log_message(self, *_):
+        def log_message(self, *_: object) -> None:
             pass
 
-        def reply(self, status, value=None):
+        def reply(self, status: HTTPStatus, value: object = None) -> None:
             body = json.dumps(value).encode() if value is not None else b""
             self.send_response(status)
             self.send_header("Content-Type", "application/json")
@@ -41,48 +51,68 @@ def main():
             self.end_headers()
             self.wfile.write(body)
 
-        def do_GET(self):
+        def do_GET(self) -> None:
             path = urlsplit(self.path).path.rstrip("/")
             if path == "/services/oauth2/userinfo":
-                self.reply(200, {"organization_id": ORG, "user_id": USER})
+                self.reply(HTTPStatus.OK, {"organization_id": ORG, "user_id": USER})
             elif path == f"/services/data/v51.0/sobjects/User/{USER}":
-                self.reply(200, {"Username": USERNAME})
+                self.reply(HTTPStatus.OK, {"Username": USERNAME})
             elif path == "/services/data":
-                self.reply(200, [{"version": "59.0", "url": "/services/data/v59.0"}])
+                self.reply(
+                    HTTPStatus.OK, [{"version": "59.0", "url": "/services/data/v59.0"}]
+                )
             elif path == "/services/data/v59.0":
-                self.reply(200, {})
+                self.reply(HTTPStatus.OK, {})
             elif path.endswith("/query"):
-                self.reply(200, {
-                    "totalSize": 1, "done": True, "records": [{
-                        "Id": ORG, "NamespacePrefix": None, "IsSandbox": True,
-                        "OrganizationType": "Developer Edition", "TrialExpirationDate": None,
-                    }],
-                })
+                self.reply(
+                    HTTPStatus.OK,
+                    {
+                        "totalSize": 1,
+                        "done": True,
+                        "records": [
+                            {
+                                "Id": ORG,
+                                "NamespacePrefix": None,
+                                "IsSandbox": True,
+                                "OrganizationType": "Developer Edition",
+                                "TrialExpirationDate": None,
+                            }
+                        ],
+                    },
+                )
             else:
-                self.reply(404, [{"errorCode": "NOT_FOUND"}])
+                self.reply(HTTPStatus.NOT_FOUND, [{"errorCode": "NOT_FOUND"}])
 
-        def mutation(self, method):
+        def mutation(self, method: str) -> None:
             body = self.rfile.read(int(self.headers.get("Content-Length", "0")))
             condition = self.headers.get("If-Unmodified-Since")
             writes.append((method, self.path, body, condition))
             if method == "POST" and self.path == OBJECT_PATH:
-                self.reply(201, {"id": RECORD, "success": True, "errors": []})
+                self.reply(
+                    HTTPStatus.CREATED, {"id": RECORD, "success": True, "errors": []}
+                )
             elif method == "PATCH" and self.path == f"{OBJECT_PATH}/{RECORD}":
-                self.reply(204 if condition == FRESH else 412)
+                self.reply(
+                    HTTPStatus.NO_CONTENT
+                    if condition == FRESH
+                    else HTTPStatus.PRECONDITION_FAILED
+                )
             else:
-                self.reply(404, [{"errorCode": "NOT_FOUND"}])
+                self.reply(HTTPStatus.NOT_FOUND, [{"errorCode": "NOT_FOUND"}])
 
-        def do_POST(self):
+        def do_POST(self) -> None:
             self.mutation("POST")
 
-        def do_PATCH(self):
+        def do_PATCH(self) -> None:
             self.mutation("PATCH")
 
     with ThreadingHTTPServer(("127.0.0.1", 0), Fixture) as server:
         thread = threading.Thread(target=server.serve_forever, daemon=True)
         thread.start()
         try:
-            with tempfile.TemporaryDirectory(prefix="salesforce-write-transport-") as scratch:
+            with tempfile.TemporaryDirectory(
+                prefix="salesforce-write-transport-"
+            ) as scratch:
                 env = {
                     "HOME": scratch,
                     "PATH": os.environ.get("PATH", os.defpath),
@@ -92,8 +122,12 @@ def main():
                     "SF_USE_GENERIC_UNIX_KEYCHAIN": "true",
                 }
 
-                def run(*args, body=None, extra_env=None):
-                    process = subprocess.run(
+                def run(
+                    *args: str,
+                    body: str | None = None,
+                    extra_env: dict[str, str] | None = None,
+                ) -> tuple[int, dict[str, Any]]:
+                    process = subprocess.run(  # noqa: S603
                         [str(cli), *args, "--json"],
                         input=body if body is not None else "",
                         capture_output=True,
@@ -106,37 +140,83 @@ def main():
                     try:
                         return process.returncode, json.loads(process.stdout)
                     except json.JSONDecodeError as error:
-                        raise AssertionError(
+                        message = (
                             f"Expected {args[:3]} JSON, got exit {process.returncode}"
                             f" and {len(process.stdout)} stdout bytes. Saw {len(writes)} REST writes."
-                        ) from error
+                        )
+                        raise RuntimeError(message) from error
 
                 code, login = run(
-                    "org", "login", "access-token", "--instance-url",
-                    f"http://127.0.0.1:{server.server_port}", "--no-prompt",
+                    "org",
+                    "login",
+                    "access-token",
+                    "--instance-url",
+                    f"http://127.0.0.1:{server.server_port}",
+                    "--no-prompt",
                     extra_env={"SF_ACCESS_TOKEN": f"{ORG}!synthetic"},
                 )
-                assert code == login.get("status") == 0, login.get("name")
+                require(
+                    code == login.get("status") == 0,
+                    f"Synthetic login failed: {login.get('name')}",
+                )
                 for method, status, condition in [
-                    ("POST", 201, None), ("PATCH", 204, FRESH), ("PATCH", 412, STALE)
+                    ("POST", HTTPStatus.CREATED, None),
+                    ("PATCH", HTTPStatus.NO_CONTENT, FRESH),
+                    ("PATCH", HTTPStatus.PRECONDITION_FAILED, STALE),
                 ]:
-                    path = OBJECT_PATH if method == "POST" else f"{OBJECT_PATH}/{RECORD}"
-                    header = ["--header", f"If-Unmodified-Since: {condition}"] if condition else []
+                    path = (
+                        OBJECT_PATH if method == "POST" else f"{OBJECT_PATH}/{RECORD}"
+                    )
+                    header = (
+                        ["--header", f"If-Unmodified-Since: {condition}"]
+                        if condition
+                        else []
+                    )
                     before = len(writes)
                     code, response = run(
-                        "api", "request", "rest", path, "--method", method,
-                        "--target-org", USERNAME, "--header", "Content-Type: application/json",
-                        *header, "--body", "-", body=BODY,
+                        "api",
+                        "request",
+                        "rest",
+                        path,
+                        "--method",
+                        method,
+                        "--target-org",
+                        USERNAME,
+                        "--header",
+                        "Content-Type: application/json",
+                        *header,
+                        "--body",
+                        "-",
+                        body=BODY,
                     )
-                    assert writes[before:] == [(method, path, BODY.encode(), condition)]
-                    assert response["result"]["statusCode"] == status
-                    assert code == int(status >= 400)
-                    if status == 201:
-                        assert response["result"]["body"]["id"] == RECORD
-                        assert response["result"]["body"]["success"] is True
-                    if status == 204:
-                        assert response["result"]["body"] == ""
-                    print(f"{method} HTTP {status}: exact stdin, one dispatch, CLI status {response['status']}")
+                    require(
+                        writes[before:] == [(method, path, BODY.encode(), condition)],
+                        f"{method} did not send one request with the expected body and headers",
+                    )
+                    result = response["result"]
+                    require(
+                        result["statusCode"] == status,
+                        f"Unexpected HTTP status for {method}",
+                    )
+                    require(
+                        code
+                        == response["status"]
+                        == int(status >= HTTPStatus.BAD_REQUEST),
+                        f"Unexpected CLI status for {method}",
+                    )
+                    if status == HTTPStatus.CREATED:
+                        require(
+                            result["body"]["id"] == RECORD
+                            and result["body"]["success"] is True,
+                            "Create response did not confirm the record",
+                        )
+                    if status == HTTPStatus.NO_CONTENT:
+                        require(
+                            result["body"] == "", "Update response body was not empty"
+                        )
+                    sys.stdout.write(
+                        f"{method} HTTP {status}: exact stdin, one dispatch, CLI status {code}\n"
+                    )
         finally:
             server.shutdown()
             thread.join()
