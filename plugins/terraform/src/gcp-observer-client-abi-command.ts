@@ -7,9 +7,8 @@ import {
   assertOriginalGcpObserverClientDeliveryInputs,
   projectOriginalGcpGuestDeliveryDeadline,
 } from './gcp-observer-client-delivery-command';
-import { readOriginalGcpObserverSshCommand } from './gcp-observer-ssh-command';
+import type { readOriginalGcpObserverSshCommand } from './gcp-observer-ssh-command';
 import { openOriginalGcpObserverSshInputLease } from './gcp-observer-ssh-local-inputs';
-import { assertOriginalVerifiedGcpObserverPeerContext } from './gcp-observer-ssh-peer';
 import type { OriginalApplyCallbackContext } from './installed-apply-controller';
 import { readOwnedInstalledInput } from './installed-runtime';
 import { linuxMonotonicMs } from './linux-clock';
@@ -71,8 +70,8 @@ export async function openOriginalGcpObserverClientAbiCommand(
   callback: OriginalApplyCallbackContext,
 ) {
   const delivered = await assertOriginalGcpObserverClientDeliveryContext(delivery, callback);
-  const peer = await assertOriginalVerifiedGcpObserverPeerContext(delivered.peer, callback);
-  const source = await readOriginalGcpObserverSshCommand(peer.command);
+  const peer = delivered.verifiedPeer;
+  const source = peer.commandView;
   const helper = await readOwnedInstalledInput(join(import.meta.dir, '../scripts/gcp_observer_client_abi.py'));
   if (pins.schemaVersion !== 1 || helper.binding.sha256 !== pins.guestHelperSha256)
     throw new Error('Original shipped observer ABI helper pin differs');
@@ -141,11 +140,10 @@ export async function openOriginalGcpObserverClientAbiCommand(
       if (linuxMonotonicMs() >= budget.sourceDeadlineMs)
         throw new Error('Original observer ABI command deadline exhausted');
       const current = await assertOriginalGcpObserverClientDeliveryContext(delivery, callback);
-      const currentPeer = await assertOriginalVerifiedGcpObserverPeerContext(delivered.peer, callback);
       if (
         current.peer !== delivered.peer ||
         current.command !== delivered.command ||
-        currentPeer.command !== peer.command ||
+        current.verifiedPeer.command !== peer.command ||
         current.delivery.receiptSha256 !== request.deliveryReceiptSha256
       )
         throw new Error('Original observer ABI delivery/peer binding changed');

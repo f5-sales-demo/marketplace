@@ -11,14 +11,14 @@ var gcp_capture_source_pins_default = {
   kind: 'gcp-original-capture-sources',
   files: {
     '__init__.py': 'e15c038a408c0c4c10311bdec72a98327f2fb24b1d132132691fa2e69fd26fcb',
-    'guest_pty.py': 'e439dc3f8a0527dd0c7fed86c6f5e1eb33926f5112c404718ebaa919e18f271b',
+    'guest_pty.py': '4c59f0e6685e84f93e4f9c45d3c171dcf7d20a71d833cb29dfafc6819dfa94c1',
     'gcp_guest_session.py': 'ca4d621aa9e4e0527351078206bab7ce8d2d29fe08491139cead6e89bed1e264',
     'gcp_host_trust.py': '364fb5ff655d8acdb87626a7c328e39f2585e617e103752ba7d727e8847d337d',
     'guest_control.py': '6fee424ef312d2c42b5b5c594993d8ab3db9f75d1268a6173ff348fa5220de7d',
     'guest_worker.py': 'b333a4288e3ce0522864099e5956b4647a3b11e7002eae3cb6bac842eb2dce3f',
     'guest_final_budget.py': 'cdc8265b79abf561cae68b345557733a72f7b7d10c5527c22800daf93be066c9',
     'guest_entrypoint.py': '2f87c6ca08ffd3709d7facd891c05c6747fb87e7ca6ceb4f301bc305468b5a5a',
-    'gcp_provider_process.py': '7e8368b647370686bdc1c1a061c6ab705b0e7b28d7b274e11506971eeb06a5da',
+    'gcp_provider_process.py': '2d14c052d8475edf71bf6ab47e6954b3062eb7aee2cb47019c91646eb8523d7a',
     'gcp_provider_reader.py': '8602b36374fef8d4c97bb39d6e987a3b4f9e16936af7e53c0ecd8578fc8999ce',
     'xcsh_creation_observer.py': 'ee00dac17727b7445f5a17e6b51b81e13c5cec0a8a7d7ca408d818e86bd4e6d8',
     'xcsh_creation_reader.py': '6002507e68f9f57872ce32ee61b4521072721d7ab069c8688a05d61060c852f7',
@@ -9682,10 +9682,10 @@ async function assertOriginalGcpObserverClientDeliveryContext(value, callback) {
   if (!origin || origin.callback !== callback)
     throw new Error('Original observer delivery and actual callback required');
   const delivery = await origin.read();
-  const peer = await assertOriginalVerifiedGcpObserverPeerContext(origin.peer, callback);
-  if (peer.peer.instanceId !== delivery.instanceId || peer.peer.clock.bootId !== delivery.bootId)
+  const verifiedPeer = await assertOriginalVerifiedGcpObserverPeerContext(origin.peer, callback);
+  if (verifiedPeer.peer.instanceId !== delivery.instanceId || verifiedPeer.peer.clock.bootId !== delivery.bootId)
     throw new Error('Original observer delivery peer identity differs');
-  return Object.freeze({ delivery, peer: origin.peer, command: origin.command, callback });
+  return Object.freeze({ delivery, peer: origin.peer, verifiedPeer, command: origin.command, callback });
 }
 async function openGcpObserverClientDelivery(command) {
   const original = await readOriginalGcpObserverClientDeliveryCommand(command);
@@ -10088,8 +10088,8 @@ function closeOriginalGcpObserverClientAbiCommand2(value) {
 }
 async function openOriginalGcpObserverClientAbiCommand2(delivery, callback) {
   const delivered = await assertOriginalGcpObserverClientDeliveryContext(delivery, callback);
-  const peer = await assertOriginalVerifiedGcpObserverPeerContext(delivered.peer, callback);
-  const source = await readOriginalGcpObserverSshCommand(peer.command);
+  const peer = delivered.verifiedPeer;
+  const source = peer.commandView;
   const helper = await owned(join19(import.meta.dir, '../scripts/gcp_observer_client_abi.py'));
   if (
     gcp_observer_client_abi_pins_default.schemaVersion !== 1 ||
@@ -10168,11 +10168,10 @@ print(json.dumps(result,sort_keys=True))
       if (linuxMonotonicMs() >= budget.sourceDeadlineMs)
         throw new Error('Original observer ABI command deadline exhausted');
       const current = await assertOriginalGcpObserverClientDeliveryContext(delivery, callback);
-      const currentPeer = await assertOriginalVerifiedGcpObserverPeerContext(delivered.peer, callback);
       if (
         current.peer !== delivered.peer ||
         current.command !== delivered.command ||
-        currentPeer.command !== peer.command ||
+        current.verifiedPeer.command !== peer.command ||
         current.delivery.receiptSha256 !== request.deliveryReceiptSha256
       )
         throw new Error('Original observer ABI delivery/peer binding changed');
@@ -10458,9 +10457,9 @@ async function assertOriginalGcpObserverClientAbiContext2(value, callback) {
   const origin = value && typeof value === 'object' ? origins9.get(value) : undefined;
   if (!origin || origin.callback !== callback) throw new Error('Original observer ABI and actual callback required');
   const clients = await origin.read();
-  await assertOriginalGcpObserverClientDeliveryContext(origin.delivery, callback);
-  const peer = await assertOriginalVerifiedGcpObserverPeerContext(origin.peer, callback);
-  if (peer.peer.instanceId !== clients.instanceId || peer.peer.clock.bootId !== clients.bootId)
+  const original = await assertOriginalGcpObserverClientDeliveryContext(origin.delivery, callback);
+  const { peer } = original.verifiedPeer;
+  if (original.peer !== origin.peer || peer.instanceId !== clients.instanceId || peer.clock.bootId !== clients.bootId)
     throw new Error('Original observer ABI peer identity differs');
   return Object.freeze({ clients, delivery: origin.delivery, peer: origin.peer, command: origin.command, callback });
 }
@@ -10649,10 +10648,14 @@ async function openGcpObserverClientAbi2(command) {
         try {
           await guard();
           if (linuxMonotonicMs() - sourceStartedMs > 300000) throw new Error('Original observer ABI evidence is stale');
-          await assertOriginalGcpObserverClientDeliveryContext(original.delivery, original.callback);
           await assertOriginalGcpObserverClientAbiInputs(command);
-          const peer = await assertOriginalVerifiedGcpObserverPeerContext(original.peer, original.callback);
-          if (peer.peer.instanceId !== value.instanceId || peer.peer.clock.bootId !== value.bootId)
+          const delivered = await assertOriginalGcpObserverClientDeliveryContext(original.delivery, original.callback);
+          const { peer } = delivered.verifiedPeer;
+          if (
+            delivered.peer !== original.peer ||
+            peer.instanceId !== value.instanceId ||
+            peer.clock.bootId !== value.bootId
+          )
             throw new Error('Original observer ABI peer identity differs');
           await receipts?.assertOriginal();
           return value;

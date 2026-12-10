@@ -594,7 +594,7 @@ class OriginalProviderCandidates:
         ):
             return None
         ending = corroborate_terminal_actor(
-            pid, candidate.parent, candidate.group, fields
+            pid, candidate.parent, candidate.group, fields, raw
         )
         if ending is None:
             return None

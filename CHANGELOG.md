@@ -15,6 +15,8 @@ and this project adheres to
 
 ## [Unreleased]
 
+- **GCloud 1.7.187**, **Platform 6.3.111** and **Terraform 2.4.301** retain an issued provider terminal observation when both the kernel and SDK confirm it was reaped. Observer ABI validation reuses the peer already verified with the delivery receipt (#1559).
+
 - **Terraform 2.4.300** overlaps independent observer trust checks and shares concurrent VM and disk refreshes within the same original evidence source. Observer delivery reuses the command already joined to the verified SSH peer (#1559).
 
 - **GCloud 1.7.186**, **Platform 6.3.110** and **Terraform 2.4.299** recognize the migrated F5 GCP deployment guide. Fresh image qualification verifies the guide article, its HTTP revision and the pinned artifact facts. Existing receipts remain readable for owned recovery (#1559).

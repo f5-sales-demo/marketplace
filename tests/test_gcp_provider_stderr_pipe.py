@@ -43,6 +43,7 @@ for line in sys.stdin:
    raw=Path('/proc/'+str(children[0].pid)+'/stat').read_text()
    if raw[raw.rfind(')')+2:].split()[0]=='Z':break
    time.sleep(0.005)
+ elif command=='reap':children[0].wait(timeout=15)
  elif command=='duplicate':duplicates.append(os.dup(children[0].stderr.fileno()))
  elif command=='close-reader':children[0].stderr.close()
  elif command=='replace':

@@ -2835,9 +2835,7 @@ var init_gcp_observer_client_abi_command = __esm(() => {
   init_gcp_observer_client_abi_pins();
   init_gcp_observer_client_delivery();
   init_gcp_observer_client_delivery_command();
-  init_gcp_observer_ssh_command();
   init_gcp_observer_ssh_local_inputs();
-  init_gcp_observer_ssh_peer();
   init_installed_runtime();
   init_linux_clock();
   init_original_input_monitor();
@@ -2857,7 +2855,6 @@ var init_gcp_observer_client_abi = __esm(() => {
   init_gcp_observer_client_abi_command();
   init_gcp_observer_client_delivery();
   init_gcp_observer_guest_process();
-  init_gcp_observer_ssh_peer();
   init_gcp_ssh_client_pins();
   init_installed_runtime();
   init_linux_clock();

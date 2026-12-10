@@ -246,6 +246,53 @@ def test_issued_terminal_requires_independent_sdk_exit_status(original):
     assert monitor.admitted[id(witness)] is witness
 
 
+@pytest.mark.parametrize("reaped", [True, False])
+def test_issued_terminal_reap_race_requires_both_observers(original, reaped):
+    """An issued terminal PID can disappear between the kernel and SDK reads."""
+    monitor, command, row, root = original
+    witness = monitor.acquire_stderr().witnesses[0]
+    inspect = monitor.inspect_candidate
+    initialize = pty.psutil.Process.__init__
+    departed = False
+
+    def exited(pid):
+        if pid == row["child"]:
+            command("zombie")
+        return inspect(pid)
+
+    def inspect_sdk(self, pid):
+        nonlocal departed
+        if pid != row["child"]:
+            initialize(self, pid)
+            return
+        if not departed and reaped:
+            command("reap")
+            departed = True
+        raise pty.psutil.NoSuchProcess(pid)
+
+    with pytest.MonkeyPatch.context() as patches:
+        patches.setattr(monitor, "inspect_candidate", exited)
+        patches.setattr(pty.psutil.Process, "__init__", inspect_sdk)
+        if not reaped:
+            with pytest.raises(pty.ActorIdentityUnavailableError):
+                monitor.acquire_stderr()
+            assert monitor.retired
+            return
+        result = monitor.acquire_stderr()
+    assert result.ended_pids == (row["child"],)
+    assert not result.witnesses
+    assert monitor.admitted[id(witness)] is witness
+    assert not monitor.retired
+    receipts = [
+        json.loads(path.read_text()) for path in root.glob("acquisition-*.private.json")
+    ]
+    (ending,) = [r for r in receipts if r["outcome"] == "terminal-after-issuance"]
+    assert ending["terminalEvidence"]["independentSdkStatus"] == "reaped"
+    assert not ending["samplingComplete"]
+    assert not ending["applyPhaseQualified"]
+    assert not ending["signalsSent"]
+
+
 def test_issued_terminal_and_persistence_errors_both_survive(original):
     """Keep the original terminal failure if its durable ending cannot be published."""
     monitor, command, row, _ = original

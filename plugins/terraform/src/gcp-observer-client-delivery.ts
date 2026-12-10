@@ -197,10 +197,10 @@ export async function assertOriginalGcpObserverClientDeliveryContext(
   if (!origin || origin.callback !== callback)
     throw new Error('Original observer delivery and actual callback required');
   const delivery = await origin.read();
-  const peer = await assertOriginalVerifiedGcpObserverPeerContext(origin.peer, callback);
-  if (peer.peer.instanceId !== delivery.instanceId || peer.peer.clock.bootId !== delivery.bootId)
+  const verifiedPeer = await assertOriginalVerifiedGcpObserverPeerContext(origin.peer, callback);
+  if (verifiedPeer.peer.instanceId !== delivery.instanceId || verifiedPeer.peer.clock.bootId !== delivery.bootId)
     throw new Error('Original observer delivery peer identity differs');
-  return Object.freeze({ delivery, peer: origin.peer, command: origin.command, callback });
+  return Object.freeze({ delivery, peer: origin.peer, verifiedPeer, command: origin.command, callback });
 }
 /** Real original native SSH execution/output only. No executor or reply override. */
 export async function openGcpObserverClientDelivery(command: unknown) {

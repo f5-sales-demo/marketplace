@@ -8,7 +8,6 @@ import {
 } from './gcp-observer-client-abi-command';
 import { assertOriginalGcpObserverClientDeliveryContext } from './gcp-observer-client-delivery';
 import { type GcpObserverGuestProcess, inspectGcpObserverGuestProcess } from './gcp-observer-guest-process';
-import { assertOriginalVerifiedGcpObserverPeerContext } from './gcp-observer-ssh-peer';
 import pins from './gcp-ssh-client-pins.json';
 import type { OriginalApplyCallbackContext } from './installed-apply-controller';
 import { readOwnedInstalledInput } from './installed-runtime';
@@ -199,9 +198,9 @@ export async function assertOriginalGcpObserverClientAbiContext(
   const origin = value && typeof value === 'object' ? origins.get(value as OriginalGcpObserverClientAbi) : undefined;
   if (!origin || origin.callback !== callback) throw new Error('Original observer ABI and actual callback required');
   const clients = await origin.read();
-  await assertOriginalGcpObserverClientDeliveryContext(origin.delivery, callback);
-  const peer = await assertOriginalVerifiedGcpObserverPeerContext(origin.peer, callback);
-  if (peer.peer.instanceId !== clients.instanceId || peer.peer.clock.bootId !== clients.bootId)
+  const original = await assertOriginalGcpObserverClientDeliveryContext(origin.delivery, callback);
+  const { peer } = original.verifiedPeer;
+  if (original.peer !== origin.peer || peer.instanceId !== clients.instanceId || peer.clock.bootId !== clients.bootId)
     throw new Error('Original observer ABI peer identity differs');
   return Object.freeze({ clients, delivery: origin.delivery, peer: origin.peer, command: origin.command, callback });
 }
@@ -393,10 +392,14 @@ export async function openGcpObserverClientAbi(command: unknown) {
         try {
           await guard();
           if (linuxMonotonicMs() - sourceStartedMs > 300000) throw new Error('Original observer ABI evidence is stale');
-          await assertOriginalGcpObserverClientDeliveryContext(original.delivery, original.callback);
           await assertOriginalGcpObserverClientAbiInputs(command);
-          const peer = await assertOriginalVerifiedGcpObserverPeerContext(original.peer, original.callback);
-          if (peer.peer.instanceId !== value.instanceId || peer.peer.clock.bootId !== value.bootId)
+          const delivered = await assertOriginalGcpObserverClientDeliveryContext(original.delivery, original.callback);
+          const { peer } = delivered.verifiedPeer;
+          if (
+            delivered.peer !== original.peer ||
+            peer.instanceId !== value.instanceId ||
+            peer.clock.bootId !== value.bootId
+          )
             throw new Error('Original observer ABI peer identity differs');
           await receipts?.assertOriginal();
           return value;

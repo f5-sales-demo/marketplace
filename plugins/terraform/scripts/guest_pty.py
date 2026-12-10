@@ -146,9 +146,28 @@ def terminal_actor_snapshot(pid: int, raw: object) -> Mapping[str, object] | Non
 
 
 def corroborate_terminal_actor(
-    pid: int, parent: int, group: int, fields: list[str]
+    pid: int, parent: int, group: int, fields: list[str], snapshot: str
 ) -> tuple[str, str] | None:
     """Corroborate the original terminal PID using independent SDK and kernel reads."""
+    try:
+        return _read_terminal_actor(pid, parent, group, fields)
+    except (FileNotFoundError, ProcessLookupError, psutil.NoSuchProcess):
+        # The caller has already matched this terminal snapshot to the issued actor.
+        # Reaping proves only closure and cannot issue a sample or qualify identity.
+        try:
+            (Path("/proc") / str(pid)).lstat()
+        except (FileNotFoundError, ProcessLookupError):
+            try:
+                psutil.Process(pid)
+            except psutil.NoSuchProcess:
+                return snapshot, "reaped"
+        return None
+
+
+def _read_terminal_actor(
+    pid: int, parent: int, group: int, fields: list[str]
+) -> tuple[str, str] | None:
+    """Confirm an actor still visible after entering a terminal state."""
     folder = Path("/proc") / str(pid)
     sdk = psutil.Process(pid)
     status = sdk.status()
