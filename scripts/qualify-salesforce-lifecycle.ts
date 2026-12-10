@@ -98,7 +98,7 @@ export async function qualifySalesforceLifecycle(runtimeRoot: string, pluginRoot
       logger: { debug() {} },
     });
     if (!definition) throw new Error('Missing Salesforce integration');
-    check(tools.length === 6 && calls.length === 0 && prepared === undefined, 'registration has no side effects');
+    check(tools.length === 8 && calls.length === 0 && prepared === undefined, 'registration has no side effects');
     check(
       [...handlers.keys()].sort().join(',') === 'before_agent_start,context,session_shutdown,session_start,tool_result',
       'current lifecycle ownership',

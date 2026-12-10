@@ -138,7 +138,7 @@ it('in-flight context cancellation reaches every child and rejects discovery', a
   expect(launched).toBe(3);
 });
 
-it('registers six tools with the resolved executable', async () => {
+it('registers eight tools with the resolved executable', async () => {
   const names: string[] = [];
   await factory({
     presentation,
@@ -155,7 +155,16 @@ it('registers six tools with the resolved executable', async () => {
     on() {},
     logger: { debug() {} },
   });
-  expect(names).toEqual(['sf_query', 'sf_describe', 'sf_org_display', 'sf_pipeline_report', 'sf_help', 'sf_exec']);
+  expect(names).toEqual([
+    'sf_query',
+    'sf_describe',
+    'sf_org_display',
+    'sf_pipeline_report',
+    'sf_help',
+    'sf_exec',
+    'sf_create_record',
+    'sf_update_record',
+  ]);
 });
 
 it('passes the explicit normalized domain to shared preparation and rejects stale login reviews', async () => {

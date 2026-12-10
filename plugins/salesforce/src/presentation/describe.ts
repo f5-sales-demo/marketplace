@@ -26,6 +26,14 @@ function queryUse(field: Args): string | undefined {
         ? 'Group'
         : 'Neither';
 }
+function writeUse(field: Args): string | undefined {
+  const permissions = [
+    typeof field.creatable === 'boolean' ? `Create ${field.creatable ? 'allowed' : 'denied'}` : '',
+    typeof field.updateable === 'boolean' ? `Update ${field.updateable ? 'allowed' : 'denied'}` : '',
+    typeof field.nillable === 'boolean' ? `Null ${field.nillable ? 'allowed' : 'denied'}` : '',
+  ].filter(Boolean);
+  return permissions.length ? permissions.join(', ') : undefined;
+}
 export function describeView(
   p: PresentationAPI,
   result: Result,
@@ -60,6 +68,7 @@ export function describeView(
   );
   const preview = match || options.expanded ? selected : selected.filter((f) => !f.custom);
   const rawFields = rows(record(details.describeEvidence).fields);
+  const showWriteUse = preview.some((field) => writeUse(field) !== undefined);
   return {
     sections: [
       ...context(operation, args),
@@ -68,6 +77,8 @@ export function describeView(
           'Standard fields': all.filter((field) => !field.custom).length,
           'Custom fields': all.filter((field) => field.custom).length,
           'Child relationships': relationships.length,
+          ...(typeof described.creatable === 'boolean' ? { Create: described.creatable ? 'Allowed' : 'Denied' } : {}),
+          ...(typeof described.updateable === 'boolean' ? { Update: described.updateable ? 'Allowed' : 'Denied' } : {}),
         },
         'Schema catalog',
       ),
@@ -84,10 +95,11 @@ export function describeView(
                 name: field.name,
                 type: types[String(field.type)] ?? field.type,
                 queryUse: queryUse(rawFields.find((r) => r.name === field.name) ?? field),
+                ...(showWriteUse ? { writeUse: writeUse(field) } : {}),
               })),
               match ? 'Matching fields' : options.expanded ? 'Fields' : 'Standard fields',
-              ['label', 'name', 'type', 'queryUse'],
-              { label: 'Label', name: 'API name', type: 'Type', queryUse: 'Query use' },
+              ['label', 'name', 'type', 'queryUse', ...(showWriteUse ? ['writeUse'] : [])],
+              { label: 'Label', name: 'API name', type: 'Type', queryUse: 'Query use', writeUse: 'Write access' },
             ),
           ]
         : []),

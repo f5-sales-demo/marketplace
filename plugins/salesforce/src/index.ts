@@ -1,3 +1,5 @@
+import { realpathSync } from 'node:fs';
+import { isAbsolute } from 'node:path';
 import { createPinnedExecApi, prepareSalesforceConfiguration } from './configuration';
 import { mapSalesforceToProfile } from './context/profile-mapper';
 import type { SalesforceContext, UserProfile } from './context/salesforce-context';
@@ -253,6 +255,7 @@ const factory = async (pi: CanonicalExtensionAPI) => {
   let request = '';
   let recent: string[] = [];
   let definitions: Catalog | undefined;
+  let shutdownWrites: (() => void) | undefined;
   let sfAvailable = false;
   try {
     sfAvailable = Boolean(pi.host.findExecutable('sf'));
@@ -266,6 +269,13 @@ const factory = async (pi: CanonicalExtensionAPI) => {
     const { createSfHelpTool } = await import('./tools/sf-help');
     const { createSfExecTool } = await import('./tools/sf-exec');
     const { createSfDescribeTool } = await import('./tools/sf-describe');
+    const { createSfWriteTools } = await import('./tools/sf-write');
+    const writes = createSfWriteTools(pi, (cwd) => {
+      const executable = pi.host.findExecutable('sf');
+      if (!executable || !isAbsolute(executable)) throw new Error('Salesforce CLI executable unavailable');
+      const pinned = realpathSync(executable);
+      return makeExecApi(cwd, () => pinned);
+    });
     for (const tool of [
       createSfQueryTool(pi, pinnedApi),
       createSfDescribeTool(pi, pinnedApi),
@@ -275,6 +285,9 @@ const factory = async (pi: CanonicalExtensionAPI) => {
       createSfExecTool(pi, (cwd) => makeExecApi(cwd, pi.host.findExecutable), catalog),
     ])
       pi.registerTool(presentTool(withErrorType(tool), pi.presentation, symbols.resolve));
+    for (const tool of [writes.create, writes.update])
+      pi.registerTool(presentTool(tool, pi.presentation, symbols.resolve));
+    shutdownWrites = writes.shutdown;
 
     pi.on('before_agent_start', async (event: { prompt: string }) => {
       request = event.prompt;
@@ -340,6 +353,7 @@ const factory = async (pi: CanonicalExtensionAPI) => {
   }
 
   pi.on('session_shutdown', () => {
+    shutdownWrites?.();
     symbols.clear();
     catalog.clear();
     request = '';

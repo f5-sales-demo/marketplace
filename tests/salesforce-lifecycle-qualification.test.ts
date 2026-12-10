@@ -31,5 +31,5 @@ test('qualification exercises independent readiness, hidden context and setup bo
   );
   expect(receipt.setupExecuted).toBe(false);
   expect(receipt.serviceProbed).toBe(false);
-  expect(receipt.tools).toHaveLength(6);
+  expect(receipt.tools).toHaveLength(8);
 });

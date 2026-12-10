@@ -225,7 +225,7 @@ test('canonical presentation tracker covers actual registrations and every shipp
   }
   expect(
     inventory.find((p) => p.name === 'salesforce')?.surfaces.filter((s) => s.id.startsWith('salesforce.tool.')),
-  ).toHaveLength(6);
+  ).toHaveLength(8);
   const action = process.env.TRACKER_ACTION ?? 'check';
   if (!['check', 'init', 'update'].includes(action)) throw new Error('TRACKER_ACTION must be check, init or update');
   const existing = existsSync(trackerPath) ? readFileSync(trackerPath, 'utf8') : '';

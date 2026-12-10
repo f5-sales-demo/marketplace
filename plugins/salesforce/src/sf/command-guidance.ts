@@ -46,7 +46,7 @@ export function commandCard(command: CommandDefinition, prose = true): string {
   return lines.join('\n');
 }
 export const ROUTING_GUIDE =
-  'Salesforce: prefer available sf_query, sf_describe, sf_org_display and sf_pipeline_report when they cover the request. Otherwise use sf_exec directly with the installed command cards below. sf_help is for explicit help or unavailable guidance. --json is boolean; it takes no fields or jq expression. --flags-dir is unsupported. Org schema and permissions still require live evidence. API requests permit bodyless GET only.';
+  'Salesforce: use sf_create_record or sf_update_record for single-record writes, including Case when allowed. Ask for the intended org, exact record ID (update), or field values when unresolved. The user approves the proposed values in an interactive xcsh terminal. Keep field values and write commands out of receipts. Verify unknown outcomes by reading Salesforce before considering another write. Prefer sf_query, sf_describe, sf_org_display and sf_pipeline_report for reads they cover. For other reads use sf_exec with the installed command cards below. sf_help is for explicit help or unavailable guidance. --json is boolean; it takes no fields or jq expression. --flags-dir is unsupported. Org schema and permissions still require live evidence. API requests permit bodyless GET only.';
 /** Deterministic lexical ranking; recent activity contains command IDs only, never arguments. */
 export function commandGuidance(
   catalog: Catalog,

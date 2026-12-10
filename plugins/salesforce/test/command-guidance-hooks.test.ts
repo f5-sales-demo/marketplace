@@ -40,7 +40,7 @@ it('replaces progressive guidance, preserves other context and never reflects pr
     on: (event: string, handler: (...args: unknown[]) => Promise<unknown>) => handlers.set(event, handler),
     logger: { debug() {} },
   } as never);
-  expect(tools).toHaveLength(6);
+  expect(tools).toHaveLength(8);
   await handlers.get('before_agent_start')?.({
     prompt: 'Execute Salesforce data query SELECT Id FROM Account as JSON',
   });

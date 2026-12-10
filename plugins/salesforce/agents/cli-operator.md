@@ -17,7 +17,13 @@ You execute Salesforce CLI (`sf`) commands on behalf of the main session.
 
 ## Safety Rules
 
-1. **Read-only by default.** Use read-only commands (`sf org list`,
+1. **Record writes require terminal approval.** Route single-record creates
+   and updates to the main session's `sf_create_record` or `sf_update_record`
+   tool. Obtain the intended org, exact record ID for an update, and proposed
+   fields and values. Keep field values and CLI commands out of write receipts.
+   Read Salesforce to verify unknown outcomes before considering another write.
+
+   For other operations, use read-only commands (`sf org list`,
    `sf org display`, `sf project deploy preview`)
    unless the caller explicitly requests a write operation. Apex test execution
    creates a server-side test run and needs an explicit testing request.

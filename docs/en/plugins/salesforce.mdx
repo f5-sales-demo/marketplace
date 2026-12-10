@@ -48,12 +48,28 @@ Ask `sf_org_display` to confirm the intended organization, then use `sf_describe
 | Discover real fields and relationships | `sf_describe` |
 | Query records with Salesforce Object Query Language (SOQL) | `sf_query` |
 | Build a pipeline report | `sf_pipeline_report` |
+| Create or update one record with terminal approval | `sf_create_record`, `sf_update_record` |
 | Inspect command usage or execute an explicit command | `sf_help`, `sf_exec` |
 
 Discover fields before querying custom objects. `sf_describe` matches API names
 and labels, returns active picklist values, and identifies child relationships.
 Ask for open opportunities grouped by close quarter or for account-team coverage
 in ordinary language.
+
+## Create or update a record
+
+Specify the target organization and the object and field API names. Give the
+exact Salesforce record ID when updating a record. Standard and custom objects,
+including Case, use the same workflow when the selected user has access.
+Use `sf_describe` to check create and update permissions.
+Record writes require a Salesforce CLI with `sf api request rest --json` support.
+
+Review the organization, authenticated user and proposed field values in the
+scrollable xcsh terminal prompt, which defaults to **No**. After a conflict,
+read the record again and review a fresh proposal. After an unknown outcome,
+check Salesforce before trying again. Receipts show the operation, outcome and
+record identifiers. The proposed field values are handled by the normal xcsh
+conversation and terminal approval workflow.
 
 ## Check the result
 

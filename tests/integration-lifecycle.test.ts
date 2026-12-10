@@ -1983,7 +1983,7 @@ describe('catalog tool presentation mappings', () => {
     it(`${plugin} maps all registered tools without runtime renderer imports`, async () => {
       const definitions = await definitionsFor(plugin, true);
       expect(definitions.tools.length).toBeGreaterThan(0);
-      if (plugin === 'salesforce') expect(definitions.tools).toHaveLength(6);
+      if (plugin === 'salesforce') expect(definitions.tools).toHaveLength(8);
       for (const tool of definitions.tools) {
         const presentation = (
           tool as typeof tool & {
