@@ -58,6 +58,41 @@ test('observer VM packet cannot be copied and later original resource replacemen
   });
 }, 60000);
 
+test('concurrent checks share only an in-flight observer VM and disk refresh', async () => {
+  await withObserverInsert(async (input) => {
+    const identity = await observer.collectOriginalGcpObserverInsertIdentity(input);
+    const packet = await observer.collectOriginalGcpObserverVmEvidence({
+      identity,
+      callback: input.callback,
+      reader: input.cloudReader,
+    });
+    const hits = { vm: 0, disk: 0 };
+    const entered = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
+    input.cloudHook.run = async (path) => {
+      if (path.endsWith(`/instances/${input.vm.name}`)) hits.vm++;
+      else if (path.endsWith(`/disks/${input.disk.name}`)) hits.disk++;
+      else return;
+      if (hits.vm && hits.disk) entered.resolve();
+      await release.promise;
+    };
+    const first = observer.readOriginalGcpObserverVmEvidence(packet);
+    const second = observer.assertOriginalGcpObserverVmCaptureCallback(packet, input.callback);
+    try {
+      await entered.promise;
+    } finally {
+      release.resolve();
+    }
+    const [view, sibling] = await Promise.all([first, second]);
+    expect(sibling).toEqual(view);
+    expect(hits).toEqual({ vm: 1, disk: 1 });
+    input.disk.id = '18446744073709551610';
+    await expect(observer.readOriginalGcpObserverVmEvidence(packet)).rejects.toThrow();
+    expect(hits).toEqual({ vm: 2, disk: 2 });
+    await expect(observer.readOriginalGcpObserverVmEvidence(packet)).rejects.toThrow('retired');
+  });
+}, 60000);
+
 for (const target of ['vm', 'disk'] as const)
   test(`ownership change during observer serial capture retires the packet: ${target}`, async () => {
     await withObserverInsert(async (input) => {

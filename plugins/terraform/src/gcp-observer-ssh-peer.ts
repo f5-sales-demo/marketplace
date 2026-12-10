@@ -26,38 +26,35 @@ export interface OriginalVerifiedGcpObserverPeer {
   readonly schemaVersion: 1;
   readonly kind: 'original-verified-gcp-observer-peer-reference';
 }
+type PeerView = Readonly<{
+  instanceId: string;
+  challengeMatched: true;
+  clock: Readonly<GcpObserverClockCandidate>;
+  cloudOperationalQualified: false;
+}>;
+type SshCommandView = Awaited<ReturnType<typeof readOriginalGcpObserverSshCommand>>;
 const origins = new WeakMap<
   OriginalVerifiedGcpObserverPeer,
   {
-    readonly callback: Awaited<ReturnType<typeof readOriginalGcpObserverSshCommand>>['callback'];
+    readonly callback: SshCommandView['callback'];
     readonly command: unknown;
-    read(): Promise<
-      Readonly<{
-        instanceId: string;
-        challengeMatched: true;
-        clock: Readonly<GcpObserverClockCandidate>;
-        cloudOperationalQualified: false;
-      }>
-    >;
+    read(): Promise<Readonly<{ peer: PeerView; commandView: SshCommandView }>>;
   }
 >();
 export async function readOriginalVerifiedGcpObserverPeer(value: unknown) {
   const origin = value && typeof value === 'object' ? origins.get(value as OriginalVerifiedGcpObserverPeer) : undefined;
   if (!origin) throw new Error('Original verified observer SSH peer required');
-  return origin.read();
+  return (await origin.read()).peer;
 }
 export async function assertOriginalVerifiedGcpObserverPeerContext(
   value: unknown,
-  callback: Awaited<ReturnType<typeof readOriginalGcpObserverSshCommand>>['callback'],
+  callback: SshCommandView['callback'],
 ) {
   const origin = value && typeof value === 'object' ? origins.get(value as OriginalVerifiedGcpObserverPeer) : undefined;
   if (!origin || origin.callback !== callback)
     throw new Error('Original verified observer peer and actual callback required');
-  const peer = await origin.read();
-  const command = await readOriginalGcpObserverSshCommand(origin.command);
-  if (command.callback !== callback || command.instanceId !== peer.instanceId)
-    throw new Error('Original verified observer command/callback join differs');
-  return Object.freeze({ peer, command: origin.command, callback });
+  const { peer, commandView } = await origin.read();
+  return Object.freeze({ peer, command: origin.command, commandView, callback });
 }
 /** Real SSH only. A zero exit code, receipt or arbitrary executable stdout is
  * insufficient without the original command, challenge and closure issuer. */
@@ -253,15 +250,21 @@ export async function openGcpObserverSshPeer(command: unknown) {
           await guard();
           if (linuxMonotonicMs() - clock.sourceStartedMs > 300000)
             throw new Error('Original observer clock evidence is stale');
-          await readOriginalGcpObserverSshCommand(command);
           for (const input of retained)
             assertSameOriginalInput(input, (await readOwnedInstalledInput(input.path)).binding);
-          return Object.freeze({
+          const current = await readOriginalGcpObserverSshCommand(command);
+          if (current.callback !== original.callback || current.instanceId !== original.instanceId)
+            throw new Error('Original verified observer command/callback join differs');
+          await guard();
+          if (linuxMonotonicMs() - clock.sourceStartedMs > 300000)
+            throw new Error('Original observer clock evidence is stale');
+          const peer: PeerView = Object.freeze({
             instanceId: original.instanceId,
-            challengeMatched: true as const,
+            challengeMatched: true,
             clock,
-            cloudOperationalQualified: false as const,
+            cloudOperationalQualified: false,
           });
+          return Object.freeze({ peer, commandView: current });
         } catch (error) {
           retired = true;
           throw error;

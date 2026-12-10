@@ -6965,7 +6965,7 @@ async function collectOriginalGcpObserverVmEvidence2(input) {
   const disk = await reader.resource(target);
   if (!instance.present || !disk.present) throw new Error('Original observer VM and disk unavailable');
   let refused = false;
-  const read = async () => {
+  const verify = async () => {
     if (refused) throw new Error('Original observer VM evidence retired');
     try {
       const identity = await guard();
@@ -7075,6 +7075,7 @@ async function collectOriginalGcpObserverVmEvidence2(input) {
       await guard();
       await reader.readEvidence(instance);
       await reader.readResourceEvidence(disk);
+      if (refused) throw new Error('Original observer VM evidence retired');
       return Object.freeze({
         kind: 'original-gcp-observer-vm-evidence',
         project: identity.project,
@@ -7097,6 +7098,11 @@ async function collectOriginalGcpObserverVmEvidence2(input) {
       throw error;
     }
   };
+  let pending;
+  const read = () =>
+    (pending ??= verify().finally(() => {
+      pending = undefined;
+    }));
   await read();
   const result = Object.freeze({
     schemaVersion: 1,
@@ -9313,11 +9319,8 @@ async function assertOriginalVerifiedGcpObserverPeerContext(value, callback) {
   const origin = value && typeof value === 'object' ? origins6.get(value) : undefined;
   if (!origin || origin.callback !== callback)
     throw new Error('Original verified observer peer and actual callback required');
-  const peer = await origin.read();
-  const command = await readOriginalGcpObserverSshCommand(origin.command);
-  if (command.callback !== callback || command.instanceId !== peer.instanceId)
-    throw new Error('Original verified observer command/callback join differs');
-  return Object.freeze({ peer, command: origin.command, callback });
+  const { peer, commandView } = await origin.read();
+  return Object.freeze({ peer, command: origin.command, commandView, callback });
 }
 async function openGcpObserverSshPeer(command) {
   const original = await readOriginalGcpObserverSshCommand(command);
@@ -9509,14 +9512,20 @@ async function openGcpObserverSshPeer(command) {
           await guard();
           if (linuxMonotonicMs() - clock.sourceStartedMs > 300000)
             throw new Error('Original observer clock evidence is stale');
-          await readOriginalGcpObserverSshCommand(command);
           for (const input of retained) assertSameOriginalInput(input, (await owned(input.path)).binding);
-          return Object.freeze({
+          const current = await readOriginalGcpObserverSshCommand(command);
+          if (current.callback !== original.callback || current.instanceId !== original.instanceId)
+            throw new Error('Original verified observer command/callback join differs');
+          await guard();
+          if (linuxMonotonicMs() - clock.sourceStartedMs > 300000)
+            throw new Error('Original observer clock evidence is stale');
+          const peer = Object.freeze({
             instanceId: original.instanceId,
             challengeMatched: true,
             clock,
             cloudOperationalQualified: false,
           });
+          return Object.freeze({ peer, commandView: current });
         } catch (error) {
           retired = true;
           throw error;
@@ -15770,8 +15779,14 @@ async function assertOriginalGcpObserverTrustMaterialContext(value, callback) {
 }
 async function compileOriginalGcpObserverTrustMaterial2(vm, serial, keys, callback) {
   const collect = async () => {
-    const wire = await assertOriginalGcpObserverWireKeysOrigin(keys, vm, callback);
-    const { vm: original, serial: source } = await readOriginalGcpObserverVmAndSerial(vm, serial, callback);
+    const [wireRead, serialRead] = await Promise.allSettled([
+      assertOriginalGcpObserverWireKeysOrigin(keys, vm, callback),
+      readOriginalGcpObserverVmAndSerial(vm, serial, callback),
+    ]);
+    if (wireRead.status === 'rejected') throw wireRead.reason;
+    if (serialRead.status === 'rejected') throw serialRead.reason;
+    const wire = wireRead.value;
+    const { vm: original, serial: source } = serialRead.value;
     const bytes = Buffer.from(source.contents);
     const fidelity = inspectGcpSerialTextFidelity(source.start, source.next, source.contents);
     if (JSON.stringify(fidelity) !== JSON.stringify(source.fidelity))
@@ -16334,6 +16349,17 @@ async function openOriginalHostTrustReader(family, material, callback, assertCon
 }
 
 // plugins/terraform/src/gcp-observer-ssh-command.ts
+async function readSshSources(trust, key, clients, callback) {
+  const [host, campaign, profile] = await Promise.allSettled([
+    assertOriginalGcpObserverHostTrustContext(trust, callback),
+    assertOriginalGcpObserverCampaignKeyContext(key, callback),
+    readOriginalGcpSshClientProfile(clients),
+  ]);
+  if (host.status === 'rejected') throw host.reason;
+  if (campaign.status === 'rejected') throw campaign.reason;
+  if (profile.status === 'rejected') throw profile.reason;
+  return { trust: host.value, key: campaign.value, profile: profile.value };
+}
 var origins18 = new WeakMap();
 async function readOriginalGcpObserverSshCommand(value) {
   const origin = value && typeof value === 'object' ? origins18.get(value) : undefined;
@@ -16356,9 +16382,7 @@ async function assertOriginalGcpObserverSshCommandInputs(value) {
   await origin.inputs();
 }
 async function openOriginalGcpObserverSshCommand(trust, key, clients, callback) {
-  const originalTrust = await assertOriginalGcpObserverHostTrustContext(trust, callback);
-  const originalKey = await assertOriginalGcpObserverCampaignKeyContext(key, callback);
-  const profile = await readOriginalGcpSshClientProfile(clients);
+  const { trust: originalTrust, key: originalKey, profile } = await readSshSources(trust, key, clients, callback);
   const python = callback.original.inputs.python;
   if (!python || originalTrust.instanceId !== originalKey.instanceId)
     throw new Error('Original observer host/key/Python join required');
@@ -16454,9 +16478,11 @@ async function openOriginalGcpObserverSshCommand(trust, key, clients, callback) 
     await identity();
     try {
       await monitor.assertOriginal();
-      const currentTrust = await assertOriginalGcpObserverHostTrustContext(trust, callback),
-        currentKey = await assertOriginalGcpObserverCampaignKeyContext(key, callback),
-        currentProfile = await readOriginalGcpSshClientProfile(clients);
+      const {
+        trust: currentTrust,
+        key: currentKey,
+        profile: currentProfile,
+      } = await readSshSources(trust, key, clients, callback);
       if (
         JSON.stringify(currentTrust) !== JSON.stringify(originalTrust) ||
         JSON.stringify(currentKey) !== JSON.stringify(originalKey) ||
@@ -16553,7 +16579,7 @@ function closeOriginalGcpObserverClientDeliveryCommand(value) {
 async function openOriginalGcpObserverClientDeliveryCommand(peer, payload, callback) {
   const originalPeer = await assertOriginalVerifiedGcpObserverPeerContext(peer, callback);
   const originalPayload = await assertOriginalGcpObserverClientPayloadContext(payload, callback);
-  const sourceCommand = await readOriginalGcpObserverSshCommand(originalPeer.command);
+  const sourceCommand = originalPeer.commandView;
   const helper = await owned(join30(import.meta.dir, '../scripts/gcp_observer_client_install.py'));
   const installer = await owned(join30(import.meta.dir, '../scripts/install_ssh_clients.py'));
   if (

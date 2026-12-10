@@ -6,7 +6,7 @@ import { assertOriginalGcpObserverClientPayloadContext } from './gcp-observer-cl
 import type { GcpObserverClockCandidate } from './gcp-observer-clock';
 import {
   assertOriginalGcpObserverSshCommandInputs,
-  readOriginalGcpObserverSshCommand,
+  type readOriginalGcpObserverSshCommand,
 } from './gcp-observer-ssh-command';
 import { openOriginalGcpObserverSshInputLease } from './gcp-observer-ssh-local-inputs';
 import { assertOriginalVerifiedGcpObserverPeerContext } from './gcp-observer-ssh-peer';
@@ -104,7 +104,7 @@ export async function openOriginalGcpObserverClientDeliveryCommand(
 ) {
   const originalPeer = await assertOriginalVerifiedGcpObserverPeerContext(peer, callback);
   const originalPayload = await assertOriginalGcpObserverClientPayloadContext(payload, callback);
-  const sourceCommand = await readOriginalGcpObserverSshCommand(originalPeer.command);
+  const sourceCommand = originalPeer.commandView;
   const helper = await readOwnedInstalledInput(join(import.meta.dir, '../scripts/gcp_observer_client_install.py'));
   const installer = await readOwnedInstalledInput(join(import.meta.dir, '../scripts/install_ssh_clients.py'));
   if (helper.binding.sha256 !== pins.guestHelperSha256 || installer.binding.sha256 !== pins.installerSha256)

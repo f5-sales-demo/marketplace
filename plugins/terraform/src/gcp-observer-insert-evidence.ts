@@ -587,7 +587,7 @@ export async function collectOriginalGcpObserverVmEvidence(input: OriginalGcpObs
   const disk = await reader.resource(target);
   if (!instance.present || !disk.present) throw new Error('Original observer VM and disk unavailable');
   let refused = false;
-  const read = async (): Promise<Readonly<ObserverVmView>> => {
+  const verify = async (): Promise<Readonly<ObserverVmView>> => {
     if (refused) throw new Error('Original observer VM evidence retired');
     try {
       const identity = await guard();
@@ -699,6 +699,7 @@ export async function collectOriginalGcpObserverVmEvidence(input: OriginalGcpObs
       await guard();
       await reader.readEvidence(instance);
       await reader.readResourceEvidence(disk);
+      if (refused) throw new Error('Original observer VM evidence retired');
       return Object.freeze({
         kind: 'original-gcp-observer-vm-evidence',
         project: identity.project,
@@ -721,6 +722,13 @@ export async function collectOriginalGcpObserverVmEvidence(input: OriginalGcpObs
       throw error;
     }
   };
+  // Overlapping checks of this exact source share a refresh. A later check
+  // always re-observes the VM and disk, including each side of a serial read.
+  let pending: Promise<Readonly<ObserverVmView>> | undefined;
+  const read = () =>
+    (pending ??= verify().finally(() => {
+      pending = undefined;
+    }));
   await read();
   const result: OriginalGcpObserverVmEvidence = Object.freeze({
     schemaVersion: 1,

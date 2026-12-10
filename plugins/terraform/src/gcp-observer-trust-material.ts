@@ -84,8 +84,14 @@ export async function compileOriginalGcpObserverTrustMaterial(
   callback: OriginalApplyCallbackContext,
 ): Promise<OriginalGcpObserverTrustMaterial> {
   const collect = async (): Promise<Readonly<TrustMaterial>> => {
-    const wire = await assertOriginalGcpObserverWireKeysOrigin(keys, vm, callback);
-    const { vm: original, serial: source } = await readOriginalGcpObserverVmAndSerial(vm, serial, callback);
+    const [wireRead, serialRead] = await Promise.allSettled([
+      assertOriginalGcpObserverWireKeysOrigin(keys, vm, callback),
+      readOriginalGcpObserverVmAndSerial(vm, serial, callback),
+    ]);
+    if (wireRead.status === 'rejected') throw wireRead.reason;
+    if (serialRead.status === 'rejected') throw serialRead.reason;
+    const wire = wireRead.value;
+    const { vm: original, serial: source } = serialRead.value;
     const bytes = Buffer.from(source.contents);
     const fidelity = inspectGcpSerialTextFidelity(source.start, source.next, source.contents);
     if (JSON.stringify(fidelity) !== JSON.stringify(source.fidelity))

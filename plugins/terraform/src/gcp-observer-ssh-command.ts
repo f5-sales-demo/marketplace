@@ -25,6 +25,17 @@ interface CommandView {
   readonly challenge: string;
   readonly instanceId: string;
 }
+async function readSshSources(trust: unknown, key: unknown, clients: unknown, callback: OriginalApplyCallbackContext) {
+  const [host, campaign, profile] = await Promise.allSettled([
+    assertOriginalGcpObserverHostTrustContext(trust, callback),
+    assertOriginalGcpObserverCampaignKeyContext(key, callback),
+    readOriginalGcpSshClientProfile(clients),
+  ]);
+  if (host.status === 'rejected') throw host.reason;
+  if (campaign.status === 'rejected') throw campaign.reason;
+  if (profile.status === 'rejected') throw profile.reason;
+  return { trust: host.value, key: campaign.value, profile: profile.value };
+}
 const origins = new WeakMap<
   OriginalGcpObserverSshCommand,
   { read(): Promise<Readonly<CommandView>>; identity(): Promise<void>; inputs(): Promise<void>; close(): void }
@@ -57,9 +68,7 @@ export async function openOriginalGcpObserverSshCommand(
   clients: unknown,
   callback: OriginalApplyCallbackContext,
 ) {
-  const originalTrust = await assertOriginalGcpObserverHostTrustContext(trust, callback);
-  const originalKey = await assertOriginalGcpObserverCampaignKeyContext(key, callback);
-  const profile = await readOriginalGcpSshClientProfile(clients);
+  const { trust: originalTrust, key: originalKey, profile } = await readSshSources(trust, key, clients, callback);
   const python = callback.original.inputs.python;
   if (!python || originalTrust.instanceId !== originalKey.instanceId)
     throw new Error('Original observer host/key/Python join required');
@@ -156,9 +165,11 @@ export async function openOriginalGcpObserverSshCommand(
     await identity();
     try {
       await monitor.assertOriginal();
-      const currentTrust = await assertOriginalGcpObserverHostTrustContext(trust, callback),
-        currentKey = await assertOriginalGcpObserverCampaignKeyContext(key, callback),
-        currentProfile = await readOriginalGcpSshClientProfile(clients);
+      const {
+        trust: currentTrust,
+        key: currentKey,
+        profile: currentProfile,
+      } = await readSshSources(trust, key, clients, callback);
       if (
         JSON.stringify(currentTrust) !== JSON.stringify(originalTrust) ||
         JSON.stringify(currentKey) !== JSON.stringify(originalKey) ||
