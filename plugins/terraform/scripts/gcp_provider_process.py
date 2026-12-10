@@ -29,7 +29,7 @@ from .guest_pty import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterator, Mapping
+    from collections.abc import Callable, Collection, Iterator, Mapping
 
 
 PROVIDER_STDERR_FD = 2
@@ -336,7 +336,9 @@ class OriginalProviderCandidates:
         self.admitted[id(candidate)] = candidate
         return candidate
 
-    def discover(self) -> tuple[ProviderCandidate, ...]:
+    def discover(
+        self, *, creation_witnesses: Collection[int] | None = None
+    ) -> tuple[ProviderCandidate, ...]:
         """Preserve all original candidates without choosing one."""
         if self.retired:
             _reject("Original provider capture is retired")
@@ -347,6 +349,7 @@ class OriginalProviderCandidates:
             for folder in Path("/proc").iterdir():
                 if not folder.name.isdecimal():
                     continue
+                pid = int(folder.name)
                 try:
                     raw = (folder / "stat").read_text()
                     fields = raw[raw.rfind(")") + 2 :].split()
@@ -357,7 +360,16 @@ class OriginalProviderCandidates:
                         continue
                     if (folder / "exe").resolve(strict=True) != self.provider:
                         continue
-                    found.append(self.capture(int(folder.name)))
+                    found.append(self.capture(pid))
+                except ActorIdentityUnavailableError as error:
+                    if (
+                        creation_witnesses is None
+                        or pid in creation_witnesses
+                        or not self._retain_terminal_creation_candidate(
+                            pid, fields, error
+                        )
+                    ):
+                        raise
                 except (FileNotFoundError, ProcessLookupError):
                     continue
             self.check_inputs()
@@ -574,6 +586,29 @@ class OriginalProviderCandidates:
             self.check_inputs()
             self.require_parent()
         return terminal
+
+    def _retain_terminal_creation_candidate(
+        self, pid: int, discovered: list[str], error: ActorIdentityUnavailableError
+    ) -> bool:
+        """Keep a known process exit before any xcsh creation witness was issued."""
+        terminal = self._terminal_issued_provider(pid, discovered, error.snapshot)
+        if terminal is None:
+            return False
+        record(
+            self.root / ("terminal-before-creation-" + uuid4().hex + ".private.json"),
+            {
+                "schemaVersion": 1,
+                "kind": "original-provider-terminal-before-creation-witness",
+                "executor": dict(self.parent),
+                "identityFailure": dict(error.snapshot),
+                "terminalEvidence": terminal,
+                "capturedMonotonicMs": time.monotonic_ns() // 1000000,
+                "creationQualified": False,
+                "executionAuthorized": False,
+                "signalsSent": False,
+            },
+        )
+        return True
 
     def _terminal_issued_provider(
         self, pid: int, discovered: list[str], snapshot: Mapping[str, object]

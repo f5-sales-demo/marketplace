@@ -12,7 +12,10 @@ from unittest.mock import patch
 
 import pytest
 
-from plugins.terraform.scripts import xcsh_creation_observer as module
+from plugins.terraform.scripts import (
+    gcp_provider_process,
+    xcsh_creation_observer as module,
+)
 
 pytest_plugins = ["tests.xcsh_creation_fixtures"]
 
@@ -348,6 +351,52 @@ def test_candidate_exit_before_witness_is_retained_and_never_counted(original, e
     complete = observer.observe()
     assert len(complete.witnesses) == 1
     assert len(observer.complete(complete.witnesses)) == 1
+
+
+@pytest.mark.parametrize(
+    ("issued", "corroborated"), [(False, True), (True, True), (False, False)]
+)
+def test_known_candidate_terminality_during_discovery(original, issued, corroborated):
+    observer = original["observer"]
+    candidate = observer.monitor.discover()[0]
+    if issued:
+        witness(original)
+    stat_path = Path("/proc") / str(candidate.pid) / "stat"
+    raw = stat_path.read_text()
+    boundary = raw.rfind(")") + 2
+    terminal = raw[:boundary] + "Z" + raw[boundary + 1 :]
+    error = gcp_provider_process.ActorIdentityUnavailableError(
+        candidate.pid, terminal, os.getuid()
+    )
+    with (
+        patch.object(observer.monitor, "capture", side_effect=error),
+        patch.object(
+            gcp_provider_process,
+            "corroborate_terminal_actor",
+            return_value=(terminal, "zombie") if corroborated else None,
+        ) as confirm,
+    ):
+        if issued or not corroborated:
+            with pytest.raises(gcp_provider_process.ActorIdentityUnavailableError):
+                observer.observe()
+            assert observer.retired
+            assert observer.monitor.retired
+        else:
+            observation = observer.observe()
+            assert observation.witnesses == ()
+            assert not observer.retired
+            assert not observer.monitor.retired
+    assert confirm.call_count == (0 if issued else 1)
+    paths = list(observer.monitor.root.glob("terminal-before-creation-*.private.json"))
+    if issued or not corroborated:
+        assert paths == []
+    else:
+        assert len(paths) == 1
+        evidence = json.loads(paths[0].read_text())
+        assert evidence["terminalEvidence"]["originalCandidate"]["pid"] == candidate.pid
+        assert evidence["terminalEvidence"]["identityQualified"] is False
+        assert evidence["creationQualified"] is False
+        assert evidence["signalsSent"] is False
 
 
 def test_observed_provider_exit_during_descriptor_scan_still_refuses(original):

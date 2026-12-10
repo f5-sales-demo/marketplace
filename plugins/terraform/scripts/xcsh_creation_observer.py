@@ -684,7 +684,7 @@ class OriginalXcshCreationObserver:
                 reject("Original xcsh observation budget exhausted")
             witnesses = []
             incomplete = []
-            for candidate in self.monitor.discover():
+            for candidate in self.monitor.discover(creation_witnesses=self.actors):
                 try:
                     process = self.process(candidate)
                     descriptors = self.sink_descriptors(candidate)
