@@ -32,6 +32,7 @@ interface CommandView {
 const origins = new WeakMap<
   OriginalGcpObserverClientAbiCommand,
   {
+    inspect(): Promise<Readonly<CommandView>>;
     read(): Promise<Readonly<CommandView>>;
     inputs(): Promise<void>;
     identity(): Promise<void>;
@@ -44,6 +45,10 @@ function original(value: unknown) {
     value && typeof value === 'object' ? origins.get(value as OriginalGcpObserverClientAbiCommand) : undefined;
   if (!origin) throw new Error('Original observer client ABI command required');
   return origin;
+}
+/** Read the bound command metadata for reader and executor setup. */
+export async function inspectOriginalGcpObserverClientAbiCommand(value: unknown) {
+  return original(value).inspect();
 }
 export async function readOriginalGcpObserverClientAbiCommand(value: unknown) {
   return original(value).read();
@@ -133,12 +138,37 @@ export async function openOriginalGcpObserverClientAbiCommand(
     await monitor.assertOriginalIdentity();
     await sshInputs.assertOriginalIdentity();
   };
+  const view: Readonly<CommandView> = Object.freeze({
+    callback,
+    delivery,
+    peer: delivered.peer,
+    python: Object.freeze({ ...source.python }),
+    executable: Object.freeze({ ...source.executable }),
+    args,
+    sourceDeadlineMs: budget.sourceDeadlineMs,
+    request,
+  });
+  const assertAvailable = () => {
+    if (retired) throw new Error('Original observer ABI command retired');
+    if (linuxMonotonicMs() >= view.sourceDeadlineMs)
+      throw new Error('Original observer ABI command deadline exhausted');
+  };
+  const inspect = async () => {
+    try {
+      assertAvailable();
+      await identity();
+      assertAvailable();
+      return view;
+    } catch (error) {
+      retired = true;
+      throw error;
+    }
+  };
   const read = async (): Promise<Readonly<CommandView>> => {
     if (retired) throw new Error('Original observer ABI command retired');
     try {
       await inputs();
-      if (linuxMonotonicMs() >= budget.sourceDeadlineMs)
-        throw new Error('Original observer ABI command deadline exhausted');
+      assertAvailable();
       const current = await assertOriginalGcpObserverClientDeliveryContext(delivery, callback);
       if (
         current.peer !== delivered.peer ||
@@ -148,16 +178,7 @@ export async function openOriginalGcpObserverClientAbiCommand(
       )
         throw new Error('Original observer ABI delivery/peer binding changed');
       await monitor.assertOriginal();
-      return Object.freeze({
-        callback,
-        delivery,
-        peer: delivered.peer,
-        python: source.python,
-        executable: source.executable,
-        args,
-        sourceDeadlineMs: budget.sourceDeadlineMs,
-        request,
-      });
+      return view;
     } catch (error) {
       retired = true;
       throw error;
@@ -173,7 +194,7 @@ export async function openOriginalGcpObserverClientAbiCommand(
     monitor.close();
     sshInputs.close();
   };
-  origins.set(ref, { read, inputs, identity, used: false, close });
+  origins.set(ref, { inspect, read, inputs, identity, used: false, close });
   try {
     await read();
   } catch (error) {

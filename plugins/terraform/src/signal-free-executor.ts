@@ -1570,6 +1570,7 @@ import {
   assertOriginalGcpObserverClientAbiIdentity,
   assertOriginalGcpObserverClientAbiInputs,
   checkoutOriginalGcpObserverClientAbiCommand,
+  inspectOriginalGcpObserverClientAbiCommand,
   readOriginalGcpObserverClientAbiCommand,
 } from './gcp-observer-client-abi-command';
 
@@ -1577,7 +1578,7 @@ export async function signalFreeGcpObserverClientAbiExecutor(
   input: SignalFreeExecutionPolicy,
   command: unknown,
 ): Promise<Executor> {
-  const source = await readOriginalGcpObserverClientAbiCommand(command);
+  const source = await inspectOriginalGcpObserverClientAbiCommand(command);
   if (
     input.python.path !== source.python.path ||
     input.python.sha256 !== source.python.sha256 ||

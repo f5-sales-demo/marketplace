@@ -10068,6 +10068,9 @@ function original(value) {
   if (!origin) throw new Error('Original observer client ABI command required');
   return origin;
 }
+async function inspectOriginalGcpObserverClientAbiCommand(value) {
+  return original(value).inspect();
+}
 async function readOriginalGcpObserverClientAbiCommand(value) {
   return original(value).read();
 }
@@ -10161,12 +10164,37 @@ print(json.dumps(result,sort_keys=True))
     await monitor.assertOriginalIdentity();
     await sshInputs.assertOriginalIdentity();
   };
+  const view = Object.freeze({
+    callback,
+    delivery,
+    peer: delivered.peer,
+    python: Object.freeze({ ...source.python }),
+    executable: Object.freeze({ ...source.executable }),
+    args,
+    sourceDeadlineMs: budget.sourceDeadlineMs,
+    request,
+  });
+  const assertAvailable = () => {
+    if (retired) throw new Error('Original observer ABI command retired');
+    if (linuxMonotonicMs() >= view.sourceDeadlineMs)
+      throw new Error('Original observer ABI command deadline exhausted');
+  };
+  const inspect = async () => {
+    try {
+      assertAvailable();
+      await identity();
+      assertAvailable();
+      return view;
+    } catch (error) {
+      retired = true;
+      throw error;
+    }
+  };
   const read = async () => {
     if (retired) throw new Error('Original observer ABI command retired');
     try {
       await inputs();
-      if (linuxMonotonicMs() >= budget.sourceDeadlineMs)
-        throw new Error('Original observer ABI command deadline exhausted');
+      assertAvailable();
       const current = await assertOriginalGcpObserverClientDeliveryContext(delivery, callback);
       if (
         current.peer !== delivered.peer ||
@@ -10176,16 +10204,7 @@ print(json.dumps(result,sort_keys=True))
       )
         throw new Error('Original observer ABI delivery/peer binding changed');
       await monitor.assertOriginal();
-      return Object.freeze({
-        callback,
-        delivery,
-        peer: delivered.peer,
-        python: source.python,
-        executable: source.executable,
-        args,
-        sourceDeadlineMs: budget.sourceDeadlineMs,
-        request,
-      });
+      return view;
     } catch (error) {
       retired = true;
       throw error;
@@ -10201,7 +10220,7 @@ print(json.dumps(result,sort_keys=True))
     monitor.close();
     sshInputs.close();
   };
-  origins8.set(ref, { read, inputs, identity, used: false, close });
+  origins8.set(ref, { inspect, read, inputs, identity, used: false, close });
   try {
     await read();
   } catch (error) {
@@ -10464,7 +10483,7 @@ async function assertOriginalGcpObserverClientAbiContext2(value, callback) {
   return Object.freeze({ clients, delivery: origin.delivery, peer: origin.peer, command: origin.command, callback });
 }
 async function openGcpObserverClientAbi2(command) {
-  const original = await readOriginalGcpObserverClientAbiCommand(command);
+  const original = await inspectOriginalGcpObserverClientAbiCommand(command);
   const root = join20(original.callback.original.executionDirectory, `gcp-observer-abi-captures-${randomUUID10()}`);
   await mkdir10(root, { mode: 448 });
   const directory = await lstat14(root, { bigint: true });
@@ -20289,7 +20308,7 @@ function originalExecutor(input, reserve, lockName = '.terraform-executor-lock')
   return execute;
 }
 async function signalFreeGcpObserverClientAbiExecutor(input, command) {
-  const source = await readOriginalGcpObserverClientAbiCommand(command);
+  const source = await inspectOriginalGcpObserverClientAbiCommand(command);
   if (
     input.python.path !== source.python.path ||
     input.python.sha256 !== source.python.sha256 ||
