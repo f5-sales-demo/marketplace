@@ -57,7 +57,7 @@ test('canonical presentation tracker covers actual registrations and every shipp
     const version = JSON.parse(readFileSync(join(runtimeRoot, 'package.json'), 'utf8')).version;
     return { name, runtimeRoot, version };
   });
-  expect(catalog.plugins).toHaveLength(23);
+  expect(catalog.plugins).toHaveLength(24);
   const registeredEntrypoints = new Set<string>();
   expect(new Set(catalog.plugins.map((p) => p.name)).size).toBe(catalog.plugins.length);
   const inventory: InventoryPlugin[] = catalog.plugins.map((plugin) => {

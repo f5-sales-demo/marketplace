@@ -75,7 +75,8 @@ const factory = async (pi: ExtensionApi) => {
       requiredEnvironment: ['ARTEX_URL', 'ARTEX_PASSWORD'],
       profileFields: [],
       steps: [],
-      verification: [],
+      // The runtime is the only local dependency; reachability is the probe's job.
+      verification: [{ argv: ['bun', '--version'], timeoutMs: 30_000 }],
     },
     async probe() {
       const environment = resolveEnvironment(pi);

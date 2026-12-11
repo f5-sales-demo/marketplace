@@ -165,7 +165,7 @@ test('each sample of a burst binds its own recorded exchange', async () => {
     xcTelemetry: false,
     sleep: async () => {},
   });
-  expect(result.rows[0]!.exchangeIds).toEqual(['a', 'b', 'c']);
+  expect(at(result.rows, 0).exchangeIds).toEqual(['a', 'b', 'c']);
   expect(result.traffic).toEqual({ available: true, bound: 3, recorded: 3 });
 });
 
