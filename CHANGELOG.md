@@ -15,6 +15,8 @@ and this project adheres to
 
 ## [Unreleased]
 
+- **`terraform`** v2.4.318 removes redundant provider sampling work and prepares each CE's guest sources during observer setup (#1559).
+
 - **`terraform`** v2.4.317 validates the observed Ubuntu Noble cloud-init journal framing and timestamps provider observations at the final corroborated writer check (#1559).
 
 - **`terraform`** v2.4.316 reuses the verified observer peer during the client ABI handoff and reduces repeated delivery verification during command preparation (#1559).

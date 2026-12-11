@@ -456,7 +456,6 @@ class WindowSample:
 
     witnesses: dict[int, ProviderStderrPipe]
     observations: dict[int, ProviderWindowObservation]
-    candidate_ids: tuple[int, ...]
 
 
 @dataclass
@@ -506,9 +505,7 @@ class WindowSamplingState:
                 monitor.require_current_stderr(witnesses[candidate.pid], witness)
             observations[candidate.pid]["lastObservedMs"] = captured
             observations[candidate.pid]["presentAtLastSample"] = True
-        return WindowSample(
-            witnesses, observations, tuple(value.pid for value in candidates)
-        )
+        return WindowSample(witnesses, observations)
 
     def commit(self, proposed: WindowSample) -> None:
         """Publish completed verification without moving the live observation."""
@@ -594,8 +591,10 @@ def capture_stderr_window(
             )
             if pause is not None:
                 pause()
+            elif candidates:
+                time.sleep(0 if read_eligible_pids is not None else 0.002)
             else:
-                time.sleep(0.002 if proposed.candidate_ids else 0.01)
+                time.sleep(0.01)
         verify()
         available, closed = inspect_executor(dict(monitor.parent))
         if not available and not closed:

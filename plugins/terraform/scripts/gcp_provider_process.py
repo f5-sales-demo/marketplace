@@ -463,8 +463,7 @@ class OriginalProviderCandidates:
     def inspect_pipe(
         self, candidate: ProviderCandidate, require_candidate: Callable[[], None]
     ) -> ProviderStderrPipe:
-        """Corroborate fd2 with exactly one original parent's read descriptor."""
-        require_candidate()
+        """Corroborate the verified actor's fd2 and recheck it before the writer reread."""
         writer = self.descriptor(candidate.pid, PROVIDER_STDERR_FD)
         if writer[2] & os.O_ACCMODE != os.O_WRONLY:
             _reject("Original provider stderr write end required")
@@ -501,6 +500,7 @@ class OriginalProviderCandidates:
 
     def inspect_stderr(self, candidate: ProviderCandidate) -> ProviderStderrPipe:
         """Reinspect a legacy issued candidate with strict capability checks."""
+        self.require(candidate)
         return self.inspect_pipe(candidate, lambda: self.require(candidate))
 
     def inspect_prospective_stderr(

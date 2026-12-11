@@ -38,6 +38,7 @@ import { createInstalledCaptureCoordinator, type InstalledCaptureStage } from '.
 import { openInstalledGcpCeAccess } from './installed-ce-access';
 import { collectInstalledCeInsertWitnesses } from './installed-ce-insert-witnesses';
 import { collectInstalledOriginalDeleteReaderSources, openInstalledDeleteCapture } from './installed-delete-capture';
+import { collectInstalledFinalGuestRounds } from './installed-final-guest-rounds';
 import { openInstalledGcpGuestBinding } from './installed-guest-binding';
 import {
   collectInstalledOriginalGuestReaderClosures,
@@ -653,26 +654,29 @@ export function createInstalledGcpCaptureFactory() {
             if (!callback || !vm) throw new Error('Original factory final guest source unavailable');
             after = callback;
             finishing = true;
-            const serial = await vm.readSerialPacket(observerNode, callback);
-            // An attempted delivery requires its exact durable installation;
-            // missing/truncated proof cannot select a second delivery.
-            const installation = observer?.coverage().clientDeliveryAttempted
-              ? await observer.readInstallation()
-              : undefined;
-            finalObserver = await openInstalledGcpObserverAccess({
-              vm: serial.vm,
-              serial: serial.evidence,
-              callback,
-              store: originalStore,
-              profile,
-              ...(installation ? { installation } : {}),
-            });
-            await finalObserver.initialize();
-            const clients = (await finalObserver.read()).clients;
             const originalVmStage = vm;
-            const originalFinalObserver = finalObserver;
-            const results = await Promise.allSettled(
-              nodes.map(async (node) => {
+            const results = await collectInstalledFinalGuestRounds({
+              nodes,
+              async openObserver() {
+                const serial = await originalVmStage.readSerialPacket(observerNode, callback);
+                // An attempted delivery requires its exact durable installation;
+                // missing/truncated proof cannot select a second delivery.
+                const installation = observer?.coverage().clientDeliveryAttempted
+                  ? await observer.readInstallation()
+                  : undefined;
+                const access = await openInstalledGcpObserverAccess({
+                  vm: serial.vm,
+                  serial: serial.evidence,
+                  callback,
+                  store: originalStore,
+                  profile,
+                  ...(installation ? { installation } : {}),
+                });
+                finalObserver = access;
+                await access.initialize();
+                return access.read();
+              },
+              async prepare(node) {
                 if (!node.identity) throw new Error('Original inserted guest identity unavailable');
                 await node.round?.catch(() => undefined);
                 const packet = await originalVmStage.readSerialPacket(node.nodeName, callback);
@@ -690,7 +694,7 @@ export function createInstalledGcpCaptureFactory() {
                       identity: node.identity,
                       vm: packet.vm as Parameters<typeof joinOriginalFinalGcpBootstrapVm>[0]['vm'],
                     });
-                node.finalAccess = await openInstalledGcpCeAccess({
+                const access = await openInstalledGcpCeAccess({
                   vm: packet.vm,
                   bootstrapVm: coupled,
                   bootstrap: token,
@@ -698,12 +702,12 @@ export function createInstalledGcpCaptureFactory() {
                   callback,
                   store: originalStore,
                 });
-                await node.finalAccess.initialize(clients);
-                const finalSources = {
-                  ce: await node.finalAccess.read(),
-                  observer: await originalFinalObserver.read(),
-                  callback,
-                };
+                node.finalAccess = access;
+                return access;
+              },
+              async capture(node, access, observerView) {
+                await access.initialize(observerView.clients);
+                const finalSources = { ce: await access.read(), observer: observerView, callback };
                 if (node.binding) await node.binding.handoff(finalSources);
                 else node.binding = await openInstalledGcpGuestBinding(finalSources);
                 await node.worker?.dispose();
@@ -718,8 +722,8 @@ export function createInstalledGcpCaptureFactory() {
                   firstBootstrapJoinPhase: node.bootstrapVm ? 'before' : 'after',
                   worker: node.finalWorker.evidence(),
                 });
-              }),
-            );
+              },
+            });
             await persist({
               phase: 'final-guest',
               expected: nodes.length,

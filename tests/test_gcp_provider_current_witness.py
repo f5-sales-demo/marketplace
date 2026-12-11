@@ -28,6 +28,7 @@ def test_window_timestamps_live_acquisition_before_a_provider_is_reaped(
     inspect = monitor.inspect_candidate
     observed_writer = False
     parent_reads = 0
+    identity_reads = 0
 
     def first_writer_read(pid, fd):
         nonlocal observed_writer, parent_reads
@@ -41,6 +42,8 @@ def test_window_timestamps_live_acquisition_before_a_provider_is_reaped(
         return descriptor(pid, fd)
 
     def delayed_identity(pid):
+        nonlocal identity_reads
+        identity_reads += 1
         if observed_writer:
             tick[0] += 12
         return inspect(pid)
@@ -67,6 +70,7 @@ def test_window_timestamps_live_acquisition_before_a_provider_is_reaped(
     observation = result["observations"][0]
     assert observation["candidate"]["pid"] == row["child"]
     assert observation["firstObservedMs"] == observation["lastObservedMs"] == 1021
+    assert identity_reads == 2
 
 
 def test_current_joint_witness_avoids_redundant_descriptor_inspection(
@@ -247,8 +251,9 @@ def test_original_window_retains_a_sample_after_a_short_rpc_tail(
         joint_reads.append(candidate.pid)
         return live(candidate, observe)
 
-    def pause():
+    def scheduled_pause(delay):
         nonlocal tick
+        assert delay == (0 if eligible_only else 0.002)
         tick += 2
 
     def emit(event):
@@ -258,6 +263,7 @@ def test_original_window_retains_a_sample_after_a_short_rpc_tail(
 
     monkeypatch.setattr(module, "record", slow_persistence)
     monkeypatch.setattr(monitor, "inspect_prospective_stderr", current_witness)
+    monkeypatch.setattr(reader.time, "sleep", scheduled_pause)
     result = reader.capture_stderr_window(
         monitor,
         deadline=command_deadline,
@@ -267,7 +273,6 @@ def test_original_window_retains_a_sample_after_a_short_rpc_tail(
         if eligible_only
         else None,
         clock=lambda: tick,
-        pause=pause,
     )
     observed = result["observations"][0]
     assert observed["firstObservedMs"] == 45964
