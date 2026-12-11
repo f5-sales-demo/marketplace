@@ -156,7 +156,7 @@ import {
   signalFreeTerraformExecutor,
   TerraformApplyHookParser2,
   validateIntent,
-} from './chunk-n3ak0p7y.js';
+} from './chunk-zvy6whjt.js';
 
 var hash = (value) => createHash('sha256').update(value).digest('hex');
 var auditReasonPrefix = Buffer.from('f2e4b2c0062f1a2d', 'hex');
@@ -5335,6 +5335,14 @@ import { constants as constants2 } from 'node:fs';
 import { lstat as lstat3, mkdir as mkdir2, open as open3 } from 'node:fs/promises';
 import { join as join7 } from 'node:path';
 
+function hasObserverHostKeyFrame(contents) {
+  const fingerprints = contents.indexOf('-----BEGIN SSH HOST KEY FINGERPRINTS-----');
+  const generation = contents.indexOf('Generating public/private ed25519 key pair.');
+  return (
+    (fingerprints >= 0 && contents.indexOf('-----END SSH HOST KEY FINGERPRINTS-----', fingerprints) >= 0) ||
+    (generation >= 0 && contents.indexOf('+----[SHA256]-----+', generation) >= 0)
+  );
+}
 async function openInstalledVmCapture2(input) {
   if (process.platform !== 'linux') throw new Error('Original GCP VM capture requires the qualified Linux runtime');
   const { callback: before, baseline, reader } = input;
@@ -5511,7 +5519,7 @@ async function openInstalledVmCapture2(input) {
     slot.anchor ??= anchor;
     slot.view = view;
   };
-  const serial = async (slot, final, start = '0') => {
+  const readSerial = async (slot, final, start = '0') => {
     if (!slot.vm) throw new Error('Original observed VM required before serial capture');
     const evidence =
       slot.role === 'observer'
@@ -5525,10 +5533,32 @@ async function openInstalledVmCapture2(input) {
         : final
           ? await readOriginalFinalGcpSerialSource2(slot.vm, evidence)
           : await readOriginalEarlyGcpSerialSource2(slot.vm, evidence);
-    await retain('serial', { name: slot.name, role: slot.role, source });
-    const packet = Object.freeze({ vm: slot.vm, evidence, source });
+    return Object.freeze({ vm: slot.vm, evidence, source });
+  };
+  const retainSerial = async (slot, packet) => {
+    await retain('serial', { name: slot.name, role: slot.role, source: packet.source });
     slot.serialPacket = packet;
     return packet;
+  };
+  const captureFinalObserverSerial = async (slot, callback) => {
+    if (!callback.reserve) throw new Error('Original observer final serial reserve required');
+    const { finalDeadlineMs } = inspectFinalReaderReserve(callback.reserve);
+    let previous;
+    for (;;) {
+      await guard(callback, packetReader);
+      const packet = await readSerial(slot, true);
+      const { source } = packet;
+      if (previous && (BigInt(source.next) < BigInt(previous.next) || !source.contents.startsWith(previous.contents)))
+        throw new Error('Original observer serial prefix changed before trust capture');
+      if (hasObserverHostKeyFrame(source.contents)) {
+        await guard(callback, packetReader);
+        return retainSerial(slot, packet);
+      }
+      previous = source;
+      const remaining = finalDeadlineMs - linuxMonotonicMs();
+      if (remaining <= 0) throw new Error('Original observer host-key serial frame unavailable in final reserve');
+      await Bun.sleep(Math.min(1000, remaining));
+    }
   };
   await retain('opened', { resources: inventory.resources, targets: [...slots.values()] });
   return Object.freeze({
@@ -5608,8 +5638,20 @@ async function openInstalledVmCapture2(input) {
     captureSerial(name, start) {
       return perform(async () => {
         const slot = slotFor(name);
-        return serial(slot, false, start);
+        return retainSerial(slot, await readSerial(slot, false, start));
       });
+    },
+    async readFinalObserverVm(name, callback) {
+      await guard(callback, packetReader);
+      const vm = slotFor(name).vm;
+      if (
+        callback.phase !== 'after' ||
+        phase !== 'closed' ||
+        !finalNames?.includes(name) ||
+        vm?.kind !== 'original-gcp-observer-vm-reference'
+      )
+        throw new Error('Original final observer VM unavailable');
+      return vm;
     },
     async readSerialPacket(name, callback) {
       if (
@@ -5621,7 +5663,11 @@ async function openInstalledVmCapture2(input) {
         throw new Error('Original VM serial packet lifetime unavailable');
       await guard(callback, packetReader);
       const slot = slotFor(name);
-      const packet = slot.serialPacket;
+      let packet = slot.serialPacket;
+      if (slot.role === 'observer' && callback.phase === 'after') {
+        slot.finalObserverSerial ??= captureFinalObserverSerial(slot, callback);
+        packet = await slot.finalObserverSerial;
+      }
       if (!packet) throw new Error('Original VM serial packet unavailable');
       const source =
         slot.role === 'observer'
@@ -5710,7 +5756,8 @@ async function openInstalledVmCapture2(input) {
                 : await readOriginalGcpObserverVmEvidence2(vm);
             checkAnchor(slot, view);
             slot.vm = vm;
-            await serial(slot, true);
+            if (slot.role === 'observer') slot.serialPacket = undefined;
+            else await retainSerial(slot, await readSerial(slot, true));
             await guard(callback, selected);
             return { name: slot.name, status: 'captured' };
           } catch (error) {
@@ -6648,10 +6695,10 @@ function createInstalledGcpCaptureFactory2() {
               ),
             });
             await persist({ phase: 'observer-insert-witnesses', source: observerWitness });
-            const observerPacket = await vm.readSerialPacket(observerNode, callback);
+            const observerVm = await vm.readFinalObserverVm(observerNode, callback);
             const observerAudit = await collectInstalledOriginalObserverAudit2({
               identity: observerIdentity,
-              vm: observerPacket.vm,
+              vm: observerVm,
               reader: finalCloud,
               baseline,
               callback,

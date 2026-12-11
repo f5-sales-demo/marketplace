@@ -15,6 +15,8 @@ and this project adheres to
 
 ## [Unreleased]
 
+- **`terraform`** v2.4.313 waits for the original observer serial output to contain host-key frames before issuing its trust packet. Provider samples use the clock after identity verification and require matching FIFO rereads before admission (#1559).
+
 - **`salesforce`** v3.2.1 updates the presentation regression for cancelled and late progress reports (#1559).
 
 - **`salesforce`** v3.2.0 adds confirmed single-record create and update through the Salesforce CLI (#1975).

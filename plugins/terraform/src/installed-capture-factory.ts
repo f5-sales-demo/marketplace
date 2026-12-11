@@ -886,10 +886,10 @@ export function createInstalledGcpCaptureFactory() {
               ),
             });
             await persist({ phase: 'observer-insert-witnesses', source: observerWitness });
-            const observerPacket = await vm.readSerialPacket(observerNode, callback);
+            const observerVm = await vm.readFinalObserverVm(observerNode, callback);
             const observerAudit = await collectInstalledOriginalObserverAudit({
               identity: observerIdentity,
-              vm: observerPacket.vm as Parameters<typeof collectInstalledOriginalObserverAudit>[0]['vm'],
+              vm: observerVm,
               reader: finalCloud,
               baseline,
               callback,

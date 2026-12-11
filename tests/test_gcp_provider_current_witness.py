@@ -25,6 +25,7 @@ def test_window_timestamps_live_acquisition_before_a_provider_is_reaped(
     tick = [1000]
     acquire = monitor.acquire_stderr
     descriptor = monitor.descriptor
+    inspect = monitor.inspect_candidate
     observed_writer = False
 
     def first_writer_read(pid, fd):
@@ -33,6 +34,11 @@ def test_window_timestamps_live_acquisition_before_a_provider_is_reaped(
             observed_writer = True
             tick[0] += 2
         return descriptor(pid, fd)
+
+    def delayed_identity(pid):
+        if observed_writer:
+            tick[0] += 12
+        return inspect(pid)
 
     def reap_after_acquisition(*args, **kwargs):
         result = acquire(*args, **kwargs)
@@ -43,6 +49,7 @@ def test_window_timestamps_live_acquisition_before_a_provider_is_reaped(
 
     monkeypatch.setattr(monitor, "acquire_stderr", reap_after_acquisition)
     monkeypatch.setattr(monitor, "descriptor", first_writer_read)
+    monkeypatch.setattr(monitor, "inspect_candidate", delayed_identity)
     result = reader.capture_stderr_window(
         monitor,
         deadline=100000,
@@ -54,7 +61,7 @@ def test_window_timestamps_live_acquisition_before_a_provider_is_reaped(
     assert len(result["observations"]) == 1
     observation = result["observations"][0]
     assert observation["candidate"]["pid"] == row["child"]
-    assert observation["firstObservedMs"] == observation["lastObservedMs"] == 1002
+    assert observation["firstObservedMs"] == observation["lastObservedMs"] == 1014
 
 
 def test_current_joint_witness_avoids_redundant_descriptor_inspection(

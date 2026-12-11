@@ -70,61 +70,96 @@ test('current observer collector keeps its distinct disk, image and original ser
   );
 }, 60000);
 
-test('final capture admits the exact observer response when before delivery never admitted it', async () => {
-  let original: Parameters<Parameters<typeof withObserverInsert>[0]>[0] | undefined;
-  let stage: Awaited<ReturnType<typeof openInstalledVmCapture>> | undefined;
-  await withObserverInsert(
-    async (input) => {
-      original = input;
-      stage = await openInstalledVmCapture({
-        callback: input.callback,
-        baseline: input.baseline,
-        reader: input.cloudReader,
-      });
-      expect(stage.coverage().ready).toBe(0);
-    },
-    undefined,
-    async (callback) => {
-      if (!original || !stage || !callback.reserve) throw new Error('Original final observer fixture required');
-      const imageReader = await openInstalledGcpObserverImageReader(callback.original, callback, original.imageFetcher);
-      const image = await captureOriginalGcpObserverImage(imageReader);
-      const identity = await collectOriginalGcpObserverInsertIdentity({ ...original, callback, imageReader, image });
-      await expect(readOriginalGcpObserverInsertIdentity(identity)).rejects.toThrow('requires its final callback');
-      await expect(readOriginalGcpObserverInsertIdentity(identity, { ...callback })).rejects.toThrow('final callback');
-      await expect(collectOriginalGcpObserverInsertIdentity({ ...original, callback })).rejects.toThrow(
-        'final image reader',
-      );
-      const name = String(original.request.name);
-      const observerFetcher = original.cloudFetcher;
-      const fetcher = ((url, init) => {
-        const pathname = new URL(String(url)).pathname;
-        if (pathname.includes('/instances/') && !pathname.split('/instances/')[1].startsWith(name))
-          return Promise.resolve(
-            Response.json({ error: { code: 404, errors: [{ reason: 'notFound' }] } }, { status: 404 }),
-          );
-        return observerFetcher(url, init);
-      }) as typeof fetch;
-      const reader = await openInstalledGcpCloudSerialReader(callback.original, undefined, fetcher, {
-        admission: callback.execution,
-        reserve: callback.reserve,
-      });
-      try {
-        const result = await stage.finalCapture(callback, reader, identity);
-        expect(result.capturedNames).toEqual([name]);
-        expect(result.failures).toEqual([]);
-        expect(result.vmCoverageComplete).toBe(false);
-        const serial = await stage.readSerialPacket(name, callback);
-        expect(serial.source.instanceId).toBe(String(original.vm.id));
-        expect(serial.source.contents).toBe('original-observer-serial\n');
-      } finally {
-        await reader.close();
-      }
-    },
-    undefined,
-    true,
-    { current: true, factoryImageGuard: true, completeTraceBeforeExit: true },
-  );
-}, 60000);
+test.each([false, true])(
+  'final observer trust waits for a complete unchanged serial prefix (replacement: %s)',
+  async (replacePrefix) => {
+    let original: Parameters<Parameters<typeof withObserverInsert>[0]>[0] | undefined;
+    let stage: Awaited<ReturnType<typeof openInstalledVmCapture>> | undefined;
+    await withObserverInsert(
+      async (input) => {
+        original = input;
+        stage = await openInstalledVmCapture({
+          callback: input.callback,
+          baseline: input.baseline,
+          reader: input.cloudReader,
+        });
+        expect(stage.coverage().ready).toBe(0);
+      },
+      undefined,
+      async (callback) => {
+        if (!original || !stage || !callback.reserve) throw new Error('Original final observer fixture required');
+        const imageReader = await openInstalledGcpObserverImageReader(
+          callback.original,
+          callback,
+          original.imageFetcher,
+        );
+        const image = await captureOriginalGcpObserverImage(imageReader);
+        const identity = await collectOriginalGcpObserverInsertIdentity({ ...original, callback, imageReader, image });
+        await expect(readOriginalGcpObserverInsertIdentity(identity)).rejects.toThrow('requires its final callback');
+        await expect(readOriginalGcpObserverInsertIdentity(identity, { ...callback })).rejects.toThrow(
+          'final callback',
+        );
+        await expect(collectOriginalGcpObserverInsertIdentity({ ...original, callback })).rejects.toThrow(
+          'final image reader',
+        );
+        const name = String(original.request.name);
+        const observerFetcher = original.cloudFetcher;
+        const early = 'Cloud-init running init\n';
+        const complete =
+          early +
+          '-----BEGIN SSH HOST KEY FINGERPRINTS-----\n256 SHA256:fixture\n-----END SSH HOST KEY FINGERPRINTS-----\n';
+        const followup = replacePrefix ? complete.replace(early, 'different boot\n') : complete;
+        let serialReads = 0;
+        const fetcher = ((url, init) => {
+          const pathname = new URL(String(url)).pathname;
+          if (pathname.endsWith(`/instances/${name}/serialPort`)) {
+            const contents = ++serialReads === 1 ? early : followup;
+            return Promise.resolve(Response.json({ start: '0', next: String(Buffer.byteLength(contents)), contents }));
+          }
+          if (pathname.includes('/instances/') && !pathname.split('/instances/')[1].startsWith(name))
+            return Promise.resolve(
+              Response.json({ error: { code: 404, errors: [{ reason: 'notFound' }] } }, { status: 404 }),
+            );
+          return observerFetcher(url, init);
+        }) as typeof fetch;
+        const reader = await openInstalledGcpCloudSerialReader(callback.original, undefined, fetcher, {
+          admission: callback.execution,
+          reserve: callback.reserve,
+        });
+        try {
+          const result = await stage.finalCapture(callback, reader, identity);
+          expect(result.capturedNames).toEqual([name]);
+          expect(result.failures).toEqual([]);
+          expect(result.vmCoverageComplete).toBe(false);
+          expect((await stage.readFinalObserverVm(name, callback)).kind).toBe('original-gcp-observer-vm-reference');
+          expect(serialReads).toBe(0);
+          if (replacePrefix) {
+            await expect(stage.readSerialPacket(name, callback)).rejects.toThrow('serial prefix changed');
+            await expect(stage.readSerialPacket(name, callback)).rejects.toThrow('serial prefix changed');
+            expect(serialReads).toBe(2);
+            return;
+          }
+          const [serial, concurrent] = await Promise.all([
+            stage.readSerialPacket(name, callback),
+            stage.readSerialPacket(name, callback),
+          ]);
+          expect(concurrent).toBe(serial);
+          expect(serialReads).toBe(2);
+          expect(await stage.readSerialPacket(name, callback)).toBe(serial);
+          expect(serialReads).toBe(2);
+          expect(serial.source.instanceId).toBe(String(original.vm.id));
+          expect(serial.source.contents).toBe(complete);
+        } finally {
+          await reader.close();
+        }
+      },
+      undefined,
+      true,
+      { current: true, factoryImageGuard: true, completeTraceBeforeExit: true },
+    );
+  },
+  60000,
+);
 
 test('collector refuses copied original callback and a copied cloud reader before capture', async () => {
   await withEarlyVmFixture(

@@ -507,14 +507,14 @@ class OriginalProviderCandidates:
     def inspect_prospective_stderr(
         self, candidate: ProviderCandidate, observe: Callable[[], None] = lambda: None
     ) -> ProviderStderrPipe:
-        """Observe identity at both pipe checks and retain only the final time."""
+        """Stamp after identity verification and before the matching FIFO rereads."""
 
         def require_candidate() -> None:
-            observe()
             with check_terminal_executable_loss(candidate.pid):
                 current, _ = self.inspect_candidate(candidate.pid)
             if asdict(current) != asdict(candidate):
                 _reject("Prospective original provider identity changed")
+            observe()
 
         return self.inspect_pipe(candidate, require_candidate)
 
