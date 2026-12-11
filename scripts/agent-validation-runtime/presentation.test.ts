@@ -68,7 +68,7 @@ describe('full marketplace presentation through installed-plugin discovery', () 
     home = await mkdtemp(join(tmpdir(), 'xcsh-plugin-view-'));
     await mkdir(join(home, '.xcsh', 'plugins'), { recursive: true });
     const catalog = await Bun.file(join(root, '.xcsh-plugin', 'marketplace.json')).json();
-    expect(catalog.plugins).toHaveLength(23);
+    expect(catalog.plugins).toHaveLength(24);
     const plugins = Object.fromEntries(
       catalog.plugins.map((plugin: { name: string; source: string; version: string }) => [
         `${plugin.name}@fixture`,

@@ -1,0 +1,72 @@
+#!/usr/bin/env bash
+# Shell acceptance tests for the artex plugin. Sourced by scripts/tests/run-tests.sh.
+set -euo pipefail
+
+plugin_root="${PLUGIN_ROOT:-}"
+
+test_manifest_versions_agree() {
+  local package_version plugin_version package_xcsh plugin_xcsh
+  package_version=$(jq -r '.version' "$plugin_root/package.json")
+  plugin_version=$(jq -r '.version' "$plugin_root/.xcsh-plugin/plugin.json")
+  package_xcsh=$(jq -r '.xcsh.version' "$plugin_root/package.json")
+  plugin_xcsh=$(jq -r '.xcsh.version' "$plugin_root/.xcsh-plugin/plugin.json")
+  [ "$package_version" = "$plugin_version" ] || {
+    echo "package.json version $package_version != plugin.json version $plugin_version"
+    return 1
+  }
+  [ "$package_version" = "$package_xcsh" ] || {
+    echo "package.json xcsh.version $package_xcsh != $package_version"
+    return 1
+  }
+  [ "$package_version" = "$plugin_xcsh" ] || {
+    echo "plugin.json xcsh.version $plugin_xcsh != $package_version"
+    return 1
+  }
+}
+
+test_manifest_declares_the_artex_integration() {
+  local mode integration
+  mode=$(jq -r '.lifecycle.mode' "$plugin_root/.xcsh-plugin/plugin.json")
+  integration=$(jq -r '.lifecycle.integrations[0]' "$plugin_root/.xcsh-plugin/plugin.json")
+  [ "$mode" = "integrated" ] || {
+    echo "lifecycle.mode is $mode, expected integrated"
+    return 1
+  }
+  [ "$integration" = "artex" ] || {
+    echo "lifecycle integration is $integration, expected artex"
+    return 1
+  }
+  grep -q "id: 'artex'" "$plugin_root/src/index.ts" || {
+    echo "src/index.ts does not register the artex integration"
+    return 1
+  }
+}
+
+test_required_environment_is_declared_and_used() {
+  local url password
+  url=$(jq -r '.lifecycle.requirements | length' "$plugin_root/.xcsh-plugin/plugin.json")
+  [ "$url" -ge 1 ] || {
+    echo "lifecycle.requirements is empty"
+    return 1
+  }
+  grep -q "requiredEnvironment: \['ARTEX_URL', 'ARTEX_PASSWORD'\]" "$plugin_root/src/index.ts" || {
+    echo "requiredEnvironment does not declare ARTEX_URL and ARTEX_PASSWORD"
+    return 1
+  }
+  password=$(grep -c 'ARTEX_TOKEN' "$plugin_root/src/client.ts" || true)
+  [ "$password" -ge 1 ] || {
+    echo "the client does not accept ARTEX_TOKEN"
+    return 1
+  }
+}
+
+test_catalog_covers_every_layer() {
+  local missing=0
+  for suite in waf api bot rate_limit ddos_l7 csd malicious_user malware; do
+    grep -q "suite: '$suite'" "$plugin_root/src/catalog/v1.ts" || {
+      echo "catalog has no payload for suite $suite"
+      missing=1
+    }
+  done
+  [ "$missing" -eq 0 ]
+}

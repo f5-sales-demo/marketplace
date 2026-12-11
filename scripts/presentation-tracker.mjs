@@ -52,6 +52,8 @@ export const sharedGates = {
     'Extend the common verification matrix and run tracker validation for duplicate IDs, exact catalog/registration coverage and VERIFIED tasks without complete provenance and receipts.',
 };
 export const focus = {
+  artex:
+    'Fixed-catalog verification verdicts, per-payload evidence, traffic binding and XC telemetry with explicit degradation when tenant credentials are absent.',
   ansible:
     'Ubuntu controller readiness, module lookup, selected project and inventory, check and run recaps, cancellation and empty targets. Verify the guide link on macOS.',
   salesforce:

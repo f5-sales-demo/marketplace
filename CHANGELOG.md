@@ -29,6 +29,8 @@ and this project adheres to
 
 - **`salesforce`** v3.2.1 updates the presentation regression for cancelled and late progress reports (#1559).
 
+- **`artex`** v0.1.0 adds deterministic XC security verification: a fixed, versioned payload catalog across all eight protection layers runs through ARTEX's recording proxy, every response is classified against one baseline request, and the report pairs per-payload verdicts with the XC access-log response codes for the run window (#1979).
+
 - **`salesforce`** v3.2.0 adds confirmed single-record create and update through the Salesforce CLI (#1975).
 
 - **Terraform 2.4.304** ships the journal-echo and provider timestamp repairs with their grouped regression cases (#1559).
@@ -1477,7 +1479,6 @@ and this project adheres to
 - **`meddpicc`** v7.5.0 — French, Spanish, German, Brazilian Portuguese, Korean,
   Simplified Chinese, Traditional Chinese, Italian, Hindi, and Thai complete the
   left-to-right workbook locale set.
-
   - Every catalogue explicitly covers the same 199 workbook-owned sources as Japanese,
     including the seven agreed English sentiment and rating identities, preserved product names,
     and natural-language boolean labels, with the full-source freshness stamp and reverse-mapping
@@ -1491,7 +1492,6 @@ and this project adheres to
 - **`meddpicc`** v7.4.0 — Japanese is now a shipped workbook locale. `generate --locale ja`
   translates the tab, labels, schema guidance, dropdowns, formulas, conditional formatting, notes,
   and completion statuses while leaving deal-owned values untouched.
-
   - The catalogue covers all 199 workbook-owned source strings, carries a full SHA-256 freshness
     stamp, and is refused when a required source is missing, stale, empty, ambiguous, or outside the
     documented sizing bounds.
@@ -1518,7 +1518,6 @@ and this project adheres to
   what makes the three cases exhaustive — if it differs then some anchor differs, so there is no
   fourth case where it disagrees and the workbook still reads back. An anchor failure now says which
   happened:
-
   - **the hash matches** — the rows really have moved, and no cell can be trusted to be the one it was;
   - **the hash differs** — the labels were revised afterwards, so they can no longer confirm that the
     rows are where they were, whether or not anything moved as well. It does not claim the cells are
@@ -1549,7 +1548,6 @@ and this project adheres to
 
   Three hazards, all silent, none of them an XML problem — Excel's own grammar is what breaks, so escaping
   the XML leaves the text intact and wrong.
-
   - **A comma in a dropdown value became two entries.** The inline list is a quoted, comma-joined string
     with no escape for a comma, so `Yes, please` offered `Yes` and a second entry beginning with a space — and the reverse map would
     then fail to recognise whichever a rep picked. Refused at build time, naming the value and the range;
@@ -1584,7 +1582,6 @@ and this project adheres to
   `Product_Segmentation__c`, `Use_Case_Category__c` — plus a specific territory field. Elsewhere
   those queries fail, the error is swallowed, and the empty result renders as an empty pipeline.
   "No renewals" and "could not look for renewals" are very different claims.
-
   - **Capability is decided before a query is built**, from the field catalog the context probe
     caches. `planPipelineQueries` is pure and covered by 13 cases; the generator selects and
     filters only on fields the plan names, so a query naming an absent field cannot be formed.
@@ -1609,7 +1606,6 @@ and this project adheres to
   one input: `metadata.locale`. So nothing in planning could know the locale, the refusal for an
   unsupported one arrived after all the layout work, and a rep whose machine is in Japanese had no way to
   ask for anything else.
-
   - **Precedence**: `--locale` > `metadata.locale` > `MEDDPICC_LOCALE` > `LC_ALL` > `LC_MESSAGES` > `LANG`
     > macOS `AppleLocale` > `en`. That is POSIX order for the language of user-facing messages, which is
     > what a workbook's text is: `LC_ALL` overrides everything, `LC_MESSAGES` governs the message category,
@@ -1644,7 +1640,6 @@ and this project adheres to
   code in the sf payload's `message`, but sf puts it in `name`, so every real `INVALID_FIELD` fell
   through to a generic exec error whose one actionable line came last — exactly the line a host UI
   truncates. And nothing offered a way to look a field up, so the agent shelled out to raw `sf`.
-
   - **New `sf_describe` tool.** Returns an object's real fields filtered by a concept match on both
     API name and label, with active picklist values and matching child relationships. Bounded on
     purpose: a mature Opportunity carries several hundred fields, so an unfiltered call returns the
@@ -1668,7 +1663,6 @@ and this project adheres to
   Localisation (#925) needs that list, and three attempts at writing it down by reading the code gave
   three different answers — 129, then 198, then 199 — each wrong in a way nothing could catch, because
   there was nothing to check against.
-
   - `engine/translatable.ts` declares six sources and returns every string the engine chooses to render,
     with which source each came from. **199 strings**, and the number comes from running it.
   - **The test is the point.** It generates a workbook, extracts every string the workbook shows, and
@@ -1695,7 +1689,6 @@ and this project adheres to
   sentiment tallies matched `"Unknown"` and `"Negative"` — while `xlsx.ts` held a third copy of the
   rating words in its conditional-format rules, beside two presets that already routed through
   `enumLabel`.
-
   - Nothing was broken. Every spelling agreed, so this was latent — and latent in the way that matters:
     rename a sentiment value in the schema and the `COUNTIF` silently returns nought, reporting no
     negative-sentiment stakeholders when there are four. No error, no failed test, nothing to notice.
@@ -1714,7 +1707,6 @@ and this project adheres to
   `required` asks whether a key is present, not whether it says anything, so
   `{"dealId": "", "accountName": "", "dealName": ""}` validated cleanly — and the engine went on to
   name the file and the round-trip stamp after nothing at all.
-
   - **The keyword had to be implemented, not just written down.** The validator is a hand-written
     draft-2020-12 subset, and `minLength` was not in it. Adding the constraint to the schema alone
     would have read as a constraint and enforced nothing.
@@ -1745,7 +1737,6 @@ and this project adheres to
   The thirteen section statuses were literals, computed when the workbook was written. Fill in the
   missing evidence during a live review and the sheet went on calling the section not started — in the
   one column whose job is to say where the deal stands.
-
   - **One rule, two readers.** Each section's rule is data now: two predicates, `complete` and
     `started`, over deal paths, in a vocabulary of six leaves and two combinators. The engine evaluates
     them against the deal and the generator compiles the same ones into formulas, so there is no second
@@ -1809,7 +1800,6 @@ and this project adheres to
   green at score 3-4, green on "Green", green on "Complete", green on any improvement. On a page read at
   a glance the eye should land on the gaps; it was landing on whatever had the most fill, which on a
   well-qualified deal is the good news.
-
   - **Three faint warm washes, named for the attention they ask for rather than for their hue.**
     `urgent` — nothing there: an unscored element, an untouched section, an overdue date, a "Red"
     rating. `warn` — barely begun, or a step backwards. `watch` — nearly there: partial, in progress, a
@@ -1846,7 +1836,6 @@ and this project adheres to
   366pt to 111pt — the same eight paragraphs in every workbook, three grid columns wide, taken from a
   rep's own evidence and notes. But they were the only thing on the sheet telling somebody what "Paper
   Process" means. A note costs no width and no height, because it is not in the cell.
-
   - **Every element name carries its schema definition as a note.** Asserted the way the issue asked:
     the same spec with the note flag removed produces byte-identical row geometry, and the acceptance
     test asks _Excel_ for the text on each of the eight cells and compares it against the schema — a
@@ -1869,7 +1858,6 @@ and this project adheres to
   labels staircased down the page. They were starting at **nine different columns** (B, F, G, H, I, J,
   L, M, N), because each row had been cut to fit its own content. Every row was individually sensible;
   together they looked like a mistake.
-
   - **Four slots, at B, F, J and N.** Every label starts on one and is exactly two columns wide; a
     value fills the rest of its slot, or runs on through the slots after it when they carry no label.
     So a row of four short pairs lines up with a row of two wide ones. `check-spec` enforces it, which
@@ -1908,7 +1896,6 @@ and this project adheres to
   does not.
 
   What that cost, and what it bought:
-
   - **No Excel Tables.** Stacked sections cannot share one set of column widths, so the sheet merges
     to get per-section widths — and Excel silently _drops_ a table whose range contains a merged
     cell. The writer's table support is gone rather than left unused: a path the design forbids is an
@@ -1966,7 +1953,6 @@ and this project adheres to
   assertion.
 
   Review then found three problems in the new stage, one of them dangerous:
-
   - The screenshot directory was a fixed path cleared with `rm -rf` before use, so
     `MEDDPICC_UAT_SHOT_DIR=$HOME` would have recursively destroyed the operator's home directory —
     and it ran before the "screenshots disabled" check, so turning the stage off did not save you
@@ -2277,7 +2263,6 @@ and this project adheres to
 
   Five things that only look obvious afterwards, each of which would have made the reader
   useless in a different way:
-
   - **Excel rewrites the file when it saves.** The generator writes strings inline
     (`t="inlineStr"`); Excel re-saves the same text through `sharedStrings.xml` as `t="s"`.
     Measured: with shared strings unresolved, opening the workbook and saving it _without
@@ -2296,7 +2281,6 @@ and this project adheres to
   back exactly — a string through shared strings, a 0-4 score, `2026-09-15` typed as text and
   stored as a serial, and a boolean. The UAT was itself mutation-checked, and the 86-proposal
   measurement above is what it reports when the reader is broken.
-
   - **A refused write must change nothing.** Reaching `responses[1]` in a deal with no
     `responses` at all builds the array on the way to the leaf, and refusing the index
     afterwards left an empty array behind in a deal reported as unchanged. `writePath` now

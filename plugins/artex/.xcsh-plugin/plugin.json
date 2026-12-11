@@ -1,0 +1,43 @@
+{
+  "name": "artex",
+  "description": "Deterministic F5 Distributed Cloud security verification with curated ARTEX attack traffic and recorded evidence.",
+  "version": "0.1.0",
+  "author": {
+    "name": "f5-sales-demo",
+    "url": "https://github.com/f5-sales-demo"
+  },
+  "homepage": "https://github.com/f5-sales-demo/marketplace/tree/main/plugins/artex",
+  "keywords": ["artex", "waf", "api-security", "attack-simulation", "f5xc", "xcsh-extension"],
+  "license": "Apache-2.0",
+  "repository": "https://github.com/f5-sales-demo/marketplace",
+  "marketplace": {
+    "order": 93,
+    "catalog": {
+      "author": {
+        "name": "f5-sales-demo"
+      },
+      "source": "./plugins/artex",
+      "category": "security",
+      "keywords": ["artex", "waf", "api-security", "attack-simulation", "f5xc", "xcsh-extension"],
+      "tags": ["artex", "waf", "security", "verification", "attack-simulation", "f5xc"],
+      "license": "Apache-2.0",
+      "homepage": "https://github.com/f5-sales-demo/marketplace/tree/main/plugins/artex",
+      "repository": "https://github.com/f5-sales-demo/marketplace",
+      "recommended": false
+    }
+  },
+  "lifecycle": {
+    "mode": "integrated",
+    "integrations": ["artex"],
+    "requirements": ["A running ARTEX instance reachable from this host"],
+    "setupRequired": true,
+    "collectedData": [],
+    "pluginDependencies": []
+  },
+  "extensions": ["src/index.ts"],
+  "xcsh": {
+    "name": "ARTEX",
+    "version": "0.1.0"
+  },
+  "minimumRuntimeVersion": "23.5.1"
+}

@@ -17,7 +17,7 @@ import {
 
 test('catalog includes all current surfaces and entrypoints without Salesforce retirement history', () => {
   const catalog = qualificationCatalog(join(import.meta.dir, '..'));
-  expect(catalog).toHaveLength(23);
+  expect(catalog).toHaveLength(24);
   expect(catalog.find((p) => p.name === 'ansible')).toMatchObject({
     entrypoints: ['src/index.ts'],
     serviceHosts: ['linux'],
