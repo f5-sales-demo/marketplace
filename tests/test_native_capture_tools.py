@@ -457,7 +457,10 @@ class NativeCaptureChecks(unittest.TestCase):
         # Quote literal query with adjacent POSIX chunks across an escaped newline.
         encoded = "'" + query.replace("'", "'\\''") + "'"
         command = "sf data query --query \\\n" + encoded + " --json"
-        rows = ["│ " + part + " │" for part in command.splitlines()]
+        rows = [
+            "│ sf CLI error (exit 1): synthetic guidance │",
+            *["│ " + part + " │" for part in command.splitlines()],
+        ]
         frame = {
             "lines": rows,
             "commands": [{"argv": ["sf", "data", "query", "--query", query, "--json"]}],
