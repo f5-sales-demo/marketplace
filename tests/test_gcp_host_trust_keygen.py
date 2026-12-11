@@ -287,6 +287,38 @@ class KeyGenerationTrustTests(unittest.TestCase):
 
         with self.subTest(case="journal prefix split by final host keys"):
             self._assert_exact_split_journal_mirror()
+        with self.subTest(case="Noble .3 split rows and kernel gap"):
+            self._assert_noble_split_journal_mirror()
+
+    def _assert_noble_split_journal_mirror(self):
+        original = self._serial(version="26.2-0ubuntu1~24.04.3")
+        payloads = [line.split(b": ", 1)[1] for line in original.splitlines()]
+        host = self.expected["nodeName"].encode()
+        stamp = b"2026-10-26T12:00:01.000000+00:00 "
+        journal = stamp + host + b" cloud-init[1198]: "
+        status = b"         Starting plymouth-quit.service - Terminate Plymouth Boot Screen...\r\r\n"
+
+        def split(row, position):
+            return row[:position] + status + row[position:] + b"\r\n"
+
+        built = [journal + row + b"\r\n" for row in payloads]
+        built[0] = split(journal + payloads[0], 18)
+        built[6] = split(journal + payloads[6], len(stamp) + 2)
+        kernel = stamp + host + b" kernel: Original boot device ready"
+        unrelated = [kernel + b"\r\n"] * 111 + [status, split(kernel, len(kernel) - 3)]
+        mirror = b"".join(built[:11] + unrelated + built[11:])
+        assert self._verify(original + mirror) == self.fingerprint
+
+        for changed in (
+            mirror.replace(host + b" kernel:", b"foreign-observer kernel:", 1),
+            mirror.replace(b"cloud-init[1198]", b"cloud-init[1199]", 1),
+            mirror.replace(status, b"unknown console message\r\r\n", 1),
+            mirror[: -len(built[-1])],
+            mirror.replace(b"The key fingerprint is:", b"The wrong fingerprint is:", 1),
+            mirror.replace(kernel + b"\r\n", (kernel + b"\r\n") * 20, 1),
+        ):
+            with pytest.raises(ValueError, match=r"generation|init banner boundary"):
+                self._verify(original + changed)
 
     def _assert_exact_split_journal_mirror(self):
         """Keep a displaced journal payload only with the original complete evidence."""

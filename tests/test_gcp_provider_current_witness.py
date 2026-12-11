@@ -27,12 +27,17 @@ def test_window_timestamps_live_acquisition_before_a_provider_is_reaped(
     descriptor = monitor.descriptor
     inspect = monitor.inspect_candidate
     observed_writer = False
+    parent_reads = 0
 
     def first_writer_read(pid, fd):
-        nonlocal observed_writer
+        nonlocal observed_writer, parent_reads
         if pid == row["child"] and fd == 2 and not observed_writer:
             observed_writer = True
             tick[0] += 2
+        if pid == row["parent"]:
+            parent_reads += 1
+            if parent_reads == 2:
+                tick[0] += 7
         return descriptor(pid, fd)
 
     def delayed_identity(pid):
@@ -61,7 +66,7 @@ def test_window_timestamps_live_acquisition_before_a_provider_is_reaped(
     assert len(result["observations"]) == 1
     observation = result["observations"][0]
     assert observation["candidate"]["pid"] == row["child"]
-    assert observation["firstObservedMs"] == observation["lastObservedMs"] == 1014
+    assert observation["firstObservedMs"] == observation["lastObservedMs"] == 1021
 
 
 def test_current_joint_witness_avoids_redundant_descriptor_inspection(

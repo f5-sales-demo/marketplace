@@ -489,11 +489,10 @@ class OriginalProviderCandidates:
         if len(readers) != 1:
             _reject("Original provider stderr parent reader missing or ambiguous")
         parent_fd, reader = readers[0]
+        if self.descriptor(candidate.parent, parent_fd) != reader:
+            _reject("Original provider stderr pipe changed during capture")
         require_candidate()
-        if (
-            self.descriptor(candidate.pid, PROVIDER_STDERR_FD) != writer
-            or self.descriptor(candidate.parent, parent_fd) != reader
-        ):
+        if self.descriptor(candidate.pid, PROVIDER_STDERR_FD) != writer:
             _reject("Original provider stderr pipe changed during capture")
         self.check_inputs()
         return ProviderStderrPipe(
@@ -507,7 +506,7 @@ class OriginalProviderCandidates:
     def inspect_prospective_stderr(
         self, candidate: ProviderCandidate, observe: Callable[[], None] = lambda: None
     ) -> ProviderStderrPipe:
-        """Stamp after identity verification and before the matching FIFO rereads."""
+        """Stamp after parent FIFO and actor verification, before the writer reread."""
 
         def require_candidate() -> None:
             with check_terminal_executable_loss(candidate.pid):

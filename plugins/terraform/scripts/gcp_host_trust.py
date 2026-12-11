@@ -5,6 +5,8 @@ capture. This module checks that receipt's consistency; it cannot authenticate a
 caller-invented receipt or establish live guest access.
 """
 
+# The installed reader binds this standalone executable to one admitted source.
+# pylint: disable=too-many-lines
 import base64
 import binascii
 import datetime
@@ -45,9 +47,18 @@ GENERATION_START = "Generating public/private ed25519 key pair."
 GENERATION_ROWS = 17
 GENERATION_MIRROR_PAIR = 2
 GENERATION_FORMAT = "cloud-init-24.4-keygen-ed25519-sha256-v1"
-NOBLE_CLOUD_INIT_VERSION = "26.2-0ubuntu1~24.04.2"
+NOBLE_SPLIT_JOURNAL_VERSION = "26.2-0ubuntu1~24.04.3"
+NOBLE_CLOUD_INIT_VERSIONS = ("26.2-0ubuntu1~24.04.2", NOBLE_SPLIT_JOURNAL_VERSION)
+NOBLE_JOURNAL_INTERLEAVED_ROW_LIMIT = 128
+GENERATION_IDENTITY_MARKERS = (
+    GENERATION_START,
+    "ssh_host_ed25519_key",
+    "[ED25519 256]",
+)
 NOBLE_GENERATION_FORMAT = "cloud-init-26.2-keygen-ed25519-sha256-v1"
-NOBLE_GENERATION_MARKER = re.escape(NOBLE_CLOUD_INIT_VERSION) + r"(?=\s)"
+NOBLE_GENERATION_MARKER = (
+    r"(?:" + "|".join(map(re.escape, NOBLE_CLOUD_INIT_VERSIONS)) + r")(?=\s)"
+)
 SYSTEMD_COLORS = re.compile(r"\x1b\[[0-9;]*m")
 SYSTEMD_STATUS = re.compile(
     r"(?:\[  OK  \] (?:Reached target|Started|Finished|Listening on) | {9}Starting )"
@@ -59,11 +70,20 @@ GENERATION_ENVELOPE = re.compile(
     r"\[ *(?P<uptime>[0-9]+(?:\.[0-9]+)?)\] cloud-init\["
     r"(?P<pid>[1-9][0-9]{0,9})\]: (?P<payload>[^\x00-\x1f\x7f]*)\r?"
 )
-GENERATION_JOURNAL_ENVELOPE = re.compile(
+JOURNAL_HEADER = (
     r"(?P<stamp>[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\."
-    r"[0-9]{6}\+00:00) (?P<hostname>[A-Za-z0-9.-]{1,253}) cloud-init\["
-    r"(?P<pid>[1-9][0-9]{0,9})\]: (?P<payload>[^\x00-\x1f\x7f]*)\r?"
+    r"[0-9]{6}\+00:00) (?P<hostname>[A-Za-z0-9.-]{1,253}) "
 )
+JOURNAL_PAYLOAD = r"(?P<payload>[^\x00-\x1f\x7f]*)\r?"
+GENERATION_JOURNAL_ENVELOPE = re.compile(
+    JOURNAL_HEADER + r"cloud-init\[(?P<pid>[1-9][0-9]{0,9})\]: " + JOURNAL_PAYLOAD
+)
+NOBLE_BOOT_JOURNAL_ENVELOPE = re.compile(
+    JOURNAL_HEADER
+    + r"(?:kernel|cloud-init\[(?P<pid>[1-9][0-9]{0,9})\]): "
+    + JOURNAL_PAYLOAD
+)
+INLINE_SYSTEMD_STATUS = re.compile(r" {9}Starting |\[(?:\x1b\[[0-9;]*m)?  OK  ")
 INIT_BANNER_CLAIM = re.compile(r"(?=.*Cloud-init v\.)(?=.*running 'init')")
 INIT_BANNER = re.compile(
     r"Cloud-init v\. (?P<version>[A-Za-z0-9._+~-]+) running 'init' at "
@@ -248,7 +268,7 @@ def _generation_origin(rows: list[str], start: int) -> tuple[float, str, str]:
     banner_time, producer, payload = _generation_row(rows[banners[0]])
     banner = INIT_BANNER.fullmatch(payload)
     if banner is None or (
-        banner["version"] != NOBLE_CLOUD_INIT_VERSION
+        banner["version"] not in NOBLE_CLOUD_INIT_VERSIONS
         and not re.fullmatch(
             r"24\.4(?:-[A-Za-z0-9][A-Za-z0-9._+-]*)?", banner["version"]
         )
@@ -286,7 +306,7 @@ def _generation_frame(
     previous = banner_time
     for index in range(start, len(rows) - 1):
         raw = rows[index]
-        if version == NOBLE_CLOUD_INIT_VERSION and SYSTEMD_STATUS.fullmatch(
+        if version in NOBLE_CLOUD_INIT_VERSIONS and SYSTEMD_STATUS.fullmatch(
             SYSTEMD_COLORS.sub("", raw)
         ):
             continue
@@ -333,6 +353,104 @@ def _split_noble_mirror(rows: list[str], start: int, hostname: str) -> int:
     return keys_end + 1
 
 
+def _noble_boot_journal_row(
+    rows: list[str], index: int
+) -> tuple[re.Match[str] | None, int]:
+    """Recover a journal line split by one complete console status."""
+    raw = rows[index]
+    if row := NOBLE_BOOT_JOURNAL_ENVELOPE.fullmatch(raw):
+        return row, index + 1
+    if index + 1 >= len(rows):
+        return None, index + 1
+    for start in INLINE_SYSTEMD_STATUS.finditer(raw):
+        position = start.start()
+        status = SYSTEMD_COLORS.sub("", raw[position:])
+        if (
+            position
+            and SYSTEMD_STATUS.fullmatch(status)
+            and not any(marker in status for marker in GENERATION_IDENTITY_MARKERS)
+            and not INIT_BANNER_CLAIM.match(status)
+        ):
+            row = NOBLE_BOOT_JOURNAL_ENVELOPE.fullmatch(
+                raw[:position] + rows[index + 1]
+            )
+            if row is not None:
+                return row, index + 2
+    return None, index + 1
+
+
+def _checked_mirror_timestamp(
+    row: re.Match[str] | None,
+    hostname: str,
+    producer: str,
+    payload: str,
+    previous: datetime.datetime | None,
+) -> datetime.datetime:
+    """Bind one mirror row to the kernel producer, payload, and prior timestamp."""
+    if (
+        row is None
+        or row["hostname"] != hostname
+        or row["pid"] != producer
+        or row["payload"] != payload
+    ):
+        msg = "Foreign or changed mirrored cloud-init generation evidence"
+        raise ValueError(msg)
+    stamp = datetime.datetime.fromisoformat(row["stamp"])
+    if previous is not None and stamp < previous:
+        msg = "Regressed mirrored cloud-init generation timestamp"
+        raise ValueError(msg)
+    return stamp
+
+
+def _split_journal_mirror_indices(
+    rows: list[str],
+    mirror: int,
+    banner_echo: list[int],
+    hostname: str,
+    producer: str,
+    init_payload: str,
+    block: list[str],
+) -> set[int]:
+    """Join the complete .3 mirror across bounded console and kernel output."""
+    removed: set[int] = set()
+    previous = None
+    if banner_echo:
+        start = banner_echo[0]
+        if GENERATION_JOURNAL_ENVELOPE.fullmatch(rows[start]) is None:
+            start -= 1
+        row, following = _noble_boot_journal_row(rows, start)
+        if following != banner_echo[0] + 1:
+            msg = "Changed mirrored cloud-init init banner boundary"
+            raise ValueError(msg)
+        previous = _checked_mirror_timestamp(
+            row, hostname, producer, init_payload, None
+        )
+        removed.update(range(start, following))
+    end = min(len(rows), mirror + GENERATION_ROWS + NOBLE_JOURNAL_INTERLEAVED_ROW_LIMIT)
+    index = mirror
+    for payload in block:
+        while index < end:
+            row, following = _noble_boot_journal_row(rows, index)
+            if following > end:
+                msg = "Incomplete bounded mirrored cloud-init generation evidence"
+                raise ValueError(msg)
+            if SYSTEMD_STATUS.fullmatch(SYSTEMD_COLORS.sub("", rows[index])) or (
+                row is not None and row["hostname"] == hostname and row["pid"] is None
+            ):
+                index = following
+                continue
+            previous = _checked_mirror_timestamp(
+                row, hostname, producer, payload, previous
+            )
+            removed.update(range(index, following))
+            index = following
+            break
+        else:
+            msg = "Incomplete bounded mirrored cloud-init generation evidence"
+            raise ValueError(msg)
+    return removed
+
+
 def _without_noble_generation_mirror(rows: list[str], hostname: str) -> list[str]:
     """Remove only a payload-identical journal copy of the original producer output."""
     starts = [index for index, row in enumerate(rows) if GENERATION_START in row]
@@ -352,17 +470,21 @@ def _without_noble_generation_mirror(rows: list[str], hostname: str) -> list[str
         msg = "Incomplete or unordered mirrored cloud-init generation evidence"
         raise ValueError(msg)
     uptime, producer, init_payload = _generation_row(rows[banners[0]])
-    if not init_payload.startswith(
-        f"Cloud-init v. {NOBLE_CLOUD_INIT_VERSION} running 'init'"
-    ):
+    banner = INIT_BANNER.fullmatch(init_payload)
+    if banner is None or banner["version"] not in NOBLE_CLOUD_INIT_VERSIONS:
         msg = "Unqualified mirrored cloud-init generation producer"
         raise ValueError(msg)
     block, _, indices = _generation_frame(
-        rows, original, producer, uptime, NOBLE_CLOUD_INIT_VERSION
+        rows, original, producer, uptime, banner["version"]
     )
     if max(indices) >= (banner_echo[0] if banner_echo else mirror):
         msg = "Overlapping original and mirrored cloud-init generation evidence"
         raise ValueError(msg)
+    if banner["version"] == NOBLE_SPLIT_JOURNAL_VERSION:
+        removed = _split_journal_mirror_indices(
+            rows, mirror, banner_echo, hostname, producer, init_payload, block
+        )
+        return [row for index, row in enumerate(rows) if index not in removed]
     tail = mirror + 1
     if GENERATION_JOURNAL_ENVELOPE.fullmatch(rows[tail]) is None:
         tail = _split_noble_mirror(rows, tail, hostname)
@@ -371,20 +493,13 @@ def _without_noble_generation_mirror(rows: list[str], hostname: str) -> list[str
     for index, payload in zip(
         mirror_indices, [init_payload, *block] if banner_echo else block, strict=True
     ):
-        row = GENERATION_JOURNAL_ENVELOPE.fullmatch(rows[index])
-        if (
-            row is None
-            or row["hostname"] != hostname
-            or row["pid"] != producer
-            or row["payload"] != payload
-        ):
-            msg = "Foreign or changed mirrored cloud-init generation evidence"
-            raise ValueError(msg)
-        stamp = datetime.datetime.fromisoformat(row["stamp"])
-        if previous is not None and stamp < previous:
-            msg = "Regressed mirrored cloud-init generation timestamp"
-            raise ValueError(msg)
-        previous = stamp
+        previous = _checked_mirror_timestamp(
+            GENERATION_JOURNAL_ENVELOPE.fullmatch(rows[index]),
+            hostname,
+            producer,
+            payload,
+            previous,
+        )
     return [row for index, row in enumerate(rows) if index not in mirror_indices]
 
 
@@ -425,9 +540,8 @@ def _keygen_block(
     if any(block[index] != value for index, value in required.items()):
         msg = "Incomplete generation output or foreign host-key paths"
         raise ValueError(msg)
-    identifying = (GENERATION_START, "ssh_host_ed25519_key", "[ED25519 256]")
     if any(
-        any(marker in row for marker in identifying)
+        any(marker in row for marker in GENERATION_IDENTITY_MARKERS)
         for index, row in enumerate(rows)
         if index not in indices
     ):
@@ -456,7 +570,7 @@ def _keygen_block(
         {
             "evidenceFormat": (
                 NOBLE_GENERATION_FORMAT
-                if version == NOBLE_CLOUD_INIT_VERSION
+                if version in NOBLE_CLOUD_INIT_VERSIONS
                 else GENERATION_FORMAT
             ),
             "cloudInitVersion": version,
