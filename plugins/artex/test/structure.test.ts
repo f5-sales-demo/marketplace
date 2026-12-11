@@ -1,0 +1,84 @@
+import { expect, test } from 'bun:test';
+import { readdirSync, readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+
+const root = resolve(import.meta.dir, '..');
+const read = (path: string): string => readFileSync(resolve(root, path), 'utf8');
+const json = (path: string): Record<string, unknown> => JSON.parse(read(path)) as Record<string, unknown>;
+
+test('manifest versions and public names agree', () => {
+  const packageJson = json('package.json') as { version: string; xcsh: { version: string; extensions: string[] } };
+  const plugin = json('.xcsh-plugin/plugin.json') as {
+    name: string;
+    version: string;
+    xcsh: { version: string; name: string };
+    extensions: string[];
+    lifecycle: { mode: string; integrations: string[]; pluginDependencies: string[] };
+  };
+  const marketplace = (plugin as unknown as { marketplace: { order: number; catalog: { category: string } } })
+    .marketplace;
+  expect(packageJson.version).toMatch(/^\d+\.\d+\.\d+$/);
+  expect(plugin.version).toBe(packageJson.version);
+  expect(packageJson.xcsh.version).toBe(packageJson.version);
+  expect(plugin.xcsh.version).toBe(plugin.version);
+  expect(plugin.name).toBe('artex');
+  expect(plugin.lifecycle.mode).toBe('integrated');
+  expect(plugin.lifecycle.integrations).toEqual(['artex']);
+  expect(plugin.lifecycle.pluginDependencies).toEqual([]);
+  expect(plugin.extensions).toEqual(['src/index.ts']);
+  expect(packageJson.xcsh.extensions).toEqual(plugin.extensions);
+  expect(marketplace.order).toBeGreaterThan(0);
+  expect(marketplace.catalog.category).toBe('security');
+});
+
+test('the runtime registers exactly the manifest integrations and required environment', () => {
+  const source = read('src/index.ts');
+  const manifest = json('.xcsh-plugin/plugin.json') as { lifecycle: { integrations: string[] } };
+  const registered = [...source.matchAll(/integrations\.register\(\{[\s\S]*?\bid:\s*'([a-z][a-z0-9_]*)'/g)].map(
+    (match) => match[1],
+  );
+  expect(registered).toEqual(manifest.lifecycle.integrations);
+  expect(source).toContain("requiredEnvironment: ['ARTEX_URL', 'ARTEX_PASSWORD']");
+  expect(source).toContain('kind:');
+  for (const name of ['artex_status', 'artex_verify', 'artex_attack', 'artex_results'])
+    expect(source).toContain(`name: '${name}'`);
+});
+
+test('skills and commands carry the frontmatter the marketplace validates', () => {
+  const skills = readdirSync(resolve(root, 'skills'), { withFileTypes: true })
+    .filter((entry) => entry.isDirectory())
+    .map((entry) => `skills/${entry.name}/SKILL.md`);
+  expect(skills.sort()).toEqual([
+    'skills/artex-index/SKILL.md',
+    'skills/artex-pentest/SKILL.md',
+    'skills/artex-verify/SKILL.md',
+  ]);
+  for (const path of skills) {
+    const frontmatter = read(path).split('---')[1] ?? '';
+    expect(frontmatter).toMatch(/^name:\s*\S+/m);
+    expect(frontmatter).toMatch(/^description:\s*\S+/m);
+  }
+  for (const path of ['commands/verify.md', 'commands/pentest.md'])
+    expect(read(path).split('---')[1] ?? '').toMatch(/^description:\s*\S+/m);
+});
+
+test('the shipped guidance sends pentests to an explicit human request', () => {
+  const index = read('skills/artex-index/SKILL.md');
+  expect(index).toContain('artex_verify');
+  expect(index).toMatch(/explicit/);
+  const verify = read('skills/artex-verify/SKILL.md');
+  expect(verify).toContain('artex_verify');
+  expect(verify).toMatch(/authorized/i);
+  const map = read('skills/artex-verify/references/xc-protection-map.md');
+  for (const suite of ['waf', 'api', 'bot', 'rate_limit', 'ddos_l7', 'csd', 'malicious_user', 'malware'])
+    expect(map).toContain(suite);
+});
+
+test('the plugin documents its environment and never recommends the retired CLI', () => {
+  const readme = read('README.md');
+  expect(readme).toContain('ARTEX_URL');
+  expect(readme).toContain('ARTEX_PASSWORD');
+  expect(readme).toContain('ARTEX_TOKEN');
+  const sources = ['src/index.ts', 'src/client.ts', 'src/run.ts', 'src/telemetry.ts'].map(read).join('\n');
+  expect(sources).not.toContain('vesctl');
+});

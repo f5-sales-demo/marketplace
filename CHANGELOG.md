@@ -15,6 +15,8 @@ and this project adheres to
 
 ## [Unreleased]
 
+- **`artex`** v0.1.0 adds deterministic XC security verification: a fixed, versioned payload catalog across all eight protection layers runs through ARTEX's recording proxy, every response is classified against one baseline request, and the report pairs per-payload verdicts with the XC access-log response codes for the run window (#1979).
+
 - **`salesforce`** v3.2.0 adds confirmed single-record create and update through the Salesforce CLI (#1975).
 
 - **`meddpicc`** bumped to v7.8.4

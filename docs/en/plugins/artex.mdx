@@ -1,0 +1,70 @@
+---
+title: ARTEX
+description: Verify XC protection layers with a fixed attack catalog and recorded exchange evidence.
+sidebar:
+  order: 24
+prev: false
+next: false
+---
+
+import { Badge } from '@astrojs/starlight/components';
+
+Run a fixed catalog of attack payloads against an authorized demo target through
+ARTEX, then read one verdict per payload and the XC response codes for the run.
+
+<Badge text="Security" variant="danger" /> <Badge text="Integrated" variant="note" />
+
+## Requirements
+
+- A running ARTEX instance reachable from this host.
+- The ARTEX admin password, or a JWT for it.
+- For telemetry, a tenant API URL, token, and the target's namespace.
+
+## Install
+
+```bash
+xcsh plugin install artex@f5-sales-demo-marketplace
+```
+
+Set `ARTEX_URL` (default `http://127.0.0.1:18787`) and `ARTEX_PASSWORD`, or
+`ARTEX_TOKEN` to skip the login. Check readiness and complete
+[integration setup](/marketplace/en/getting-started/#complete-setup) if required.
+
+## Verify one layer
+
+Ask for the layer you care about, for example "verify my WAF against
+`ai-waf-after.f5-sales-demo.com`". The run sends one clean baseline request,
+then every payload in the suite, and reads the recorded exchanges.
+
+```bash
+curl -s http://127.0.0.1:18787/api/health
+```
+
+The eight suites are `waf`, `api`, `bot`, `rate_limit`, `ddos_l7`, `csd`,
+`malicious_user`, and `malware`. Use `all` for a complete verification. Every
+payload is read-only or demo-scale: the largest is a 200-request L7 burst that takes
+about two minutes.
+
+## Check the result
+
+Read the verdict table: `blocked` means the protection rejected the request,
+`altered` means it was served but changed, and `passed` means it was served and
+equivalent to the baseline. Client-side defense reports `present` or `absent`,
+and the malware payload reports `origin-fixture-required` when the origin has no
+fixture.
+
+The report also states how many payloads matched their expected verdict and
+includes the XC access-log response codes for the run window. When tenant
+credentials are absent it says so, and the evidence is ARTEX-side only.
+
+## Confirm scope
+
+Verification sends real attack traffic. Confirm the target is an authorized
+F5-owned demo or lab host, or a customer demo environment covered by the
+engagement. The tools do not enforce a target allowlist.
+
+## Next steps
+
+- [ASM migration](/marketplace/en/plugins/asm-migration/)
+- [Workflow reference](https://github.com/f5-sales-demo/marketplace/tree/main/plugins/artex/skills)
+- [Plugin catalog](/marketplace/en/plugins/)

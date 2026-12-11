@@ -1,0 +1,303 @@
+import type { FetchLike } from './client';
+import type { Environment } from './env';
+
+/**
+ * XC log-query window. Both bounds are RFC 3339 timestamps, which the
+ * access-log and suspicious-user-log APIs accept directly.
+ */
+export interface TelemetryWindow {
+  start: string;
+  end: string;
+}
+
+export interface LogRequest {
+  start_time: string;
+  end_time: string;
+  /** Matcher string; sent only when the caller knows the virtual-host name. */
+  query?: string;
+  limit: number;
+  sort: 'DESCENDING';
+}
+
+export const TELEMETRY_LIMIT = 500;
+
+/**
+ * The access-log API rejects a range shorter than ten seconds
+ * ("The selected date/time range is shorter than minimum supported 10 seconds"),
+ * so a short verification run is widened to that floor.
+ */
+export const MIN_TELEMETRY_WINDOW_MS = 10_000;
+
+/**
+ * Access logs arrive after the request. Measured on the demo tenant, a ten
+ * second window ending at the run showed nothing, while the same window ending
+ * a minute later held the records. The end is padded so the printed window can
+ * be re-read once delivery catches up.
+ */
+export const LOG_DELIVERY_MARGIN_MS = 120_000;
+
+/** Run window, widened to the API's floor and padded for log delivery. */
+export function telemetryWindow(start: Date, end: Date): TelemetryWindow {
+  const earliestEnd = new Date(start.getTime() + MIN_TELEMETRY_WINDOW_MS);
+  const settled = new Date(
+    (end.getTime() > earliestEnd.getTime() ? end : earliestEnd).getTime() + LOG_DELIVERY_MARGIN_MS,
+  );
+  return { start: start.toISOString(), end: settled.toISOString() };
+}
+
+/** `{vh_name="lb-name"}` — the documented matcher syntax for a virtual host. */
+export function virtualHostQuery(vhName: string): string {
+  return `{vh_name="${vhName}"}`;
+}
+
+/**
+ * A log query for the window. `vh_name` in this API is the load balancer's
+ * object name (`ves-io-http-loadbalancer-<name>`), not the served domain, so
+ * the matcher is sent only when the caller supplies it; otherwise the records
+ * are filtered by domain after they are read.
+ */
+export function buildLogRequest(window: TelemetryWindow, limit = TELEMETRY_LIMIT, vhName?: string): LogRequest {
+  return {
+    start_time: window.start,
+    end_time: window.end,
+    ...(vhName ? { query: virtualHostQuery(vhName) } : {}),
+    limit,
+    sort: 'DESCENDING',
+  };
+}
+
+const CODE_KEYS = ['rsp_code', 'response_code'] as const;
+const REASON_KEYS = ['rsp_code_details', 'response_code_details'] as const;
+const HOST_KEYS = ['domain', 'authority', 'original_authority'] as const;
+
+function asRecord(value: unknown): Record<string, unknown> | undefined {
+  if (typeof value === 'string') {
+    const trimmed = value.trim();
+    if (!trimmed.startsWith('{')) return undefined;
+    try {
+      return asRecord(JSON.parse(trimmed));
+    } catch {
+      return undefined;
+    }
+  }
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return undefined;
+  return value as Record<string, unknown>;
+}
+
+function readString(record: Record<string, unknown>, keys: readonly string[]): string | undefined {
+  for (const key of keys) {
+    const value = record[key];
+    if (typeof value === 'number' && Number.isFinite(value)) return String(value);
+    if (typeof value === 'string' && value.trim()) return value.trim();
+  }
+  return undefined;
+}
+
+/** A record is a JSON object, or a JSON string holding one. */
+export function normaliseRecord(log: unknown): Record<string, unknown> | undefined {
+  return asRecord(log);
+}
+
+/**
+ * Response code from one access-log record. The documented `rsp_code` field is
+ * read at the top level, then once below it in sorted key order so the search
+ * stays deterministic.
+ */
+export function extractResponseCode(log: unknown): string | undefined {
+  const record = asRecord(log);
+  if (!record) return undefined;
+  const direct = readString(record, CODE_KEYS);
+  if (direct) return direct;
+  for (const key of Object.keys(record).sort()) {
+    const nested = asRecord(record[key]);
+    if (!nested) continue;
+    const code = readString(nested, CODE_KEYS);
+    if (code) return code;
+  }
+  return undefined;
+}
+
+/** Why the platform chose that code, for example `blocked_by_waf`. */
+export function extractResponseReason(log: unknown): string | undefined {
+  const record = asRecord(log);
+  if (!record) return undefined;
+  const direct = readString(record, REASON_KEYS);
+  if (direct) return direct;
+  for (const key of Object.keys(record).sort()) {
+    const nested = asRecord(record[key]);
+    if (!nested) continue;
+    const reason = readString(nested, REASON_KEYS);
+    if (reason) return reason;
+  }
+  return undefined;
+}
+
+function stripPort(host: string): string {
+  return host.replace(/:\d+$/, '').toLowerCase();
+}
+
+/** True when the record was served for the verified host. */
+export function recordMatchesHost(log: unknown, host: string): boolean {
+  const record = asRecord(log);
+  if (!record) return false;
+  const expected = stripPort(host);
+  for (const key of HOST_KEYS) {
+    const value = record[key];
+    if (typeof value === 'string' && stripPort(value) === expected) return true;
+  }
+  // Fallback for records without a domain: the virtual-host object name ends
+  // with the load balancer's name, which is the host's first label.
+  const vh = record.vh_name;
+  const label = expected.split('.')[0] ?? expected;
+  return typeof vh === 'string' && vh.toLowerCase().endsWith(`-${label}`);
+}
+
+export function responseCodeHistogram(logs: readonly unknown[]): Record<string, number> {
+  const histogram: Record<string, number> = {};
+  for (const log of logs) {
+    const code = extractResponseCode(log);
+    if (code === undefined) continue;
+    histogram[code] = (histogram[code] ?? 0) + 1;
+  }
+  return histogram;
+}
+
+export function responseReasonHistogram(logs: readonly unknown[]): Record<string, number> {
+  const histogram: Record<string, number> = {};
+  for (const log of logs) {
+    const reason = extractResponseReason(log);
+    if (reason === undefined) continue;
+    histogram[reason] = (histogram[reason] ?? 0) + 1;
+  }
+  return histogram;
+}
+
+export function undecodedCount(logs: readonly unknown[]): number {
+  return logs.filter((log) => extractResponseCode(log) === undefined).length;
+}
+
+export interface SuspiciousUserSummary {
+  available: boolean;
+  sampled: number;
+  totalHits?: string;
+  reason?: string;
+}
+
+export interface TelemetryResult {
+  available: boolean;
+  reason?: string;
+  namespace?: string;
+  window: TelemetryWindow;
+  /** Total hits the API reported for the window, before any host filter. */
+  totalHits?: string;
+  /** Records returned by the API. */
+  scanned: number;
+  /** Records that belong to the verified host. */
+  sampled: number;
+  codes: Record<string, number>;
+  reasons: Record<string, number>;
+  undecoded: number;
+  suspicious?: SuspiciousUserSummary;
+}
+
+export interface TelemetryOptions {
+  environment: Environment;
+  host: string;
+  window: TelemetryWindow;
+  namespace?: string;
+  /** Virtual-host object name, when it is known; pushes the filter into the API. */
+  vhName?: string;
+  /** Also read suspicious-user logs; used by the malicious-user suite. */
+  suspicious?: boolean;
+  fetchImpl?: FetchLike;
+  timeoutMs?: number;
+}
+
+function apiFailure(status: number, statusText: string, body: string): string {
+  try {
+    const value = JSON.parse(body) as Record<string, unknown>;
+    const message = value.message ?? value.error;
+    if (typeof message === 'string' && message) return `HTTP ${status}: ${message}`;
+  } catch {
+    // Plain-text body.
+  }
+  return `HTTP ${status} ${statusText}`.trim();
+}
+
+export async function collectTelemetry(options: TelemetryOptions): Promise<TelemetryResult> {
+  const { environment, host, window } = options;
+  const apiUrl = environment.XCSH_API_URL?.trim().replace(/\/+$/, '');
+  const token = environment.XCSH_API_TOKEN?.trim();
+  const namespace = (options.namespace ?? environment.XCSH_NAMESPACE)?.trim();
+  const base: TelemetryResult = {
+    available: false,
+    window,
+    scanned: 0,
+    sampled: 0,
+    codes: {},
+    reasons: {},
+    undecoded: 0,
+    namespace,
+  };
+  if (!apiUrl) return { ...base, reason: 'XCSH_API_URL is not configured' };
+  if (!token) return { ...base, reason: 'XCSH_API_TOKEN is not configured' };
+  if (!namespace) return { ...base, reason: 'XCSH_NAMESPACE is not configured' };
+
+  const fetchImpl = options.fetchImpl ?? fetch;
+  const timeoutMs = options.timeoutMs ?? 20_000;
+  const endpoint = `${apiUrl}/api/data/namespaces/${encodeURIComponent(namespace)}`;
+
+  const query = async (path: string, body: LogRequest): Promise<Record<string, unknown>> => {
+    const response = await fetchImpl(`${endpoint}/${path}`, {
+      method: 'POST',
+      headers: { authorization: `APIToken ${token}`, 'content-type': 'application/json' },
+      body: JSON.stringify(body),
+      signal: AbortSignal.timeout(timeoutMs),
+    });
+    const text = await response.text();
+    if (!response.ok) throw new Error(apiFailure(response.status, response.statusText, text));
+    return JSON.parse(text || '{}') as Record<string, unknown>;
+  };
+
+  let access: Record<string, unknown>;
+  try {
+    access = await query('access_logs', buildLogRequest(window, TELEMETRY_LIMIT, options.vhName));
+  } catch (error) {
+    return { ...base, reason: `access-log query failed: ${(error as Error).message}` };
+  }
+  const scannedLogs = Array.isArray(access.logs) ? access.logs : [];
+  const logs = options.vhName ? scannedLogs : scannedLogs.filter((log) => recordMatchesHost(log, host));
+  const result: TelemetryResult = {
+    available: true,
+    namespace,
+    window,
+    scanned: scannedLogs.length,
+    sampled: logs.length,
+    codes: responseCodeHistogram(logs),
+    reasons: responseReasonHistogram(logs),
+    undecoded: undecodedCount(logs),
+    ...(typeof access.total_hits === 'string' ? { totalHits: access.total_hits } : {}),
+  };
+  if (!options.suspicious) return result;
+
+  try {
+    const suspicious = await query(
+      'app_security/suspicious_user_logs',
+      buildLogRequest(window, TELEMETRY_LIMIT, options.vhName),
+    );
+    const rows = Array.isArray(suspicious.logs) ? suspicious.logs : [];
+    const matching = options.vhName ? rows : rows.filter((log) => recordMatchesHost(log, host));
+    result.suspicious = {
+      available: true,
+      sampled: matching.length,
+      ...(typeof suspicious.total_hits === 'string' ? { totalHits: suspicious.total_hits } : {}),
+    };
+  } catch (error) {
+    result.suspicious = {
+      available: false,
+      sampled: 0,
+      reason: `suspicious-user log query failed: ${(error as Error).message}`,
+    };
+  }
+  return result;
+}
