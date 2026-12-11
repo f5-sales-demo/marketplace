@@ -16,7 +16,7 @@ test('all Salesforce registrations are data-only with complete field and table d
     for (const section of view.sections ?? []) {
       if (section.kind === 'fields') expect(section.previewFields).toBe('all');
       if (section.kind === 'table') {
-        expect(section.previewRows).toBe(12);
+        expect(section.previewRows).toBe(3);
         for (const column of section.columns) expect(column.minWidth).toBeGreaterThanOrEqual(6);
       }
     }
@@ -54,7 +54,7 @@ test('malformed domain payloads retain automatic completion warnings', () => {
   }
 });
 
-test('nested fallback tables retain twelve-row previews and declared readability', () => {
+test('nested fallback tables retain three-row previews and declared readability', () => {
   const view = presentTool({ name: 'sf_exec' }, presentation).presentation.result(
     {
       content: [
@@ -79,7 +79,7 @@ test('nested fallback tables retain twelve-row previews and declared readability
   const tables = view.sections?.filter((s) => s.kind === 'table') ?? [];
   expect(tables).toHaveLength(1);
   for (const table of tables) {
-    expect(table.previewRows).toBe(12);
+    expect(table.previewRows).toBe(3);
     expect(table.columns.find((c) => c.key === 'Amount')?.minWidth).toBe(14);
     expect(table.columns.find((c) => c.key === 'CurrencyIsoCode')?.minWidth).toBe(8);
     expect(table.columns.find((c) => c.key === 'month')?.minWidth).toBe(6);

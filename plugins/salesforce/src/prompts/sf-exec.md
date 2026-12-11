@@ -1,6 +1,6 @@
 # Execute Salesforce CLI Commands
 
-Prefer available typed Salesforce tools when they cover the request. Otherwise use `sf_exec` directly with the supplied installed command cards. Pass an argv array without `sf`, using space or colon command paths.
+Prefer typed Salesforce tools when they cover the request. Use `sf_exec` for other reads with a known command. Pass an argv array without `sf`, using space or colon command paths. Consult installed command cards when provided.
 
 Only installed commands permitted by the read-only allowlist can execute. Arguments, required inputs, flag values and relationships are validated before execution. Target organizations are resolved only for commands that support targeting. API requests permit bodyless GET only. Opaque `--flags-dir` imports are rejected.
 

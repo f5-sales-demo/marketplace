@@ -245,10 +245,10 @@ test('project account lookup, ambiguity, opportunities and scope render through 
             expect(collapsed).toContain('Partial results');
           if (result.isError) expect(collapsed.replace(/[\s│|]/g, '')).toContain('Nosuchcolumn');
           if ((args as any).query === taskQuery || (args as any).args?.includes(taskQuery)) {
-            expect(collapsed.replace(/[\s│|]/g, '')).toContain('demo9');
-            expect(collapsed.replace(/[\s│|]/g, '')).toContain('demo3');
-            expect((collapsed.match(/SELECT/g) ?? []).length).toBe(1);
-            expect(collapsed).toContain('--json');
+            expect(collapsed.replace(/[\s│|]/g, '')).toContain('demo2');
+            expect(collapsed.replace(/[\s│|]/g, '')).not.toContain('demo3');
+            expect(collapsed).toContain('7 more rows');
+            expect(collapsed).not.toContain('SELECT');
           }
           if ((args as any).query === aggregateQuery) {
             expect(collapsed).toContain('1,234');
@@ -363,7 +363,7 @@ test('existing tool output follows live host theme and symbol switches', async (
         const presented = tool.presentation.result(result, { expanded, isPartial: false }, args);
         expect(presented.sections[0].title).toBeUndefined();
         expect(JSON.stringify(presented)).toContain(theme.symbol('status.warning'));
-        expect(plain(view.render(76))).toContain('sf data query');
+        expect(plain(view.render(76)).includes('sf data query')).toBe(expanded);
         expect(plain(view.render(76))).toContain(theme.symbol('status.warning'));
       }
     }

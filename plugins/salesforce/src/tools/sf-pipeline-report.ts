@@ -56,31 +56,35 @@ function buildQueryFn(
   onUpdate?: ToolUpdateCallback,
 ): SfQueryFn {
   const api = makeApi(cwd);
-  let started = 0;
+  let running = 0;
   let completed = 0;
+  const progress = () =>
+    onUpdate?.({
+      content: [{ type: 'text', text: `Pipeline queries: ${completed} completed, ${running} running.` }],
+      details: { tool: 'sf_pipeline_report' },
+    });
   return async (soql: string, queryOrgAlias?: string): Promise<Record<string, unknown>[]> => {
     const org = queryOrgAlias ?? orgAlias;
     const args = ['data', 'query', '--query', soql];
     if (org) args.push('--target-org', org);
-    started++;
-    onUpdate?.({
-      content: [{ type: 'text', text: `Pipeline queries: ${completed} completed, ${started - completed} running.` }],
-      details: { tool: 'sf_pipeline_report' },
-    });
-    const result = await execSfJson(api, args, signal, soql);
-    const data = result.result as { records?: Record<string, unknown>[]; done?: boolean; totalSize?: number };
-    if (!data || !Array.isArray(data.records))
-      throw new Error('Invalid pipeline query response: records array is missing. Totals are not verified.');
-    if (data.done !== true || (typeof data.totalSize === 'number' && data.totalSize > data.records.length))
-      throw new Error(
-        'Pipeline query returned incomplete results. Totals are not verified; use a narrower scope or a complete export.',
-      );
-    completed++;
-    onUpdate?.({
-      content: [{ type: 'text', text: `Pipeline queries: ${completed} completed, ${started - completed} running.` }],
-      details: { tool: 'sf_pipeline_report' },
-    });
-    return data.records;
+    signal?.throwIfAborted();
+    running++;
+    progress();
+    try {
+      const result = await execSfJson(api, args, signal, soql);
+      const data = result.result as { records?: Record<string, unknown>[]; done?: boolean; totalSize?: number };
+      if (!data || !Array.isArray(data.records))
+        throw new Error('Invalid pipeline query response: records array is missing. Totals are not verified.');
+      if (data.done !== true || (typeof data.totalSize === 'number' && data.totalSize > data.records.length))
+        throw new Error(
+          'Pipeline query returned incomplete results. Totals are not verified; use a narrower scope or a complete export.',
+        );
+      completed++;
+      return data.records;
+    } finally {
+      running--;
+      if (!signal?.aborted) progress();
+    }
   };
 }
 
@@ -127,6 +131,10 @@ export function createSfPipelineReportTool(pi: PluginHost, makeApi: (cwd: string
       }
 
       try {
+        onUpdate?.({
+          content: [{ type: 'text', text: 'Discovering pipeline scope and schema.' }],
+          details: { tool: 'sf_pipeline_report' },
+        });
         const api = makeApi(ctx.cwd);
         const identity = await resolveIdentity(api, params.target_org, signal);
         const configurationBefore = await configurationFingerprint();

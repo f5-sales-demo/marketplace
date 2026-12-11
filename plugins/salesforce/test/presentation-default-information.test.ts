@@ -45,6 +45,28 @@ for (const theme of ['dark', 'light'] as const) {
       expect(schema).toContain('Child relationships: 3');
       expect(schema).toContain('match');
       expect(schema).not.toContain('FINAL_PICKLIST');
+      const opportunities = {
+        content: [],
+        details: {
+          queryResult: {
+            records: ['Alpha', 'Bravo', 'Charlie', 'Delta', 'Echo'].map((Name) => ({ Name, StageName: 'Open' })),
+            done: true,
+            totalSize: 5,
+          },
+        },
+      };
+      const queryArgs = { query: 'SELECT Name, StageName FROM Opportunity', target_org: 'synthetic' };
+      const query = await output('sf_query', opportunities, queryArgs, false, width);
+      expect(query).toContain('5 records returned');
+      expect(query).toContain('synthetic');
+      expect(query).toContain('Alpha');
+      expect(query).toContain('Charlie');
+      expect(query).toContain('2 more');
+      expect(query).not.toContain('Delta');
+      expect(query).not.toContain('SELECT');
+      const fullQuery = await output('sf_query', opportunities, queryArgs, true, width);
+      expect(fullQuery).toContain('Echo');
+      expect(fullQuery).toContain('SELECT');
       const report = {
         content: [],
         details: {

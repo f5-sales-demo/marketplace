@@ -107,12 +107,13 @@ The model-facing schema response is a bounded discovery preview with explicit
 withheld counts. Expanded terminal output exposes every returned field and
 relationship when no match is selected, or every matching item for a match.
 
-Query previews show purpose, returned count, completeness, org and readable SOQL once.
+Query previews show purpose, returned count, completeness and org, followed by up
+to three records and the remaining count.
 Names/subjects, related entities, status, amounts/currency and dates lead record columns.
 Technical IDs move to expanded details only when another useful identifier is returned,
 with the omitted-column count. Aggregate metrics distinguish counts from amounts, preserve
 source precision and numeric strings, and never infer an absent currency.
-Expanded results retain every returned record, nested field and argument.
+Expanded results retain every returned record, nested field, argument and the copyable command.
 The CLI execution path retains complete stdout and warning output. Long and
 multiline values wrap using xcsh's shared width-aware tables and active theme.
 
@@ -127,7 +128,10 @@ and exact argv, shell quoting, complete output and diagnostics stay expandable.
 
 ## Pipeline reports
 
-Default personal coverage includes opportunities owned by the verified user or listing that user as a team member. Separate queries are deduplicated by opportunity ID. Owner, team and overlap counts are reported. Missing team access gives explicit owner-only coverage. Person-profile IDs, partners and inferred territories never expand this scope.
+Default personal coverage includes opportunities owned by the verified user or listing that user as a team member.
+The two reads can run together within the verified org. The report deduplicates by opportunity ID before looking up related products.
+Owner, team and overlap counts are reported. Missing team access gives explicit owner-only coverage.
+Person-profile IDs, partners and inferred territories never expand this scope.
 
 Opportunity amounts and line-item product amounts stay separate because they may measure different revenue. All unmatched amounts remain in their respective totals. Quota totals appear only when all included amounts have explicit eligibility. Different currencies stay separate.
 

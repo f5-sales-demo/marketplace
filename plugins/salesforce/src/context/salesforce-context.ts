@@ -261,6 +261,7 @@ const STALE_THRESHOLD_MS = 4 * 60 * 60 * 1000; // 4 hours
 // ---------------------------------------------------------------------------
 
 export async function loadSalesforceContext(): Promise<SalesforceContext | null> {
+  if (![...reportContexts.values()].some(({ expires }) => expires > Date.now())) return null;
   const context = salesforceContextGet ? await salesforceContextGet() : null;
   if (!context || !salesforceExecutor) return context;
   const current = await seedSalesforceContext();

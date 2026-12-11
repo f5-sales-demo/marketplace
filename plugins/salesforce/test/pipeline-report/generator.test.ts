@@ -13,6 +13,36 @@ const options = {
   capabilities: standardCapabilities,
 };
 
+test('overlaps two scoped opportunity reads and orders the evidence before dependent product reads', async () => {
+  const teamStarted = Promise.withResolvers<void>();
+  const ownerFinished = Promise.withResolvers<void>();
+  const calls: string[] = [];
+  const report = await generatePipelineReport(options, async (query, org) => {
+    expect(org).toBe(options.orgAlias);
+    if (query.includes('WHERE OwnerId')) {
+      calls.push('owner');
+      await teamStarted.promise;
+      await ownerFinished.promise;
+      return [syntheticOpportunity('006000000000001', 100)];
+    }
+    if (query.includes('FROM OpportunityTeamMember')) {
+      calls.push('team');
+      teamStarted.resolve();
+      setTimeout(ownerFinished.resolve, 0);
+      return [syntheticOpportunity('006000000000001', 120), syntheticOpportunity('006000000000002', 10)];
+    }
+    calls.push('products');
+    return [];
+  });
+  expect(calls).toEqual(['owner', 'team', 'products']);
+  expect(report.netNew.total).toBe(130);
+  expect(report.sourceQueries?.map(({ query }) => query)).toEqual([
+    expect.stringContaining('WHERE OwnerId'),
+    expect.stringContaining('FROM OpportunityTeamMember'),
+    expect.stringContaining('FROM OpportunityLineItem'),
+  ]);
+}, 1500);
+
 test('standard-only pipeline retains zero, negative and unfamiliar amounts in opportunity totals', async () => {
   const data = await generatePipelineReport(options, async (q) =>
     q.includes('WHERE OwnerId')

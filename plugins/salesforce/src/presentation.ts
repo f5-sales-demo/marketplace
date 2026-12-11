@@ -110,8 +110,8 @@ export function presentTool<T extends { name: string; label?: string }>(
             expandedEvidence: 'provided',
             completeness: 'provided',
             sections: [
-              ...(argv ? [p.command(argv)] : []),
               ...texts(result).map((t) => code(t, 'Complete corrective guidance')),
+              ...(options.expanded && argv ? [p.command(argv)] : []),
               ...(options.expanded && result.details !== undefined ? [literal(result.details, 'Metadata')] : []),
             ],
           },
@@ -121,8 +121,8 @@ export function presentTool<T extends { name: string; label?: string }>(
       const view = adapter ? adapter(p, result, options, args) : { sections: evidence(p, result, args) };
       if (argv)
         view.sections = [
-          p.command(argv),
           ...view.sections.filter((section) => !['SOQL', 'SOSL', 'Query'].includes(section.title ?? '')),
+          ...(options.expanded ? [p.command(argv)] : []),
         ];
       const warnings = record(result.details).cliWarnings;
       if (Array.isArray(warnings)) view.warnings = [...(view.warnings ?? []), ...warnings.map(String)];
