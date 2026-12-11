@@ -10,6 +10,7 @@ published provenance. Code signing and stapled notarization checks passed.
 | Workflow | Baseline and finding | Owner and change | Verification |
 | --- | --- | --- | --- |
 | Unrelated prompt and cold start | Warm turns launched six CLI processes and no Salesforce tools. The first turn included initialization. | Salesforce loads metadata for advanced turns and previous report context for pipeline requests. | Ten pairs kept one model round and zero tools. Warm candidate turns launched zero CLI processes. |
+| CLI and auth readiness | Readiness depends on the executable and authentication. | The installed plugin reports the specific integration state. | Herdr status fixtures returned missing CLI, expired session and rate-limited states. |
 | Typed count and scope | Typed reads launched thirteen CLI processes. | Salesforce keeps the typed identity checks and drops eager metadata discovery. | Ten pairs returned identical fixture results with two rounds and one tool. |
 | Dense query | The command preceded all twelve preview rows. | Salesforce shows three preview rows and an omitted count. Full commands are expandable. | Ten pairs returned identical results. Herdr showed separate CAD and USD and nine more rows. |
 | Advanced read and CLI help | The runtime requested version and core plugin metadata on every model context pass. | Salesforce asks for cards once in an advanced turn. The execution path still revalidates installed metadata and authorization. Explicit help uses its own tool. | The ten-pair advanced comparison returned identical fixture output, rounds and tool counts. |
@@ -17,8 +18,9 @@ published provenance. Code signing and stapled notarization checks passed.
 | Owner, team and product reads | The owner and team reads were sequential. | Salesforce overlaps both under a verified org. Product lookups follow deduplication. | Source tests cover out-of-order results, stable evidence and totals, partial data, cancellation and mixed currencies. |
 | Confirmed writes | Terminal confirmation precedes dispatch. | Existing Salesforce write approval and identity/record rechecks govern writes. | Paired Herdr tests confirmed exactly-once create/update, default No, Escape, timeout, changed org, stale record, rejection and unknown outcomes. Write receipts omitted proposed values. |
 | Width, appearance and detail | The baseline passed 336 native frames. Its confirmation search could hide the choices. | Salesforce supplies answer-first content. xcsh keeps both approval choices visible and pages the review. | Published Salesforce 3.2.1 passed 576 native frames. The signed xcsh prototype passed approval at 40×20, 60×20, 76, 120 and 153 columns. |
+| Official runtime | The iMac signed prototype passed verification before the official cask shipped. | xcsh 25.11.0 delivers the shared confirmation fix. | The managed MacBook verified the Homebrew executable and addon, passed all five review geometries, and sent two writes in the same-record fixture round trip. |
 | Installed artifact | The baseline was Salesforce 3.2.0 on Homebrew xcsh 25.10.0. | Use the normal marketplace delivery and install path. | All 122 Salesforce 3.2.1 files matched the immutable archive in project and user installations. |
-| FFIV read-only | The managed MacBook verified stable org identity before and after a bounded CLI read. | The published Salesforce plugin uses the verified org scope. | The installed typed query returned a complete zero count through Herdr. |
+| FFIV read-only | The managed MacBook verified stable org identity before and after a bounded CLI read. | The published Salesforce plugin uses the verified org scope. | The installed typed query returned a complete zero count in Herdr on both Homebrew runtime versions. |
 | Progress and retirement | Active reads can produce late results after cancellation. | xcsh owns component retirement and progress. | Native capture passed 54 appearance changes during active tools and 18 retirements with no late repaints. |
 
 ## Paired subprocess and latency measurements
@@ -89,12 +91,15 @@ python3 plugins/salesforce/benchmarks/drive-herdr-audit.py \
 ```
 
 The benchmark closes its panes and removes its private journals. It prints
-counts and aggregate timings. In expanded failures, the capture checker
+counts and aggregate timings. The 415-test Salesforce suite passed on the
+25.2.0 minimum and 25.10.0 stable lanes, and the marketplace and hermeticity
+suites passed. In expanded failures, the capture checker
 selects the command matching the declared operation even when corrective
 output comes first. Reinspection passed all 576 captured frames.
 
 - [Salesforce 3.2.0 baseline](https://github.com/f5-sales-demo/marketplace/releases/tag/salesforce/v3.2.0)
 - [Salesforce 3.2.1 release](https://github.com/f5-sales-demo/marketplace/releases/tag/salesforce/v3.2.1)
 - [xcsh 25.10.0](https://github.com/f5-sales-demo/xcsh/releases/tag/v25.10.0)
+- [xcsh 25.11.0 immutable release](https://github.com/f5-sales-demo/xcsh/releases/tag/v25.11.0)
 - [xcsh 25.11.0 release preparation](https://github.com/f5-sales-demo/xcsh/pull/5510)
 - [Interaction audit issue](https://github.com/f5-sales-demo/marketplace/issues/1981)
