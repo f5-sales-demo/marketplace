@@ -152,11 +152,15 @@ export async function generatePipelineReport(
   const plan = planPipelineQueries(caps, mappings);
   const unavailable = [...(options.unavailable ?? []), ...plan.unavailable],
     sourceQueries: NonNullable<PipelineReportData['sourceQueries']> = [];
-  const query: SfQueryFn = async (soql) => {
+  const readQuery = async (soql: string) => {
     const records = sanitize(await run(soql, options.orgAlias));
     if (!Array.isArray(records)) throw new Error('Invalid Salesforce records; totals are not verified.');
-    sourceQueries.push({ query: soql, records });
-    return records;
+    return { query: soql, records };
+  };
+  const query: SfQueryFn = async (soql) => {
+    const result = await readQuery(soql);
+    sourceQueries.push(result);
+    return result.records;
   };
   const known = new Set(caps.opportunityFields ?? []);
   for (const required of ['Id', 'OwnerId', 'IsClosed', 'IsWon', 'CloseDate'])
@@ -179,19 +183,29 @@ export async function generatePipelineReport(
     .sort()[0];
   // TODAY is evaluated by Salesforce, so fiscal bookings follow the selected org's date.
   const scope = `((IsClosed = false${options.staleCutoff ? ` AND CloseDate >= ${options.staleCutoff}` : ''})${earliest ? ` OR (IsWon = true AND CloseDate >= ${earliest} AND CloseDate <= TODAY)` : ''})`;
-  const owner = await query(`${select} WHERE OwnerId IN (${users}) AND ${scope}`);
   let team: Record<string, unknown>[] = [],
     teamSupported = caps.queryable?.OpportunityTeamMember === true;
-  if (teamSupported) {
-    try {
-      team = await query(
-        `${select} WHERE Id IN (SELECT OpportunityId FROM OpportunityTeamMember WHERE UserId IN (${users})) AND ${scope}`,
-      );
-    } catch (error) {
-      if (!/INVALID_TYPE|INSUFFICIENT_ACCESS|permission|not accessible|not supported/i.test(String(error))) throw error;
-      teamSupported = false;
-      unavailable.push(`Team membership: ${sanitize(String(error))}`);
-    }
+  // These reads have the same verified scope and no data dependency. Drain both
+  // before either reporting an error or starting the dependent product reads.
+  const [ownerResult, teamResult] = await Promise.allSettled([
+    readQuery(`${select} WHERE OwnerId IN (${users}) AND ${scope}`),
+    teamSupported
+      ? readQuery(
+          `${select} WHERE Id IN (SELECT OpportunityId FROM OpportunityTeamMember WHERE UserId IN (${users})) AND ${scope}`,
+        )
+      : undefined,
+  ]);
+  if (ownerResult.status === 'rejected') throw ownerResult.reason;
+  const owner = ownerResult.value.records;
+  sourceQueries.push(ownerResult.value);
+  if (teamResult.status === 'rejected') {
+    const error = teamResult.reason;
+    if (!/INVALID_TYPE|INSUFFICIENT_ACCESS|permission|not accessible|not supported/i.test(String(error))) throw error;
+    teamSupported = false;
+    unavailable.push(`Team membership: ${sanitize(String(error))}`);
+  } else if (teamResult.value) {
+    team = teamResult.value.records;
+    sourceQueries.push(teamResult.value);
   } else unavailable.push('Team membership is unavailable; coverage is owner only.');
   const byId = new Map<string, Record<string, unknown>>();
   for (const record of [...owner, ...team]) {

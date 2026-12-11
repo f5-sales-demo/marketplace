@@ -92,6 +92,7 @@ function columnReadability(key: string) {
   };
 }
 export const ownedTables = new WeakSet<object>();
+const PREVIEW_ROWS = 3;
 export function table(
   p: PresentationAPI,
   data: Args[],
@@ -122,7 +123,7 @@ export function table(
     })),
     title,
   );
-  section.previewRows = 12;
+  section.previewRows = PREVIEW_ROWS;
   ownedTables.add(section);
   return section;
 }
@@ -135,7 +136,7 @@ export function data(p: PresentationAPI, input: unknown, title: string): Section
       : section.kind === 'table'
         ? {
             ...section,
-            previewRows: 12,
+            previewRows: PREVIEW_ROWS,
             columns: section.columns.map((column) => ({ ...column, ...columnReadability(column.key) })),
           }
         : section,

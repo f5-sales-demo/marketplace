@@ -143,13 +143,23 @@ export async function qualifySalesforceLifecycle(runtimeRoot: string, pluginRoot
     scenarios.push('setup-review-only');
 
     const hint = handlers.get('before_agent_start');
-    check(hint && (await hint({ prompt: 'Synthetic Salesforce request' })) === undefined, 'hint-absent');
+    const pipelineRequest = { prompt: 'Show my Salesforce pipeline' };
+    const beforeHint = calls.length;
+    check(hint && (await hint(pipelineRequest)) === undefined && calls.length === beforeHint, 'hint-absent');
     scenarios.push('hint-absent');
-    snapshot = {
-      state: 'ready',
-      value: { ...identity, pipelineSummary: { total: 1234567.89, dealCount: 0, byForecast: {} } },
-    };
-    const message = (await hint?.({ prompt: 'Synthetic Salesforce request' })) as {
+    await contextApi.rememberSalesforceReport(
+      identity,
+      {
+        generated: new Date().toISOString(),
+        currencyBreakdown: [{ netNew: { total: 1234567.89 }, forecast: {} }],
+      },
+      'synthetic',
+    );
+    check(
+      (await hint?.({ prompt: 'Why is the sky blue?' })) === undefined && calls.length === beforeHint,
+      'unrelated request never reads the previous report',
+    );
+    const message = (await hint?.(pipelineRequest)) as {
       message?: { display: boolean; customType: string; content: string };
     };
     check(message?.message?.display === false && message.message.customType === 'salesforce_hint', 'hidden hint');
@@ -160,12 +170,12 @@ export async function qualifySalesforceLifecycle(runtimeRoot: string, pluginRoot
     );
     scenarios.push('hint-present');
     snapshot = { state: 'unavailable' };
-    check((await hint?.({ prompt: 'Synthetic Salesforce request' })) === undefined, 'hint-unavailable');
+    check((await hint?.(pipelineRequest)) === undefined, 'hint-unavailable');
     scenarios.push('hint-unavailable');
     getterFailed = true;
     let rejected = false;
     try {
-      await hint?.({ prompt: 'Synthetic Salesforce request' });
+      await hint?.(pipelineRequest);
     } catch {
       rejected = true;
     }

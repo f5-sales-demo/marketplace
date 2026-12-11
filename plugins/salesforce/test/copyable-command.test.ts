@@ -36,15 +36,14 @@ test('generated command sections round trip exact argv through Bash and zsh with
     }
   }
 });
-test('all direct tools show their complete executable command once in the default result', () => {
+test('direct tool results expose their complete copyable command in expanded evidence', () => {
   for (const [name, args] of cases) {
     const argv = toolArgv(name, args);
     expect(argv?.[0]).toBe('sf');
-    const result = presentTool({ name }, presentation).presentation.result(
-      { content: [] },
-      { expanded: false, isPartial: false },
-      args,
-    );
+    const render = presentTool({ name }, presentation).presentation.result;
+    const collapsed = render({ content: [] }, { expanded: false, isPartial: false }, args);
+    expect(collapsed.sections?.some((section) => section.kind === 'code' && section.argv)).toBe(false);
+    const result = render({ content: [] }, { expanded: true, isPartial: false }, args);
     expect(
       result.sections?.filter(
         (section) => section.kind === 'code' && JSON.stringify(section.argv) === JSON.stringify(argv),

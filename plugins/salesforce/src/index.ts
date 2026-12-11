@@ -92,6 +92,12 @@ const HUMAN_SALESFORCE_USER_TYPES = new Set([
   'cspuser',
   'highvolumeportal',
 ]);
+const SALESFORCE_REQUEST =
+  /\b(?:salesforce|sf_(?:query|describe|org_display|pipeline_report|help|exec|create_record|update_record)|soql|sosl)\b/i;
+const PIPELINE_REQUEST =
+  /\bsf_pipeline_report\b|\bsalesforce\b.*\b(?:pipeline|forecast)\b|\b(?:my|our|sales|opportunity) (?:open )?pipeline\b/i;
+const COMMAND_GUIDANCE_REQUEST =
+  /\bsf_exec\b|\bsalesforce cli\b|\bsf (?:data|org|apex|sobject|schema|limits|api|version|commands|which|info)\b/i;
 
 const softwareRecipe = {
   id: 'salesforce',
@@ -255,6 +261,9 @@ const factory = async (pi: CanonicalExtensionAPI) => {
   let request = '';
   let recent: string[] = [];
   let definitions: Catalog | undefined;
+  let catalogRequested = false;
+  let salesforceUsed = false;
+  let pipelineHintAdded = false;
   let shutdownWrites: (() => void) | undefined;
   let sfAvailable = false;
   try {
@@ -291,7 +300,11 @@ const factory = async (pi: CanonicalExtensionAPI) => {
 
     pi.on('before_agent_start', async (event: { prompt: string }) => {
       request = event.prompt;
-      definitions = await catalog.get().catch(() => undefined);
+      definitions = undefined;
+      catalogRequested = false;
+      salesforceUsed = false;
+      pipelineHintAdded = false;
+      if (!PIPELINE_REQUEST.test(request)) return;
       const { buildSalesforceHint, loadSalesforceContext } = await import('./context/salesforce-context');
       const hint = buildSalesforceHint(await loadSalesforceContext());
       if (!hint) return;
@@ -307,6 +320,7 @@ const factory = async (pi: CanonicalExtensionAPI) => {
       ]
         .filter(Boolean)
         .join('\n');
+      pipelineHintAdded = true;
       return { message: { customType: 'salesforce_hint', content: lines, display: false } };
     });
     pi.on('tool_result', (event: { toolName: string; input?: { args?: string[] } }) => {
@@ -326,20 +340,36 @@ const factory = async (pi: CanonicalExtensionAPI) => {
         }
       }
       // Store only known command identities, never query text, headers or org arguments.
+      salesforceUsed ||=
+        Boolean(id) || ['sf_help', 'sf_exec', 'sf_create_record', 'sf_update_record'].includes(event.toolName);
       if (id) recent = [id, ...recent.filter((x) => x !== id)].slice(0, 4);
     });
     pi.on('context', async (event: { messages: { role: string; customType?: string }[] }) => {
+      const currentHint = pipelineHintAdded
+        ? event.messages.findLast((message) => message.customType === 'salesforce_hint')
+        : undefined;
+      const messages = event.messages.filter(
+        (message) =>
+          message.customType !== 'salesforce_command_guidance' &&
+          (message.customType !== 'salesforce_hint' || message === currentHint),
+      );
+      const needsCatalog = COMMAND_GUIDANCE_REQUEST.test(request) && !/\bsf_help\b|\bsf help\b/i.test(request);
+      if (!salesforceUsed && !needsCatalog && !SALESFORCE_REQUEST.test(request) && !PIPELINE_REQUEST.test(request))
+        return messages.length === event.messages.length ? undefined : { messages };
+
+      if (needsCatalog && !catalogRequested) {
+        catalogRequested = true;
+        definitions = await catalog.get().catch(() => undefined);
+      }
       let guidance = ROUTING_GUIDE;
-      try {
-        definitions = await catalog.get();
-        guidance = commandGuidance(definitions, request, recent);
-      } catch {
+      if (definitions) guidance = commandGuidance(definitions, request, recent);
+      else if (catalogRequested) {
         guidance +=
           '\nInstalled metadata is unavailable; sf_exec fails closed. Typed tools and explicit sf_help remain available.';
       }
       return {
         messages: [
-          ...event.messages.filter((message) => message.customType !== 'salesforce_command_guidance'),
+          ...messages,
           {
             role: 'custom',
             customType: 'salesforce_command_guidance',
@@ -359,6 +389,9 @@ const factory = async (pi: CanonicalExtensionAPI) => {
     request = '';
     recent = [];
     definitions = undefined;
+    catalogRequested = false;
+    salesforceUsed = false;
+    pipelineHintAdded = false;
   });
   pi.on('session_start', (_event: unknown, ctx: PresentationContext) => {
     symbols.bind(ctx);
