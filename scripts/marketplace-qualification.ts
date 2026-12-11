@@ -33,6 +33,7 @@ export const pluginOrder = [
   'cloudstatus',
   'firecrawl',
   'asm-migration',
+  'artex',
   'kvm',
   'terraform',
   'ansible',

@@ -26,6 +26,15 @@
   },
   "overrides": [
     {
+      "includes": [".xcsh-plugin/marketplace.json", "docs/marketplace-presentation-todo.md"],
+      "formatter": {
+        "enabled": false
+      },
+      "linter": {
+        "enabled": false
+      }
+    },
+    {
       "includes": [
         "dist/**",
         "build/**",
