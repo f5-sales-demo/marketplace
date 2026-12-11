@@ -170,13 +170,18 @@ export interface OriginalGcpObserverClientDelivery {
   readonly schemaVersion: 1;
   readonly kind: 'original-gcp-observer-client-delivery-reference';
 }
+interface DeliveryContext {
+  readonly delivery: Readonly<GcpObserverInstalledBytes>;
+  readonly peer: unknown;
+  readonly verifiedPeer: Awaited<ReturnType<typeof assertOriginalVerifiedGcpObserverPeerContext>>;
+  readonly command: unknown;
+  readonly callback: OriginalApplyCallbackContext;
+}
 const origins = new WeakMap<
   OriginalGcpObserverClientDelivery,
   {
-    readonly command: unknown;
-    readonly peer: unknown;
     readonly callback: OriginalApplyCallbackContext;
-    read(): Promise<Readonly<GcpObserverInstalledBytes>>;
+    read(): Promise<Readonly<DeliveryContext>>;
     installation(): Promise<OriginalGcpObserverClientInstallation>;
   }
 >();
@@ -184,7 +189,7 @@ export async function readOriginalGcpObserverClientDelivery(value: unknown) {
   const origin =
     value && typeof value === 'object' ? origins.get(value as OriginalGcpObserverClientDelivery) : undefined;
   if (!origin) throw new Error('Original observer client delivery provenance required');
-  return origin.read();
+  return (await origin.read()).delivery;
 }
 /** Only the original successful delivery and the same actual callback can
  * hand the verified peer to the independent ABI command. */
@@ -196,11 +201,7 @@ export async function assertOriginalGcpObserverClientDeliveryContext(
     value && typeof value === 'object' ? origins.get(value as OriginalGcpObserverClientDelivery) : undefined;
   if (!origin || origin.callback !== callback)
     throw new Error('Original observer delivery and actual callback required');
-  const delivery = await origin.read();
-  const verifiedPeer = await assertOriginalVerifiedGcpObserverPeerContext(origin.peer, callback);
-  if (verifiedPeer.peer.instanceId !== delivery.instanceId || verifiedPeer.peer.clock.bootId !== delivery.bootId)
-    throw new Error('Original observer delivery peer identity differs');
-  return Object.freeze({ delivery, peer: origin.peer, verifiedPeer, command: origin.command, callback });
+  return origin.read();
 }
 /** Real original native SSH execution/output only. No executor or reply override. */
 export async function openGcpObserverClientDelivery(command: unknown) {
@@ -390,11 +391,17 @@ export async function openGcpObserverClientDelivery(command: unknown) {
         try {
           await guard();
           await assertOriginalGcpObserverClientDeliveryInputs(command);
-          const peer = await assertOriginalVerifiedGcpObserverPeerContext(original.peer, original.callback);
-          if (peer.peer.instanceId !== value.instanceId || peer.peer.clock.bootId !== value.bootId)
+          const verifiedPeer = await assertOriginalVerifiedGcpObserverPeerContext(original.peer, original.callback);
+          if (verifiedPeer.peer.instanceId !== value.instanceId || verifiedPeer.peer.clock.bootId !== value.bootId)
             throw new Error('Original observer delivery peer identity differs');
           await receipts?.assertOriginal();
-          return value;
+          return Object.freeze({
+            delivery: value,
+            peer: original.peer,
+            verifiedPeer,
+            command,
+            callback: original.callback,
+          });
         } catch (error) {
           retired = true;
           receipts?.close();
@@ -464,7 +471,7 @@ export async function openGcpObserverClientDelivery(command: unknown) {
           return value;
         });
       };
-      origins.set(ref, { command, peer: original.peer, callback: original.callback, read, installation });
+      origins.set(ref, { callback: original.callback, read, installation });
       await read();
       return ref;
     } catch (error) {

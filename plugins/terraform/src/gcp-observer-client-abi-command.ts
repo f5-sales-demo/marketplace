@@ -178,6 +178,7 @@ export async function openOriginalGcpObserverClientAbiCommand(
       )
         throw new Error('Original observer ABI delivery/peer binding changed');
       await monitor.assertOriginal();
+      assertAvailable();
       return view;
     } catch (error) {
       retired = true;
@@ -196,7 +197,7 @@ export async function openOriginalGcpObserverClientAbiCommand(
   };
   origins.set(ref, { inspect, read, inputs, identity, used: false, close });
   try {
-    await read();
+    await inspect();
   } catch (error) {
     close();
     throw error;

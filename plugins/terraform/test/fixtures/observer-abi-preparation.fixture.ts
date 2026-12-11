@@ -78,7 +78,7 @@ try {
   const native = await import('../../src/signal-free-executor');
   const ref = await command.openOriginalGcpObserverClientAbiCommand(delivery, callback);
   try {
-    assert.equal(deliveryReads, 2);
+    assert.equal(deliveryReads, 1);
     const execute = await native.signalFreeGcpObserverClientAbiExecutor(
       {
         python,
@@ -93,9 +93,9 @@ try {
       ref,
     );
     assert.equal(typeof execute, 'function');
-    assert.equal(deliveryReads, 2);
+    assert.equal(deliveryReads, 1);
     const prepared = await command.inspectOriginalGcpObserverClientAbiCommand(ref);
-    assert.equal(deliveryReads, 2);
+    assert.equal(deliveryReads, 1);
     assert.ok(identityReads > 0);
     assert.deepEqual(prepared.python, python);
     assert.ok(Object.isFrozen(prepared));
@@ -105,7 +105,7 @@ try {
       command.checkoutOriginalGcpObserverClientAbiCommand(ref),
       /Original fixture delivery is no longer current/,
     );
-    assert.equal(deliveryReads, 3);
+    assert.equal(deliveryReads, 2);
     await assert.rejects(command.checkoutOriginalGcpObserverClientAbiCommand(ref), /single-use/);
     await assert.rejects(command.inspectOriginalGcpObserverClientAbiCommand(ref), /retired/);
   } finally {

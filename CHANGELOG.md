@@ -15,6 +15,8 @@ and this project adheres to
 
 ## [Unreleased]
 
+- **`terraform`** v2.4.316 reuses the verified observer peer during the client ABI handoff and reduces repeated delivery verification during command preparation (#1559).
+
 - **`terraform`** v2.4.315 removes repeated live peer reads during observer client delivery setup and keeps full verification at execution (#1559).
 
 - **GCloud 1.7.188**, **Platform 6.3.112**, and **Terraform 2.4.314** use the verified December 10 Ubuntu Noble observer image. Ubuntu has deprecated the December 5 image (#1559).

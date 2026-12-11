@@ -9695,11 +9695,7 @@ async function assertOriginalGcpObserverClientDeliveryContext(value, callback) {
   const origin = value && typeof value === 'object' ? origins7.get(value) : undefined;
   if (!origin || origin.callback !== callback)
     throw new Error('Original observer delivery and actual callback required');
-  const delivery = await origin.read();
-  const verifiedPeer = await assertOriginalVerifiedGcpObserverPeerContext(origin.peer, callback);
-  if (verifiedPeer.peer.instanceId !== delivery.instanceId || verifiedPeer.peer.clock.bootId !== delivery.bootId)
-    throw new Error('Original observer delivery peer identity differs');
-  return Object.freeze({ delivery, peer: origin.peer, verifiedPeer, command: origin.command, callback });
+  return origin.read();
 }
 async function openGcpObserverClientDelivery(command) {
   const original = await inspectOriginalGcpObserverClientDeliveryCommand(command);
@@ -9886,11 +9882,17 @@ async function openGcpObserverClientDelivery(command) {
         try {
           await guard();
           await assertOriginalGcpObserverClientDeliveryInputs(command);
-          const peer = await assertOriginalVerifiedGcpObserverPeerContext(original.peer, original.callback);
-          if (peer.peer.instanceId !== value.instanceId || peer.peer.clock.bootId !== value.bootId)
+          const verifiedPeer = await assertOriginalVerifiedGcpObserverPeerContext(original.peer, original.callback);
+          if (verifiedPeer.peer.instanceId !== value.instanceId || verifiedPeer.peer.clock.bootId !== value.bootId)
             throw new Error('Original observer delivery peer identity differs');
           await receipts?.assertOriginal();
-          return value;
+          return Object.freeze({
+            delivery: value,
+            peer: original.peer,
+            verifiedPeer,
+            command,
+            callback: original.callback,
+          });
         } catch (error) {
           retired = true;
           receipts?.close();
@@ -9959,7 +9961,7 @@ async function openGcpObserverClientDelivery(command) {
           return value;
         });
       };
-      origins7.set(ref, { command, peer: original.peer, callback: original.callback, read, installation });
+      origins7.set(ref, { callback: original.callback, read, installation });
       await read();
       return ref;
     } catch (error) {
@@ -10223,6 +10225,7 @@ print(json.dumps(result,sort_keys=True))
       )
         throw new Error('Original observer ABI delivery/peer binding changed');
       await monitor.assertOriginal();
+      assertAvailable();
       return view;
     } catch (error) {
       retired = true;
@@ -10241,7 +10244,7 @@ print(json.dumps(result,sort_keys=True))
   };
   origins8.set(ref, { inspect, read, inputs, identity, used: false, close });
   try {
-    await read();
+    await inspect();
   } catch (error) {
     close();
     throw error;

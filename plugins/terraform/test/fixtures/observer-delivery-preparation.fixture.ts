@@ -1,11 +1,15 @@
 /** Offline delivery preparation with real local inputs and no native child. */
 import { mock } from 'bun:test';
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { OriginalApplyCallbackContext } from '../../src/installed-apply-controller';
 import { readOwnedInstalledInput } from '../../src/installed-runtime';
+
+import type { OriginalOutputChunk } from '../../src/original-output-stream';
+import type { SignalFreeExecutionPolicy } from '../../src/signal-free-executor';
 
 const directory = await mkdtemp(join(tmpdir(), 'observer-delivery-preparation-'));
 try {
@@ -86,7 +90,7 @@ try {
   mock.module('../../src/original-access-reader-source', () => ({
     bindOriginalAccessReaderCapture() {},
     async openOriginalAccessReaderCapture() {
-      return Object.freeze({});
+      return Object.freeze({ async begin() {}, async admit() {}, async capture() {}, finished() {} });
     },
   }));
 
@@ -132,6 +136,141 @@ try {
     } finally {
       command.closeOriginalGcpObserverClientDeliveryCommand(ref);
     }
+  }
+  status = 'available';
+  instanceId = '125';
+  const identity = Object.freeze({ pid: 123, group: 123, start: '1', boot: clock.bootId });
+  const hash = (bytes: Buffer) => createHash('sha256').update(bytes).digest('hex');
+  const ref = await command.openOriginalGcpObserverClientDeliveryCommand(peer, payload, callback);
+  const original = await command.inspectOriginalGcpObserverClientDeliveryCommand(ref);
+  const outputBytes = Buffer.from(
+    JSON.stringify({
+      schemaVersion: 1,
+      kind: 'original-observer-installed-client-bytes',
+      instanceId,
+      nonce: original.request.nonce,
+      uid: clock.uid,
+      bootId: clock.bootId,
+      pythonPath: clock.pythonPath,
+      pythonSha256: clock.pythonSha256,
+      archiveSha256: archive.sha256,
+      clientRoot: '/home/ubuntu/.local/share/xcsh/gcp-observer-clients/125',
+      startedMs: now,
+      finishedMs: now + 1,
+      originalDeadlineMs: original.request.guestDeadlineMs,
+      installedBytesVerified: true,
+      abiVerified: false,
+      guestClientQualified: false,
+    }),
+  );
+  let captureDirectory = '';
+  let chunkIssued = false;
+  const completion = {
+    stdout: { bytes: outputBytes.length, sha256: hash(outputBytes) },
+    stderr: { bytes: 0, sha256: hash(Buffer.alloc(0)) },
+    originalGroupClosed: true,
+    applyRpcQualified: false,
+    originalInsertQualified: false,
+  } as const;
+  const output = {
+    async read(channel: string) {
+      if (chunkIssued || channel !== 'stdout') return null;
+      chunkIssued = true;
+      return { bytes: outputBytes, offset: 0, endOffset: outputBytes.length, sha256: completion.stdout.sha256 };
+    },
+    async finish() {
+      return completion;
+    },
+  };
+  const originalOutput = await import('../../src/original-output-stream');
+  mock.module('../../src/original-output-stream', () => ({
+    ...originalOutput,
+    readOriginalExecutionChunk(value: unknown, chunk: OriginalOutputChunk, channel: string) {
+      assert.equal(value, output);
+      assert.equal(channel, 'stdout');
+      return { ...chunk, identity, directory: captureDirectory };
+    },
+    readOriginalExecutionCompletion(value: unknown, supplied: unknown) {
+      assert.equal(value, output);
+      assert.equal(supplied, completion);
+      return { identity, directory: captureDirectory, completion };
+    },
+  }));
+  mock.module('../../src/signal-free-executor', () => ({
+    ...native,
+    async signalFreeGcpObserverClientDeliveryExecutor(policy: SignalFreeExecutionPolicy) {
+      return async ({ cwd, args }: { cwd: string; args: readonly string[] }) => {
+        captureDirectory = cwd;
+        const stdin = {
+          schemaVersion: 1,
+          kind: 'sealed-original-file-stdin',
+          path: archive.path,
+          sha256: archive.sha256,
+          bytes: 7,
+          sealed: true,
+          snapshotFd: 3,
+          dev: '1',
+          ino: '1',
+        } as const;
+        const stdoutPath = join(cwd, 'stdout');
+        const stderrPath = join(cwd, 'stderr');
+        await policy.beforeRelease?.({
+          directory: cwd,
+          args,
+          identity,
+          stdin,
+          output,
+          stdoutPath,
+          stderrPath,
+          originalStartMs: policy.originalStartMs,
+          originalDeadlineMs: policy.originalDeadlineMs,
+          startupDeadlineMs: now + 15000,
+        });
+        await policy.finalCapture({
+          identity,
+          stdin,
+          stdoutPath,
+          stderrPath,
+          invocationStartedMs: now,
+          finalStartedMs: now,
+          finalDeadlineMs: policy.originalDeadlineMs,
+          originalDeadlineMs: policy.originalDeadlineMs,
+          finishedMs: now + 1,
+          submitted: true,
+          actualExitCode: 0,
+          originalGroupClosed: true,
+          signalsSent: false,
+        });
+        return { code: 0 };
+      };
+    },
+  }));
+  try {
+    const reader = await delivery.openGcpObserverClientDelivery(ref);
+    try {
+      const proof = await reader.deliver();
+      const before = peerReads;
+      await assert.rejects(
+        delivery.assertOriginalGcpObserverClientDeliveryContext(proof, { ...callback }),
+        /actual callback required/,
+      );
+      assert.equal(peerReads, before);
+      const view = await delivery.assertOriginalGcpObserverClientDeliveryContext(proof, callback);
+      assert.equal(peerReads, before + 1, 'the handoff should use the peer returned by the delivery proof read');
+      assert.equal(view.verifiedPeer.command, sshCommand);
+      assert.equal(view.verifiedPeer.peer.instanceId, instanceId);
+      assert.equal(await delivery.readOriginalGcpObserverClientDelivery(proof), view.delivery);
+      status = 'changed';
+      await assert.rejects(
+        delivery.assertOriginalGcpObserverClientDeliveryContext(proof, callback),
+        /peer identity differs/,
+      );
+      await assert.rejects(delivery.readOriginalGcpObserverClientDelivery(proof), /retired/);
+    } finally {
+      await reader.close();
+    }
+  } finally {
+    command.closeOriginalGcpObserverClientDeliveryCommand(ref);
   }
 } finally {
   await rm(directory, { recursive: true, force: true });

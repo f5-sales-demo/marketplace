@@ -48,7 +48,7 @@ test('delivery executor refuses invented commands before acquiring any input or 
   ).rejects.toThrow('Original');
 });
 
-test('delivery setup reads the live peer once and checkout refuses an unavailable or changed peer', () => {
+test('delivery setup and handoff avoid duplicate peer reads and refuse changed peers', () => {
   const fixture = join(import.meta.dir, 'fixtures/observer-delivery-preparation.fixture.ts');
   const result = Bun.spawnSync([process.execPath, fixture], { stdout: 'pipe', stderr: 'pipe' });
   if (result.exitCode !== 0) throw new Error(result.stderr.toString());
