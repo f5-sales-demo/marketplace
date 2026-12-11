@@ -15,7 +15,7 @@ published provenance. Code signing and stapled notarization checks passed.
 | Advanced read and CLI help | The runtime requested version and core plugin metadata on every model context pass. | Salesforce asks for cards once in an advanced turn. The execution path still revalidates installed metadata and authorization. Explicit help uses its own tool. | The ten-pair advanced comparison returned identical fixture output, rounds and tool counts. |
 | Ambiguous accounts, schema and missing data | The configured model reported two candidates and asked which account the operator intended. | Salesforce retains typed tools and static routing guidance. | Baseline model checks covered ambiguous accounts and the scoped zero count. Source renderer tests cover missing, partial and error states, schema and relationships. |
 | Owner, team and product reads | The owner and team reads were sequential. | Salesforce overlaps both under a verified org. Product lookups follow deduplication. | Source tests cover out-of-order results, stable evidence and totals, partial data, cancellation and mixed currencies. |
-| Confirmed writes | Terminal confirmation precedes dispatch. | Existing Salesforce write approval and identity/record rechecks govern writes. | Fixture tests cover approval evidence, exactly-once dispatch, cancellation, changed org, stale record, server rejection and unknown outcomes. Installed terminal approval and dwell are separate audit checks. |
+| Confirmed writes | Terminal confirmation precedes dispatch. | Existing Salesforce write approval and identity/record rechecks govern writes. | Paired Herdr tests confirmed exactly-once create/update, default No, Escape, timeout, changed org, stale record, rejection and unknown outcomes. Write receipts omitted proposed values. |
 | Width, appearance and detail | A wide read rendered twelve long preview rows. | Salesforce supplies answer-first views to the shared xcsh renderer. | Renderer coverage runs at 40, 76, 120 and 153 columns in light and dark with Unicode, ASCII and Nerd symbols. Physical resizing, scrolling, selection and approval require independent Herdr evidence. |
 
 ## Paired subprocess and latency measurements
@@ -33,12 +33,21 @@ answer for the unrelated case. Totals end at the agent completion event.
 | Advanced read | 15 → 9 warm / 10 initial | 2 / 1 | 676.5 / 722 → 480 / 558 | 786 / 834 → 488 / 562 |
 | Wide typed query | 13 → 5 | 2 / 1 | 574.5 / 621 → 264 / 282 | 678.5 / 735 → 272.5 / 293 |
 
+Ten separate pairs with injected pipeline read delays preserved report data,
+evidence order and dependent queries. Query time fell from 96 / 100 ms to
+69 / 72 ms as peak concurrent reads rose from one to two. Permission loss, rate
+limits and cancellation produced equivalent outcomes.
+
 The offline provider consumes no model tokens. With the configured model, the
 baseline used three rounds and 28,569 total reported tokens for the scoped zero
 count, including a tool call to verify the org. The ambiguity prompt used three
 rounds and 30,365 reported tokens and included schema discovery. These token
-totals include cache accounting. Delegation, approval dwell and network-backed
-latencies require separately measured runs.
+totals include cache accounting. In the controlled write tests, approval expiry
+was observed after about 121 seconds on both versions.
+
+The shared confirmation overlay repeated the target and let pasted text hide
+both choices. The xcsh confirmation fix is tracked separately.
+[Confirmation issue](https://github.com/f5-sales-demo/xcsh/issues/5506)
 
 To repeat the four offline comparisons, run the benchmark in an owned Herdr
 session with absolute paths to the verified xcsh executable and two Salesforce

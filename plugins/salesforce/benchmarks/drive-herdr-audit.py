@@ -1,6 +1,9 @@
 #!/usr/bin/env python3
 """Compare startup and read latency under the same installed xcsh in owned Herdr tabs."""
 
+# CLI filenames follow the repository's command conventions.
+# pylint: disable=invalid-name
+
 import argparse
 import json
 import os
@@ -162,6 +165,37 @@ def measure(
     }, end["processes"]
 
 
+def write_summaries(comparisons: dict[str, list]) -> None:
+    """Write only aggregate timing, viewport and process counts."""
+    for scenario, pairs in comparisons.items():
+        for side in pairs[0]:
+            rows = [pair[side] for pair in pairs]
+            sys.stdout.write(
+                json.dumps(
+                    {
+                        "case": scenario,
+                        "side": side,
+                        "pairs": len(rows),
+                        "viewport": [rows[0]["width"], rows[0]["height"]],
+                        "cli_processes": sorted({row["processes"] for row in rows}),
+                        "model_rounds": rows[0]["rounds"],
+                        "tool_calls": len(rows[0]["tools"]),
+                        "timing_ms_median_max": {
+                            key: [
+                                round(
+                                    statistics.median(row[key] for row in rows),
+                                    1,
+                                ),
+                                round(max(row[key] for row in rows), 1),
+                            ]
+                            for key in ("startup", "useful", "total")
+                        },
+                    }
+                )
+                + "\n"
+            )
+
+
 def main() -> None:
     """Print aggregate statistics and remove the synthetic journals and owned tabs."""
     parser = argparse.ArgumentParser(description=__doc__)
@@ -201,43 +235,14 @@ def main() -> None:
                             index,
                             counts[side],
                         )
-                    baseline, candidate = pair["baseline"], pair["candidate"]
                     for key in ("tools", "rounds", "width", "height"):
-                        if baseline[key] != candidate[key]:
+                        if pair["baseline"][key] != pair["candidate"][key]:
                             message = (
                                 f"Baseline and candidate {key} differ for {scenario}."
                             )
                             raise RuntimeError(message)
                     comparisons[scenario].append(pair)
-            for scenario, pairs in comparisons.items():
-                for side in panes:
-                    rows = [pair[side] for pair in pairs]
-                    sys.stdout.write(
-                        json.dumps(
-                            {
-                                "case": scenario,
-                                "side": side,
-                                "pairs": len(rows),
-                                "viewport": [rows[0]["width"], rows[0]["height"]],
-                                "cli_processes": sorted(
-                                    {row["processes"] for row in rows}
-                                ),
-                                "model_rounds": rows[0]["rounds"],
-                                "tool_calls": len(rows[0]["tools"]),
-                                "timing_ms_median_max": {
-                                    key: [
-                                        round(
-                                            statistics.median(row[key] for row in rows),
-                                            1,
-                                        ),
-                                        round(max(row[key] for row in rows), 1),
-                                    ]
-                                    for key in ("startup", "useful", "total")
-                                },
-                            }
-                        )
-                        + "\n"
-                    )
+            write_summaries(comparisons)
         finally:
             for tab in reversed(owned_tabs):
                 herdr("tab", "close", tab)
