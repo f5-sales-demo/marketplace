@@ -87,14 +87,22 @@ def verify_commands(
             "reason": "Declared argv differs from the scoped invocation",
         }
     expected = argv[1:]
+    base_words = 2
+    operation_words = (
+        base_words + 1
+        if len(argv) > base_words and not argv[base_words].startswith("-")
+        else base_words
+    )
+    operation = " ".join(argv[:operation_words])
     command_lines: list[str] = []
     for row in frame["lines"]:
         value = plain(row)
         if value[:2] in ["│ ", "| "] and value[-1:] in ["│", "|"]:
             value = value[2:-1].rstrip()
-            if (not command_lines and value.startswith("sf ")) or (
-                command_lines and command_lines[-1].endswith("\\")
-            ):
+            if (
+                not command_lines
+                and (value == operation or value.startswith(operation + " "))
+            ) or (command_lines and command_lines[-1].endswith("\\")):
                 command_lines.append(value)
             elif command_lines:
                 break

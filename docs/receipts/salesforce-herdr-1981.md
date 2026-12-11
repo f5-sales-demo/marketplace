@@ -16,7 +16,10 @@ published provenance. Code signing and stapled notarization checks passed.
 | Ambiguous accounts, schema and missing data | The configured model reported two candidates and asked which account the operator intended. | Salesforce retains typed tools and static routing guidance. | Baseline model checks covered ambiguous accounts and the scoped zero count. Source renderer tests cover missing, partial and error states, schema and relationships. |
 | Owner, team and product reads | The owner and team reads were sequential. | Salesforce overlaps both under a verified org. Product lookups follow deduplication. | Source tests cover out-of-order results, stable evidence and totals, partial data, cancellation and mixed currencies. |
 | Confirmed writes | Terminal confirmation precedes dispatch. | Existing Salesforce write approval and identity/record rechecks govern writes. | Paired Herdr tests confirmed exactly-once create/update, default No, Escape, timeout, changed org, stale record, rejection and unknown outcomes. Write receipts omitted proposed values. |
-| Width, appearance and detail | A wide read rendered twelve long preview rows. | Salesforce supplies answer-first views to the shared xcsh renderer. | Renderer coverage runs at 40, 76, 120 and 153 columns in light and dark with Unicode, ASCII and Nerd symbols. Physical resizing, scrolling, selection and approval require independent Herdr evidence. |
+| Width, appearance and detail | The baseline passed 336 native frames. Its confirmation search could hide the choices. | Salesforce supplies answer-first content. xcsh keeps both approval choices visible and pages the review. | Published Salesforce 3.2.1 passed 576 native frames. The signed xcsh prototype passed approval at 40×20, 60×20, 76, 120 and 153 columns. |
+| Installed artifact | The baseline was Salesforce 3.2.0 on Homebrew xcsh 25.10.0. | Use the normal marketplace delivery and install path. | All 122 Salesforce 3.2.1 files matched the immutable archive in project and user installations. |
+| FFIV read-only | The managed MacBook verified stable org identity before and after a bounded CLI read. | The published Salesforce plugin uses the verified org scope. | The installed typed query returned a complete zero count through Herdr. |
+| Progress and retirement | Active reads can produce late results after cancellation. | xcsh owns component retirement and progress. | Native capture passed 54 appearance changes during active tools and 18 retirements with no late repaints. |
 
 ## Paired subprocess and latency measurements
 
@@ -33,6 +36,12 @@ answer for the unrelated case. Totals end at the agent completion event.
 | Advanced read | 15 → 9 warm / 10 initial | 2 / 1 | 676.5 / 722 → 480 / 558 | 786 / 834 → 488 / 562 |
 | Wide typed query | 13 → 5 | 2 / 1 | 574.5 / 621 → 264 / 282 | 678.5 / 735 → 272.5 / 293 |
 
+Ten Herdr pairs with independent typed reads returned identical answers. With
+serial scheduling, total duration was 708.5 / 763 ms over three model rounds.
+With parallel scheduling, it was 383 / 397 ms over two rounds. Both ran two
+tools and ten CLI processes. The parallel results finished out of order and
+retained their original tool call IDs.
+
 Ten separate pairs with injected pipeline read delays preserved report data,
 evidence order and dependent queries. Query time fell from 96 / 100 ms to
 69 / 72 ms as peak concurrent reads rose from one to two. Permission loss, rate
@@ -45,9 +54,30 @@ rounds and 30,365 reported tokens and included schema discovery. These token
 totals include cache accounting. In the controlled write tests, approval expiry
 was observed after about 121 seconds on both versions.
 
-The shared confirmation overlay repeated the target and let pasted text hide
-both choices. The xcsh confirmation fix is tracked separately.
-[Confirmation issue](https://github.com/f5-sales-demo/xcsh/issues/5506)
+### Configured-model comparisons
+
+The model attempted each strategy ten times with the same two synthetic reads.
+The table includes attempts that followed the requested scheduling and
+returned both counts, both currencies and the correct org scope. Token totals
+include reported cache accounting. Times are median / slowest in seconds.
+
+| Strategy | Accepted attempts | Parent input tokens | Child tokens | Total tokens | First useful | Total | CLI processes |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Direct parallel | 10/10 | 23,434 / 23,435 | 0 | 23,926 / 23,948 | 11.30 / 13.40 | 16.40 / 18.63 | 22 |
+| Direct sequential | 3/10 | 34,708 / 34,710 | 0 | 35,157 / 35,227 | 10.24 / 12.28 | 18.16 / 19.94 | 24 |
+| Delegated typed reads | 9/10 | 22,547 / 22,633 | 20,062 / 20,664 | 43,271 / 44,002 | 31.73 / 35.20 | 34.56 / 38.50 | 36 |
+
+The model batched seven turns that requested sequential reads. The offline
+scheduling test separately enforced one or two in-flight calls and preserved
+result correlation. Delegation saved about four percent of parent input
+against parallel reads. Total tokens and latency increased, so direct scoped
+reads remain the default.
+
+The signed xcsh prototype passed physical Herdr review paging and one-key
+Escape. The approved create/read/update/read sequence sent one create and one
+update for the same synthetic record. The managed MacBook verified the
+prototype's signature and notarization without launching it.
+[Confirmation PR](https://github.com/f5-sales-demo/xcsh/pull/5508)
 
 To repeat the four offline comparisons, run the benchmark in an owned Herdr
 session with absolute paths to the verified xcsh executable and two Salesforce
@@ -58,10 +88,13 @@ python3 plugins/salesforce/benchmarks/drive-herdr-audit.py \
   /path/to/xcsh /path/to/baseline-salesforce /path/to/candidate-salesforce
 ```
 
-The benchmark closes its panes and removes its private journals. Its output
-contains counts and aggregate timings. Case-by-case release and installed
-acceptance follow in the audit issue.
+The benchmark closes its panes and removes its private journals. It prints
+counts and aggregate timings. In expanded failures, the capture checker
+selects the command matching the declared operation even when corrective
+output comes first. Reinspection passed all 576 captured frames.
 
 - [Salesforce 3.2.0 baseline](https://github.com/f5-sales-demo/marketplace/releases/tag/salesforce/v3.2.0)
+- [Salesforce 3.2.1 release](https://github.com/f5-sales-demo/marketplace/releases/tag/salesforce/v3.2.1)
 - [xcsh 25.10.0](https://github.com/f5-sales-demo/xcsh/releases/tag/v25.10.0)
+- [xcsh 25.11.0 release preparation](https://github.com/f5-sales-demo/xcsh/pull/5510)
 - [Interaction audit issue](https://github.com/f5-sales-demo/marketplace/issues/1981)
