@@ -7,7 +7,7 @@ import { openGcpObserverImageReader } from '../src/gcp-observer-image';
 import { GoogleComputeReadError, openGoogleAdcComputeReader } from '../src/google-adc-authentication';
 
 const imageUrl =
-  'https://compute.googleapis.com/compute/v1/projects/ubuntu-os-cloud/global/images/ubuntu-2404-noble-amd64-v20261205';
+  'https://compute.googleapis.com/compute/v1/projects/ubuntu-os-cloud/global/images/ubuntu-2404-noble-amd64-v20261210';
 const hash = (value: string) => createHash('sha256').update(value).digest('hex');
 const credential = {
   type: 'authorized_user',
@@ -18,8 +18,8 @@ const credential = {
 };
 const image = () => ({
   kind: 'compute#image',
-  id: '6594558923233974588',
-  name: 'ubuntu-2404-noble-amd64-v20261205',
+  id: '6947620443443865323',
+  name: 'ubuntu-2404-noble-amd64-v20261210',
   selfLink: imageUrl.replace('compute.googleapis.com', 'www.googleapis.com'),
   status: 'READY',
   architecture: 'X86_64',
@@ -137,7 +137,7 @@ test('observer image producer issues original private evidence with separate res
       kind: 'original-gcp-observer-image-candidate',
       owningProject: 'example-project',
       imageProject: 'ubuntu-os-cloud',
-      imageId: '6594558923233974588',
+      imageId: '6947620443443865323',
       observerExecutionAuthorized: false,
     });
     expect(Object.isFrozen(record)).toBe(true);

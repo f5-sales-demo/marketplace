@@ -53,14 +53,14 @@ it('pins name and numeric image ID at apply and retains a separately owned obser
   const plan = translateGcpTerraformObserverSiteCompute(fixture(), versions, observer());
   expect(plan.configuration.data.google_compute_image.ce_test_observer).toEqual({
     project: 'ubuntu-os-cloud',
-    name: 'ubuntu-2404-noble-amd64-v20261205',
+    name: 'ubuntu-2404-noble-amd64-v20261210',
   });
   const disk = plan.configuration.resource.google_compute_disk.ce_test_observer;
   expect(disk.image).toBe(`\${data.google_compute_image.ce_test_observer.self_link}`);
   expect(disk.lifecycle).toEqual({
     precondition: [
       {
-        condition: `\${data.google_compute_image.ce_test_observer.image_id == "6594558923233974588" && data.google_compute_image.ce_test_observer.status == "READY"}`,
+        condition: `\${data.google_compute_image.ce_test_observer.image_id == "6947620443443865323" && data.google_compute_image.ce_test_observer.status == "READY"}`,
         error_message: 'Original pinned Ubuntu observer image identity required',
       },
     ],

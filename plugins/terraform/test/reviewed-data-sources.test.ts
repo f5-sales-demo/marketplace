@@ -11,9 +11,9 @@ const fixture = () => {
     schema_version: 0,
     values: {
       project: 'ubuntu-os-cloud',
-      name: 'ubuntu-2404-noble-amd64-v20261205',
-      image_id: '6594558923233974588',
-      id: 'projects/ubuntu-os-cloud/global/images/ubuntu-2404-noble-amd64-v20261205',
+      name: 'ubuntu-2404-noble-amd64-v20261210',
+      image_id: '6947620443443865323',
+      id: 'projects/ubuntu-os-cloud/global/images/ubuntu-2404-noble-amd64-v20261210',
     },
     sensitive_values: {},
   };

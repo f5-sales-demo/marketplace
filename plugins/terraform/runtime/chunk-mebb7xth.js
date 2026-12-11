@@ -312,8 +312,8 @@ function gcpSiteAccessSpec(intent, providerVersion) {
 // plugins/gcloud/src/ce/observer-scope.ts
 var GCP_TERRAFORM_OBSERVER_IMAGE = Object.freeze({
   project: 'ubuntu-os-cloud',
-  name: 'ubuntu-2404-noble-amd64-v20261205',
-  id: '6594558923233974588',
+  name: 'ubuntu-2404-noble-amd64-v20261210',
+  id: '6947620443443865323',
 });
 function assertGcpTerraformObserverScope(scope, intent) {
   if (
@@ -2797,12 +2797,12 @@ import { UserRefreshClient } from './google-auth-sdk-loader.js';
 // plugins/terraform/src/gcp-observer-image-pin.ts
 var GCP_OBSERVER_IMAGE_PIN = Object.freeze({
   project: 'ubuntu-os-cloud',
-  name: 'ubuntu-2404-noble-amd64-v20261205',
-  id: '6594558923233974588',
+  name: 'ubuntu-2404-noble-amd64-v20261210',
+  id: '6947620443443865323',
   architecture: 'X86_64',
   status: 'READY',
   selfLink:
-    'https://www.googleapis.com/compute/v1/projects/ubuntu-os-cloud/global/images/ubuntu-2404-noble-amd64-v20261205',
+    'https://www.googleapis.com/compute/v1/projects/ubuntu-os-cloud/global/images/ubuntu-2404-noble-amd64-v20261210',
 });
 
 // plugins/terraform/src/google-adc-authentication.ts

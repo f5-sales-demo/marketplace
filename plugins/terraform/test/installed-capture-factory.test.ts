@@ -100,13 +100,13 @@ for (const preparationMode of [
       if (url.pathname === '/oauth2/v2/tokeninfo') return Response.json(authInfo);
       if (url.pathname === '/v1/projects/example-project')
         return Response.json({ projectId: 'example-project', lifecycleState: 'ACTIVE' });
-      if (url.pathname.endsWith('/images/ubuntu-2404-noble-amd64-v20261205'))
+      if (url.pathname.endsWith('/images/ubuntu-2404-noble-amd64-v20261210'))
         return Response.json({
           kind: 'compute#image',
-          id: '6594558923233974588',
-          name: 'ubuntu-2404-noble-amd64-v20261205',
+          id: '6947620443443865323',
+          name: 'ubuntu-2404-noble-amd64-v20261210',
           selfLink:
-            'https://www.googleapis.com/compute/v1/projects/ubuntu-os-cloud/global/images/ubuntu-2404-noble-amd64-v20261205',
+            'https://www.googleapis.com/compute/v1/projects/ubuntu-os-cloud/global/images/ubuntu-2404-noble-amd64-v20261210',
           status: 'READY',
           architecture: 'X86_64',
           creationTimestamp: '2026-10-21T00:00:00.000Z',
@@ -336,7 +336,7 @@ for (const preparationMode of [
           else await capture.prepare?.(context);
           if (preparationMode === 'complete')
             await expect(capture.prepare?.({ ...context })).rejects.toThrow('Original');
-          expect(calls.some((path) => path.endsWith('/images/ubuntu-2404-noble-amd64-v20261205'))).toBe(true);
+          expect(calls.some((path) => path.endsWith('/images/ubuntu-2404-noble-amd64-v20261210'))).toBe(true);
           expect(
             calls.filter(
               (path) => path.startsWith('/compute/v1/projects/example-project/') && !path.includes('/images/'),

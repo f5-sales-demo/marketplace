@@ -11,8 +11,8 @@ export interface GcpTerraformObserverScope {
 
 export const GCP_TERRAFORM_OBSERVER_IMAGE = Object.freeze({
   project: 'ubuntu-os-cloud',
-  name: 'ubuntu-2404-noble-amd64-v20261205',
-  id: '6594558923233974588',
+  name: 'ubuntu-2404-noble-amd64-v20261210',
+  id: '6947620443443865323',
 });
 
 export function assertGcpTerraformObserverScope(scope: GcpTerraformObserverScope, intent: GcpCeIntent) {
