@@ -15,7 +15,7 @@ and this project adheres to
 
 ## [Unreleased]
 
-- **`salesforce`** v3.2.2 loads CLI metadata on demand, runs independent pipeline reads concurrently within verified scope, and keeps collapsed results focused on answers with copyable commands in expanded details (#1982).
+- **`salesforce`** v3.2.1 loads CLI metadata on demand, runs independent pipeline reads concurrently within verified scope, and keeps collapsed results focused on answers with copyable commands in expanded details (#1982).
 
 - **`artex`** v0.1.0 adds deterministic XC security verification: a fixed, versioned payload catalog across all eight protection layers runs through ARTEX's recording proxy, every response is classified against one baseline request, and the report pairs per-payload verdicts with the XC access-log response codes for the run window (#1979).
 
