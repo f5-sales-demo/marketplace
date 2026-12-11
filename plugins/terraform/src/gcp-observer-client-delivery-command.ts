@@ -57,6 +57,7 @@ interface CommandView {
 const origins = new WeakMap<
   OriginalGcpObserverClientDeliveryCommand,
   {
+    inspect(): Promise<Readonly<CommandView>>;
     read(): Promise<Readonly<CommandView>>;
     inputs(): Promise<void>;
     identity(): Promise<void>;
@@ -64,6 +65,13 @@ const origins = new WeakMap<
     used: boolean;
   }
 >();
+/** Read the bound command metadata for reader and executor setup. */
+export async function inspectOriginalGcpObserverClientDeliveryCommand(value: unknown) {
+  const origin =
+    value && typeof value === 'object' ? origins.get(value as OriginalGcpObserverClientDeliveryCommand) : undefined;
+  if (!origin) throw new Error('Original observer client delivery command required');
+  return origin.inspect();
+}
 export async function readOriginalGcpObserverClientDeliveryCommand(value: unknown) {
   const origin =
     value && typeof value === 'object' ? origins.get(value as OriginalGcpObserverClientDeliveryCommand) : undefined;
@@ -176,13 +184,39 @@ export async function openOriginalGcpObserverClientDeliveryCommand(
     await monitor.assertOriginalIdentity();
     await sshInputs.assertOriginalIdentity();
   };
+  const view: Readonly<CommandView> = Object.freeze({
+    callback,
+    peer,
+    executable: sourceCommand.executable,
+    python: sourceCommand.python,
+    args,
+    stdin: originalPayload.input,
+    instanceId: originalPeer.peer.instanceId,
+    sourceDeadlineMs: budget.sourceDeadlineMs,
+    request,
+  });
   let retired = false;
-  const read = async (): Promise<Readonly<CommandView>> => {
+  const assertAvailable = () => {
     if (retired) throw new Error('Original observer delivery command retired');
+    if (linuxMonotonicMs() >= view.sourceDeadlineMs)
+      throw new Error('Original observer delivery command deadline exhausted');
+  };
+  const inspect = async () => {
     try {
+      assertAvailable();
+      await identity();
+      assertAvailable();
+      return view;
+    } catch (error) {
+      retired = true;
+      throw error;
+    }
+  };
+  const read = async (): Promise<Readonly<CommandView>> => {
+    try {
+      assertAvailable();
       await inputs();
-      if (linuxMonotonicMs() >= budget.sourceDeadlineMs)
-        throw new Error('Original observer delivery command deadline exhausted');
+      assertAvailable();
       const currentPeer = await assertOriginalVerifiedGcpObserverPeerContext(peer, callback);
       const currentPayload = await assertOriginalGcpObserverClientPayloadContext(payload, callback);
       await assertOriginalGcpObserverSshCommandInputs(originalPeer.command);
@@ -193,17 +227,8 @@ export async function openOriginalGcpObserverClientDeliveryCommand(
       )
         throw new Error('Original observer delivery peer/payload binding changed');
       await monitor.assertOriginal();
-      return Object.freeze({
-        callback,
-        peer,
-        executable: sourceCommand.executable,
-        python: sourceCommand.python,
-        args,
-        stdin: originalPayload.input,
-        instanceId: originalPeer.peer.instanceId,
-        sourceDeadlineMs: budget.sourceDeadlineMs,
-        request,
-      });
+      assertAvailable();
+      return view;
     } catch (error) {
       retired = true;
       throw error;
@@ -214,6 +239,7 @@ export async function openOriginalGcpObserverClientDeliveryCommand(
     kind: 'original-gcp-observer-client-delivery-command-reference',
   });
   origins.set(ref, {
+    inspect,
     read,
     inputs,
     identity,
@@ -226,7 +252,7 @@ export async function openOriginalGcpObserverClientDeliveryCommand(
     },
   });
   try {
-    await read();
+    await inspect();
   } catch (error) {
     closed = true;
     monitor.close();

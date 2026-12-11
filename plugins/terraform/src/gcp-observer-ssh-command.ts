@@ -38,12 +38,25 @@ async function readSshSources(trust: unknown, key: unknown, clients: unknown, ca
 }
 const origins = new WeakMap<
   OriginalGcpObserverSshCommand,
-  { read(): Promise<Readonly<CommandView>>; identity(): Promise<void>; inputs(): Promise<void>; close(): void }
+  {
+    readonly view: Readonly<CommandView>;
+    read(): Promise<Readonly<CommandView>>;
+    identity(): Promise<void>;
+    inputs(): Promise<void>;
+    close(): void;
+  }
 >();
 export async function readOriginalGcpObserverSshCommand(value: unknown) {
   const origin = value && typeof value === 'object' ? origins.get(value as OriginalGcpObserverSshCommand) : undefined;
   if (!origin) throw new Error('Original observer SSH command required');
   return origin.read();
+}
+/** Bound metadata for constructing a local capture lease. */
+export async function inspectOriginalGcpObserverSshCommand(value: unknown) {
+  const origin = value && typeof value === 'object' ? origins.get(value as OriginalGcpObserverSshCommand) : undefined;
+  if (!origin) throw new Error('Original observer SSH command required');
+  await origin.identity();
+  return origin.view;
 }
 export async function assertOriginalGcpObserverSshCommandIdentity(value: unknown) {
   const origin = value && typeof value === 'object' ? origins.get(value as OriginalGcpObserverSshCommand) : undefined;
@@ -148,6 +161,14 @@ export async function openOriginalGcpObserverSshCommand(
     remote,
   ]);
   const executable = Object.freeze({ path: profile.files.ssh.path, sha256: profile.files.ssh.sha256 });
+  const view: Readonly<CommandView> = Object.freeze({
+    callback,
+    executable,
+    python,
+    args,
+    challenge,
+    instanceId: originalTrust.instanceId,
+  });
   let retired = false;
   const identity = async () => {
     if (retired) throw new Error('Original observer SSH command retired');
@@ -179,7 +200,7 @@ export async function openOriginalGcpObserverSshCommand(
         throw new Error('Original observer SSH trust/key/client binding changed');
       await monitor.assertOriginal();
       await identity();
-      return Object.freeze({ callback, executable, python, args, challenge, instanceId: originalTrust.instanceId });
+      return view;
     } catch (error) {
       retired = true;
       monitor.close();
@@ -203,6 +224,7 @@ export async function openOriginalGcpObserverSshCommand(
     kind: 'original-gcp-observer-ssh-probe-reference',
   });
   origins.set(reference, {
+    view,
     read,
     identity,
     inputs,

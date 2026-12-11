@@ -9702,7 +9702,7 @@ async function assertOriginalGcpObserverClientDeliveryContext(value, callback) {
   return Object.freeze({ delivery, peer: origin.peer, verifiedPeer, command: origin.command, callback });
 }
 async function openGcpObserverClientDelivery(command) {
-  const original = await readOriginalGcpObserverClientDeliveryCommand(command);
+  const original = await inspectOriginalGcpObserverClientDeliveryCommand(command);
   const root = join18(original.callback.original.executionDirectory, `gcp-observer-client-captures-${randomUUID9()}`);
   await mkdir8(root, { mode: 448 });
   const directory = await lstat13(root, { bigint: true });
@@ -10014,7 +10014,7 @@ async function openGcpObserverClientDelivery(command) {
 
 // plugins/terraform/src/gcp-observer-ssh-local-inputs.ts
 async function openOriginalGcpObserverSshInputLease(command, callback) {
-  const source = await readOriginalGcpObserverSshCommand(command);
+  const source = await inspectOriginalGcpObserverSshCommand(command);
   if (source.callback !== callback) throw new Error('Original SSH input lease and actual callback required');
   const config = source.args[source.args.indexOf('-F') + 1];
   const key = source.args[source.args.indexOf('-i') + 1];
@@ -10063,7 +10063,12 @@ async function openOriginalGcpObserverSshInputLease(command, callback) {
       throw error;
     }
   };
-  await assertOriginal();
+  try {
+    await assertOriginal();
+  } catch (error) {
+    monitor.close();
+    throw error;
+  }
   return Object.freeze({
     bindings,
     assertOriginal,
@@ -16402,6 +16407,12 @@ async function readOriginalGcpObserverSshCommand(value) {
   if (!origin) throw new Error('Original observer SSH command required');
   return origin.read();
 }
+async function inspectOriginalGcpObserverSshCommand(value) {
+  const origin = value && typeof value === 'object' ? origins18.get(value) : undefined;
+  if (!origin) throw new Error('Original observer SSH command required');
+  await origin.identity();
+  return origin.view;
+}
 async function assertOriginalGcpObserverSshCommandIdentity(value) {
   const origin = value && typeof value === 'object' ? origins18.get(value) : undefined;
   if (!origin) throw new Error('Original observer SSH command required');
@@ -16497,6 +16508,14 @@ async function openOriginalGcpObserverSshCommand(trust, key, clients, callback) 
     remote,
   ]);
   const executable = Object.freeze({ path: profile.files.ssh.path, sha256: profile.files.ssh.sha256 });
+  const view = Object.freeze({
+    callback,
+    executable,
+    python,
+    args,
+    challenge,
+    instanceId: originalTrust.instanceId,
+  });
   let retired = false;
   const identity = async () => {
     if (retired) throw new Error('Original observer SSH command retired');
@@ -16528,7 +16547,7 @@ async function openOriginalGcpObserverSshCommand(trust, key, clients, callback) 
         throw new Error('Original observer SSH trust/key/client binding changed');
       await monitor.assertOriginal();
       await identity();
-      return Object.freeze({ callback, executable, python, args, challenge, instanceId: originalTrust.instanceId });
+      return view;
     } catch (error) {
       retired = true;
       monitor.close();
@@ -16552,6 +16571,7 @@ async function openOriginalGcpObserverSshCommand(trust, key, clients, callback) 
     kind: 'original-gcp-observer-ssh-probe-reference',
   });
   origins18.set(reference, {
+    view,
     read,
     identity,
     inputs,
@@ -16586,6 +16606,11 @@ function projectOriginalGcpGuestDeliveryDeadline(clock, now, scopeDeadline) {
   });
 }
 var origins19 = new WeakMap();
+async function inspectOriginalGcpObserverClientDeliveryCommand(value) {
+  const origin = value && typeof value === 'object' ? origins19.get(value) : undefined;
+  if (!origin) throw new Error('Original observer client delivery command required');
+  return origin.inspect();
+}
 async function readOriginalGcpObserverClientDeliveryCommand(value) {
   const origin = value && typeof value === 'object' ? origins19.get(value) : undefined;
   if (!origin) throw new Error('Original observer client delivery command required');
@@ -16695,13 +16720,39 @@ print(json.dumps(result,sort_keys=True))
     await monitor.assertOriginalIdentity();
     await sshInputs.assertOriginalIdentity();
   };
+  const view = Object.freeze({
+    callback,
+    peer,
+    executable: sourceCommand.executable,
+    python: sourceCommand.python,
+    args,
+    stdin: originalPayload.input,
+    instanceId: originalPeer.peer.instanceId,
+    sourceDeadlineMs: budget.sourceDeadlineMs,
+    request,
+  });
   let retired = false;
-  const read = async () => {
+  const assertAvailable = () => {
     if (retired) throw new Error('Original observer delivery command retired');
+    if (linuxMonotonicMs() >= view.sourceDeadlineMs)
+      throw new Error('Original observer delivery command deadline exhausted');
+  };
+  const inspect = async () => {
     try {
+      assertAvailable();
+      await identity();
+      assertAvailable();
+      return view;
+    } catch (error) {
+      retired = true;
+      throw error;
+    }
+  };
+  const read = async () => {
+    try {
+      assertAvailable();
       await inputs();
-      if (linuxMonotonicMs() >= budget.sourceDeadlineMs)
-        throw new Error('Original observer delivery command deadline exhausted');
+      assertAvailable();
       const currentPeer = await assertOriginalVerifiedGcpObserverPeerContext(peer, callback);
       const currentPayload = await assertOriginalGcpObserverClientPayloadContext(payload, callback);
       await assertOriginalGcpObserverSshCommandInputs(originalPeer.command);
@@ -16712,17 +16763,8 @@ print(json.dumps(result,sort_keys=True))
       )
         throw new Error('Original observer delivery peer/payload binding changed');
       await monitor.assertOriginal();
-      return Object.freeze({
-        callback,
-        peer,
-        executable: sourceCommand.executable,
-        python: sourceCommand.python,
-        args,
-        stdin: originalPayload.input,
-        instanceId: originalPeer.peer.instanceId,
-        sourceDeadlineMs: budget.sourceDeadlineMs,
-        request,
-      });
+      assertAvailable();
+      return view;
     } catch (error) {
       retired = true;
       throw error;
@@ -16733,6 +16775,7 @@ print(json.dumps(result,sort_keys=True))
     kind: 'original-gcp-observer-client-delivery-command-reference',
   });
   origins19.set(ref, {
+    inspect,
     read,
     inputs,
     identity,
@@ -16745,7 +16788,7 @@ print(json.dumps(result,sort_keys=True))
     },
   });
   try {
-    await read();
+    await inspect();
   } catch (error) {
     closed = true;
     monitor.close();
@@ -19337,7 +19380,7 @@ function signalFreeGcpCleanupExecutor(input, originalCreate, absenceSource, comp
   };
 }
 async function signalFreeGcpObserverClientDeliveryExecutor(input, command) {
-  const source = await readOriginalGcpObserverClientDeliveryCommand(command);
+  const source = await inspectOriginalGcpObserverClientDeliveryCommand(command);
   if (
     input.python.path !== source.python.path ||
     input.python.sha256 !== source.python.sha256 ||

@@ -1,5 +1,6 @@
 /** Fixed mapping refusals; no invented peer can authorize guest delivery. */
 import { expect, test } from 'bun:test';
+import { join } from 'node:path';
 import * as delivery from '../src/gcp-observer-client-delivery-command';
 
 test('caller receipts and arbitrary payloads cannot prepare an observer guest delivery command', async () => {
@@ -46,3 +47,9 @@ test('delivery executor refuses invented commands before acquiring any input or 
     }),
   ).rejects.toThrow('Original');
 });
+
+test('delivery setup reads the live peer once and checkout refuses an unavailable or changed peer', () => {
+  const fixture = join(import.meta.dir, 'fixtures/observer-delivery-preparation.fixture.ts');
+  const result = Bun.spawnSync([process.execPath, fixture], { stdout: 'pipe', stderr: 'pipe' });
+  if (result.exitCode !== 0) throw new Error(result.stderr.toString());
+}, 15000);

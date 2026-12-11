@@ -1,6 +1,6 @@
 import {
   assertOriginalGcpObserverSshCommandInputs,
-  readOriginalGcpObserverSshCommand,
+  inspectOriginalGcpObserverSshCommand,
 } from './gcp-observer-ssh-command';
 import type { OriginalApplyCallbackContext } from './installed-apply-controller';
 import { freezeAdmittedCaptureInputs } from './installed-capture-context';
@@ -10,7 +10,7 @@ import { assertSameOriginalInput, monitorOriginalInputs, type OriginalInputBindi
 /** Capture-only local guard over the same actual command inputs. It grants no
  * command, callback, guest or clock authority after the original lease retires. */
 export async function openOriginalGcpObserverSshInputLease(command: unknown, callback: OriginalApplyCallbackContext) {
-  const source = await readOriginalGcpObserverSshCommand(command);
+  const source = await inspectOriginalGcpObserverSshCommand(command);
   if (source.callback !== callback) throw new Error('Original SSH input lease and actual callback required');
   const config = source.args[source.args.indexOf('-F') + 1];
   const key = source.args[source.args.indexOf('-i') + 1];
@@ -59,7 +59,12 @@ export async function openOriginalGcpObserverSshInputLease(command: unknown, cal
       throw error;
     }
   };
-  await assertOriginal();
+  try {
+    await assertOriginal();
+  } catch (error) {
+    monitor.close();
+    throw error;
+  }
   return Object.freeze({
     bindings,
     assertOriginal,

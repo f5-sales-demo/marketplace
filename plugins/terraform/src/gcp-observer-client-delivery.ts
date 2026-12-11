@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { decodeEvidenceObject } from './evidence-json';
 import {
   assertOriginalGcpObserverClientDeliveryInputs,
-  readOriginalGcpObserverClientDeliveryCommand,
+  inspectOriginalGcpObserverClientDeliveryCommand,
 } from './gcp-observer-client-delivery-command';
 import { assertOriginalVerifiedGcpObserverPeerContext } from './gcp-observer-ssh-peer';
 import {
@@ -204,7 +204,7 @@ export async function assertOriginalGcpObserverClientDeliveryContext(
 }
 /** Real original native SSH execution/output only. No executor or reply override. */
 export async function openGcpObserverClientDelivery(command: unknown) {
-  const original = await readOriginalGcpObserverClientDeliveryCommand(command);
+  const original = await inspectOriginalGcpObserverClientDeliveryCommand(command);
   const root = join(original.callback.original.executionDirectory, `gcp-observer-client-captures-${randomUUID()}`);
   await mkdir(root, { mode: 0o700 });
   const directory = await lstat(root, { bigint: true });

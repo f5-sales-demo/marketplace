@@ -20,6 +20,7 @@ import {
   assertOriginalGcpObserverClientDeliveryIdentity,
   assertOriginalGcpObserverClientDeliveryInputs,
   checkoutOriginalGcpObserverClientDeliveryCommand,
+  inspectOriginalGcpObserverClientDeliveryCommand,
   readOriginalGcpObserverClientDeliveryCommand,
 } from './gcp-observer-client-delivery-command';
 import {
@@ -511,7 +512,7 @@ export async function signalFreeGcpObserverClientDeliveryExecutor(
   input: SignalFreeExecutionPolicy,
   command: unknown,
 ): Promise<Executor> {
-  const source = await readOriginalGcpObserverClientDeliveryCommand(command);
+  const source = await inspectOriginalGcpObserverClientDeliveryCommand(command);
   if (
     input.python.path !== source.python.path ||
     input.python.sha256 !== source.python.sha256 ||

@@ -15,6 +15,8 @@ and this project adheres to
 
 ## [Unreleased]
 
+- **`terraform`** v2.4.315 removes repeated live peer reads during observer client delivery setup and keeps full verification at execution (#1559).
+
 - **GCloud 1.7.188**, **Platform 6.3.112**, and **Terraform 2.4.314** use the verified December 10 Ubuntu Noble observer image. Ubuntu has deprecated the December 5 image (#1559).
 
 - **`terraform`** v2.4.313 waits for the original observer serial output to contain host-key frames before issuing its trust packet. Provider samples use the clock after identity verification and require matching FIFO rereads before admission (#1559).
