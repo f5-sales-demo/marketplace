@@ -324,8 +324,8 @@ export async function openGoogleAdcComputeReader(
     signal?.throwIfAborted();
     try {
       await original.assertOriginal();
-    } catch {
-      throw new Error('Original Google Compute reader inputs changed');
+    } catch (error) {
+      throw new Error('Original Google Compute reader inputs changed', { cause: error });
     }
   };
   const readRaw = async (

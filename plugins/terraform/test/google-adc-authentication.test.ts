@@ -138,6 +138,26 @@ test('fixed Compute reads carry only an explicitly admitted ADC quota project', 
     ]);
   }
 });
+test('Compute input refusal preserves the original cause and stops before the read', async () => {
+  const n = network();
+  const refusal = new Error('Original before callback retired');
+  let retired = false;
+  const reader = await openGoogleAdcComputeReader(
+    {
+      ...request(),
+      assertOriginal: async () => {
+        if (retired) throw refusal;
+      },
+    },
+    undefined,
+    n.fetcher,
+  );
+  retired = true;
+  const error = await reader.instance('us-central1-a', 'example-node').catch((value) => value);
+  expect(error.message).toBe('Original Google Compute reader inputs changed');
+  expect(error.cause).toBe(refusal);
+  expect(n.calls).toHaveLength(3);
+});
 test('wrong principal, unverified email, missing scope and foreign audience refuse before project reads', async () => {
   for (const change of [
     { email: 'foreign@example.com' },

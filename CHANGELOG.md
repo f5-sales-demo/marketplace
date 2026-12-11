@@ -15,6 +15,8 @@ and this project adheres to
 
 ## [Unreleased]
 
+- **`terraform`** v2.4.319 preserves the original Compute input refusal so observer capture can recognize a retired before callback (#1559).
+
 - **`terraform`** v2.4.318 removes redundant provider sampling work and prepares each CE's guest sources during observer setup (#1559).
 
 - **`terraform`** v2.4.317 validates the observed Ubuntu Noble cloud-init journal framing and timestamps provider observations at the final corroborated writer check (#1559).

@@ -3070,8 +3070,8 @@ async function openGoogleAdcComputeReader(input, signal, fetcher) {
     signal?.throwIfAborted();
     try {
       await original.assertOriginal();
-    } catch {
-      throw new Error('Original Google Compute reader inputs changed');
+    } catch (error) {
+      throw new Error('Original Google Compute reader inputs changed', { cause: error });
     }
   };
   const readRaw = async (url, body, requestSignal, maximumBytes = computeMaximum) => {
