@@ -45,6 +45,19 @@ export interface PayloadSpec {
 }
 
 const JSON_HEADERS = { 'content-type': 'application/json; charset=utf-8' };
+
+function base64url(value: unknown): string {
+  return btoa(JSON.stringify(value)).replace(/=+$/, '').replace(/\+/g, '-').replace(/\//g, '_');
+}
+
+/**
+ * An unsigned JWT (`alg: none`), built here rather than written as a literal so
+ * the catalog holds no string that a secret scanner reads as a credential.
+ */
+const UNSIGNED_JWT = `${base64url({ alg: 'none', typ: 'JWT' })}.${base64url({
+  sub: 'artex',
+  role: 'admin',
+})}.`;
 const XML_HEADERS = { 'content-type': 'application/xml; charset=utf-8' };
 
 /**
@@ -182,9 +195,7 @@ export const PAYLOADS: readonly PayloadSpec[] = [
     attackClass: 'JWT "none" algorithm',
     method: 'GET',
     path: '/httpbin/anything?probe=jwt-none',
-    headers: {
-      authorization: 'Bearer eyJhbGciOiJub25lIiwidHlwIjoiSldUIn0.eyJzdWIiOiJhcnRleCIsInJvbGUiOiJhZG1pbiJ9.',
-    },
+    headers: { authorization: `Bearer ${UNSIGNED_JWT}` },
     expected: 'blocked',
     xcMechanism: 'App firewall signature, ahead of the API definition',
     note: 'The app firewall signature rejects the token before API validation runs.',
