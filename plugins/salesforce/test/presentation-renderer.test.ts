@@ -129,10 +129,10 @@ test('six registered tools preserve data at every width, theme, preset and expan
               expect(text).toContain('CAD');
               expect(text).toContain('false');
               expect(text).toContain('""');
-              expect(compact).toContain(expanded ? 'Example14' : 'Example11');
+              expect(compact).toContain(expanded ? 'Example14' : 'Example2');
               if (!expanded) {
-                expect(compact).not.toContain('Example12');
-                expect(text).toContain('3 more rows');
+                expect(compact).not.toContain('Example3');
+                expect(text).toContain('12 more rows');
               }
               expect(text).toContain('Partial results');
             }

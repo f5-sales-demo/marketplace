@@ -27,7 +27,9 @@ and this project adheres to
 
 - **`terraform`** v2.4.313 waits for the original observer serial output to contain host-key frames before issuing its trust packet. Provider samples use the clock after identity verification and require matching FIFO rereads before admission (#1559).
 
-- **`salesforce`** v3.2.1 updates the presentation regression for cancelled and late progress reports (#1559).
+- **`salesforce`** v3.2.2 updates the presentation regression for cancelled and late progress reports (#1559).
+
+- **`salesforce`** v3.2.1 loads CLI metadata on demand, runs independent pipeline reads concurrently within verified scope, and keeps collapsed results focused on answers with copyable commands in expanded details (#1982).
 
 - **`artex`** v0.1.0 adds deterministic XC security verification: a fixed, versioned payload catalog across all eight protection layers runs through ARTEX's recording proxy, every response is classified against one baseline request, and the report pairs per-payload verdicts with the XC access-log response codes for the run window (#1979).
 

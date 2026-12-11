@@ -7,6 +7,7 @@ import {
   evidence,
   fields,
   formatSoql,
+  hint,
   incomplete,
   label,
   money,
@@ -99,24 +100,24 @@ export function queryView(
   const priorities = [
     'Name',
     'Subject',
+    'StageName',
+    'Status',
+    'Amount',
+    'CurrencyIsoCode',
+    'CloseDate',
     'Account.Name',
     'Who.Name',
     'What.Name',
     'Owner.Name',
-    'Status',
-    'StageName',
-    'Amount',
-    'CurrencyIsoCode',
     'ActivityDate',
     'StartDateTime',
     'EndDateTime',
-    'CloseDate',
   ];
   const visible = options.expanded
     ? keys
-    : [...priorities.filter((key) => keys.includes(key)), ...keys.filter((key) => !priorities.includes(key))].filter(
-        (key) => !omitted.includes(key),
-      );
+    : [...priorities.filter((key) => keys.includes(key)), ...keys.filter((key) => !priorities.includes(key))]
+        .filter((key) => !omitted.includes(key))
+        .slice(0, 6);
   const warnings = [
     ...(query.done !== true
       ? [query.done === false ? 'Partial results · returned records only' : 'Completeness unknown']
@@ -150,12 +151,13 @@ export function queryView(
     })),
     sections: [
       ...context(operation, args),
-      ...(soql
-        ? [code(formatSoql(soql), operation === 'sf data search' ? 'SOSL' : 'SOQL')]
-        : [fields({ Query: 'Not returned' })]),
       ...(metricRows ? [table(p, metricRows, undefined)] : [table(p, records, undefined, visible, metricLabels)]),
+      ...(!options.expanded && !metricRows && keys.length > visible.length
+        ? [hint(`${value(keys.length - visible.length)} more fields in details`)]
+        : []),
       ...(options.expanded
         ? [
+            ...(soql ? [code(formatSoql(soql), operation === 'sf data search' ? 'SOSL' : 'SOQL')] : []),
             fields(
               {
                 Returned: raw.length,

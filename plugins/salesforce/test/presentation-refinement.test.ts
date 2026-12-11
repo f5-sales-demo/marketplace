@@ -189,13 +189,13 @@ test('exec query shows operation and readable SOQL once, exact evidence only on 
   expect(collapsed.summary).toContain('10 records returned');
   expect(collapsed.warnings).toContain('Synthetic CLI warning');
   const text = JSON.stringify(collapsed);
-  expect(text).toContain('sf data:query');
+  expect(text).not.toContain('sf data:query');
   expect(text).toContain('synthetic-demo');
-  expect(text).toContain('--json');
+  expect(text).not.toContain('--json');
   expect(
     collapsed.sections?.filter((s) => s.kind === 'table').flatMap((s) => s.columns.map((c) => c.key)),
   ).not.toContain('Id');
-  expect(collapsed.sections?.filter((s) => s.kind === 'code')).toHaveLength(1);
+  expect(collapsed.sections?.filter((s) => s.kind === 'code')).toHaveLength(0);
   expect(JSON.stringify(view('sf_exec', result, args, true))).toContain('data:query');
 });
 test('query distinguishes aggregates from ordinary scalar rows and preserves precision and evidence', () => {

@@ -166,7 +166,11 @@ def inspect_frame(
         for expected in case.get("expectedText", [])
         if re.sub(r"[\s│|]", "", expected) not in reflowed
     )
-    commands = verify_commands(root, frame, case)
+    commands = (
+        verify_commands(root, frame, case)
+        if frame["expanded"]
+        else {"capability": "copyable command is in expanded details"}
+    )
     if commands.get("passed") is False:
         failures.append("command-copy")
     return {
