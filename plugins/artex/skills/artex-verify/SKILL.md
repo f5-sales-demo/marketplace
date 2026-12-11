@@ -1,4 +1,5 @@
 ---
+
 name: artex-verify
 description: Verify one or more F5 Distributed Cloud protection layers against an authorized demo target with a fixed ARTEX payload catalog, then report verdicts and XC telemetry.
 ---
@@ -21,16 +22,16 @@ Name the host or URL explicitly, for example
 Pick the suite that answers the question, or `all` when the human wants a
 complete picture:
 
-| Question | Suite |
-| --- | --- |
-| Is the app firewall blocking injections and script payloads? | `waf` |
-| Does the API definition enforce schema, auth, or size limits? | `api` |
-| Does bot defense block scanners and headless browsers? | `bot` |
-| Is the rate limiter returning 429 under a burst? | `rate_limit` |
-| Does an application-layer burst stay served at demo scale? | `ddos_l7` |
-| Is client-side defense JavaScript inserted into the page? | `csd` |
+| Question                                                        | Suite            |
+| --------------------------------------------------------------- | ---------------- |
+| Is the app firewall blocking injections and script payloads?    | `waf`            |
+| Does the API definition enforce schema, auth, or size limits?   | `api`            |
+| Does bot defense block scanners and headless browsers?          | `bot`            |
+| Is the rate limiter returning 429 under a burst?                | `rate_limit`     |
+| Does an application-layer burst stay served at demo scale?      | `ddos_l7`        |
+| Is client-side defense JavaScript inserted into the page?       | `csd`            |
 | Does repeated failed authentication reach the detection policy? | `malicious_user` |
-| Is malware protection acting on the EICAR signature? | `malware` |
+| Is malware protection acting on the EICAR signature?            | `malware`        |
 
 ## Run it
 

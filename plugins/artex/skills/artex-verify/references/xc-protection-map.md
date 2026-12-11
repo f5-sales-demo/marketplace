@@ -5,16 +5,16 @@ names the suite, the payloads that expect a verdict, and the signal that
 confirms the layer acted. Verdicts come from the response; the signal column is
 what the report's XC telemetry section can add.
 
-| Layer | Suite | Expected verdicts | XC signal |
-| --- | --- | --- | --- |
-| App firewall (WAF) | `waf` | `blocked` for SQL injection, XSS, traversal, LFI, command injection, XXE, and SSTI | Access log `rsp_code` of 403 for the payload's request, alongside a 200 baseline |
-| API protection | `api` | `altered` for schema violation and oversized body; `blocked` for SQLi in JSON; `passed` where no rule applies | Access log `rsp_code`; a `blocked` verdict shows the app firewall inspected the JSON body |
-| Bot defense | `bot` | `blocked` for a known scanner and a headless browser; `passed` for a header anomaly | Access log `rsp_code`; blocking only appears when bot defense enforces rather than monitors |
-| Rate limiting | `rate_limit` | `blocked` once a 429, 403, or 406 appears in the burst | Access log `rsp_code` histogram showing 429 among the 200s |
-| L7 DDoS mitigation | `ddos_l7` | `passed` at demo scale; `blocked` when mitigation rejects half the burst | Access log `rsp_code` histogram over the burst window |
-| Client-side defense | `csd` | `present` when `__imp_apg__` or a `zeronaught` reference is in the served HTML | A browser run is required to observe the `dip` beacon; HTML inspection proves insertion only |
-| Malicious-user detection | `malicious_user` | `blocked` once the policy rejects the sequence; `passed` while attempts are still served | `app_security/suspicious_user_logs` records for the virtual host |
-| Malware protection | `malware` | `blocked` when the EICAR upload is rejected; `origin-fixture-required` otherwise | Access log `rsp_code`; the origin must serve the fixture for a conclusive result |
+| Layer                    | Suite            | Expected verdicts                                                                                             | XC signal                                                                                    |
+| ------------------------ | ---------------- | ------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
+| App firewall (WAF)       | `waf`            | `blocked` for SQL injection, XSS, traversal, LFI, command injection, XXE, and SSTI                            | Access log `rsp_code` of 403 for the payload's request, alongside a 200 baseline             |
+| API protection           | `api`            | `altered` for schema violation and oversized body; `blocked` for SQLi in JSON; `passed` where no rule applies | Access log `rsp_code`; a `blocked` verdict shows the app firewall inspected the JSON body    |
+| Bot defense              | `bot`            | `blocked` for a known scanner and a headless browser; `passed` for a header anomaly                           | Access log `rsp_code`; blocking only appears when bot defense enforces rather than monitors  |
+| Rate limiting            | `rate_limit`     | `blocked` once a 429, 403, or 406 appears in the burst                                                        | Access log `rsp_code` histogram showing 429 among the 200s                                   |
+| L7 DDoS mitigation       | `ddos_l7`        | `passed` at demo scale; `blocked` when mitigation rejects half the burst                                      | Access log `rsp_code` histogram over the burst window                                        |
+| Client-side defense      | `csd`            | `present` when `__imp_apg__` or a `zeronaught` reference is in the served HTML                                | A browser run is required to observe the `dip` beacon; HTML inspection proves insertion only |
+| Malicious-user detection | `malicious_user` | `blocked` once the policy rejects the sequence; `passed` while attempts are still served                      | `app_security/suspicious_user_logs` records for the virtual host                             |
+| Malware protection       | `malware`        | `blocked` when the EICAR upload is rejected; `origin-fixture-required` otherwise                              | Access log `rsp_code`; the origin must serve the fixture for a conclusive result             |
 
 ## Reading a mismatch
 

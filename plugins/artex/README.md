@@ -16,14 +16,14 @@ suite are comparable, and ARTEX's recording proxy keeps every exchange.
 
 ## Environment
 
-| Variable | Required | Purpose |
-| --- | --- | --- |
-| `ARTEX_URL` | yes | ARTEX base URL; defaults to `http://127.0.0.1:18787` |
-| `ARTEX_PASSWORD` | yes* | ARTEX admin password; the plugin logs in as `ARTEX` and caches the token |
-| `ARTEX_TOKEN` | optional* | A JWT to use instead of logging in |
-| `XCSH_API_URL` | optional | Tenant API base URL for access-log telemetry |
-| `XCSH_API_TOKEN` | optional | Tenant API token for access-log telemetry |
-| `XCSH_NAMESPACE` | optional | Default telemetry namespace |
+| Variable         | Required  | Purpose                                                                  |
+| ---------------- | --------- | ------------------------------------------------------------------------ |
+| `ARTEX_URL`      | yes       | ARTEX base URL; defaults to `http://127.0.0.1:18787`                     |
+| `ARTEX_PASSWORD` | yes*      | ARTEX admin password; the plugin logs in as `ARTEX` and caches the token |
+| `ARTEX_TOKEN`    | optional* | A JWT to use instead of logging in                                       |
+| `XCSH_API_URL`   | optional  | Tenant API base URL for access-log telemetry                             |
+| `XCSH_API_TOKEN` | optional  | Tenant API token for access-log telemetry                                |
+| `XCSH_NAMESPACE` | optional  | Default telemetry namespace                                              |
 
 \* One of `ARTEX_PASSWORD` or `ARTEX_TOKEN` is required. Values set in an
 applied context's `bash.environment` are used when the process environment does
@@ -31,12 +31,12 @@ not define them.
 
 ## Tools
 
-| Tool | Use |
-| --- | --- |
-| `artex_status` | Reachability and version, authentication state, engine/LLM configuration, traffic capture |
-| `artex_verify` | Fixed-catalog verification of one suite or all eight |
-| `artex_attack` | Autonomous ARTEX assessment task; only on an explicit human request |
-| `artex_results` | Task status, outcome, and findings; safe to call repeatedly |
+| Tool            | Use                                                                                       |
+| --------------- | ----------------------------------------------------------------------------------------- |
+| `artex_status`  | Reachability and version, authentication state, engine/LLM configuration, traffic capture |
+| `artex_verify`  | Fixed-catalog verification of one suite or all eight                                      |
+| `artex_attack`  | Autonomous ARTEX assessment task; only on an explicit human request                       |
+| `artex_results` | Task status, outcome, and findings; safe to call repeatedly                               |
 
 ## Suites
 
@@ -51,14 +51,14 @@ is read-only or demo-scale.
 
 ## Verdicts
 
-| Verdict | Meaning |
-| --- | --- |
-| `blocked` | 403, 406, or 429, or the XC block page in the body |
-| `altered` | Served, but materially different from the baseline (20% and 64 bytes) |
-| `passed` | Served and equivalent to the baseline |
-| `present` / `absent` | Client-side defense insertion found, or not found |
-| `origin-fixture-required` | Served, and the origin fixture the payload needs is missing |
-| `error` | The request itself failed |
+| Verdict                   | Meaning                                                               |
+| ------------------------- | --------------------------------------------------------------------- |
+| `blocked`                 | 403, 406, or 429, or the XC block page in the body                    |
+| `altered`                 | Served, but materially different from the baseline (20% and 64 bytes) |
+| `passed`                  | Served and equivalent to the baseline                                 |
+| `present` / `absent`      | Client-side defense insertion found, or not found                     |
+| `origin-fixture-required` | Served, and the origin fixture the payload needs is missing           |
+| `error`                   | The request itself failed                                             |
 
 A `blocked` verdict satisfies an `altered` or `origin-fixture-required`
 expectation, because the protection acted earlier. Every other comparison is
