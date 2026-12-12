@@ -15,6 +15,11 @@ and this project adheres to
 
 ## [Unreleased]
 
+- **`aws`** v2.3.4 runs the startup identity probe asynchronously with cancellation and a 30-second deadline (#1993).
+- **`azure`** v4.6.3 runs the startup subscription probe asynchronously with cancellation and a 30-second deadline (#1993).
+- **`gcloud`** v1.6.3 runs startup auth and config probes asynchronously under one cancellable 30-second deadline (#1993).
+- **`gitlab`** v1.5.4 runs the startup identity probe asynchronously with cancellation and a 30-second deadline (#1993).
+
 - **`artex`** v0.4.0 removes `artex_rollback` and the receipt's restore path. The plugin is prototype-stage, so
   the loop is forward-only: verify → remediate → re-verify, with the receipt recording what each change
   replaced. Also drops two exports nothing called. No alias or deprecation note, because nothing released
