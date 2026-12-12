@@ -143,6 +143,8 @@ stage() {
     tar -C "$source" \
       --exclude=.git --exclude=data --exclude=keys --exclude=.env --exclude=node_modules \
       --exclude=.admin-password.tmp -cf - . | tar -C "$tmp" -xf -
+    mkdir -p "$SERVICE"
+    cp -a "$tmp/." "$SERVICE/"
     record_source directory "$source"
   else
     case "$source" in
@@ -268,7 +270,7 @@ PY
     sleep 3
   done
   compose logs --tail 20 artex >&2 || true
-  fail "ARTEX did not answer on http://127.0.0.1:$api_port/api/health within 240 s"
+  fail "ARTEX did not answer on http://127.0.0.1:$api_port/api/health within 240 s: $(compose logs --tail 3 artex 2>&1 | tail -1)"
 }
 
 case "${1:-}" in

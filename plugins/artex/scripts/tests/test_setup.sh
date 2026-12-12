@@ -89,6 +89,40 @@ test_setup_stages_a_safe_archive() {
   rm -rf "$home"
 }
 
+test_setup_stages_a_directory_without_runtime_state() {
+  local home source
+  home=$(mktemp -d)
+  source="$home/ARTEX-src"
+  mkdir -p "$source/data" "$source/keys" "$source/web"
+  printf 'module artex\n' >"$source/go.mod"
+  printf 'services: {}\n' >"$source/docker-compose.yml"
+  printf 'POSTGRES_PASSWORD=local\n' >"$source/.env"
+  printf 'runtime\n' >"$source/data/traffic.json"
+  printf 'key\n' >"$source/keys/jwt.key"
+  printf 'uncommitted\n' >"$source/web/notes.tmp"
+  ARTEX_HOME="$home/artex" ARTEX_SOURCE="$source" bash "$(setup_script)" stage >/dev/null 2>&1 || {
+    echo "directory stage failed"
+    rm -rf "$home"
+    return 1
+  }
+  [ -f "$home/artex/service/go.mod" ] || {
+    echo "go.mod missing"; return 1
+  }
+  [ -f "$home/artex/service/web/notes.tmp" ] || {
+    echo "source file missing"; return 1
+  }
+  for excluded in .env data keys; do
+    [ ! -e "$home/artex/service/$excluded" ] || {
+      echo "$excluded was copied from the source"
+      return 1
+    }
+  done
+  grep -q '"kind": "directory"' "$home/artex/state/source.json" || {
+    echo "kind not recorded"; return 1
+  }
+  rm -rf "$home"
+}
+
 test_setup_keeps_an_existing_service() {
   local home archive marker
   home=$(mktemp -d)
