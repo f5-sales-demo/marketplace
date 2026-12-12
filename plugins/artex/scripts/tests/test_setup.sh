@@ -209,6 +209,17 @@ test_setup_needs_no_gnu_only_tool() {
   rm -rf "$home"
 }
 
+test_control_writes_json_values() {
+  ! grep -q '"updatedAt": datetime' "$PLUGIN_ROOT/scripts/artex_control.py" || {
+    echo "the credential timestamp is a datetime, which json cannot serialise"
+    return 1
+  }
+  grep -q 'isoformat()' "$PLUGIN_ROOT/scripts/artex_control.py" || {
+    echo "the credential timestamp is not formatted"
+    return 1
+  }
+}
+
 test_setup_python_supports_old_interpreters() {
   ! grep -q "from datetime import UTC" "$PLUGIN_ROOT/scripts/artex_control.py" || {
     echo "artex_control.py needs Python 3.11+"

@@ -15,7 +15,7 @@ and this project adheres to
 
 ## [Unreleased]
 
-- **`artex`** bumped to v0.5.11
+- **`artex`** bumped to v0.5.12
 
 - **`aws`** bumped to v2.3.5
 
