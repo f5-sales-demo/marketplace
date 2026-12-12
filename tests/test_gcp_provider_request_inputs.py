@@ -64,3 +64,43 @@ def test_warm_provider_input_guard_refuses_identity_and_path_replacement(
         successor.replace(target)
     with pytest.raises(ValueError, match="Original"):
         verify()
+
+
+def test_warm_input_guard_compares_live_source_stats_without_string_conversion(
+    tmp_path, monkeypatch
+):
+    """Keep live identity and request-byte checks in each hot verification."""
+    request = tmp_path / "request.private.json"
+    request.write_bytes(b"{}")
+    request.chmod(0o400)
+    source = tmp_path / "provider.py"
+    source.write_bytes(b"pass\n")
+    source_stat = source.lstat()
+    binding: reader.ProviderInputBinding = {
+        "path": str(source),
+        "expectedIdentity": reader.identity(source_stat),
+        "expectedParentIdentity": reader.identity(tmp_path.lstat()),
+        "sha256": hashlib.sha256(source.read_bytes()).hexdigest(),
+    }
+    verify = reader.bind_provider_input_verifier(
+        request,
+        hashlib.sha256(request.read_bytes()).hexdigest(),
+        reader.identity(request.lstat()),
+        [binding],
+        verify_every_byte=False,
+    )
+    verify()
+    identity = reader.identity
+    inspected = []
+
+    def track(value):
+        inspected.append(value.st_ino)
+        return identity(value)
+
+    monkeypatch.setattr(reader, "identity", track)
+    verify()
+    assert request.stat().st_ino in inspected
+    assert source_stat.st_ino not in inspected
+    source.write_bytes(b"changed source bytes\n")
+    with pytest.raises(ValueError, match="Original admitted provider input"):
+        verify()

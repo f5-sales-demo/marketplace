@@ -74,6 +74,20 @@ export interface InstalledGcpObserverAccessInput {
   readonly installation?: OriginalGcpObserverClientInstallation;
 }
 
+/** Prepare the local ABI command while retaining installation evidence.
+ * Both operations must settle before the caller can start execution or close sources. */
+export async function prepareInstalledObserverAbi<Command>(
+  retainInstallation: () => Promise<void>,
+  openCommand: () => Promise<Command>,
+): Promise<Command> {
+  const [installation, command] = await Promise.allSettled([retainInstallation(), openCommand()]);
+  if (installation.status === 'rejected' && command.status === 'rejected')
+    throw new AggregateError([installation.reason, command.reason], 'Original observer ABI preparation failed');
+  if (installation.status === 'rejected') throw installation.reason;
+  if (command.status === 'rejected') throw command.reason;
+  return command.value;
+}
+
 /** Concrete source composition only. Every command, trust record and reply is
  * issued by the original production source; no executor, fetch or command seam.
  * The owner keeps VM/serial/profile sources open through dependent settlement,
@@ -215,14 +229,19 @@ export async function openInstalledGcpObserverAccess(input: InstalledGcpObserver
       const deliveryReader = own('delivery', await openGcpObserverClientDelivery(deliveryCommand));
       clientDeliveryAttempted = true;
       const delivery = await deliveryReader.deliver();
-      // Preserve original installed bytes even if independent ABI qualification fails.
-      installation = await openOriginalGcpObserverClientInstallation(delivery);
-      await retain('installed');
-      await check();
-      const abiCommand = ownReference(
-        'abi-command',
-        await openOriginalGcpObserverClientAbiCommand(delivery, callback),
-        closeOriginalGcpObserverClientAbiCommand,
+      const abiCommand = await prepareInstalledObserverAbi(
+        async () => {
+          // Preserve original installed bytes even if independent ABI qualification fails.
+          installation = await openOriginalGcpObserverClientInstallation(delivery);
+          await retain('installed');
+          await check();
+        },
+        async () =>
+          ownReference(
+            'abi-command',
+            await openOriginalGcpObserverClientAbiCommand(delivery, callback),
+            closeOriginalGcpObserverClientAbiCommand,
+          ),
       );
       const abiReader = own('abi', await openGcpObserverClientAbi(abiCommand));
       clients = await abiReader.verify();

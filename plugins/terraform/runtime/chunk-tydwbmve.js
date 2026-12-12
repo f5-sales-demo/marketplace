@@ -156,7 +156,7 @@ import {
   signalFreeTerraformExecutor,
   TerraformApplyHookParser2,
   validateIntent,
-} from './chunk-yhy6660j.js';
+} from './chunk-2hq30048.js';
 
 var hash = (value) => createHash('sha256').update(value).digest('hex');
 var auditReasonPrefix = Buffer.from('f2e4b2c0062f1a2d', 'hex');
@@ -1871,6 +1871,14 @@ async function readOriginalInstalledGcpObserverAccess(value, callback) {
   await origin.check();
   return value;
 }
+async function prepareInstalledObserverAbi(retainInstallation, openCommand) {
+  const [installation, command] = await Promise.allSettled([retainInstallation(), openCommand()]);
+  if (installation.status === 'rejected' && command.status === 'rejected')
+    throw new AggregateError([installation.reason, command.reason], 'Original observer ABI preparation failed');
+  if (installation.status === 'rejected') throw installation.reason;
+  if (command.status === 'rejected') throw command.reason;
+  return command.value;
+}
 async function openInstalledGcpObserverAccess(input) {
   const { vm, serial, callback, store, profile } = input;
   const context = callback.original;
@@ -1993,13 +2001,18 @@ async function openInstalledGcpObserverAccess(input) {
       const deliveryReader = own('delivery', await openGcpObserverClientDelivery(deliveryCommand));
       clientDeliveryAttempted = true;
       const delivery = await deliveryReader.deliver();
-      installation = await openOriginalGcpObserverClientInstallation2(delivery);
-      await retain('installed');
-      await check();
-      const abiCommand = ownReference(
-        'abi-command',
-        await openOriginalGcpObserverClientAbiCommand2(delivery, callback),
-        closeOriginalGcpObserverClientAbiCommand2,
+      const abiCommand = await prepareInstalledObserverAbi(
+        async () => {
+          installation = await openOriginalGcpObserverClientInstallation2(delivery);
+          await retain('installed');
+          await check();
+        },
+        async () =>
+          ownReference(
+            'abi-command',
+            await openOriginalGcpObserverClientAbiCommand2(delivery, callback),
+            closeOriginalGcpObserverClientAbiCommand2,
+          ),
       );
       const abiReader = own('abi', await openGcpObserverClientAbi2(abiCommand));
       clients = await abiReader.verify();

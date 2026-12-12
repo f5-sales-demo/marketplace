@@ -14,7 +14,7 @@ import {
 } from '../src/gcp-observer-insert-evidence';
 import { closeOriginalGcpSshClientProfile, openGcpSshClientProfile } from '../src/gcp-ssh-client-profile';
 import { assertOriginalApplyCallback, type OriginalApplyCallbackContext } from '../src/installed-apply-controller';
-import { openInstalledGcpObserverAccess } from '../src/installed-observer-access';
+import { openInstalledGcpObserverAccess, prepareInstalledObserverAbi } from '../src/installed-observer-access';
 import { linuxMonotonicMs } from '../src/linux-clock';
 import { inspectFinalReaderReserve } from '../src/reader-final-reserve';
 import { type ObserverInsertFixtureInput, withObserverInsert } from './fixtures/observer-insert.fixture';
@@ -23,6 +23,49 @@ function copyOpaque(value: unknown) {
   if (!value || typeof value !== 'object') throw new Error('Original fixture reference required');
   return { ...value };
 }
+
+test('observer ABI preparation overlaps installation retention and waits for it before release', async () => {
+  const installation = Promise.withResolvers<void>();
+  const command = Promise.withResolvers<object>();
+  let preparing = false;
+  let ready = false;
+  const operation = prepareInstalledObserverAbi(
+    () => installation.promise,
+    () => {
+      preparing = true;
+      return command.promise;
+    },
+  ).then((value) => {
+    ready = true;
+    return value;
+  });
+  expect(preparing).toBe(true);
+  const prepared = {};
+  command.resolve(prepared);
+  await Bun.sleep(0);
+  expect(ready).toBe(false);
+  installation.resolve();
+  expect(await operation).toBe(prepared);
+});
+
+test('observer ABI preparation drains the command when installation retention refuses', async () => {
+  const command = Promise.withResolvers<object>();
+  const refusal = new Error('Original installation retention refused');
+  let settled = false;
+  const operation = prepareInstalledObserverAbi(
+    async () => {
+      throw refusal;
+    },
+    () => command.promise,
+  ).finally(() => {
+    settled = true;
+  });
+  const outcome = operation.catch((error: unknown) => error);
+  await Bun.sleep(0);
+  expect(settled).toBe(false);
+  command.resolve({});
+  expect(await outcome).toBe(refusal);
+});
 
 async function withAccess(
   run: (

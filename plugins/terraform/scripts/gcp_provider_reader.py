@@ -13,6 +13,7 @@ import sys
 import time
 from dataclasses import asdict, dataclass, field
 from importlib.machinery import SourceFileLoader
+from operator import attrgetter
 from pathlib import Path
 from typing import TYPE_CHECKING, NoReturn, NotRequired, TypedDict, TypeGuard, cast
 
@@ -28,6 +29,9 @@ if TYPE_CHECKING:
 
 FILE_FIELDS = ("dev", "ino", "uid", "nlink", "mode", "size", "mtimeNs", "ctimeNs")
 PARENT_FIELDS = ("dev", "ino", "uid", "mode")
+_file_signature = attrgetter(
+    *(f"st_{field}" for field in FILE_FIELDS[:-2]), "st_mtime_ns", "st_ctime_ns"
+)
 LIMIT = 65536
 ASCII_CONTROLS = re.compile(r"[\x00-\x1f\x7f]")
 ARGUMENT_COUNT = 5
@@ -58,16 +62,21 @@ def reject(message: str) -> NoReturn:
 
 def identity(value: os.stat_result) -> dict[str, str]:
     """Use the same decimal fields as the original installed context."""
-    return {
-        "dev": str(value.st_dev),
-        "ino": str(value.st_ino),
-        "uid": str(value.st_uid),
-        "nlink": str(value.st_nlink),
-        "mode": str(value.st_mode),
-        "size": str(value.st_size),
-        "mtimeNs": str(value.st_mtime_ns),
-        "ctimeNs": str(value.st_ctime_ns),
-    }
+    return dict(zip(FILE_FIELDS, map(str, _file_signature(value)), strict=True))
+
+
+def _bound_signature(
+    values: dict[str, str], fields: tuple[str, ...]
+) -> tuple[int, ...]:
+    """Decode an immutable binding without accepting noncanonical decimals."""
+    original = tuple(values[key] for key in fields)
+    try:
+        decoded = tuple(map(int, original))
+    except (TypeError, ValueError):
+        reject("Original admitted provider input identity malformed")
+    if tuple(map(str, decoded)) != original:
+        reject("Original admitted provider input identity malformed")
+    return decoded
 
 
 def canonical(path: str) -> Path:
@@ -93,14 +102,16 @@ def read_owned(path: Path, maximum: int, *, private: bool = False) -> bytes:
         or not 0 < before.st_size <= maximum
     ):
         reject("Original owned single-link input required")
+    signature = _file_signature(before)
     fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
     with os.fdopen(fd, "rb") as stream:
-        if identity(os.fstat(stream.fileno())) != identity(before):
+        if _file_signature(os.fstat(stream.fileno())) != signature:
             reject("Original input changed during open")
         raw = stream.read(maximum + 1)
-        if identity(os.fstat(stream.fileno())) != identity(before) or identity(
-            path.lstat()
-        ) != identity(before):
+        if (
+            _file_signature(os.fstat(stream.fileno())) != signature
+            or _file_signature(path.lstat()) != signature
+        ):
             reject("Original input changed during read")
     return raw
 
@@ -123,24 +134,27 @@ def bind_provider_input_verifier(
     verify_every_byte: bool,
 ) -> Callable[[], None]:
     """Share ancestor checks within each verification of the original inputs."""
-    sources = tuple((canonical(binding["path"]), binding) for binding in bindings)
+    sources = tuple(
+        (
+            canonical(binding["path"]),
+            _bound_signature(binding["expectedIdentity"], FILE_FIELDS),
+            _bound_signature(binding["expectedParentIdentity"], PARENT_FIELDS),
+            binding["sha256"],
+        )
+        for binding in bindings
+    )
     ancestors = set(request_path.parents)
-    for path, _ in sources:
+    for path, *_ in sources:
         ancestors.update(path.parents)
     verified_bytes: set[Path] = set()
 
     def directory_snapshot() -> dict[Path, tuple[int, int, int, int]]:
         result = {}
         for path in ancestors:
-            current = path.lstat()
-            if not stat.S_ISDIR(current.st_mode):
+            value = path.lstat()
+            if not stat.S_ISDIR(value.st_mode):
                 reject("Original canonical provider input directory required")
-            result[path] = (
-                current.st_dev,
-                current.st_ino,
-                current.st_uid,
-                current.st_mode,
-            )
+            result[path] = (value.st_dev, value.st_ino, value.st_uid, value.st_mode)
         return result
 
     original_request_parent = directory_snapshot()[request_path.parent]
@@ -154,37 +168,31 @@ def bind_provider_input_verifier(
             != request_sha256
         ):
             reject("Original provider request changed")
-        for path, binding in sources:
-            current = identity(path.lstat())
-            if any(
-                current[key] != binding["expectedIdentity"][key] for key in FILE_FIELDS
-            ):
+        for path, expected, expected_parent, digest in sources:
+            current = _file_signature(path.lstat())
+            if current != expected:
                 reject("Original admitted provider input identity changed")
             parent = before[path.parent]
-            expected_parent = binding["expectedParentIdentity"]
             if (
-                parent[2] != os.getuid()
+                parent != expected_parent
+                or parent[2] != os.getuid()
                 or parent[3] & 0o022
-                or tuple(map(str, parent))
-                != tuple(expected_parent[key] for key in PARENT_FIELDS)
             ):
                 reject("Original admitted provider input parent changed")
             if verify_every_byte or path not in verified_bytes:
                 if (
                     hashlib.sha256(read_owned(path, 256 * 1024 * 1024)).hexdigest()
-                    != binding["sha256"]
+                    != digest
                 ):
                     reject("Original admitted provider input bytes changed")
                 verified_bytes.add(path)
-            if identity(path.lstat()) != current:
+            if _file_signature(path.lstat()) != current:
                 reject("Original admitted provider input changed during verification")
         if (
             identity(request_path.lstat()) != request_identity
             or directory_snapshot() != before
         ):
-            reject(
-                "Original provider request or input directory changed during verification"
-            )
+            reject("Original provider request or ancestor changed during verification")
 
     return verify
 
@@ -824,6 +832,16 @@ def record_stderr_window(
         )
         return
 
+    provenance = {
+        "schemaVersion": request["schemaVersion"],
+        "requestSha256": sys.argv[4],
+        "executor": request["executor"],
+        "reader": reader,
+        "applyPhaseQualified": False,
+        "signalsSent": False,
+        "cloudSubmissions": 0,
+    }
+
     def emit(value: dict[str, object]) -> None:
         """Persist readiness and incomplete observations in the original root."""
         if value["kind"] == "ready":
@@ -831,31 +849,15 @@ def record_stderr_window(
                 root / "provider-ready.private.json",
                 {
                     **value,
-                    "schemaVersion": request["schemaVersion"],
+                    **provenance,
                     "kind": "original-provider-stderr-ready",
-                    "requestSha256": sys.argv[4],
-                    "executor": request["executor"],
-                    "reader": reader,
-                    "applyPhaseQualified": False,
-                    "signalsSent": False,
-                    "cloudSubmissions": 0,
                 },
             )
         elif value["kind"] == "boundary-attempt":
             transport.record(root / "provider-window-boundary.private.json", value)
         elif value["kind"] == "failed":
             transport.record(
-                root / "provider-window-failed.private.json",
-                {
-                    **value,
-                    "schemaVersion": request["schemaVersion"],
-                    "requestSha256": sys.argv[4],
-                    "executor": request["executor"],
-                    "reader": reader,
-                    "applyPhaseQualified": False,
-                    "signalsSent": False,
-                    "cloudSubmissions": 0,
-                },
+                root / "provider-window-failed.private.json", {**value, **provenance}
             )
 
     result = capture_stderr_window(
@@ -870,14 +872,8 @@ def record_stderr_window(
         root / "provider-result.private.json",
         {
             **result,
-            "schemaVersion": request["schemaVersion"],
+            **provenance,
             "kind": request["kind"],
-            "requestSha256": sys.argv[4],
-            "executor": request["executor"],
-            "reader": reader,
-            "applyPhaseQualified": False,
-            "signalsSent": False,
-            "cloudSubmissions": 0,
         },
     )
 
