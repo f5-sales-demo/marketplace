@@ -123,7 +123,11 @@ export class XcClient {
       signal: AbortSignal.timeout(this.timeoutMs),
     });
     const text = await response.text();
-    if (!response.ok) throw new XcError(`${method} ${path} failed: ${failure(response.status, response.statusText, text)}`, response.status);
+    if (!response.ok)
+      throw new XcError(
+        `${method} ${path} failed: ${failure(response.status, response.statusText, text)}`,
+        response.status,
+      );
     if (!text) return {} as T;
     try {
       return JSON.parse(text) as T;
@@ -193,12 +197,9 @@ export interface LoadBalancerCandidate {
 
 /** `https://Host.example.com:8443/path` -> `host.example.com`: the host a domain matches. */
 export function hostOnly(host: string): string {
-  return host
-    .trim()
-    .replace(/^[a-z][a-z0-9+.-]*:\/\//i, '')
-    .split('/')[0]!
-    .replace(/:\d+$/, '')
-    .toLowerCase();
+  const withoutScheme = host.trim().replace(/^[a-z][a-z0-9+.-]*:\/\//i, '');
+  const authority = withoutScheme.split('/')[0] ?? '';
+  return authority.replace(/:\d+$/, '').toLowerCase();
 }
 
 /** Load balancers whose domains match the verified host, exactly. */
@@ -239,7 +240,9 @@ export async function resolveLoadBalancer(input: {
     );
     for (const { name, object } of objects) {
       const spec = (object.spec ?? {}) as Record<string, unknown>;
-      const domains = Array.isArray(spec.domains) ? spec.domains.filter((value): value is string => typeof value === 'string') : [];
+      const domains = Array.isArray(spec.domains)
+        ? spec.domains.filter((value): value is string => typeof value === 'string')
+        : [];
       const uid = typeof object.system_metadata?.uid === 'string' ? object.system_metadata.uid : undefined;
       candidates.push({ name, namespace, domains, ...(uid ? { uid } : {}), object });
     }

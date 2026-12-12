@@ -2,8 +2,8 @@ import { expect, test } from 'bun:test';
 import { PAYLOADS, type PayloadSpec } from '../src/catalog/v2';
 import {
   type Baseline,
-  classify,
   type ClassifiedRow,
+  classify,
   classifySample,
   classifySequence,
   differsMaterially,

@@ -1,6 +1,6 @@
 import type { PayloadRun, RunResult } from './run';
 import type { TelemetryResult } from './telemetry';
-import { VERDICTS, type SuiteVerdict, type Verdict } from './verify';
+import { type SuiteVerdict, VERDICTS, type Verdict } from './verify';
 
 export function verdictCounts(rows: readonly PayloadRun[]): Record<Verdict, number> {
   const counts = Object.fromEntries(VERDICTS.map((verdict) => [verdict, 0])) as Record<Verdict, number>;
@@ -10,9 +10,7 @@ export function verdictCounts(rows: readonly PayloadRun[]): Record<Verdict, numb
 
 function countsLine(rows: readonly PayloadRun[]): string {
   const counts = verdictCounts(rows);
-  const parts = VERDICTS.filter((verdict) => counts[verdict] > 0).map(
-    (verdict) => `${verdict} ${counts[verdict]}`,
-  );
+  const parts = VERDICTS.filter((verdict) => counts[verdict] > 0).map((verdict) => `${verdict} ${counts[verdict]}`);
   return parts.length ? parts.join(' · ') : 'no verdicts';
 }
 

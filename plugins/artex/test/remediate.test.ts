@@ -3,8 +3,8 @@ import { existsSync, mkdtempSync, readdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { ArtexClient, FetchLike, ToolObservation } from '../src/client';
+import { type Receipt, ReceiptStore } from '../src/receipts';
 import { remediate } from '../src/remediate';
-import { ReceiptStore, type Receipt } from '../src/receipts';
 import { rollback } from '../src/rollback';
 import { RunStore } from '../src/runs';
 import { createXcStub, type StubState } from './xc-stub';
@@ -57,7 +57,11 @@ test('verify, remediate, re-verify flips the verdict and records a receipt first
   let receiptAtFirstWrite: boolean | undefined;
   const observed: FetchLike = async (input, init) => {
     const method = (init?.method ?? 'GET').toUpperCase();
-    if (method !== 'GET' && receiptAtFirstWrite === undefined && new URL(input).pathname.includes('/http_loadbalancers/')) {
+    if (
+      method !== 'GET' &&
+      receiptAtFirstWrite === undefined &&
+      new URL(input).pathname.includes('/http_loadbalancers/')
+    ) {
       receiptAtFirstWrite = readdirSync(receiptStore.path).length > 0;
     }
     return fetchImpl(input, init);
@@ -83,7 +87,9 @@ test('verify, remediate, re-verify flips the verdict and records a receipt first
   expect(result.applied[0]?.status).toBe('applied');
   expect(receiptAtFirstWrite).toBe(true);
 
-  const lbPut = state.calls.find((call) => call.method === 'PUT' && call.path.includes(`/http_loadbalancers/${lbName}`));
+  const lbPut = state.calls.find(
+    (call) => call.method === 'PUT' && call.path.includes(`/http_loadbalancers/${lbName}`),
+  );
   const body = lbPut?.body as { metadata: Record<string, unknown>; spec: Record<string, unknown> };
   expect(body.spec.app_firewall).toEqual({
     name: 'artex-waf-artex-uat-r20261211a-bankexample-com',
@@ -137,7 +143,9 @@ test('a remediation of several suites writes one whole-object replacement each',
   });
 
   expect(result.applied.map((entry) => entry.suite)).toEqual(['rate_limit', 'bot']);
-  const puts = state.calls.filter((call) => call.method === 'PUT' && call.path.includes(`/http_loadbalancers/${lbName}`));
+  const puts = state.calls.filter(
+    (call) => call.method === 'PUT' && call.path.includes(`/http_loadbalancers/${lbName}`),
+  );
   expect(puts).toHaveLength(2);
   const first = puts[0]?.body as { spec: Record<string, unknown> };
   const last = puts[1]?.body as { spec: Record<string, unknown> };
@@ -236,7 +244,8 @@ test('a plan writes nothing and keeps the run id as the after run', async () => 
   });
 
   const configurationWrites = state.calls.filter(
-    (call) => call.method !== 'GET' && (call.path.startsWith('/api/config/') || call.path.startsWith('/api/object_store/')),
+    (call) =>
+      call.method !== 'GET' && (call.path.startsWith('/api/config/') || call.path.startsWith('/api/object_store/')),
   );
   expect(configurationWrites).toEqual([]);
   expect(result.receiptPath).toBe('');

@@ -2,12 +2,12 @@
 // the objects that were replaced, delete the objects that were created, then
 // re-verify and say whether the pre-change verdicts came back.
 
+import { PAYLOADS } from './catalog/v2';
 import type { ArtexClient, FetchLike } from './client';
 import type { Environment, SettingsLike } from './env';
 import { ReceiptStore, type SuiteOutcome, type TouchedObject } from './receipts';
 import { confirms } from './rules';
 import { runVerification } from './run';
-import { PAYLOADS } from './catalog/v2';
 import type { RunStore } from './runs';
 import { XcClient, xcContext } from './xc';
 
@@ -129,9 +129,7 @@ export async function rollback(options: RollbackOptions): Promise<RollbackResult
     receipt.before.length === after.length &&
     receipt.before.every((recorded, index) => {
       const observed = after[index];
-      return (
-        observed !== undefined && observed.suite === recorded.suite && observed.verdict === recorded.verdict
-      );
+      return observed !== undefined && observed.suite === recorded.suite && observed.verdict === recorded.verdict;
     });
   if (!restored) notes.push('at least one suite did not return to its recorded pre-change verdict');
 

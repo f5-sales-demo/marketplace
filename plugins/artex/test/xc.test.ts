@@ -1,12 +1,12 @@
 import { expect, test } from 'bun:test';
 import type { FetchLike } from '../src/client';
 import {
+  type LoadBalancerCandidate,
   matchLoadBalancers,
   resolveLoadBalancer,
   XcClient,
   XcError,
   xcContext,
-  type LoadBalancerCandidate,
 } from '../src/xc';
 
 function settings(values: Record<string, string>) {
@@ -17,7 +17,8 @@ function objectFetch(objects: Record<string, unknown>): FetchLike {
   return async (input) => {
     const url = new URL(input);
     const parts = url.pathname.split('/').filter(Boolean);
-    if (parts.length === 5) return new Response(JSON.stringify({ items: Object.keys(objects).map((name) => ({ name })) }));
+    if (parts.length === 5)
+      return new Response(JSON.stringify({ items: Object.keys(objects).map((name) => ({ name })) }));
     const name = parts[parts.length - 1] ?? '';
     const found = objects[name];
     return found

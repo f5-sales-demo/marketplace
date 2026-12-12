@@ -197,20 +197,19 @@ function dominant(rows: readonly ClassifiedRow[]): Verdict {
  * could attribute, on a suite another layer can mask, is `inconclusive`; a
  * mixed result is `partial`.
  */
-export function suiteVerdict(
-  suite: SuiteKey,
-  rows: readonly ClassifiedRow[],
-  attribution?: Attribution,
-): SuiteVerdict {
+export function suiteVerdict(suite: SuiteKey, rows: readonly ClassifiedRow[], attribution?: Attribution): SuiteVerdict {
   const total = rows.length;
   const matched = rows.filter((row) => row.matched).length;
   const base = { suite, matched, total, ...(attribution?.layer ? { actingLayer: attribution.layer } : {}) };
-  if (total === 0)
-    return { ...base, verdict: 'error', basis: 'the suite has no payloads in this run' };
+  if (total === 0) return { ...base, verdict: 'error', basis: 'the suite has no payloads in this run' };
 
   const all = (verdict: Verdict): boolean => rows.every((row) => row.verdict === verdict);
   if (all('blocked-prerequisite'))
-    return { ...base, verdict: 'blocked-prerequisite', basis: 'the origin fixture or the tested configuration is absent' };
+    return {
+      ...base,
+      verdict: 'blocked-prerequisite',
+      basis: 'the origin fixture or the tested configuration is absent',
+    };
   if (all('error')) return { ...base, verdict: 'inconclusive', basis: 'every request failed, so nothing was measured' };
 
   const blocks = rows.filter((row) => row.verdict === 'blocked').length;

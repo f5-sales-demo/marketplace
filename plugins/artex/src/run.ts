@@ -6,12 +6,12 @@ import { makeRunId } from './runs';
 import { collectTelemetry, type TelemetryResult, telemetryWindow } from './telemetry';
 import {
   type Baseline,
-  classify,
   type ClassifiedRow,
+  classify,
   matchesExpectation,
   type Sample,
-  suiteVerdict,
   type SuiteVerdict,
+  suiteVerdict,
   type Verdict,
 } from './verify';
 

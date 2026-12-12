@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
-import { LAYERS, attributeLayer, layerFromText, layerHistogram, SUITE_LAYER } from '../src/layers';
 import { CATALOG_VERSION, SUITE_KEYS } from '../src/catalog/v2';
+import { attributeLayer, LAYERS, layerFromText, layerHistogram, SUITE_LAYER } from '../src/layers';
 
 test('every catalog suite names the layer that must act for it', () => {
   expect(CATALOG_VERSION).toBe('2');

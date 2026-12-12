@@ -5,12 +5,12 @@
 import { PAYLOADS, type PayloadSpec, type SuiteKey } from './catalog/v2';
 import type { ArtexClient, FetchLike } from './client';
 import type { Environment, SettingsLike } from './env';
-import { ReceiptStore, type Receipt, type SuiteOutcome, type TouchedObject } from './receipts';
-import { parseTarget, runVerification, type RunResult } from './run';
-import { RULES, RULE_GROUPS, names, confirms, type RuleApplication } from './rules';
+import { type Receipt, ReceiptStore, type SuiteOutcome, type TouchedObject } from './receipts';
+import { confirms, names, RULE_GROUPS, RULES, type RuleApplication } from './rules';
+import { parseTarget, type RunResult, runVerification } from './run';
 import { RunStore, type StoredRun } from './runs';
 import { SATISFIED, type SuiteVerdict } from './verify';
-import { resolveLoadBalancer, XcClient, xcContext, type XcObject } from './xc';
+import { resolveLoadBalancer, XcClient, type XcObject, xcContext } from './xc';
 
 export interface RemediateOptions {
   /** ARTEX client, for traffic. */
@@ -161,7 +161,8 @@ async function writeLoadBalancer(input: {
 /** The fields a rule set, as a patch, for the post-write confirmation. */
 function patchOf(before: Record<string, unknown>, after: Record<string, unknown>): Record<string, unknown> {
   const patch: Record<string, unknown> = {};
-  for (const [key, value] of Object.entries(after)) if (JSON.stringify(before[key]) !== JSON.stringify(value)) patch[key] = value;
+  for (const [key, value] of Object.entries(after))
+    if (JSON.stringify(before[key]) !== JSON.stringify(value)) patch[key] = value;
   return patch;
 }
 

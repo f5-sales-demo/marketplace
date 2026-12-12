@@ -1,12 +1,12 @@
 import type { PresentationAPI } from '@f5-sales-demo/xcsh/presentation';
-import { ALL_SUITES, PAYLOADS, type SuiteKey, SUITE_KEYS, selectedSuites } from './catalog/v2';
+import { ALL_SUITES, PAYLOADS, SUITE_KEYS, type SuiteKey, selectedSuites } from './catalog/v2';
 import { ArtexClient, ArtexError, resolveCredentials } from './client';
 import { resolveEnvironment } from './env';
 import { presentTool as enrichTool } from './presentation';
-import { remediate, suitesFromFindings, type RemediateResult } from './remediate';
+import { type RemediateResult, remediate, suitesFromFindings } from './remediate';
 import { renderReport, suiteTable } from './report';
 import { readRunResults } from './results';
-import { rollback, type RollbackResult } from './rollback';
+import { type RollbackResult, rollback } from './rollback';
 import { runVerification } from './run';
 import { RunStore } from './runs';
 
@@ -70,7 +70,10 @@ function stringField(record: Record<string, unknown>, key: string): string | und
 }
 
 /** Suite rows for a before/after table. */
-function comparisonTable(before: readonly { suite: string; verdict: string }[], after: readonly { suite: string; verdict: string }[]): string[] {
+function comparisonTable(
+  before: readonly { suite: string; verdict: string }[],
+  after: readonly { suite: string; verdict: string }[],
+): string[] {
   const lines = ['| Suite | Before | After |', '| --- | --- | --- |'];
   for (const recorded of before) {
     const observed = after.find((entry) => entry.suite === recorded.suite);
@@ -98,7 +101,10 @@ function renderRemediation(result: RemediateResult): string {
     lines.push(`| ${entry.suite} | ${entry.group} | ${entry.status} | ${entry.note ?? ''} |`);
   }
   if (result.settleMs > 0)
-    lines.push('', `Re-verified after a ${Math.round(result.settleMs / 1000)} s settle window, because XC enforces a change after it accepts it.`);
+    lines.push(
+      '',
+      `Re-verified after a ${Math.round(result.settleMs / 1000)} s settle window, because XC enforces a change after it accepts it.`,
+    );
   if (result.objects.length) {
     lines.push('', '## Objects written');
     for (const object of result.objects) {
@@ -107,7 +113,12 @@ function renderRemediation(result: RemediateResult): string {
       );
     }
   }
-  if (result.receiptPath) lines.push('', `Receipt: ${result.receiptPath}`, `Roll back with \`artex_rollback { run_id: "${result.runId}" }\`.`);
+  if (result.receiptPath)
+    lines.push(
+      '',
+      `Receipt: ${result.receiptPath}`,
+      `Roll back with \`artex_rollback { run_id: "${result.runId}" }\`.`,
+    );
   else lines.push('', 'Plan only: nothing was written; re-run with apply=true to write it.');
   lines.push('', ...suiteTable(result.after));
   return lines.join('\n');
@@ -124,7 +135,10 @@ function renderRollback(result: RollbackResult): string {
     ...comparisonTable(result.before, result.after),
   ];
   if (result.settleMs > 0)
-    lines.push('', `Re-verified after a ${Math.round(result.settleMs / 1000)} s settle window, because XC enforces a change after it accepts it.`);
+    lines.push(
+      '',
+      `Re-verified after a ${Math.round(result.settleMs / 1000)} s settle window, because XC enforces a change after it accepts it.`,
+    );
   if (result.restoredObjects.length) lines.push('', `Restored: ${result.restoredObjects.join(', ')}`);
   if (result.deletedObjects.length) lines.push('', `Deleted: ${result.deletedObjects.join(', ')}`);
   if (result.notes.length) {
@@ -361,7 +375,9 @@ const factory = async (pi: ExtensionApi) => {
           }),
         ),
         task_id: Type.Optional(
-          Type.String({ description: 'Autonomous ARTEX task whose findings map onto suites, labelled evidence: autonomous' }),
+          Type.String({
+            description: 'Autonomous ARTEX task whose findings map onto suites, labelled evidence: autonomous',
+          }),
         ),
         apply: Type.Optional(
           Type.Boolean({ description: 'Write the templates; false plans them without writing', default: true }),
@@ -528,7 +544,8 @@ const factory = async (pi: ExtensionApi) => {
             lines.push('', 'Findings:');
             for (const finding of findingRows.slice(0, 10)) {
               const record = (finding ?? {}) as Record<string, unknown>;
-              const summary = stringField(record, 'summary') ?? stringField(record, 'title') ?? JSON.stringify(finding).slice(0, 160);
+              const summary =
+                stringField(record, 'summary') ?? stringField(record, 'title') ?? JSON.stringify(finding).slice(0, 160);
               lines.push(`- ${summary}`);
             }
             lines.push('', `Remediate from these findings with artex_remediate { target, task_id: "${taskId}" }.`);

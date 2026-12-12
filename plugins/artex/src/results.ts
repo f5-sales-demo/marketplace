@@ -4,10 +4,10 @@
 
 import type { FetchLike } from './client';
 import type { Environment } from './env';
-import { attributeLayer, type Attribution } from './layers';
-import { collectTelemetry, type TelemetryResult, telemetryWindow } from './telemetry';
+import { type Attribution, attributeLayer } from './layers';
 import { RunStore, type StoredRun } from './runs';
-import { suiteVerdict, type SuiteVerdict } from './verify';
+import { collectTelemetry, type TelemetryResult, telemetryWindow } from './telemetry';
+import { type SuiteVerdict, suiteVerdict } from './verify';
 
 export interface RunResultsOptions {
   runId: string;
@@ -33,9 +33,7 @@ export interface RunResults {
 export async function readRunResults(options: RunResultsOptions): Promise<RunResults> {
   const store = options.runStore ?? new RunStore();
   const run = store.load(options.runId);
-  const window =
-    run.telemetry?.window ??
-    telemetryWindow(new Date(run.startedAt), new Date(run.finishedAt));
+  const window = run.telemetry?.window ?? telemetryWindow(new Date(run.startedAt), new Date(run.finishedAt));
 
   let telemetry = run.telemetry;
   const reread = options.telemetry !== false;
@@ -53,7 +51,9 @@ export async function readRunResults(options: RunResultsOptions): Promise<RunRes
     });
   }
 
-  const attribution = telemetry ? attributeLayer({ reasons: telemetry.reasons, events: telemetry.events?.types ?? {} }) : undefined;
+  const attribution = telemetry
+    ? attributeLayer({ reasons: telemetry.reasons, events: telemetry.events?.types ?? {} })
+    : undefined;
   const suiteVerdicts = run.suites.map((suite) =>
     suiteVerdict(
       suite,

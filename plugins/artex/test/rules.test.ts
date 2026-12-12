@@ -1,8 +1,8 @@
 import { expect, test } from 'bun:test';
-import { PAYLOADS, SUITE_KEYS, type SuiteKey } from '../src/catalog/v2';
-import { RULES, RULE_GROUPS, basePathFor, confirms, names, rootDomain, suiteName } from '../src/rules';
+import { PAYLOADS, type PayloadSpec, SUITE_KEYS, type SuiteKey } from '../src/catalog/v2';
 import { failingSuites } from '../src/remediate';
-import { SATISFIED, VERDICTS, type SuiteVerdict, type Verdict } from '../src/verify';
+import { basePathFor, confirms, names, RULE_GROUPS, RULES, rootDomain, suiteName } from '../src/rules';
+import { SATISFIED, type SuiteVerdict, VERDICTS, type Verdict } from '../src/verify';
 import { XcClient } from '../src/xc';
 import { createXcStub } from './xc-stub';
 
@@ -142,9 +142,8 @@ test('rate limit adds one scoped rule and removes the conflicting member', async
 
 test('a deep base path keeps the directory the payloads exercise', () => {
   expect(basePathFor(payloadsFor('rate_limit'))).toBe('/');
-  expect(
-    basePathFor([{ ...payloadsFor('rate_limit')[0]!, path: '/httpbin/anything' }]),
-  ).toBe('/httpbin/');
+  const burst = payloadsFor('rate_limit')[0] as PayloadSpec;
+  expect(basePathFor([{ ...burst, path: '/httpbin/anything' }])).toBe('/httpbin/');
 });
 
 test('bot defense protects the suite endpoints with a block mitigation', async () => {
@@ -182,10 +181,11 @@ test('malicious user creates the policy and enables detection', async () => {
     namespace,
   });
   expect('disable_malicious_user_detection' in application.spec).toBe(false);
-  expect(state.objects.get('malicious_user_mitigations/artex-malicious-user-artex-uat-r20261211a-bankexample-com')?.spec)
-    .toEqual({
-      mitigation_type: { rules: [{ threat_level: { low: {} }, mitigation_action: { block_temporarily: {} } }] },
-    });
+  expect(
+    state.objects.get('malicious_user_mitigations/artex-malicious-user-artex-uat-r20261211a-bankexample-com')?.spec,
+  ).toEqual({
+    mitigation_type: { rules: [{ threat_level: { low: {} }, mitigation_action: { block_temporarily: {} } }] },
+  });
 });
 
 test('l7 ddos uses the default threshold with block mitigation', async () => {
@@ -201,9 +201,7 @@ test('l7 ddos uses the default threshold with block mitigation', async () => {
 
 test('api stores the document, references the version, and enforces the schema', async () => {
   const { application, state } = await apply('api');
-  const stored = state.calls.find(
-    (call) => call.method === 'PUT' && call.path.includes('/stored_objects/swagger/'),
-  );
+  const stored = state.calls.find((call) => call.method === 'PUT' && call.path.includes('/stored_objects/swagger/'));
   const body = stored?.body as Record<string, unknown>;
   expect(body.object_type).toBe('swagger');
   expect(body.string_value).toContain('"openapi":"3.0.1"');
@@ -226,9 +224,9 @@ test('api honours a caller-supplied OpenAPI URL instead of generating one', asyn
   const url = 'https://schemas.example.com/api/object_store/namespaces/ns/stored_objects/swagger/spec/v1-26-01-01';
   const { application, state } = await apply('api', { specUrl: url });
   expect(state.calls.some((call) => call.path.includes('/stored_objects/swagger/'))).toBe(false);
-  expect(state.objects.get('api_definitions/artex-api-artex-uat-r20261211a-bankexample-com')?.spec.swagger_specs).toEqual([
-    url,
-  ]);
+  expect(
+    state.objects.get('api_definitions/artex-api-artex-uat-r20261211a-bankexample-com')?.spec.swagger_specs,
+  ).toEqual([url]);
   expect(application.status).toBe('applied');
 });
 

@@ -6,8 +6,8 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import type { SuiteKey } from './catalog/v2';
-import type { XcObject } from './xc';
 import type { SuiteVerdict } from './verify';
+import type { XcObject } from './xc';
 
 /** A suite's outcome in a run, with the label that produced the evidence. */
 export type SuiteOutcome = SuiteVerdict & { evidence?: 'traffic' | 'telemetry' | 'autonomous' | 'none' };
@@ -76,7 +76,8 @@ export class ReceiptStore {
   load(runId: string): Receipt {
     const id = runId.trim();
     const file = this.file(id);
-    if (!existsSync(file)) throw new Error(`no receipt for run ${id} under ${this.root}; nothing was recorded to restore`);
+    if (!existsSync(file))
+      throw new Error(`no receipt for run ${id} under ${this.root}; nothing was recorded to restore`);
     return JSON.parse(readFileSync(file, 'utf8')) as Receipt;
   }
 

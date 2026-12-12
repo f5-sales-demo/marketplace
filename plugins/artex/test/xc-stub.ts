@@ -57,7 +57,12 @@ export function createXcStub(options: StubOptions): { fetchImpl: FetchLike; stat
       disable_client_side_defense: {},
       disable_malicious_user_detection: {},
       disable_malware_protection: {},
-      l7_ddos_protection: { clientside_action_none: {}, ddos_policy_none: {}, default_rps_threshold: {}, mitigation_block: {} },
+      l7_ddos_protection: {
+        clientside_action_none: {},
+        ddos_policy_none: {},
+        default_rps_threshold: {},
+        mitigation_block: {},
+      },
       round_robin: {},
       no_challenge: {},
       user_id_client_ip: {},
@@ -89,7 +94,10 @@ export function createXcStub(options: StubOptions): { fetchImpl: FetchLike; stat
       return json({ logs, total_hits: String(logs.length) });
     }
     if (path === `/api/data/namespaces/${namespace}/app_security/events`) {
-      const events = (options.events ?? []).map((type) => ({ sec_event_type: type, event_time: new Date().toISOString() }));
+      const events = (options.events ?? []).map((type) => ({
+        sec_event_type: type,
+        event_time: new Date().toISOString(),
+      }));
       return json({ events, total_hits: String(events.length) });
     }
     if (path === `/api/data/namespaces/${namespace}/app_security/suspicious_user_logs`) {

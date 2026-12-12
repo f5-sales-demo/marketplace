@@ -40,7 +40,14 @@ function result(overrides: Partial<RunResult> = {}): RunResult {
     rows: [row('waf-sqli-tautology', 'blocked', true, 'ex-1'), row('waf-ssti', 'passed', false)],
     requestCount: 2,
     suiteVerdicts: [
-      { suite: 'waf', verdict: 'partial', matched: 1, total: 2, actingLayer: 'waf', basis: '1 of 2 payloads were blocked' },
+      {
+        suite: 'waf',
+        verdict: 'partial',
+        matched: 1,
+        total: 2,
+        actingLayer: 'waf',
+        basis: '1 of 2 payloads were blocked',
+      },
     ],
     traffic: { available: true, bound: 1, recorded: 2 },
     artexUrl: 'http://127.0.0.1:18787',

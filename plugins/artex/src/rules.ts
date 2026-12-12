@@ -4,7 +4,7 @@
 // configured.
 
 import type { PayloadSpec, SuiteKey } from './catalog/v2';
-import { touched, type TouchedObject } from './receipts';
+import { type TouchedObject, touched } from './receipts';
 import type { XcClient, XcObject } from './xc';
 
 export type RuleStatus = 'applied' | 'already-satisfied' | 'blocked-prerequisite';
@@ -120,9 +120,8 @@ export async function writeConfigObject(input: {
     namespace,
     ...(input.description ? { description: input.description } : {}),
   };
-  const object = before
-    ? await xc.replace(namespace, resource, name, { metadata, spec })
-    : await xc.create(namespace, resource, { metadata, spec });
+  if (before) await xc.replace(namespace, resource, name, { metadata, spec });
+  else await xc.create(namespace, resource, { metadata, spec });
   const served = await xc.object(namespace, resource, name);
   if (!confirms(spec, served.spec)) {
     throw new Error(`${resource} ${name} did not store the applied spec`);
@@ -160,7 +159,8 @@ export function openApiDocument(host: string, payloads: readonly PayloadSpec[]):
   const paths: Record<string, Record<string, unknown>> = {};
   for (const payload of payloads) {
     const path = (payload.path.split('?')[0] ?? '/').replace(/\/+$/, '') || '/';
-    const entry = (paths[path] ??= {});
+    const entry: Record<string, unknown> = paths[path] ?? {};
+    paths[path] = entry;
     entry[payload.method.toLowerCase()] = {
       operationId: payload.id,
       requestBody:
@@ -189,7 +189,8 @@ const VERSION_PATTERN = /v[0-9]+(-[0-9]{2}){3}/;
 
 function findVersion(value: unknown, depth = 0): string | undefined {
   if (depth > 4) return undefined;
-  if (typeof value === 'string') return VERSION_PATTERN.test(value) ? (VERSION_PATTERN.exec(value)?.[0] ?? undefined) : undefined;
+  if (typeof value === 'string')
+    return VERSION_PATTERN.test(value) ? (VERSION_PATTERN.exec(value)?.[0] ?? undefined) : undefined;
   if (Array.isArray(value)) {
     for (const item of value) {
       const found = findVersion(item, depth + 1);
@@ -222,7 +223,9 @@ export async function storeSwaggerObject(input: {
   const response = await xc.put<XcObject>(path, body);
   let version = findVersion(response);
   if (!version) {
-    const listed = await xc.get<Record<string, unknown>>(`${xc.storedObjectPath(namespace)}?name=${encodeURIComponent(name)}`);
+    const listed = await xc.get<Record<string, unknown>>(
+      `${xc.storedObjectPath(namespace)}?name=${encodeURIComponent(name)}`,
+    );
     version = findVersion(listed);
   }
   if (!version) throw new Error(`stored object ${name} was written but XC returned no version to reference`);
@@ -398,7 +401,8 @@ async function applyCsd(input: RuleInput): Promise<RuleApplication> {
   } catch (error) {
     const status = (error as { status?: number }).status;
     if (status === 409) note = `protected domain ${domain} was already registered`;
-    else if (status === 400 && /exist/i.test((error as Error).message)) note = `protected domain ${domain} was already registered`;
+    else if (status === 400 && /exist/i.test((error as Error).message))
+      note = `protected domain ${domain} was already registered`;
     else note = `protected domain ${domain} registration failed: ${(error as Error).message}`;
   }
   return { suite: 'csd', spec, objects: [], status: 'applied', ...(note ? { note } : {}) };
@@ -487,7 +491,11 @@ function ruleMalware(input: RuleInput): RuleApplication {
     malware_protection_rules: [
       ...kept,
       {
-        metadata: { name: 'artex-malware-rule', description: 'ARTEX remediation: scan uploads on every path', disable: false },
+        metadata: {
+          name: 'artex-malware-rule',
+          description: 'ARTEX remediation: scan uploads on every path',
+          disable: false,
+        },
         domain: { any_domain: {} },
         http_methods: ['POST', 'PUT'],
         path: { prefix: '/' },

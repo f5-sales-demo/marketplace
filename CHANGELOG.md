@@ -15,7 +15,7 @@ and this project adheres to
 
 ## [Unreleased]
 
-- **`artex`** v0.2.0 closes the verify → remediate → rollback loop. Every verification is a stored run id that
+- **`artex`** v0.2.1 closes the verify → remediate → rollback loop. Every verification is a stored run id that
   `artex_verify_results` re-reads without traffic; suite verdicts gain `masked`, `inconclusive`, `partial` and
   `blocked-prerequisite` with the XC layer that acted; `artex_remediate` applies one template per failing suite
   and re-verifies after a settle window; `artex_rollback` restores the receipt's prior configuration (#1985).
