@@ -1,7 +1,6 @@
 ---
-
 name: artex-index
-description: Route "verify my WAF", "check my API security", or "is this configuration blocking" questions to deterministic ARTEX verification, and pentest requests to the ARTEX autonomous agent.
+description: Route "verify my WAF", "check my API security", "is this configuration blocking", "fix it", or "undo it" questions to deterministic ARTEX verification, remediation, and rollback, and pentest requests to the ARTEX autonomous agent.
 ---
 
 # ARTEX
@@ -17,13 +16,23 @@ Use `artex_verify` when the question is whether a protection layer is working:
 scanners", "is rate limiting on", "did CSD inject its script", "is malware
 protection enabled". Verification is deterministic: a fixed catalog of payloads
 runs through ARTEX, every response is compared with one baseline request, and the
-report states a verdict per payload.
+report states a verdict per payload and per suite under a run id.
+
+Use `artex_verify_results` to re-open a run that has already happened, and to
+re-read its telemetry window once XC log delivery has caught up. It sends no
+traffic.
+
+Use `artex_remediate` when the human wants the configuration fixed, not just
+measured: "make the WAF block this", "turn on rate limiting", "remediate the
+failing suites". It verifies, applies the one XC template that matches each
+failing suite, re-verifies, and returns before/after verdicts. `artex_rollback`
+undoes that change from the receipt and reports whether the earlier verdicts
+returned.
 
 Use `artex_attack` only when the human explicitly asks for a pentest, an
 assessment, or an autonomous agent run. That mode lets the ARTEX agent choose its
-own steps, so it is slower and less repeatable. When the request is a plain
-verification question, prefer `artex_verify` even if the human says "attack" or
-"test the WAF".
+own steps, so it is slower and less repeatable. Its findings can seed
+`artex_remediate` through `task_id`, and are then labelled `evidence: autonomous`.
 
 Use `artex_status` first when a run fails for an unexplained reason, or when the
 human asks whether ARTEX is ready. It reports reachability, authentication,
@@ -38,13 +47,16 @@ the XC mechanism expected to act on it, so a mismatch reads as "this protection
 did not act" rather than "the request failed".
 
 `skills/artex-verify/references/xc-protection-map.md` maps each layer to its
-suite, expected verdict, and the telemetry signal that confirms it.
+suite, expected verdicts, the telemetry signal that confirms it, and the template
+remediation applies.
 
 ## After a run
 
-Report the verdict counts and the expectation coverage from the tool output
-verbatim. Name any payload whose observed verdict differs from the expected one
-and the likely reason already stated in its note: monitor-only bot defense, an
-API definition without a schema, or a missing origin fixture. If the report says
-XC telemetry was unavailable, say that the evidence is ARTEX-side only; do not
-describe XC handling that was not observed.
+Report the verdict counts, the expectation coverage, and the suite verdicts from
+the tool output verbatim. Name the acting layer for any block. Never score a
+`masked` or `inconclusive` suite as passing: another layer answered, or nothing
+attributed the block. Name any payload whose observed verdict differs from the
+expected one and the likely reason already stated in its note: monitor-only bot
+defense, an API definition without a schema, or a missing origin fixture. If the
+report says XC telemetry was unavailable, say that the evidence is ARTEX-side
+only; do not describe XC handling that was not observed.

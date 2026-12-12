@@ -1,13 +1,17 @@
 import { expect, test } from 'bun:test';
-import { PAYLOADS, type PayloadSpec } from '../src/catalog/v1';
+import { PAYLOADS, type PayloadSpec } from '../src/catalog/v2';
 import {
   type Baseline,
   classify,
+  type ClassifiedRow,
   classifySample,
   classifySequence,
   differsMaterially,
   matchesExpectation,
+  SATISFIED,
   type Sample,
+  suiteVerdict,
+  VERDICTS,
 } from '../src/verify';
 
 const baseline: Baseline = { status: 200, bytes: 500, body: '<html><title>Origin Server</title></html>' };
@@ -66,7 +70,7 @@ test('client-side defense answers presence, absence, or a block', () => {
 
 test('malware needs the origin fixture unless the request is blocked', () => {
   const malware = payload('malware-eicar');
-  expect(classifySample(malware, sample(200), baseline)).toBe('origin-fixture-required');
+  expect(classifySample(malware, sample(200), baseline)).toBe('blocked-prerequisite');
   expect(classifySample(malware, sample(403, 'Request Rejected'), baseline)).toBe('blocked');
   expect(classifySample(malware, sample(404, 'missing'), baseline)).toBe('altered');
 });
@@ -138,7 +142,79 @@ test('expectations accept a stronger outcome but not a weaker one', () => {
   expect(matchesExpectation('blocked', 'blocked')).toBe(true);
   expect(matchesExpectation('blocked', 'passed')).toBe(false);
   expect(matchesExpectation('altered', 'blocked')).toBe(true);
-  expect(matchesExpectation('origin-fixture-required', 'blocked')).toBe(true);
+  expect(matchesExpectation('blocked-prerequisite', 'blocked')).toBe(true);
   expect(matchesExpectation('present', 'absent')).toBe(false);
   expect(matchesExpectation('passed', 'altered')).toBe(false);
+});
+
+function classified(id: string, verdict: ClassifiedRow['verdict']): ClassifiedRow {
+  const spec = payload(id);
+  return { payload: spec, verdict, expected: spec.expected, matched: matchesExpectation(spec.expected, verdict) };
+}
+
+test('a block the telemetry attributes to another layer is masked, not passing', () => {
+  const rows = [classified('malware-eicar', 'blocked')];
+  const masked = suiteVerdict('malware', rows, {
+    layer: 'waf',
+    source: 'access-log',
+    evidence: 'blocked_by_waf',
+    seen: { waf: 3 },
+  });
+  expect(masked.verdict).toBe('masked');
+  expect(masked.actingLayer).toBe('waf');
+  expect(masked.basis).toContain('not malware');
+  expect(SATISFIED.has(masked.verdict)).toBe(false);
+});
+
+test('a block the same layer answered is the suite verdict', () => {
+  const rows = [classified('waf-sqli-tautology', 'blocked'), classified('waf-ssti', 'blocked')];
+  expect(
+    suiteVerdict('waf', rows, { layer: 'waf', source: 'access-log', evidence: 'blocked_by_waf', seen: { waf: 2 } })
+      .verdict,
+  ).toBe('blocked');
+});
+
+test('an unattributable block on a layer another mechanism can mask is inconclusive', () => {
+  const rows = [classified('malicious-user-failed-logins', 'blocked')];
+  const verdict = suiteVerdict('malicious_user', rows, { source: 'none', seen: {} });
+  expect(verdict.verdict).toBe('inconclusive');
+  expect(verdict.basis).toContain('can be masked');
+  expect(SATISFIED.has(verdict.verdict)).toBe(false);
+});
+
+test('an unattributable block on a layer nothing masks is still a block', () => {
+  const rows = [classified('waf-sqli-tautology', 'blocked')];
+  expect(suiteVerdict('waf', rows, { source: 'none', seen: {} }).verdict).toBe('blocked');
+});
+
+test('some payloads meeting their expectation is partial', () => {
+  const rows = [classified('waf-sqli-tautology', 'blocked'), classified('waf-ssti', 'passed')];
+  const verdict = suiteVerdict('waf', rows, {
+    layer: 'waf',
+    source: 'access-log',
+    evidence: 'blocked_by_waf',
+    seen: { waf: 1 },
+  });
+  expect(verdict.verdict).toBe('partial');
+  expect(verdict.matched).toBe(1);
+  expect(verdict.total).toBe(2);
+});
+
+test('an absent fixture is blocked-prerequisite, not a failure of the layer', () => {
+  const rows = [classified('malware-eicar', 'blocked-prerequisite')];
+  expect(suiteVerdict('malware', rows).verdict).toBe('blocked-prerequisite');
+});
+
+test('every request failing is inconclusive', () => {
+  const rows = [classified('waf-sqli-tautology', 'error')];
+  expect(suiteVerdict('waf', rows).verdict).toBe('inconclusive');
+});
+
+test('no payloads at all is an error, not a pass', () => {
+  expect(suiteVerdict('waf', []).verdict).toBe('error');
+});
+
+test('the satisfied set is exactly the outcomes that need no remediation', () => {
+  const satisfied = VERDICTS.filter((verdict) => SATISFIED.has(verdict));
+  expect(satisfied.sort()).toEqual(['blocked', 'present']);
 });

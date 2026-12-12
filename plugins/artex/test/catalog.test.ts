@@ -8,10 +8,10 @@ import {
   SUITE_KEYS,
   selectedSuites,
   suitePayloads,
-} from '../src/catalog/v1';
+} from '../src/catalog/v2';
 import { at } from './helpers';
 
-const EXPECTED_VERDICTS = ['blocked', 'passed', 'altered', 'present', 'origin-fixture-required'];
+const EXPECTED_VERDICTS = ['blocked', 'passed', 'altered', 'present', 'blocked-prerequisite'];
 
 test('the catalog declares a version and all eight protection layers', () => {
   expect(CATALOG_VERSION).toMatch(/^\d+$/);

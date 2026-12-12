@@ -40,7 +40,15 @@ test('the runtime registers exactly the manifest integrations and required envir
   expect(registered).toEqual(manifest.lifecycle.integrations);
   expect(source).toContain("requiredEnvironment: ['ARTEX_URL', 'ARTEX_PASSWORD']");
   expect(source).toContain('kind:');
-  for (const name of ['artex_status', 'artex_verify', 'artex_attack', 'artex_results'])
+  for (const name of [
+    'artex_status',
+    'artex_verify',
+    'artex_verify_results',
+    'artex_remediate',
+    'artex_rollback',
+    'artex_attack',
+    'artex_results',
+  ])
     expect(source).toContain(`name: '${name}'`);
 });
 
@@ -58,7 +66,7 @@ test('skills and commands carry the frontmatter the marketplace validates', () =
     expect(frontmatter).toMatch(/^name:\s*\S+/m);
     expect(frontmatter).toMatch(/^description:\s*\S+/m);
   }
-  for (const path of ['commands/verify.md', 'commands/pentest.md'])
+  for (const path of ['commands/verify.md', 'commands/remediate.md', 'commands/pentest.md'])
     expect(read(path).split('---')[1] ?? '').toMatch(/^description:\s*\S+/m);
 });
 
@@ -72,6 +80,26 @@ test('the shipped guidance sends pentests to an explicit human request', () => {
   const map = read('skills/artex-verify/references/xc-protection-map.md');
   for (const suite of ['waf', 'api', 'bot', 'rate_limit', 'ddos_l7', 'csd', 'malicious_user', 'malware'])
     expect(map).toContain(suite);
+});
+
+test('the shipped commands are the ones the manifest registers', () => {
+  const packageJson = json('package.json') as { xcsh: { commands: string[] } };
+  expect(packageJson.xcsh.commands.sort()).toEqual([
+    'commands/pentest.md',
+    'commands/remediate.md',
+    'commands/verify.md',
+  ]);
+  for (const path of packageJson.xcsh.commands) expect(read(path)).toContain('artex_');
+});
+
+test('the catalog version the runtime ships is the one the docs describe', () => {
+  const catalog = read('src/catalog/v2.ts');
+  expect(catalog).toContain("export const CATALOG_VERSION = '2';");
+  const readme = read('README.md');
+  expect(readme).toContain('catalog/v2.ts');
+  for (const verdict of ['masked', 'inconclusive', 'partial', 'blocked-prerequisite'])
+    expect(readme).toContain(verdict);
+  expect(readme).not.toContain('origin-fixture-required');
 });
 
 test('the plugin documents its environment and never recommends the retired CLI', () => {

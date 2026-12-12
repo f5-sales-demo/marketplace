@@ -1,15 +1,20 @@
 import type { PresentationAPI } from '@f5-sales-demo/xcsh/presentation';
-import { ALL_SUITES, PAYLOADS, SUITE_KEYS, selectedSuites } from './catalog/v1';
+import { ALL_SUITES, PAYLOADS, type SuiteKey, SUITE_KEYS, selectedSuites } from './catalog/v2';
 import { ArtexClient, ArtexError, resolveCredentials } from './client';
 import { resolveEnvironment } from './env';
 import { presentTool as enrichTool } from './presentation';
-import { renderReport } from './report';
+import { remediate, suitesFromFindings, type RemediateResult } from './remediate';
+import { renderReport, suiteTable } from './report';
+import { readRunResults } from './results';
+import { rollback, type RollbackResult } from './rollback';
 import { runVerification } from './run';
+import { RunStore } from './runs';
 
 interface TypeFactory {
   Object(properties: Record<string, unknown>): unknown;
   String(options?: Record<string, unknown>): unknown;
   Number(options?: Record<string, unknown>): unknown;
+  Array(items: unknown, options?: Record<string, unknown>): unknown;
   Union(items: unknown[], options?: Record<string, unknown>): unknown;
   Literal(value: string): unknown;
   Optional(schema: unknown): unknown;
@@ -62,6 +67,71 @@ function numberField(record: Record<string, unknown>, key: string): number | und
 function stringField(record: Record<string, unknown>, key: string): string | undefined {
   const value = record[key];
   return typeof value === 'string' && value ? value : undefined;
+}
+
+/** Suite rows for a before/after table. */
+function comparisonTable(before: readonly { suite: string; verdict: string }[], after: readonly { suite: string; verdict: string }[]): string[] {
+  const lines = ['| Suite | Before | After |', '| --- | --- | --- |'];
+  for (const recorded of before) {
+    const observed = after.find((entry) => entry.suite === recorded.suite);
+    lines.push(`| ${recorded.suite} | ${recorded.verdict} | ${observed?.verdict ?? 'not re-verified'} |`);
+  }
+  return lines;
+}
+
+function renderRemediation(result: RemediateResult): string {
+  const lines = [
+    `# ARTEX remediation — ${result.host}`,
+    '',
+    `Run \`${result.runId}\` → after \`${result.afterRunId}\` · namespace \`${result.namespace}\` · load balancer \`${result.loadBalancer.name}\`${
+      result.loadBalancer.uid ? ` (${result.loadBalancer.uid})` : ''
+    } · evidence ${result.evidence}`,
+    '',
+    ...comparisonTable(result.before, result.after),
+    '',
+    '## Applied templates',
+    '',
+    '| Suite | Template | Result | Note |',
+    '| --- | --- | --- | --- |',
+  ];
+  for (const entry of result.applied) {
+    lines.push(`| ${entry.suite} | ${entry.group} | ${entry.status} | ${entry.note ?? ''} |`);
+  }
+  if (result.settleMs > 0)
+    lines.push('', `Re-verified after a ${Math.round(result.settleMs / 1000)} s settle window, because XC enforces a change after it accepts it.`);
+  if (result.objects.length) {
+    lines.push('', '## Objects written');
+    for (const object of result.objects) {
+      lines.push(
+        `- \`${object.resource}/${object.name}\` (${object.existedBefore ? 'replaced' : 'created'})${object.uid ? ` uid ${object.uid}` : ''}`,
+      );
+    }
+  }
+  if (result.receiptPath) lines.push('', `Receipt: ${result.receiptPath}`, `Roll back with \`artex_rollback { run_id: "${result.runId}" }\`.`);
+  else lines.push('', 'Plan only: nothing was written; re-run with apply=true to write it.');
+  lines.push('', ...suiteTable(result.after));
+  return lines.join('\n');
+}
+
+function renderRollback(result: RollbackResult): string {
+  const lines = [
+    `# ARTEX rollback — ${result.host}`,
+    '',
+    `Run \`${result.runId}\` restored · load balancer \`${result.loadBalancer.name}\` · re-verified as \`${result.afterRunId}\``,
+    '',
+    `Pre-change verdicts returned: ${result.restored ? 'yes' : 'no'}.`,
+    '',
+    ...comparisonTable(result.before, result.after),
+  ];
+  if (result.settleMs > 0)
+    lines.push('', `Re-verified after a ${Math.round(result.settleMs / 1000)} s settle window, because XC enforces a change after it accepts it.`);
+  if (result.restoredObjects.length) lines.push('', `Restored: ${result.restoredObjects.join(', ')}`);
+  if (result.deletedObjects.length) lines.push('', `Deleted: ${result.deletedObjects.join(', ')}`);
+  if (result.notes.length) {
+    lines.push('', '## Notes');
+    for (const note of result.notes) lines.push(`- ${note}`);
+  }
+  return lines.join('\n');
 }
 
 const factory = async (pi: ExtensionApi) => {
@@ -167,7 +237,7 @@ const factory = async (pi: ExtensionApi) => {
       name: 'artex_verify',
       label: 'Verify XC Protection',
       description:
-        'Send a fixed, versioned attack catalog through ARTEX to the target, classify each response against a baseline, and report XC telemetry. Deterministic: no model chooses the requests.',
+        'Send a fixed, versioned attack catalog through ARTEX to the target, classify each response against a baseline, attribute blocks to the XC layer that acted, and report a per-suite verdict under a run id. Deterministic: no model chooses the requests.',
       parameters: Type.Object({
         target: Type.String({
           description: 'Protected host or URL, for example https://ai-waf-after.f5-sales-demo.com',
@@ -210,9 +280,169 @@ const factory = async (pi: ExtensionApi) => {
             ...(params.vh_name ? { vhName: params.vh_name } : {}),
             xcTelemetry: params.xc_telemetry !== false,
           });
+          new RunStore().save({
+            ...result,
+            savedAt: new Date().toISOString(),
+            suiteVerdicts: result.suiteVerdicts,
+            ...(result.namespace ? { namespace: result.namespace } : {}),
+            ...(result.vhName ? { vhName: result.vhName } : {}),
+          });
           return text(renderReport(result), { tool: 'artex_verify', ok: true, ...result });
         } catch (error) {
           return errorResult('artex_verify', error);
+        }
+      },
+    }),
+  );
+
+  pi.registerTool(
+    presentTool({
+      name: 'artex_verify_results',
+      label: 'ARTEX Run Results',
+      description:
+        'Re-read a stored verification run by run id and re-query XC telemetry over its recorded window. Never re-sends traffic.',
+      parameters: Type.Object({
+        run_id: Type.String({ description: 'Run id printed by artex_verify' }),
+        namespace: Type.Optional(Type.String({ description: 'Override the namespace recorded with the run' })),
+      }),
+      async execute(
+        _id: string,
+        params: { run_id: string; namespace?: string },
+        _signal: unknown,
+        _update: unknown,
+        ctx: ToolContext,
+      ) {
+        try {
+          const environment = resolveEnvironment(pi, ctx?.settings);
+          const results = await readRunResults({
+            runId: String(params.run_id).trim(),
+            environment,
+            ...(params.namespace ? { namespace: params.namespace } : {}),
+          });
+          const report = renderReport({
+            ...results.run,
+            ...(results.telemetry ? { telemetry: results.telemetry } : {}),
+            suiteVerdicts: results.suiteVerdicts,
+          });
+          return text(report, {
+            tool: 'artex_verify_results',
+            ok: true,
+            runId: results.run.runId,
+            run: results.run,
+            telemetry: results.telemetry,
+            suiteVerdicts: results.suiteVerdicts,
+          });
+        } catch (error) {
+          return errorResult('artex_verify_results', error);
+        }
+      },
+    }),
+  );
+
+  pi.registerTool(
+    presentTool({
+      name: 'artex_remediate',
+      label: 'Remediate XC Protection',
+      description:
+        'Resolve the load balancer behind the host, verify the named suites, apply the one matching XC template to each failing suite, re-verify, and return before/after verdicts under a receipt that artex_rollback restores.',
+      parameters: Type.Object({
+        target: Type.String({ description: 'Protected host or URL whose load balancer should be remediated' }),
+        suites: Type.Optional(
+          Type.Array(Type.Union(SUITE_KEYS.map((key) => Type.Literal(key))), {
+            description: 'Suites to fix; the caller names them. task_id findings can add suites.',
+          }),
+        ),
+        namespace: Type.Optional(
+          Type.String({ description: 'XC namespace holding the load balancer; defaults to the context' }),
+        ),
+        spec_url: Type.Optional(
+          Type.String({
+            description: 'OpenAPI URL to use for the api suite instead of the generated document',
+          }),
+        ),
+        task_id: Type.Optional(
+          Type.String({ description: 'Autonomous ARTEX task whose findings map onto suites, labelled evidence: autonomous' }),
+        ),
+        apply: Type.Optional(
+          Type.Boolean({ description: 'Write the templates; false plans them without writing', default: true }),
+        ),
+      }),
+      async execute(
+        _id: string,
+        params: {
+          target: string;
+          suites?: string[];
+          namespace?: string;
+          spec_url?: string;
+          task_id?: string;
+          apply?: boolean;
+        },
+        _signal: unknown,
+        _update: unknown,
+        ctx: ToolContext,
+      ) {
+        try {
+          const environment = resolveEnvironment(pi, ctx?.settings);
+          const client = new ArtexClient(resolveCredentials(environment));
+          const requested = (params.suites ?? []).filter((suite): suite is SuiteKey =>
+            (SUITE_KEYS as readonly string[]).includes(suite),
+          );
+          let suites: readonly SuiteKey[] = [...new Set(requested)];
+          let findings: unknown[] = [];
+          if (params.task_id) {
+            const raw = await client.findings(String(params.task_id)).catch(() => []);
+            findings = Array.isArray(raw) ? raw : [];
+            suites = suitesFromFindings(findings, suites);
+          }
+          if (suites.length === 0)
+            throw new ArtexError(
+              `list at least one suite to remediate (${SUITE_KEYS.join(', ')}) or pass task_id with findings that name one`,
+            );
+          const result = await remediate({
+            client,
+            environment,
+            target: params.target,
+            suites,
+            apply: params.apply !== false,
+            ...(params.namespace ? { namespace: params.namespace } : {}),
+            ...(params.spec_url ? { specUrl: params.spec_url } : {}),
+            ...(params.task_id ? { taskId: String(params.task_id) } : {}),
+          });
+          return text(renderRemediation(result), {
+            tool: 'artex_remediate',
+            ok: true,
+            findings,
+            ...result,
+          });
+        } catch (error) {
+          return errorResult('artex_remediate', error);
+        }
+      },
+    }),
+  );
+
+  pi.registerTool(
+    presentTool({
+      name: 'artex_rollback',
+      label: 'Roll Back ARTEX Remediation',
+      description:
+        'Restore the config a remediation changed, from its receipt, then re-verify and report whether the pre-change verdicts returned.',
+      parameters: Type.Object({
+        run_id: Type.String({ description: 'Run id of the remediation to undo' }),
+      }),
+      async execute(_id: string, params: { run_id: string }, _signal: unknown, _update: unknown, ctx: ToolContext) {
+        try {
+          const environment = resolveEnvironment(pi, ctx?.settings);
+          const client = new ArtexClient(resolveCredentials(environment));
+          const result = await rollback({
+            runId: String(params.run_id).trim(),
+            client,
+            environment,
+            runStore: new RunStore(),
+          });
+          return text(renderRollback(result), { tool: 'artex_rollback', ok: true, ...result });
+        } catch (error) {
+          return errorResult('artex_rollback', error);
         }
       },
     }),
@@ -265,7 +495,8 @@ const factory = async (pi: ExtensionApi) => {
     presentTool({
       name: 'artex_results',
       label: 'ARTEX Task Results',
-      description: 'Read an ARTEX task status, outcome, and findings. Safe to call repeatedly.',
+      description:
+        'Read an ARTEX task status, outcome, and findings. Findings are returned with the suites they name, so they can seed artex_remediate. Safe to call repeatedly.',
       parameters: Type.Object({
         task_id: Type.String({ description: 'Task id returned by artex_attack' }),
       }),
@@ -283,7 +514,7 @@ const factory = async (pi: ExtensionApi) => {
           const title = stringField(task, 'name') ?? stringField(task, 'description') ?? taskId;
           const lines = [
             `ARTEX task ${taskId} — ${title}`,
-            `Status: ${status}. Findings: ${Array.isArray(findings) ? findingRows.length : 'unavailable'}.`,
+            `Status: ${status}. Findings: ${Array.isArray(findings) ? findingRows.length : 'unavailable'} (evidence: autonomous).`,
           ];
           const endReason = stringField(task, 'end_reason');
           if (endReason) lines.push(`End reason: ${endReason}`);
@@ -293,8 +524,25 @@ const factory = async (pi: ExtensionApi) => {
             const summary = stringField(outcome as Record<string, unknown>, 'summary');
             if (summary) lines.push(`Outcome: ${summary}`);
           }
+          if (findingRows.length) {
+            lines.push('', 'Findings:');
+            for (const finding of findingRows.slice(0, 10)) {
+              const record = (finding ?? {}) as Record<string, unknown>;
+              const summary = stringField(record, 'summary') ?? stringField(record, 'title') ?? JSON.stringify(finding).slice(0, 160);
+              lines.push(`- ${summary}`);
+            }
+            lines.push('', `Remediate from these findings with artex_remediate { target, task_id: "${taskId}" }.`);
+          }
           lines.push(`ARTEX UI: ${client.baseUrl}`);
-          return text(lines.join('\n'), { tool: 'artex_results', ok: true, taskId, task, outcome, findings });
+          return text(lines.join('\n'), {
+            tool: 'artex_results',
+            ok: true,
+            taskId,
+            task,
+            outcome,
+            findings,
+            evidence: 'autonomous',
+          });
         } catch (error) {
           return errorResult('artex_results', error);
         }

@@ -1,8 +1,19 @@
-import { CATALOG_VERSION, type ExpectedVerdict, type PayloadSpec, type SuiteKey } from './catalog/v1';
+import { CATALOG_VERSION, type ExpectedVerdict, type PayloadSpec, type SuiteKey } from './catalog/v2';
 import type { ArtexClient, FetchLike, TrafficExchange } from './client';
 import type { Environment } from './env';
+import { type Attribution, attributeLayer } from './layers';
+import { makeRunId } from './runs';
 import { collectTelemetry, type TelemetryResult, telemetryWindow } from './telemetry';
-import { type Baseline, classify, matchesExpectation, type Sample, type Verdict } from './verify';
+import {
+  type Baseline,
+  classify,
+  type ClassifiedRow,
+  matchesExpectation,
+  type Sample,
+  suiteVerdict,
+  type SuiteVerdict,
+  type Verdict,
+} from './verify';
 
 export interface TargetInfo {
   /** Scheme, host, and port with no trailing slash. */
@@ -60,6 +71,8 @@ export interface TrafficBinding {
 }
 
 export interface RunResult {
+  /** Identity of this run; the handle results and rollback are read by. */
+  runId: string;
   catalogVersion: string;
   target: string;
   host: string;
@@ -71,7 +84,13 @@ export interface RunResult {
   rows: PayloadRun[];
   requestCount: number;
   telemetry?: TelemetryResult;
+  /** Layer the telemetry named for this run's blocks, when one was named. */
+  attribution?: Attribution;
+  /** One verdict per suite, with the layer that acted and why. */
+  suiteVerdicts: SuiteVerdict[];
   traffic: TrafficBinding;
+  namespace?: string;
+  vhName?: string;
   artexUrl: string;
 }
 
@@ -89,6 +108,8 @@ export interface RunOptions {
   now?: () => Date;
   sleep?: (ms: number) => Promise<void>;
   telemetryTimeoutMs?: number;
+  /** Fixed run identity; generated when omitted. */
+  runId?: string;
 }
 
 const defaultSleep = (ms: number): Promise<void> => (ms > 0 ? Bun.sleep(ms) : Promise.resolve());
@@ -130,6 +151,7 @@ export async function runVerification(options: RunOptions): Promise<RunResult> {
   const client = options.client;
   const { origin, host } = parseTarget(options.target);
   const started = now();
+  const runId = options.runId ?? makeRunId(started.getTime());
 
   const baselineObservation = await client.testHttp({ method: 'GET', url: `${origin}/`, timeout_ms: 20_000 });
   const baseline: Baseline = {
@@ -204,6 +226,7 @@ export async function runVerification(options: RunOptions): Promise<RunResult> {
 
   const finished = now();
   const result: RunResult = {
+    runId,
     catalogVersion: CATALOG_VERSION,
     target: options.target,
     host,
@@ -214,7 +237,10 @@ export async function runVerification(options: RunOptions): Promise<RunResult> {
     baseline,
     rows,
     requestCount: rows.reduce((total, row) => total + row.samples.length, 0),
+    suiteVerdicts: [],
     traffic,
+    ...(options.namespace ? { namespace: options.namespace } : {}),
+    ...(options.vhName ? { vhName: options.vhName } : {}),
     artexUrl: client.baseUrl,
   };
 
@@ -226,10 +252,22 @@ export async function runVerification(options: RunOptions): Promise<RunResult> {
       ...(options.namespace ? { namespace: options.namespace } : {}),
       ...(options.vhName ? { vhName: options.vhName } : {}),
       suspicious: options.suites.includes('malicious_user'),
+      events: true,
       ...(options.fetchImpl ? { fetchImpl: options.fetchImpl } : {}),
       ...(options.telemetryTimeoutMs === undefined ? {} : { timeoutMs: options.telemetryTimeoutMs }),
     });
+    result.attribution = attributeLayer({
+      reasons: result.telemetry.reasons,
+      events: result.telemetry.events?.types ?? {},
+    });
   }
+
+  result.suiteVerdicts = options.suites.map((suite) => {
+    const classified: ClassifiedRow[] = rows
+      .filter((row) => row.payload.suite === suite)
+      .map((row) => ({ payload: row.payload, verdict: row.verdict, expected: row.expected, matched: row.matched }));
+    return suiteVerdict(suite, classified, result.attribution);
+  });
 
   return result;
 }

@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import { presentation } from '@f5-sales-demo/xcsh/presentation';
-import { PAYLOADS } from '../src/catalog/v1';
+import { PAYLOADS } from '../src/catalog/v2';
 import { presentTool } from '../src/presentation';
 
 const options = { expanded: false, isPartial: false };
