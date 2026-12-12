@@ -19,7 +19,7 @@ import subprocess
 import sys
 import urllib.error
 import urllib.request
-from datetime import UTC, datetime
+from datetime import datetime, timezone
 from typing import NoReturn
 
 ARGC_HOME = 2
@@ -199,7 +199,7 @@ def initialise() -> None:
                     "url": base,
                     "proxy": proxy,
                     "password": password,
-                    "updatedAt": datetime.now(UTC).isoformat(),
+                    "updatedAt": datetime.now(timezone.utc).isoformat(),
                 },
             )
         note(f"ARTEX at {base} is already initialised and the credential works")
@@ -222,7 +222,7 @@ def initialise() -> None:
             "url": base,
             "proxy": proxy,
             "password": password,
-            "updatedAt": datetime.now(UTC).isoformat(),
+            "updatedAt": datetime.now(timezone.utc).isoformat(),
         },
     )
     note(f"set the ARTEX admin password and stored it at {CREDENTIALS} (0600)")

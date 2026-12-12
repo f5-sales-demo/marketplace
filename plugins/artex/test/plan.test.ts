@@ -1,6 +1,5 @@
 import { expect, test } from 'bun:test';
 import type { HostDetection } from '../src/setup/engine';
-import { composeInstallCommand } from '../src/setup/engine';
 import {
   ABLITERATION_BASE_URL,
   ABLITERATION_DEFAULT_MODEL,
@@ -20,7 +19,7 @@ const host: HostDetection = {
   missing: [],
   notes: [],
   composeInstallable: false,
-  tools: { curl: true, python3: true, bash: true, tar: true, sha256sum: true },
+  tools: { curl: true, python3: true, bash: true, tar: true },
 };
 
 const provider = { provider: 'openai', model: ABLITERATION_DEFAULT_MODEL, baseUrl: ABLITERATION_BASE_URL };
@@ -49,13 +48,14 @@ test('a missing Compose provider adds the distribution install step first', () =
     detection: {
       ...host,
       compose: undefined,
+      composeInstall: ['brew', 'install', 'docker-compose'],
       composeInstallable: true,
-      missing: ['no Compose provider: install docker-compose-v2 (distribution package) or podman-compose'],
+      missing: ['no Compose provider'],
     },
     home: '/home/robin/.xcsh/artex',
     provider,
   });
-  expect(plan.steps[0]?.argv).toEqual([...composeInstallCommand()]);
+  expect(plan.steps[0]?.argv).toEqual(['brew', 'install', 'docker-compose']);
   expect(plan.steps[0]?.argv).not.toContain('ARTEX_SOURCE');
   expect(plan.steps).toHaveLength(5);
 });
