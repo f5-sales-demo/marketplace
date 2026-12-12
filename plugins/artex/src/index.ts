@@ -1,4 +1,3 @@
-import { homedir } from 'node:os';
 import { join } from 'node:path';
 import type { PresentationAPI } from '@f5-sales-demo/xcsh/presentation';
 import { ALL_SUITES, PAYLOADS, SUITE_KEYS, type SuiteKey, selectedSuites } from './catalog/v2';
@@ -199,7 +198,7 @@ async function hostDetection(): Promise<HostDetection> {
 function designatedInboxes(home: string, environment: Environment): string[] {
   const configured = environment.ARTEX_INBOX?.trim();
   if (configured) return [configured];
-  return [join(home, 'inbox'), join(homedir(), 'artex-cleanroom', 'inbox')];
+  return [join(home, 'inbox')];
 }
 
 function providerSettings(environment: Environment): ProviderConfig {

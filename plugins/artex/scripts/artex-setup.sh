@@ -21,6 +21,9 @@ CREDENTIALS="$ARTEX_HOME/credentials.json"
 ENDPOINTS="$STATE/endpoints.json"
 ENGINE="${ARTEX_ENGINE:-podman}"
 BIND_ADDR="${ARTEX_BIND_ADDR:-127.0.0.1}"
+# ARTEX's container ports; the published host ports come from the engine, never a guess.
+API_CONTAINER_PORT=8787
+PROXY_CONTAINER_PORT=8788
 
 mkdir -p "$STATE"
 chmod 700 "$ARTEX_HOME" "$STATE"
@@ -32,6 +35,18 @@ fail() {
 }
 
 note() { printf 'artex-setup: %s\n' "$*" >&2; }
+
+# SHA-256 without assuming GNU coreutils (macOS ships shasum, not sha256sum).
+digest_of() {
+  python3 - "$1" <<'PYDIGEST'
+import hashlib, sys
+digest = hashlib.sha256()
+with open(sys.argv[1], "rb") as handle:
+    for chunk in iter(lambda: handle.read(1 << 20), b""):
+        digest.update(chunk)
+print(digest.hexdigest())
+PYDIGEST
+}
 
 compose() {
   # ARTEX_COMPOSE is a prefix such as "podman compose"; it is split on spaces.
@@ -115,7 +130,7 @@ PY
 extract_archive() {
   local source="$1" target="$2"
   if [[ "$source" == *.zip ]]; then
-    unzip -q "$source" -d "$target"
+    python3 -m zipfile -e "$source" "$target"
   else
     tar -xf "$source" -C "$target" --no-same-owner
   fi
@@ -153,7 +168,7 @@ stage() {
     esac
     if [ -n "${ARTEX_SOURCE_SHA256:-}" ]; then
       local actual
-      actual=$(sha256sum "$source" | awk '{print $1}')
+      actual=$(digest_of "$source")
       [ "$actual" = "$ARTEX_SOURCE_SHA256" ] ||
         fail "archive digest mismatch: expected $ARTEX_SOURCE_SHA256, found $actual"
     fi
@@ -164,11 +179,19 @@ stage() {
       fail "the archive root $root is not an ARTEX directory (go.mod and docker-compose.yml are required)"
     mkdir -p "$SERVICE"
     cp -a "$tmp/$root/." "$SERVICE/"
-    record_source archive "$source" "${ARTEX_SOURCE_SHA256:-$(sha256sum "$source" | awk '{print $1}')}"
+    record_source archive "$source" "${ARTEX_SOURCE_SHA256:-$(digest_of "$source")}"
   fi
   rm -rf "$tmp"
   trap - EXIT
   note "staged ARTEX source into $SERVICE"
+}
+
+# The host ports the compose file publishes, read from the normalized configuration.
+published_ports() {
+  compose config 2>/dev/null | python3 -c 'import re, sys
+text = sys.stdin.read()
+values = sorted({int(value) for value in re.findall(r"^\s+published:\s*\"?([0-9]+)\"?", text, re.M)})
+print("\n".join(str(value) for value in values))'
 }
 
 port_of() {
@@ -224,11 +247,15 @@ prepare() {
   local container uplog
   container=$(compose ps -q artex 2>/dev/null | head -1 || true)
   if ! service_running "$container"; then
-    for port in 8787 8788; do
+    local ports
+    ports=$(published_ports)
+    [ -n "$ports" ] || ports=$(printf '%s\n%s\n' "$API_CONTAINER_PORT" "$PROXY_CONTAINER_PORT")
+    while IFS= read -r port; do
+      [ -n "$port" ] || continue
       if port_in_use "$port"; then
         fail "port $port is already in use by another process; stop it or publish ARTEX elsewhere"
       fi
-    done
+    done <<<"$ports"
   fi
 
   note "building with $ENGINE compose"
@@ -247,8 +274,8 @@ prepare() {
   [ -n "$container" ] || fail "the artex container did not start"
 
   local api_port proxy_port deadline
-  api_port=$(port_of "$container" 8787)
-  proxy_port=$(port_of "$container" 8788)
+  api_port=$(port_of "$container" "$API_CONTAINER_PORT")
+  proxy_port=$(port_of "$container" "$PROXY_CONTAINER_PORT")
   [ -n "$api_port" ] || fail "could not resolve the published API port"
   [ -n "$proxy_port" ] || fail "could not resolve the published recording-proxy port"
 

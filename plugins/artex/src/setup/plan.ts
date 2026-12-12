@@ -13,7 +13,7 @@ interface SetupStep {
   stdin?: 'inherit';
 }
 
-import { composeInstallCommand, type HostDetection } from './engine';
+import type { HostDetection } from './engine';
 import type { ProviderConfig } from './readiness';
 import type { SourceCandidate } from './source';
 
@@ -72,8 +72,8 @@ function step(
 export function buildSetupPlan(input: PlanInput): IntegrationSetupPlan {
   const env = ['ARTEX_HOME', 'ARTEX_COMPOSE', 'ARTEX_ENGINE', 'ARTEX_SOURCE', 'ARTEX_SOURCE_SHA256'];
   const steps: SetupStep[] = [];
-  if (input.detection.missing.some((entry) => entry.startsWith('no Compose provider'))) {
-    steps.push(step('install', composeInstallCommand(), 15 * 60_000, []));
+  if (input.detection.composeInstall) {
+    steps.push(step('install', input.detection.composeInstall, 15 * 60_000, []));
   }
   steps.push(
     step('install', ['bash', input.scriptPath, 'stage'], STAGE_TIMEOUT_MS, env),
@@ -132,7 +132,7 @@ export function defaultSetupPlan(scriptPath: string): IntegrationSetupPlan {
         'ARTEX_LLM_API_KEY',
       ]),
     ],
-    verification: [{ argv: ['bun', '--version'], timeoutMs: 15_000 }],
+    verification: [{ argv: ['bash', '--version'], timeoutMs: 15_000 }],
   };
 }
 

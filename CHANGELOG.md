@@ -15,6 +15,8 @@ and this project adheres to
 
 ## [Unreleased]
 
+- **`artex`** bumped to v0.5.11
+
 - **`aws`** bumped to v2.3.5
 
 - **`gcloud`** v1.7.189 includes the asynchronous startup probes in the packaged Customer Edge runtime (#1993, #1559).

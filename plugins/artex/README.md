@@ -13,9 +13,16 @@ suite are comparable, and ARTEX's recording proxy keeps every exchange.
 
 ## Requirements
 
-- A source directory or archive of [ARTEX](../artex), staged where setup can find it.
-- Rootless Podman (preferred) or Docker, with a Compose provider, and `curl`,
-  `python3`, `bash`, `tar` and `sha256sum` on `PATH`.
+- A source directory or archive of [ARTEX](../artex), staged where setup can find
+  it: the working directory, or `ARTEX_INBOX` (default `~/.xcsh/artex/inbox`).
+- A container engine with a Compose provider: rootless Podman (preferred) or
+  Docker. Compose is `podman compose`, `podman-compose`, `docker compose` or
+  `docker-compose`; the plan offers `brew install docker-compose`, the
+  Debian/Ubuntu `docker-compose-v2` package or the Fedora `docker-compose`
+  package only when none is present.
+- `bash`, `python3` (3.8 or later), `curl` and `tar` on `PATH`. No GNU-only tool
+  is required: digests use Python's `hashlib`, `ZIP` archives use
+  `python3 -m zipfile`, so macOS and Linux both work without coreutils.
 - The native `abliteration` provider configured in xcsh: setup resolves its key
   through the xcsh credential store, so no key is exported or written by hand.
 
@@ -32,9 +39,9 @@ engine, the Compose provider and the provider configuration before anything runs
 
 - **Source discovery.** `ARTEX_SOURCE` (process environment or the active
   context's `bash.environment`) overrides discovery. Otherwise the working
-  directory, then `~/.xcsh/artex/inbox`, then `~/artex-cleanroom/inbox` are
-  searched. More than one valid candidate is an error that names each one, never
-  a silent pick.
+  directory, then `ARTEX_INBOX` (default `~/.xcsh/artex/inbox`), are searched.
+  More than one valid candidate is an error that names each one, never a silent
+  pick.
 - **Safe staging.** The recorded SHA-256 is verified when supplied; members are
   inspected before extraction; absolute paths, `..` components, escaping links,
   more than 20 000 members or more than 2 GiB of expansion are refused.
@@ -42,8 +49,9 @@ engine, the Compose provider and the provider configuration before anything runs
 - **Idempotent.** Re-running setup keeps the staged service, its `.env` and its
   data, and does not reset the admin password.
 - **Installs only what is missing.** A missing Compose provider adds the
-  distribution install step (`sudo -n apt-get install -y docker-compose-v2`) to
-  the reviewed plan; an existing provider is left alone.
+  platform's install step to the reviewed plan (`brew install docker-compose` on
+  macOS, `docker-compose-v2` on Debian/Ubuntu, `docker-compose` on Fedora); an
+  existing provider is left alone.
 
 Discovery and the reviewed configuration require xcsh 26.0.0 or later. On an
 older runtime the plugin keeps a static plan that stages `ARTEX_SOURCE`, and
@@ -82,7 +90,7 @@ A configured key alone is not readiness: the provider stage runs ARTEX's own
 | `ARTEX_HOME`          | optional   | Owned directory for the service, state and stored credential      |
 | `ARTEX_SOURCE`        | optional   | Directory or archive to stage; overrides discovery                |
 | `ARTEX_SOURCE_SHA256` | optional   | Expected archive digest; a mismatch stops staging                 |
-| `ARTEX_INBOX`         | optional   | Extra discovery directory; defaults to the two documented inboxes |
+| `ARTEX_INBOX`         | optional   | Extra discovery directory; defaults to `ARTEX_HOME/inbox`         |
 | `ARTEX_PROXY`         | optional   | Recording proxy URL; defaults to `http://127.0.0.1:8788`          |
 | `ARTEX_LLM_PROVIDER`  | optional   | Transport for the provider step; defaults to `openai`             |
 | `ARTEX_LLM_MODEL`     | optional   | Model; defaults to `abliterated-model-large-v2`                   |
