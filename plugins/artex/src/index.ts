@@ -241,6 +241,23 @@ async function setupClient(environment: Environment, home: string, password?: st
   );
 }
 
+/**
+ * Values the plan needs reach the steps through the process environment because the
+ * runtime resolves step variables from it. Only values this plugin introduced are
+ * removed before the next discovery, so a user's exported value still wins.
+ */
+const published = new Set<string>();
+
+function publish(name: string, value: string) {
+  if (process.env[name] === undefined) published.add(name);
+  process.env[name] = value;
+}
+
+function unpublish() {
+  for (const name of published) delete process.env[name];
+  published.clear();
+}
+
 /** A setup surface that cannot reach ARTEX says so in terms the next action can use. */
 async function reachable<T>(client: ArtexClient, action: () => Promise<T>): Promise<T> {
   try {
@@ -281,6 +298,7 @@ const factory = async (pi: ExtensionApi) => {
     successTtlMs: READINESS_TTL_MS,
     setup: defaultSetupPlan(SETUP_SCRIPT),
     async prepareSetup() {
+      unpublish();
       const environment = resolveEnvironment(pi);
       const home = artexHome(environment);
       const discovery = await discoverSources({
@@ -300,15 +318,15 @@ const factory = async (pi: ExtensionApi) => {
       const sourceSha256 =
         environment.ARTEX_SOURCE_SHA256 ?? (source.kind === 'archive' ? await digestOf(source.path) : undefined);
       // The plan carries environment names only; values reach the steps from here.
-      process.env.ARTEX_HOME = home;
-      process.env.ARTEX_SOURCE = source.path;
-      process.env.ARTEX_ENGINE = detection.engine ?? 'podman';
-      process.env.ARTEX_COMPOSE = composeCommand(detection);
-      process.env.ARTEX_LLM_PROVIDER = provider.provider;
-      process.env.ARTEX_LLM_MODEL = provider.model;
-      process.env.ARTEX_LLM_BASE_URL = provider.baseUrl;
-      process.env.ARTEX_LLM_API_KEY = key;
-      if (sourceSha256) process.env.ARTEX_SOURCE_SHA256 = sourceSha256;
+      publish('ARTEX_HOME', home);
+      publish('ARTEX_SOURCE', source.path);
+      publish('ARTEX_ENGINE', detection.engine ?? 'podman');
+      publish('ARTEX_COMPOSE', composeCommand(detection));
+      publish('ARTEX_LLM_PROVIDER', provider.provider);
+      publish('ARTEX_LLM_MODEL', provider.model);
+      publish('ARTEX_LLM_BASE_URL', provider.baseUrl);
+      publish('ARTEX_LLM_API_KEY', key);
+      if (sourceSha256) publish('ARTEX_SOURCE_SHA256', sourceSha256);
       return buildSetupPlan({
         scriptPath: SETUP_SCRIPT,
         source,
