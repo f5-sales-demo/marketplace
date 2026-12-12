@@ -106,7 +106,7 @@ const REASON_BY_STAGE: Record<StageName, IntegrationReason> = {
 };
 
 /** A single functional check through the recording proxy: CONNECT to the local API port. */
-export function checkProxy(proxyUrl: string, target = '127.0.0.1:8787', timeoutMs = 4_000): Promise<string> {
+export function checkProxy(proxyUrl: string, target: string, timeoutMs = 4_000): Promise<string> {
   return new Promise((resolve, reject) => {
     const url = new URL(proxyUrl);
     const port = Number(url.port || (url.protocol === 'https:' ? 443 : 80));

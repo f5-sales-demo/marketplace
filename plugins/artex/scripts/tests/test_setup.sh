@@ -182,6 +182,40 @@ test_setup_rejects_escaping_links() {
   rm -rf "$home"
 }
 
+test_setup_needs_no_gnu_only_tool() {
+  local home archive stub output
+  home=$(mktemp -d)
+  archive="$home/source.tar.gz"
+  make_archive "$archive" ARTEX
+  # A host without GNU coreutils: sha256sum and unzip must not be used.
+  stub="$home/bin"
+  mkdir -p "$stub"
+  for tool in sha256sum unzip; do
+    printf '#!/bin/sh\nexit 127\n' >"$stub/$tool"
+    chmod +x "$stub/$tool"
+  done
+  output=$(PATH="$stub:$PATH" ARTEX_HOME="$home/artex" ARTEX_SOURCE="$archive" \
+    bash "$(setup_script)" stage 2>&1) || {
+      echo "stage needed a GNU-only tool: $output"
+      rm -rf "$home"
+      return 1
+    }
+  [ -f "$home/artex/service/go.mod" ] || {
+    echo "stage did not copy the source"; return 1
+  }
+  grep -q '"sha256"' "$home/artex/state/source.json" || {
+    echo "digest not recorded"; return 1
+  }
+  rm -rf "$home"
+}
+
+test_setup_python_supports_old_interpreters() {
+  ! grep -q "from datetime import UTC" "$PLUGIN_ROOT/scripts/artex_control.py" || {
+    echo "artex_control.py needs Python 3.11+"
+    return 1
+  }
+}
+
 test_setup_requires_a_source() {
   local home output
   home=$(mktemp -d)

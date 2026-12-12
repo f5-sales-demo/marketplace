@@ -19,9 +19,11 @@ export interface HostDetection {
   /** Human-readable problems, in the order they were found. */
   missing: string[];
   notes: string[];
-  /** True when a missing Compose provider can be installed from the distribution. */
+  /** argv that installs a Compose provider here, when the platform offers one. */
+  composeInstall?: readonly string[];
+  /** True when a missing Compose provider can be installed with a package manager. */
   composeInstallable: boolean;
-  tools: { curl: boolean; python3: boolean; bash: boolean; tar: boolean; sha256sum: boolean };
+  tools: { curl: boolean; python3: boolean; bash: boolean; tar: boolean };
 }
 
 function firstLine(result: CommandResult): string | undefined {
@@ -29,10 +31,21 @@ function firstLine(result: CommandResult): string | undefined {
   return line?.trim();
 }
 
-const COMPOSE_INSTALL_ARGV = ['sudo', '-n', 'apt-get', 'install', '-y', 'docker-compose-v2'] as const;
-
-export function composeInstallCommand(): readonly string[] {
-  return COMPOSE_INSTALL_ARGV;
+/**
+ * A Compose provider is a host package, not a fixed one: Debian/Ubuntu ships
+ * docker-compose-v2, macOS installs it with Homebrew, Fedora ships docker-compose.
+ */
+async function composeInstallArgv(run: CommandRunner): Promise<readonly string[] | undefined> {
+  if (await available(run, ['brew', '--version'])) return ['brew', 'install', 'docker-compose'];
+  const sudo = await available(run, ['sudo', '-n', 'true'], 10_000);
+  if (!sudo) return undefined;
+  if (await available(run, ['apt-cache', 'show', 'docker-compose-v2'], 20_000)) {
+    return ['sudo', '-n', 'apt-get', 'install', '-y', 'docker-compose-v2'];
+  }
+  if (await available(run, ['dnf', 'info', 'docker-compose'], 20_000)) {
+    return ['sudo', '-n', 'dnf', 'install', '-y', 'docker-compose'];
+  }
+  return undefined;
 }
 
 async function available(run: CommandRunner, argv: readonly string[], timeoutMs = 15_000): Promise<boolean> {
@@ -55,7 +68,6 @@ export async function detectHost(run: CommandRunner): Promise<HostDetection> {
     python3: await available(run, ['python3', '--version']),
     bash: await available(run, ['bash', '--version']),
     tar: await available(run, ['tar', '--version']),
-    sha256sum: await available(run, ['sha256sum', '--version']),
   };
   for (const [name, present] of Object.entries(tools)) {
     if (!present) missing.push(`${name} is not on PATH`);
@@ -114,12 +126,14 @@ export async function detectHost(run: CommandRunner): Promise<HostDetection> {
   }
 
   if (!detection.compose) {
-    missing.push('no Compose provider: install docker-compose-v2 (distribution package) or podman-compose');
-    const sudo = await available(run, ['sudo', '-n', 'true'], 10_000);
-    const packageAvailable = await available(run, ['apt-cache', 'show', 'docker-compose-v2'], 20_000);
-    detection.composeInstallable = sudo && packageAvailable;
-    if (detection.composeInstallable) {
-      notes.push(`The reviewed plan installs the distribution helper: ${COMPOSE_INSTALL_ARGV.join(' ')}`);
+    missing.push(
+      'no Compose provider: install one (Debian/Ubuntu: docker-compose-v2, macOS: brew install docker-compose, Fedora: docker-compose) or podman-compose',
+    );
+    const install = await composeInstallArgv(run);
+    if (install) {
+      detection.composeInstall = install;
+      detection.composeInstallable = true;
+      notes.push(`The reviewed plan installs the Compose provider: ${install.join(' ')}`);
     }
   }
 

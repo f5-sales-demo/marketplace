@@ -27,7 +27,7 @@ const readyHost: HostDetection = {
   missing: [],
   notes: [],
   composeInstallable: false,
-  tools: { curl: true, python3: true, bash: true, tar: true, sha256sum: true },
+  tools: { curl: true, python3: true, bash: true, tar: true },
 };
 
 interface ClientOptions {
