@@ -19,6 +19,8 @@ and this project adheres to
 
 - **`gcloud`** v1.7.189 includes the asynchronous startup probes in the packaged Customer Edge runtime (#1993, #1559).
 
+- **`terraform`** v2.4.326 waits for the first provider creation claim before inspecting the bootstrap sink descriptors (#1559).
+
 - **`terraform`** v2.4.325 verifies ABI proofs once per read, retires the observer installation that was created, and takes provider FIFO samples with one fewer repeated input check (#1559).
 
 - **`terraform`** v2.4.324 retains observer admission timings and verifies original provider inputs once at the end of each FIFO acquisition (#1559).

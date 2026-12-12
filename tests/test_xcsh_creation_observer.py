@@ -293,6 +293,28 @@ def test_legitimate_directory_timestamp_changes_do_not_replace_original_sink(ori
         assert witness(original)
 
 
+def test_descriptor_scan_waits_for_first_creation_claim(original):
+    observer = original["observer"]
+    claim = next(original["sink"].glob("claim-*.json"))
+    pending = claim.with_name("unpublished-claim")
+    claim.rename(pending)
+    try:
+        with patch.object(
+            observer,
+            "sink_descriptors",
+            side_effect=PermissionError(13, "fixture descriptor denial"),
+        ) as descriptor_read:
+            observation = observer.observe()
+            assert observer.observe() == observation
+        descriptor_read.assert_not_called()
+        assert not observation.witnesses
+        assert observation.incomplete_pids == (original["row"]["child"],)
+        assert len(list(observer.root.glob("claim-pending-*.private.json"))) == 1
+    finally:
+        pending.rename(claim)
+    assert witness(original)
+
+
 def test_descriptor_denial_retains_timed_incomplete_diagnostics(original):
     real_iterdir = Path.iterdir
     original_fd_directory = Path("/proc") / str(original["row"]["child"]) / "fd"

@@ -717,6 +717,29 @@ class OriginalXcshCreationObserver:
             ):
                 try:
                     process = self.process(candidate)
+                    claim_paths = sorted(self.directory.glob("claim-*.json"))
+                    # A prospective actor without a claim has no sink evidence to qualify.
+                    if not claim_paths:
+                        if candidate.pid in self.actors:
+                            reject("Original witnessed xcsh claims unavailable")
+                        pending = self.root / (
+                            f"claim-pending-{candidate.pid}-{candidate.start}.private.json"
+                        )
+                        if not pending.exists():
+                            record(
+                                pending,
+                                {
+                                    "schemaVersion": 1,
+                                    "kind": "original-xcsh-claim-pending",
+                                    "process": process,
+                                    "discoveredMonotonicMs": self.clock(),
+                                    "creationQualified": False,
+                                    "executionAuthorized": False,
+                                    "signalsSent": False,
+                                },
+                            )
+                        incomplete.append(candidate.pid)
+                        continue
                     descriptors = self.sink_descriptors(candidate)
                 except (
                     ProviderCandidateUnavailableError,
@@ -727,7 +750,6 @@ class OriginalXcshCreationObserver:
                     incomplete.append(candidate.pid)
                     continue
                 claims = []
-                claim_paths = sorted(self.directory.glob("claim-*.json"))
                 for path in claim_paths:
                     raw = self.read_artifact(path)
                     data = strict_json(raw)
@@ -748,25 +770,7 @@ class OriginalXcshCreationObserver:
                     incomplete.append(candidate.pid)
                     continue
                 if not claims:
-                    if claim_paths:
-                        reject("Original xcsh claims belong to another process")
-                    if candidate.pid in self.actors:
-                        reject("Original witnessed xcsh claims unavailable")
-                    record(
-                        self.root / ("claim-pending-" + uuid4().hex + ".private.json"),
-                        {
-                            "schemaVersion": 1,
-                            "kind": "original-xcsh-claim-pending",
-                            "process": process,
-                            "sinkDescriptors": descriptors,
-                            "capturedMonotonicMs": self.clock(),
-                            "creationQualified": False,
-                            "executionAuthorized": False,
-                            "signalsSent": False,
-                        },
-                    )
-                    incomplete.append(candidate.pid)
-                    continue
+                    reject("Original xcsh claims belong to another process")
                 self.monitor.require(candidate)
                 self.check_inputs()
                 token = OriginalXcshCreationWitness(candidate.pid, self.clock())
