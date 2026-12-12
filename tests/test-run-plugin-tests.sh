@@ -16,10 +16,10 @@ fail() {
   exit 1
 }
 
-if grep -Fq 'bun_version=1.4.4' "$INSTALLER"; then
-  pass "plugin CI uses current Bun 1.4.4"
+if grep -Fq 'bun_version=1.4.5' "$INSTALLER"; then
+  pass "plugin CI uses current Bun 1.4.5"
 else
-  fail "plugin CI must use current Bun 1.4.4"
+  fail "plugin CI must use current Bun 1.4.5"
 fi
 
 if grep -Fq 'run: ./scripts/install-ci-bun.sh' "$WORKFLOW" &&
@@ -31,9 +31,9 @@ fi
 
 if [ -x "$INSTALLER" ] &&
   grep -Fq 'RUNNER_TEMP' "$INSTALLER" &&
-  grep -Fq 'bf8ccbfb2b0b80159e0f9a6d15c55317add8077534dbc6130a3edb52fccb395c' \
+  grep -Fq '94559b3b528995a49452f9f2404cec74f2efd7d06e0a000a8cd214b02c3666eb' \
     "$INSTALLER" &&
-  grep -Fq 'baa6bb36f51d6e58561e02bbea825038a9df454f673d6d776e8bbf86f8c7850e' \
+  grep -Fq '18656a3bf0ea5641f5796ae4213b75255579a70a0fded2f337933785568cdf84' \
     "$INSTALLER"; then
   pass "Bun installer binds the verified artifact to runner temp"
 else
@@ -74,7 +74,7 @@ new_fixture() {
   cp "$SOURCE_ROOT/scripts/run-plugin-tests.sh" "$root/scripts/run-plugin-tests.sh"
   cp "$SOURCE_ROOT/scripts/check-plugin-runtime-dependencies.sh" \
     "$root/scripts/check-plugin-runtime-dependencies.sh"
-  for plugin in aws azure gcloud platform github gitlab salesforce; do
+  for plugin in aws azure gcloud platform github gitlab salesforce terraform; do
     mkdir -p "$root/plugins/$plugin/.xcsh-plugin"
     cp "$SOURCE_ROOT/plugins/$plugin/.xcsh-plugin/plugin.json" "$root/plugins/$plugin/.xcsh-plugin/plugin.json"
     cp "$SOURCE_ROOT/plugins/$plugin/package.json" "$root/plugins/$plugin/package.json"
@@ -110,8 +110,14 @@ fi
 
 MISSING_LOCK=$(new_fixture missing-lock)
 if PATH="$MISSING_LOCK/bin:$MISSING_LOCK/tools" TEST_STATE="$MISSING_LOCK/state" \
-  bash "$MISSING_LOCK/scripts/run-plugin-tests.sh" >/dev/null 2>&1; then
+  bash "$MISSING_LOCK/scripts/run-plugin-tests.sh" >"$MISSING_LOCK/state/failure.log" 2>&1; then
   fail "a Bun-tested plugin without a lockfile must fail the runner"
+fi
+if ! grep -Fq 'FATAL: demo has Bun tests but no bun.lock' "$MISSING_LOCK/state/failure.log"; then
+  fail "a missing lockfile must fail at the actual lock precondition"
+fi
+if [ -e "$MISSING_LOCK/state/calls" ]; then
+  fail "a missing lockfile must stop before dependency installation"
 fi
 if [ -e "$MISSING_LOCK/state/test-ran" ]; then
   fail "bun tests must not run without a lockfile"

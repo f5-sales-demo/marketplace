@@ -11,13 +11,14 @@ export function validateGcpBootstrapMaterial(response: unknown): never {
 }
 
 export const GCP_BOOTSTRAP_GUIDE =
-  'https://docs.cloud.f5.com/docs-v2/multi-cloud-network-connect/how-to/site-management/deploy-sms-gcp-clickops';
+  'https://docs.f5.com/distributed-cloud/how-to/site-management/deploy-sms-gcp-clickops';
 
 export interface GcpBootstrapBinding {
   deploymentName: string;
   siteName: string;
   nodeName: string;
   jwt: string;
+  /** Consumer use lease expiry, rather than the signed token issuer expiry. */
   expiresAt: string;
 }
 

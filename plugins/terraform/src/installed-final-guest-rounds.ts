@@ -1,0 +1,17 @@
+/** Let each CE prepare its independent sources while the observer qualifies.
+ * Await all owned work even when the observer or an individual node refuses. */
+export async function collectInstalledFinalGuestRounds<Node, Observer, Access>(input: {
+  readonly nodes: readonly Node[];
+  openObserver(): Promise<Observer>;
+  prepare(node: Node): Promise<Access>;
+  capture(node: Node, access: Access, observer: Observer): Promise<void>;
+}) {
+  const observer = input.openObserver();
+  const captures = input.nodes.map(async (node) => {
+    const access = await input.prepare(node);
+    await input.capture(node, access, await observer);
+  });
+  const [observerResult, ...results] = await Promise.allSettled([observer, ...captures] as const);
+  if (observerResult.status === 'rejected') throw observerResult.reason;
+  return results;
+}

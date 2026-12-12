@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'bun:test';
+import { mapCleanupObservations, readCleanupObservationConcurrency } from '../../src/ce/bounded-cleanup-observations';
 import {
   GcloudAuthError,
   GcloudExecError,
@@ -6,7 +7,7 @@ import {
   GcloudPermissionError,
   GcloudSessionExpiredError,
 } from '../../src/gcloud/exec';
-import { detectErrorType, hasControlChars } from '../../src/tools/shared';
+import { detectErrorType, hasControlChars, makeExecApi } from '../../src/tools/shared';
 
 // ---------------------------------------------------------------------------
 // Argv hygiene
@@ -59,4 +60,34 @@ describe('detectErrorType mapping', () => {
     expect(detectErrorType(new Error('x'))).toBe('exec_error');
     expect(detectErrorType('not an error')).toBe('exec_error');
   });
+});
+
+it('compiled native cleanup reads overlap bounded children while preserving order and provenance', async () => {
+  const api = makeExecApi(import.meta.dir);
+  let active = 0,
+    peak = 0;
+  const result = await mapCleanupObservations(
+    [0, 1, 2],
+    async (value) => {
+      active++;
+      peak = Math.max(peak, active);
+      try {
+        const response = await api.exec(process.execPath, [
+          '-e',
+          'await Bun.sleep(75); console.log(process.argv[1]);',
+          String(value),
+        ]);
+        expect(response.exitCode).toBe(0);
+        return Number(response.stdout);
+      } finally {
+        active--;
+      }
+    },
+    undefined,
+    readCleanupObservationConcurrency(api),
+  );
+  expect(peak).toBe(3);
+  expect(result).toEqual([0, 1, 2]);
+  expect(active).toBe(0);
+  expect(readCleanupObservationConcurrency({ ...api })).toBe(1);
 });
