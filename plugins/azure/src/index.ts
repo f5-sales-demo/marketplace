@@ -1,3 +1,4 @@
+import manifest from '../.xcsh-plugin/plugin.json';
 import type { PluginInterface } from './az/types';
 import { presentTool as enrichTool } from './presentation';
 
@@ -51,79 +52,111 @@ export function retryAfterMsFromHeaders(text: string, now = Date.now()): number 
 }
 
 export function azureInstallArgv(platform = process.platform): string[] {
-  if (platform === 'darwin') return ['brew', 'install', 'azure-cli'];
-  if (platform === 'win32') return ['winget', 'install', '--exact', '--id', 'Microsoft.AzureCLI'];
-  return ['sudo', 'apt-get', 'install', '--yes', 'azure-cli'];
+  const installer = manifest.lifecycle.setupEffects.find((effect) => effect.platform === platform);
+  if (!installer) throw new Error(`Azure CLI installation is unavailable on ${platform}`);
+  return installer.argv;
+}
+
+type Check = (signal?: AbortSignal) => Promise<boolean>;
+type AzureChecks = Record<'cli' | 'extension' | 'account', Check>;
+const extensionArgs = ['extension', 'show', '--name', 'resource-graph', '--output', 'json'];
+const accountArgs = ['account', 'show', '--output', 'json'];
+
+function declaredPlan(checks: AzureChecks) {
+  const steps = manifest.lifecycle.setupEffects
+    .filter((effect) => !effect.platform || effect.platform === process.platform)
+    .map((effect) => ({
+      kind: effect.kind,
+      argv: effect.argv,
+      timeoutMs: effect.kind === 'login' || effect.platform ? 300_000 : 120_000,
+      isSatisfied: effect.platform ? checks.cli : effect.kind === 'login' ? checks.account : checks.extension,
+    }));
+  return {
+    pluginDependencies: [],
+    requiredEnvironment: [],
+    profileFields: ['accounts'],
+    steps,
+    verification: [extensionArgs, accountArgs].map((args) => ({ argv: ['az', ...args], timeoutMs: 30_000 })),
+  };
+}
+
+export async function azureSetupPlan(checks: AzureChecks, signal?: AbortSignal) {
+  const plan = declaredPlan(checks);
+  const satisfied = await Promise.all(plan.steps.map((step) => step.isSatisfied(signal)));
+  return { ...plan, steps: plan.steps.filter((_, index) => !satisfied[index]) };
 }
 
 const factory: ExtensionFactory = async (pi) => {
   const presentTool = <T extends { name: string; label?: string }>(tool: T) => enrichTool(tool, pi.presentation);
   pi.setLabel('Azure');
 
+  async function readAccount(signal?: AbortSignal) {
+    signal?.throwIfAborted();
+    const executable = Bun.which('az', { PATH: process.env.PATH });
+    if (!executable) return { state: 'setup_required', reason: 'cli_missing' };
+    const deadline = AbortSignal.timeout(30_000);
+    const probeSignal = signal ? AbortSignal.any([signal, deadline]) : deadline;
+    const result = await pi.exec(executable, accountArgs, { signal: probeSignal });
+    signal?.throwIfAborted();
+    if (deadline.aborted) return { state: 'unavailable', reason: 'network' };
+    if (result.code !== 0) {
+      const rawError = result.stderr;
+      const error = rawError.toLowerCase();
+      if (/rate limit|too many requests|throttl|429/.test(error))
+        return {
+          state: 'rate_limited',
+          reason: 'rate_limited',
+          retryAfterMs: retryAfterMsFromHeaders(rawError),
+        };
+      if (error.includes('expired')) return { state: 'setup_required', reason: 'expired' };
+      if (error.includes('denied') || error.includes('forbidden'))
+        return { state: 'unavailable', reason: 'permission_denied' };
+      if (error.includes('connect') || error.includes('network')) return { state: 'unavailable', reason: 'network' };
+      return { state: 'setup_required', reason: 'not_authenticated' };
+    }
+    try {
+      const value = JSON.parse(result.stdout) as AzureAccount;
+      if (!value.id || !value.user?.name) return { state: 'error', reason: 'invalid_response' };
+      return { state: 'ready', value };
+    } catch {
+      return { state: 'error', reason: 'invalid_response' };
+    }
+  }
+
+  async function hasExtension(signal?: AbortSignal) {
+    const executable = Bun.which('az', { PATH: process.env.PATH });
+    if (!executable) return false;
+    const timeout = AbortSignal.timeout(30_000);
+    const combined = signal ? AbortSignal.any([signal, timeout]) : timeout;
+    const result = await pi.exec(executable, extensionArgs, { signal: combined });
+    combined.throwIfAborted();
+    if (result.code !== 0) return false;
+    const extension = JSON.parse(result.stdout);
+    return extension.name === 'resource-graph' && Boolean(extension.version);
+  }
+  const checks: AzureChecks = {
+    cli: async () => Boolean(Bun.which('az', { PATH: process.env.PATH })),
+    extension: hasExtension,
+    account: async (signal) => {
+      const account = await readAccount(signal);
+      if (account.state === 'ready') return true;
+      if (account.state === 'setup_required') return false;
+      throw new Error(`Azure account check failed: ${account.reason}`);
+    },
+  };
   const integration = pi.integrations.register<AzureAccount>({
     id: 'azure',
     name: 'Azure',
     plugin: 'azure',
     kind: 'network',
-    setup: {
-      pluginDependencies: [],
-      requiredEnvironment: [],
-      profileFields: ['accounts'],
-      steps: [
-        {
-          kind: 'install',
-          argv: azureInstallArgv(),
-          timeoutMs: 300_000,
-        },
-        {
-          kind: 'install',
-          argv: ['az', 'extension', 'add', '--name', 'resource-graph', '--upgrade'],
-          timeoutMs: 120_000,
-        },
-        {
-          kind: 'login',
-          argv: ['az', 'login', '--use-device-code'],
-          timeoutMs: 300_000,
-        },
-      ],
-      verification: [
-        {
-          argv: ['az', 'account', 'show', '--output', 'json'],
-          timeoutMs: 30_000,
-        },
-      ],
-    },
+    setup: declaredPlan(checks),
+    prepareSetup: (signal?: AbortSignal) => azureSetupPlan(checks, signal),
     async probe(signal?: AbortSignal) {
-      signal?.throwIfAborted();
-      const executable = Bun.which('az', { PATH: process.env.PATH });
-      if (!executable) return { state: 'setup_required', reason: 'cli_missing' };
-      const deadline = AbortSignal.timeout(30_000);
-      const probeSignal = signal ? AbortSignal.any([signal, deadline]) : deadline;
-      const result = await pi.exec(executable, ['account', 'show', '--output', 'json'], { signal: probeSignal });
-      signal?.throwIfAborted();
-      if (deadline.aborted) return { state: 'unavailable', reason: 'network' };
-      if (result.code !== 0) {
-        const rawError = result.stderr;
-        const error = rawError.toLowerCase();
-        if (/rate limit|too many requests|throttl|429/.test(error))
-          return {
-            state: 'rate_limited',
-            reason: 'rate_limited',
-            retryAfterMs: retryAfterMsFromHeaders(rawError),
-          };
-        if (error.includes('expired')) return { state: 'setup_required', reason: 'expired' };
-        if (error.includes('denied') || error.includes('forbidden'))
-          return { state: 'unavailable', reason: 'permission_denied' };
-        if (error.includes('connect') || error.includes('network')) return { state: 'unavailable', reason: 'network' };
-        return { state: 'setup_required', reason: 'not_authenticated' };
+      const account = await readAccount(signal);
+      if (account.state === 'ready' && !(await hasExtension(signal))) {
+        return { state: 'setup_required', reason: 'dependency_missing' };
       }
-      try {
-        const value = JSON.parse(result.stdout) as AzureAccount;
-        if (!value.id || !value.user?.name) return { state: 'error', reason: 'invalid_response' };
-        return { state: 'ready', value };
-      } catch {
-        return { state: 'error', reason: 'invalid_response' };
-      }
+      return account;
     },
     profile(value: AzureAccount) {
       const principalType = value.user?.type?.toLowerCase() === 'user' ? 'user' : 'service';

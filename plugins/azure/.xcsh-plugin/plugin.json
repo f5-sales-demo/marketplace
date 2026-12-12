@@ -1,7 +1,7 @@
 {
   "name": "azure",
   "description": "Azure CLI integration and deterministic F5 Customer Edge discovery, planning, lifecycle, and diagnostics",
-  "version": "4.6.3",
+  "version": "4.6.4",
   "homepage": "https://github.com/f5-sales-demo/marketplace/tree/main/plugins/azure",
   "license": "Apache-2.0",
   "author": {
@@ -26,8 +26,43 @@
   "lifecycle": {
     "mode": "integrated",
     "integrations": ["azure"],
-    "requirements": ["Azure CLI", "An authenticated Azure account"],
+    "requirements": ["Azure CLI", "Resource Graph extension", "An authenticated Azure account"],
     "setupRequired": true,
+    "setupEffects": [
+      {
+        "platform": "darwin",
+        "description": "Install Azure CLI",
+        "kind": "install",
+        "argv": ["brew", "install", "azure-cli"],
+        "persists": "Azure CLI"
+      },
+      {
+        "platform": "linux",
+        "description": "Install Azure CLI",
+        "kind": "install",
+        "argv": ["sudo", "apt-get", "install", "--yes", "azure-cli"],
+        "persists": "Azure CLI"
+      },
+      {
+        "platform": "win32",
+        "description": "Install Azure CLI",
+        "kind": "install",
+        "argv": ["winget", "install", "--exact", "--id", "Microsoft.AzureCLI"],
+        "persists": "Azure CLI"
+      },
+      {
+        "description": "Add the Resource Graph extension",
+        "kind": "install",
+        "argv": ["az", "extension", "add", "--name", "resource-graph"],
+        "persists": "Resource Graph extension"
+      },
+      {
+        "description": "Sign in to Microsoft",
+        "kind": "login",
+        "argv": ["az", "login", "--use-device-code"],
+        "persists": "Azure CLI sign-in"
+      }
+    ],
     "collectedData": ["accounts"],
     "pluginDependencies": []
   },
