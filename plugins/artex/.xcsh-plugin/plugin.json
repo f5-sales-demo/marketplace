@@ -1,7 +1,7 @@
 {
   "name": "artex",
   "description": "Deterministic F5 Distributed Cloud security verification with curated ARTEX attack traffic and recorded evidence.",
-  "version": "0.1.0",
+  "version": "0.2.1",
   "author": {
     "name": "f5-sales-demo",
     "url": "https://github.com/f5-sales-demo"
@@ -37,7 +37,7 @@
   "extensions": ["src/index.ts"],
   "xcsh": {
     "name": "ARTEX",
-    "version": "0.1.0"
+    "version": "0.2.1"
   },
   "minimumRuntimeVersion": "23.5.1"
 }

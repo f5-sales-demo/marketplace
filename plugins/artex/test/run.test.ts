@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { PAYLOADS, type PayloadSpec, SUITE_KEYS } from '../src/catalog/v1';
+import { PAYLOADS, type PayloadSpec, SUITE_KEYS } from '../src/catalog/v2';
 import type { ArtexClient, ToolObservation, TrafficPage } from '../src/client';
 import { parseTarget, payloadUrl, runVerification } from '../src/run';
 import { at } from './helpers';
