@@ -100,11 +100,29 @@ function renderRemediation(result: RemediateResult): string {
   for (const entry of result.applied) {
     lines.push(`| ${entry.suite} | ${entry.group} | ${entry.status} | ${entry.note ?? ''} |`);
   }
-  if (result.settleMs > 0)
+  if (result.convergence.length) {
     lines.push(
       '',
-      `Re-verified after a ${Math.round(result.settleMs / 1000)} s settle window, because XC enforces a change after it accepts it.`,
+      '## Convergence',
+      '',
+      '| Suite | Probe | Converged | Attempts | Waited | Observed |',
+      '| --- | --- | --- | --- | --- | --- |',
     );
+    for (const entry of result.convergence) {
+      lines.push(
+        `| ${entry.suite} | ${entry.probed ? 'suite payload' : 're-verification'} | ${
+          entry.converged ? 'yes' : 'no'
+        } | ${entry.attempts} | ${Math.round(entry.waitedMs / 1000)} s | ${entry.observed ?? '—'} |`,
+      );
+    }
+    if (result.attribution)
+      lines.push(
+        '',
+        result.attribution.layer
+          ? `Telemetry named ${result.attribution.layer} after ${Math.round(result.attribution.waitedMs / 1000)} s.`
+          : `No layer was named within ${Math.round(result.attribution.waitedMs / 1000)} s; the after-verdicts say so.`,
+      );
+  }
   if (result.objects.length) {
     lines.push('', '## Objects written');
     for (const object of result.objects) {
@@ -134,11 +152,29 @@ function renderRollback(result: RollbackResult): string {
     '',
     ...comparisonTable(result.before, result.after),
   ];
-  if (result.settleMs > 0)
+  if (result.convergence.length) {
     lines.push(
       '',
-      `Re-verified after a ${Math.round(result.settleMs / 1000)} s settle window, because XC enforces a change after it accepts it.`,
+      '## Convergence',
+      '',
+      '| Suite | Probe | Converged | Attempts | Waited | Observed |',
+      '| --- | --- | --- | --- | --- | --- |',
     );
+    for (const entry of result.convergence) {
+      lines.push(
+        `| ${entry.suite} | ${entry.probed ? 'suite payload' : 're-verification'} | ${
+          entry.converged ? 'yes' : 'no'
+        } | ${entry.attempts} | ${Math.round(entry.waitedMs / 1000)} s | ${entry.observed ?? '—'} |`,
+      );
+    }
+    if (result.attribution)
+      lines.push(
+        '',
+        result.attribution.layer
+          ? `Telemetry named ${result.attribution.layer} after ${Math.round(result.attribution.waitedMs / 1000)} s.`
+          : `No layer was named within ${Math.round(result.attribution.waitedMs / 1000)} s; the after-verdicts say so.`,
+      );
+  }
   if (result.restoredObjects.length) lines.push('', `Restored: ${result.restoredObjects.join(', ')}`);
   if (result.deletedObjects.length) lines.push('', `Deleted: ${result.deletedObjects.join(', ')}`);
   if (result.notes.length) {

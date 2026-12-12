@@ -48,9 +48,10 @@ object name (`ves-io-http-loadbalancer-<name>`), so it is used only when it is
 passed explicitly. Security events are read over the same window, and their
 `sec_event_type` names the layer when the access log carries no response detail.
 
-Logs arrive about a minute after the request. A report read immediately after a
-run can show no records yet even though every request was served; re-reading the
-printed window with `artex_verify_results` once delivery catches up is the way to
-confirm the codes. Read on the demo tenant after delivery, a WAF run showed one
+Logs arrive about a minute after the request. A verification read immediately
+after a run can show no records yet even though every request was served;
+`artex_verify_results` re-reads the printed window on demand, and
+`artex_remediate` polls the window itself before judging an after-run, so a
+masked or blocked suite is reported with its layer in one call. Read on the demo tenant after delivery, a WAF run showed one
 200 for the baseline and eight 403 records with `blocked_by_waf`, matching the
 eight blocked payloads.
