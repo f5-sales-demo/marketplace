@@ -15,6 +15,8 @@ and this project adheres to
 
 ## [Unreleased]
 
+- **`terraform`** v2.4.325 verifies ABI proofs once per read, retires the observer installation that was created, and takes provider FIFO samples with one fewer repeated input check (#1559).
+
 - **`terraform`** v2.4.324 retains observer admission timings and verifies original provider inputs once at the end of each FIFO acquisition (#1559).
 
 - **`terraform`** v2.4.322 overlaps original observer source checks and starts the next eligible provider sample without a scheduler yield (#1559).

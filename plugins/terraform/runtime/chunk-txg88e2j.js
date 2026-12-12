@@ -156,7 +156,7 @@ import {
   signalFreeTerraformExecutor,
   TerraformApplyHookParser2,
   validateIntent,
-} from './chunk-gpv6s7ha.js';
+} from './chunk-dmmaq1h5.js';
 
 var hash = (value) => createHash('sha256').update(value).digest('hex');
 var auditReasonPrefix = Buffer.from('f2e4b2c0062f1a2d', 'hex');
@@ -2098,6 +2098,11 @@ async function openInstalledGcpObserverAccess(input) {
     initialized = true;
   };
   await guard();
+  const readInstallation = async () => {
+    if (!installation) throw new Error('Original observer installation unavailable');
+    await readOriginalGcpObserverClientInstallation2(installation);
+    return installation;
+  };
   const port = Object.freeze({
     initialize() {
       try {
@@ -2129,10 +2134,10 @@ async function openInstalledGcpObserverAccess(input) {
         throw error;
       }
     },
-    async readInstallation() {
-      if (!installation) throw new Error('Original observer installation unavailable');
-      await readOriginalGcpObserverClientInstallation2(installation);
-      return installation;
+    readInstallation,
+    async closeOwnedInstallation() {
+      if (!closed) throw new Error('Original observer access must close before installation retirement');
+      if (clientDeliveryAttempted) closeOriginalGcpObserverClientInstallation2(await readInstallation());
     },
     close(finalCallback) {
       if (closure) return closure;
@@ -6693,8 +6698,21 @@ function createInstalledGcpCaptureFactory2() {
                 },
               },
             ]);
-            if (observer) closeOriginalGcpObserverClientInstallation2(await observer.readInstallation());
-            closeOriginalGcpSshClientProfile(profile);
+            await closeOriginalCaptureSources([
+              {
+                name: 'final-observer-installation',
+                close: async () => {
+                  await finalObserver?.closeOwnedInstallation();
+                },
+              },
+              {
+                name: 'before-observer-installation',
+                close: async () => {
+                  await observer?.closeOwnedInstallation();
+                },
+              },
+              { name: 'ssh-client-profile', close: () => closeOriginalGcpSshClientProfile(profile) },
+            ]);
           },
         };
         const correspondenceWorker = {

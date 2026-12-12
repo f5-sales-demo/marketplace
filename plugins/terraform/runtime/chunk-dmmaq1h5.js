@@ -19,7 +19,7 @@ var gcp_capture_source_pins_default = {
     'guest_final_budget.py': 'cdc8265b79abf561cae68b345557733a72f7b7d10c5527c22800daf93be066c9',
     'guest_entrypoint.py': '2f87c6ca08ffd3709d7facd891c05c6747fb87e7ca6ceb4f301bc305468b5a5a',
     'gcp_provider_process.py': 'e12a976e3df6c9c0dfaa22c688e6694969748730f4d3e14f10301505c1395025',
-    'gcp_provider_reader.py': 'c3e4adaf178faff6121aea91ea98a547d60fcc0480dbd42dda72c0c27d4a8727',
+    'gcp_provider_reader.py': 'ff618de52bca8eb7d4c8858d43a32d6a66724b486390e828b19fba8bf1dc163d',
     'xcsh_creation_observer.py': '7cc9e91fd85a9e2372b2e9de3f689409c9db4d13cc516e9eafa18910a3e8b9ff',
     'xcsh_creation_reader.py': '6002507e68f9f57872ce32ee61b4521072721d7ab069c8688a05d61060c852f7',
     'publish_bootstrap_grant.py': '6309afaebcd31730e750d14fb03d12afff5b83e3b9f06f765f1c1178d156ab9a',
@@ -10498,10 +10498,6 @@ async function assertOriginalGcpObserverClientAbiContext2(value, callback) {
   const origin = value && typeof value === 'object' ? origins9.get(value) : undefined;
   if (!origin || origin.callback !== callback) throw new Error('Original observer ABI and actual callback required');
   const clients = await origin.read();
-  const original = await assertOriginalGcpObserverClientDeliveryContext(origin.delivery, callback);
-  const { peer } = original.verifiedPeer;
-  if (original.peer !== origin.peer || peer.instanceId !== clients.instanceId || peer.clock.bootId !== clients.bootId)
-    throw new Error('Original observer ABI peer identity differs');
   return Object.freeze({ clients, delivery: origin.delivery, peer: origin.peer, command: origin.command, callback });
 }
 async function openGcpObserverClientAbi2(command) {
@@ -10690,6 +10686,7 @@ async function openGcpObserverClientAbi2(command) {
           await guard();
           if (linuxMonotonicMs() - sourceStartedMs > 300000) throw new Error('Original observer ABI evidence is stale');
           await assertOriginalGcpObserverClientAbiInputs(command);
+          await receipts?.assertOriginal();
           const delivered = await assertOriginalGcpObserverClientDeliveryContext(original.delivery, original.callback);
           const { peer } = delivered.verifiedPeer;
           if (
@@ -10698,7 +10695,6 @@ async function openGcpObserverClientAbi2(command) {
             peer.clock.bootId !== value.bootId
           )
             throw new Error('Original observer ABI peer identity differs');
-          await receipts?.assertOriginal();
           return value;
         } catch (error) {
           retired = true;
@@ -11091,10 +11087,6 @@ async function assertOriginalGcpObserverClientAbiRenewalContext2(value, callback
   if (!origin || origin.callback !== callback)
     throw new Error('Original observer ABI renewal and actual callback required');
   const clients = await origin.read();
-  await assertOriginalGcpObserverClientInstallationContext2(origin.installation, callback);
-  const peer = await assertOriginalVerifiedGcpObserverPeerContext(origin.peer, callback);
-  if (peer.peer.instanceId !== clients.instanceId || peer.peer.clock.bootId !== clients.bootId)
-    throw new Error('Original observer ABI renewal peer identity differs');
   return Object.freeze({
     clients,
     installation: origin.installation,
@@ -11304,12 +11296,12 @@ async function openGcpObserverClientAbiRenewal2(command) {
           await guard();
           if (linuxMonotonicMs() < sourceStartedMs || linuxMonotonicMs() - sourceStartedMs > 300000)
             throw new Error('Original observer ABI renewal evidence is stale');
-          await assertOriginalGcpObserverClientInstallationContext2(original.installation, original.callback);
           await assertOriginalGcpObserverClientAbiRenewalInputs(command);
+          await receipts?.assertOriginal();
+          await assertOriginalGcpObserverClientInstallationContext2(original.installation, original.callback);
           const peer = await assertOriginalVerifiedGcpObserverPeerContext(original.peer, original.callback);
           if (peer.peer.instanceId !== value.instanceId || peer.peer.clock.bootId !== value.bootId)
             throw new Error('Original observer ABI renewal peer identity differs');
-          await receipts?.assertOriginal();
           return value;
         } catch (error) {
           retired = true;

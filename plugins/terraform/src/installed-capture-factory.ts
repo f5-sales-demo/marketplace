@@ -13,7 +13,6 @@ import {
 import { openInstalledGcpCloudSerialReader } from './gcp-cloud-serial-reader';
 import { collectInstalledOriginalCeAudit, collectInstalledOriginalObserverAudit } from './gcp-insert-audit-evidence';
 import { collectOriginalEarlyGcpInsertIdentity, type OriginalEarlyGcpInsertIdentity } from './gcp-insert-evidence';
-import { closeOriginalGcpObserverClientInstallation } from './gcp-observer-client-delivery';
 import { captureOriginalGcpObserverImage, openInstalledGcpObserverImageReader } from './gcp-observer-image';
 import {
   bindOriginalGcpObserverFinalImage,
@@ -809,8 +808,21 @@ export function createInstalledGcpCaptureFactory() {
                 },
               },
             ]);
-            if (observer) closeOriginalGcpObserverClientInstallation(await observer.readInstallation());
-            closeOriginalGcpSshClientProfile(profile);
+            await closeOriginalCaptureSources([
+              {
+                name: 'final-observer-installation',
+                close: async () => {
+                  await finalObserver?.closeOwnedInstallation();
+                },
+              },
+              {
+                name: 'before-observer-installation',
+                close: async () => {
+                  await observer?.closeOwnedInstallation();
+                },
+              },
+              { name: 'ssh-client-profile', close: () => closeOriginalGcpSshClientProfile(profile) },
+            ]);
           },
         };
         const correspondenceWorker: InstalledGcpCapture = {

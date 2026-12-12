@@ -318,6 +318,53 @@ def test_original_window_retains_a_sample_after_a_short_rpc_tail(
         assert len(list(root.glob("prospective-*.private.json"))) == 1
 
 
+def test_original_window_observes_seven_ms_tail_before_cooperative_exit(
+    original, monkeypatch
+):
+    """Keep the last verified FIFO read when the original provider closes."""
+    monitor, command, row, _ = original
+    tick = 1000
+    ready = False
+    live = True
+    inspect = monitor.inspect_prospective_stderr
+
+    def timed_inspect(candidate, observe):
+        nonlocal tick
+        tick += 1
+        return inspect(candidate, observe)
+
+    def verify():
+        nonlocal tick, live
+        if not ready:
+            return
+        tick += 3
+        if live and tick >= 1013:
+            command("zombie")
+            command("reap")
+            live = False
+
+    def emit(event):
+        nonlocal ready, tick
+        if event["kind"] == "ready":
+            ready = True
+        elif event["kind"] == "sample" and not live:
+            tick = 46000
+
+    monkeypatch.setattr(monitor, "inspect_prospective_stderr", timed_inspect)
+    result = reader.capture_stderr_window(
+        monitor,
+        deadline=61000,
+        verify=verify,
+        emit=emit,
+        read_eligible_pids=lambda: frozenset({row["child"]}),
+        clock=lambda: tick,
+    )
+    (observation,) = result["observations"]
+    assert not live
+    assert observation["firstObservedMs"] == 1004
+    assert observation["lastObservedMs"] == 1011
+
+
 def test_changed_repeat_retains_original_and_current_joint_evidence(
     original, monkeypatch
 ):

@@ -158,9 +158,12 @@ test('observer access closes before initialization without submitting or adoptin
   await withAccess(async (input) => {
     const access = await openInstalledGcpObserverAccess(input);
     expect(access.coverage().initialized).toBe(false);
+    await expect(access.closeOwnedInstallation()).rejects.toThrow('access must close');
     const closed = access.close();
     expect(access.close()).toBe(closed);
     await closed;
+    await access.closeOwnedInstallation();
+    await expect(access.readInstallation()).rejects.toThrow('installation unavailable');
     expect(access.coverage().closed).toBe(true);
     expect(access.coverage().guestAcceptanceComplete).toBe(false);
     await expect(access.initialize()).rejects.toThrow('retired');
@@ -178,6 +181,7 @@ test('empty original native wire output retains refusal and prevents replay and 
     await expect(access.initialize()).rejects.toThrow('claimed');
     await expect(access.read()).rejects.toThrow('refused');
     await access.close();
+    await access.closeOwnedInstallation();
     expect(access.coverage().failed).toBe(true);
     expect(access.coverage().guestAcceptanceComplete).toBe(false);
     const names = await readdir(input.store.directory);

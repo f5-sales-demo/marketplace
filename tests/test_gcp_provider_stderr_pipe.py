@@ -710,23 +710,30 @@ def test_prospective_identity_and_persistence_failures_both_survive(original):
     assert not monitor.admitted
 
 
+@pytest.mark.parametrize("admitted", [False, True])
 def test_verified_window_commits_only_completed_observations_and_preserves_late_attempt(
     original,
+    monkeypatch,
+    admitted,
 ):
     """A 45-second boundary never admits a partially verified last sample."""
-    monitor, _, _, _ = original
+    monitor, _, row, _ = original
     tick = [1000]
     stage = [0]
-    final_checks = [0]
     events = []
+    original_propose = reader.WindowSamplingState.propose
+
+    def propose(state, *args):
+        sample = original_propose(state, *args)
+        if stage[0] == 2:
+            stage[0] = 3
+        return sample
 
     def verify():
         if stage[0] == 1:
             tick[0] = 1200
-        elif stage[0] == 2:
-            final_checks[0] += 1
-            if final_checks[0] >= 3:
-                tick[0] = 46010
+        elif stage[0] == 3:
+            tick[0] = 46010
 
     def pause():
         tick[0] = 45900
@@ -737,11 +744,13 @@ def test_verified_window_commits_only_completed_observations_and_preserves_late_
         if value["kind"] == "ready":
             stage[0] = 1
 
+    monkeypatch.setattr(reader.WindowSamplingState, "propose", propose)
     result = reader.capture_stderr_window(
         monitor,
         deadline=100000,
         verify=verify,
         emit=emit,
+        read_eligible_pids=(lambda: frozenset({row["child"]})) if admitted else None,
         clock=lambda: tick[0],
         pause=pause,
     )

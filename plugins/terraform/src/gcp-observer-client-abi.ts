@@ -198,10 +198,6 @@ export async function assertOriginalGcpObserverClientAbiContext(
   const origin = value && typeof value === 'object' ? origins.get(value as OriginalGcpObserverClientAbi) : undefined;
   if (!origin || origin.callback !== callback) throw new Error('Original observer ABI and actual callback required');
   const clients = await origin.read();
-  const original = await assertOriginalGcpObserverClientDeliveryContext(origin.delivery, callback);
-  const { peer } = original.verifiedPeer;
-  if (original.peer !== origin.peer || peer.instanceId !== clients.instanceId || peer.clock.bootId !== clients.bootId)
-    throw new Error('Original observer ABI peer identity differs');
   return Object.freeze({ clients, delivery: origin.delivery, peer: origin.peer, command: origin.command, callback });
 }
 /** Real original native SSH execution/output only. No executor or reply override. */
@@ -393,6 +389,7 @@ export async function openGcpObserverClientAbi(command: unknown) {
           await guard();
           if (linuxMonotonicMs() - sourceStartedMs > 300000) throw new Error('Original observer ABI evidence is stale');
           await assertOriginalGcpObserverClientAbiInputs(command);
+          await receipts?.assertOriginal();
           const delivered = await assertOriginalGcpObserverClientDeliveryContext(original.delivery, original.callback);
           const { peer } = delivered.verifiedPeer;
           if (
@@ -401,7 +398,6 @@ export async function openGcpObserverClientAbi(command: unknown) {
             peer.clock.bootId !== value.bootId
           )
             throw new Error('Original observer ABI peer identity differs');
-          await receipts?.assertOriginal();
           return value;
         } catch (error) {
           retired = true;

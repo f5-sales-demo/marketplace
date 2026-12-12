@@ -11,7 +11,7 @@
     "guest_final_budget.py": "cdc8265b79abf561cae68b345557733a72f7b7d10c5527c22800daf93be066c9",
     "guest_entrypoint.py": "2f87c6ca08ffd3709d7facd891c05c6747fb87e7ca6ceb4f301bc305468b5a5a",
     "gcp_provider_process.py": "e12a976e3df6c9c0dfaa22c688e6694969748730f4d3e14f10301505c1395025",
-    "gcp_provider_reader.py": "c3e4adaf178faff6121aea91ea98a547d60fcc0480dbd42dda72c0c27d4a8727",
+    "gcp_provider_reader.py": "ff618de52bca8eb7d4c8858d43a32d6a66724b486390e828b19fba8bf1dc163d",
     "xcsh_creation_observer.py": "7cc9e91fd85a9e2372b2e9de3f689409c9db4d13cc516e9eafa18910a3e8b9ff",
     "xcsh_creation_reader.py": "6002507e68f9f57872ce32ee61b4521072721d7ab069c8688a05d61060c852f7",
     "publish_bootstrap_grant.py": "6309afaebcd31730e750d14fb03d12afff5b83e3b9f06f765f1c1178d156ab9a"

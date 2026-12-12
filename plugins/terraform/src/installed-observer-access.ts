@@ -14,6 +14,7 @@ import {
 } from './gcp-observer-client-abi-renewal-command';
 import {
   assertOriginalGcpObserverClientInstallationContext,
+  closeOriginalGcpObserverClientInstallation,
   type OriginalGcpObserverClientInstallation,
   openGcpObserverClientDelivery,
   openOriginalGcpObserverClientInstallation,
@@ -333,6 +334,11 @@ export async function openInstalledGcpObserverAccess(input: InstalledGcpObserver
     initialized = true;
   };
   await guard();
+  const readInstallation = async () => {
+    if (!installation) throw new Error('Original observer installation unavailable');
+    await readOriginalGcpObserverClientInstallation(installation);
+    return installation;
+  };
   const port = Object.freeze({
     initialize(): Promise<void> {
       try {
@@ -366,10 +372,10 @@ export async function openInstalledGcpObserverAccess(input: InstalledGcpObserver
     },
     /** This historical installation survives source closure for explicit renewal.
      * Its owning campaign must retire it after all dependents settle. */
-    async readInstallation() {
-      if (!installation) throw new Error('Original observer installation unavailable');
-      await readOriginalGcpObserverClientInstallation(installation);
-      return installation;
+    readInstallation,
+    async closeOwnedInstallation() {
+      if (!closed) throw new Error('Original observer access must close before installation retirement');
+      if (clientDeliveryAttempted) closeOriginalGcpObserverClientInstallation(await readInstallation());
     },
     close(finalCallback?: OriginalApplyCallbackContext): Promise<void> {
       if (closure) return closure;
