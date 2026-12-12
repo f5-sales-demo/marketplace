@@ -2,7 +2,7 @@ import { afterEach, expect, test } from 'bun:test';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { archiveKind, discoverSources, isArtexDirectory, SetupError } from '../src/setup/source';
+import { archiveKind, digestOf, discoverSources, isArtexDirectory, SetupError } from '../src/setup/source';
 
 const created: string[] = [];
 
@@ -29,6 +29,15 @@ test('an archive suffix is recognised without touching the filesystem', () => {
   expect(archiveKind('/tmp/ARTEX.TGZ')).toBe('archive');
   expect(archiveKind('/tmp/ARTEX.zip')).toBe('archive');
   expect(archiveKind('/tmp/ARTEX')).toBeUndefined();
+});
+
+test('an archive digest is the SHA-256 of its bytes', async () => {
+  const path = join(scratch(), 'artex.tar.gz');
+  writeFileSync(path, 'archive bytes');
+  const expected = new Bun.CryptoHasher('sha256');
+  expected.update(await Bun.file(path).arrayBuffer());
+  expect(await digestOf(path)).toBe(expected.digest('hex'));
+  expect(await digestOf(join(scratch(), 'absent.tar.gz'))).toBeUndefined();
 });
 
 test('a directory needs both go.mod and docker-compose.yml', async () => {

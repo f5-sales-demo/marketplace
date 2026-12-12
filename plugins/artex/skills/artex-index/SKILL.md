@@ -1,4 +1,5 @@
 ---
+
 name: artex-index
 description: Route "verify my WAF", "check my API security", "is this configuration blocking", or "fix it" questions to deterministic ARTEX verification and remediation, and pentest requests to the ARTEX autonomous agent. Also covers installing and checking ARTEX readiness with /plugin setup artex and artex_status.
 ---

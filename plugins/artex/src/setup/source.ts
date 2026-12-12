@@ -18,6 +18,17 @@ export class SetupError extends Error {
   }
 }
 
+/** SHA-256 of a staged archive, so the reviewed plan can name the exact bytes. */
+export async function digestOf(path: string): Promise<string | undefined> {
+  try {
+    const hasher = new Bun.CryptoHasher('sha256');
+    hasher.update(await Bun.file(path).arrayBuffer());
+    return hasher.digest('hex');
+  } catch {
+    return undefined;
+  }
+}
+
 export function archiveKind(path: string): SourceKind | undefined {
   const lower = path.toLowerCase();
   return ARCHIVE_SUFFIXES.some((suffix) => lower.endsWith(suffix)) ? 'archive' : undefined;

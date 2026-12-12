@@ -112,7 +112,11 @@ def generate_password() -> str:
 
 
 def setup_token() -> str:
-    result = subprocess.run([*COMPOSE, "logs", "artex"], capture_output=True, text=True, timeout=120)
+    service = os.path.join(HOME, "service")
+    result = subprocess.run(
+        [*COMPOSE, "logs", "artex"], cwd=service if os.path.isdir(service) else None,
+        capture_output=True, text=True, timeout=120,
+    )
     text = (result.stdout or "") + (result.stderr or "")
     matches = re.findall(r"Setup token for the /setup page: ([0-9a-f]{16,})", text)
     if not matches:

@@ -15,6 +15,8 @@ and this project adheres to
 
 ## [Unreleased]
 
+- **`artex`** bumped to v0.5.1
+
 - **`aws`** v2.3.4 runs the startup identity probe asynchronously with cancellation and a 30-second deadline (#1993).
 - **`azure`** v4.6.3 runs the startup subscription probe asynchronously with cancellation and a 30-second deadline (#1993).
 - **`gcloud`** v1.6.3 runs startup auth and config probes asynchronously under one cancellable 30-second deadline (#1993).

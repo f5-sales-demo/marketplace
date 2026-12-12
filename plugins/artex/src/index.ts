@@ -21,7 +21,7 @@ import {
   defaultSetupPlan,
 } from './setup/plan';
 import { type ProviderConfig, probeReadiness, type ReadinessReport, renderStages } from './setup/readiness';
-import { discoverSources, SetupError } from './setup/source';
+import { digestOf, discoverSources, SetupError } from './setup/source';
 
 interface TypeFactory {
   Object(properties: Record<string, unknown>): unknown;
@@ -239,7 +239,7 @@ function setupClient(environment: Environment, password?: string): ArtexClient {
  * `successTtlMs`, and a stale cached probe would hide the result of a setup that
  * just finished.
  */
-async function readiness(pi: ExtensionApi, environment: Environment, home: string): Promise<ReadinessReport> {
+async function readiness(environment: Environment, home: string): Promise<ReadinessReport> {
   return probeReadiness({
     environment,
     home,
@@ -278,6 +278,8 @@ const factory = async (pi: ExtensionApi) => {
       const detection = await hostDetection();
       const provider = providerSettings(environment);
       const key = await abliterationKey(pi, environment);
+      const sourceSha256 =
+        environment.ARTEX_SOURCE_SHA256 ?? (source.kind === 'archive' ? await digestOf(source.path) : undefined);
       // The plan carries environment names only; values reach the steps from here.
       process.env.ARTEX_HOME = home;
       process.env.ARTEX_SOURCE = source.path;
@@ -287,14 +289,14 @@ const factory = async (pi: ExtensionApi) => {
       process.env.ARTEX_LLM_MODEL = provider.model;
       process.env.ARTEX_LLM_BASE_URL = provider.baseUrl;
       process.env.ARTEX_LLM_API_KEY = key;
-      if (environment.ARTEX_SOURCE_SHA256) process.env.ARTEX_SOURCE_SHA256 = environment.ARTEX_SOURCE_SHA256;
+      if (sourceSha256) process.env.ARTEX_SOURCE_SHA256 = sourceSha256;
       return buildSetupPlan({
         scriptPath: SETUP_SCRIPT,
         source,
         detection,
         home,
         provider,
-        ...(environment.ARTEX_SOURCE_SHA256 ? { sourceSha256: environment.ARTEX_SOURCE_SHA256 } : {}),
+        ...(sourceSha256 ? { sourceSha256 } : {}),
       });
     },
     async prepareConfiguration() {
@@ -335,7 +337,7 @@ const factory = async (pi: ExtensionApi) => {
     },
     async probe() {
       const environment = resolveEnvironment(pi);
-      const report = await readiness(pi, environment, artexHome(environment));
+      const report = await readiness(environment, artexHome(environment));
       return {
         state: report.state,
         ...(report.reason ? { reason: report.reason } : {}),
@@ -357,7 +359,7 @@ const factory = async (pi: ExtensionApi) => {
         const environment = resolveEnvironment(pi, ctx?.settings);
         const home = artexHome(environment);
         try {
-          const report = await readiness(pi, environment, home);
+          const report = await readiness(environment, home);
           const lines = [`ARTEX at ${report.value?.url ?? 'unknown'}`, '', ...renderStages(report)];
           if (report.state === 'ready') {
             lines.push(
