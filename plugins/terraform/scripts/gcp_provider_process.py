@@ -507,7 +507,7 @@ class OriginalProviderCandidates:
     def inspect_prospective_stderr(
         self, candidate: ProviderCandidate, observe: Callable[[], None] = lambda: None
     ) -> ProviderStderrPipe:
-        """Stamp before the writer reread. Acquisition rechecks inputs before admitting this witness."""
+        """Stamp a provisional FIFO read. Admission rechecks the original inputs."""
 
         def require_candidate() -> None:
             with check_terminal_executable_loss(candidate.pid):
