@@ -89,12 +89,17 @@ const factory = async (pi: GitLabHost) => {
       ],
       verification: [{ argv: ['glab', 'api', 'user'], timeoutMs: 30_000 }],
     },
-    async probe() {
-      const checker = process.platform === 'win32' ? 'where' : 'which';
-      if (Bun.spawnSync([checker, 'glab']).exitCode !== 0) return { state: 'setup_required', reason: 'cli_missing' };
-      const result = Bun.spawnSync(['glab', 'api', 'user']);
-      if (result.exitCode !== 0) {
-        const rawError = new TextDecoder().decode(result.stderr);
+    async probe(signal?: AbortSignal) {
+      signal?.throwIfAborted();
+      const executable = Bun.which('glab', { PATH: process.env.PATH });
+      if (!executable) return { state: 'setup_required', reason: 'cli_missing' };
+      const deadline = AbortSignal.timeout(30_000);
+      const probeSignal = signal ? AbortSignal.any([signal, deadline]) : deadline;
+      const result = await pi.exec(executable, ['api', 'user'], { signal: probeSignal });
+      signal?.throwIfAborted();
+      if (deadline.aborted) return { state: 'unavailable', reason: 'network' };
+      if (result.code !== 0) {
+        const rawError = result.stderr;
         const error = rawError.toLowerCase();
         if (error.includes('rate limit') || error.includes('429'))
           return { state: 'rate_limited', reason: 'rate_limited', retryAfterMs: retryAfterMsFromHeaders(rawError) };
@@ -105,7 +110,7 @@ const factory = async (pi: GitLabHost) => {
         return { state: 'setup_required', reason: 'not_authenticated' };
       }
       try {
-        const value = JSON.parse(new TextDecoder().decode(result.stdout)) as GitLabUser;
+        const value = JSON.parse(result.stdout) as GitLabUser;
         if (!Number.isInteger(value.id) || !value.username) return { state: 'error', reason: 'invalid_response' };
         return { state: 'ready', value };
       } catch {
@@ -129,11 +134,7 @@ const factory = async (pi: GitLabHost) => {
     },
   });
 
-  let glabAvailable = false;
-  try {
-    const checker = process.platform === 'win32' ? 'where' : 'which';
-    glabAvailable = Bun.spawnSync([checker, 'glab']).exitCode === 0;
-  } catch {}
+  const glabAvailable = Boolean(Bun.which('glab', { PATH: process.env.PATH }));
 
   if (glabAvailable) {
     const { createGlabIssueListTool } = await import('./tools/glab-issue-list');

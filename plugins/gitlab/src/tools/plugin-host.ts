@@ -29,7 +29,7 @@ export interface PluginHost {
     command: string,
     args: string[],
     options?: { signal?: AbortSignal; cwd?: string },
-  ) => Promise<{ stdout: string; stderr: string; exitCode: number }>;
+  ) => Promise<{ stdout: string; stderr: string; code: number }>;
   /** The session's working directory. */
   cwd: string;
   /** Set the label shown for this extension in the UI. */
