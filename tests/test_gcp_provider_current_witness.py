@@ -228,7 +228,7 @@ def test_apply_window_reads_only_issued_provider_descriptors(
 
 
 @pytest.mark.parametrize(
-    ("eligible_only", "last_observed"), [(False, 45964), (True, 45998)]
+    ("eligible_only", "last_observed"), [(False, 45964), (True, 45996)]
 )
 def test_original_window_retains_a_sample_after_a_short_rpc_tail(
     original, monkeypatch, eligible_only, last_observed
@@ -248,12 +248,19 @@ def test_original_window_retains_a_sample_after_a_short_rpc_tail(
         return retained(path, value)
 
     def current_witness(candidate, observe):
+        nonlocal tick
         joint_reads.append(candidate.pid)
-        return live(candidate, observe)
+        result = live(candidate, observe)
+        if eligible_only:
+            # Charge live acquisition time even when the installed sampler
+            # starts its next sample without yielding to the scheduler.
+            tick += 2
+        return result
 
     def scheduled_pause(delay):
         nonlocal tick
-        assert delay == (0 if eligible_only else 0.002)
+        assert not eligible_only
+        assert delay == 0.002
         tick += 2
 
     def emit(event):

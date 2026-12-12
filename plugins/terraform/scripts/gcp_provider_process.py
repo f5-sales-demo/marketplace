@@ -213,7 +213,7 @@ class OriginalProviderCandidates:
         value = path.lstat()
         if (
             path.resolve(strict=True) != path
-            or not path.is_dir()
+            or not stat.S_ISDIR(value.st_mode)
             or value.st_uid != os.getuid()
             or value.st_mode & (63 if private else 18)
         ):
@@ -248,7 +248,7 @@ class OriginalProviderCandidates:
 
     def require_parent(self) -> None:
         """Verify the original executor identity and bootstrap transition."""
-        if process_identity(self.parent["pid"]) != dict(self.parent):
+        if process_identity(self.parent["pid"]) != self.parent:
             _reject("Original executor identity changed")
         image = (Path("/proc") / str(self.parent["pid"]) / "exe").resolve(strict=True)
         if image == self.terraform:
@@ -468,23 +468,25 @@ class OriginalProviderCandidates:
         if writer[2] & os.O_ACCMODE != os.O_WRONLY:
             _reject("Original provider stderr write end required")
         readers = []
-        for path in (Path("/proc") / str(candidate.parent) / "fd").iterdir():
-            if not path.name.isdecimal():
-                _reject("Original parent stderr descriptor identity malformed")
-            try:
-                value = path.stat()
-                if (
-                    not stat.S_ISFIFO(value.st_mode)
-                    or (value.st_dev, value.st_ino) != writer[:2]
-                ):
+        with os.scandir(f"/proc/{candidate.parent}/fd") as descriptors:
+            for entry in descriptors:
+                if not entry.name.isdecimal():
+                    _reject("Original parent stderr descriptor identity malformed")
+                try:
+                    value = entry.stat()
+                    if (
+                        not stat.S_ISFIFO(value.st_mode)
+                        or (value.st_dev, value.st_ino) != writer[:2]
+                    ):
+                        continue
+                    fd = int(entry.name)
+                    observed = self.descriptor(candidate.parent, fd)
+                    if observed[:2] != writer[:2]:
+                        _reject("Original parent stderr FIFO changed during capture")
+                    if observed[2] & os.O_ACCMODE == os.O_RDONLY:
+                        readers.append((fd, observed))
+                except FileNotFoundError:
                     continue
-                observed = self.descriptor(candidate.parent, int(path.name))
-                if observed[:2] != writer[:2]:
-                    _reject("Original parent stderr FIFO changed during capture")
-                if observed[2] & os.O_ACCMODE == os.O_RDONLY:
-                    readers.append((int(path.name), observed))
-            except FileNotFoundError:
-                continue
         if len(readers) != 1:
             _reject("Original provider stderr parent reader missing or ambiguous")
         parent_fd, reader = readers[0]

@@ -156,12 +156,22 @@ export async function openInstalledGcpObserverAccess(input: InstalledGcpObserver
   const guard = async () => {
     await lifetime();
     await context.assertInputs();
-    const { vm: current, serial: currentSerial } = await readOriginalGcpObserverVmAndSerial(vm, serial, callback);
-    if (current.instanceId !== original.instanceId || JSON.stringify(currentSerial) !== JSON.stringify(originalSerial))
-      throw new Error('Original observer access VM or serial source changed');
-    await readOriginalGcpSshClientProfile(profile);
-    await store.verify();
-    if (renewal || installation) await assertOriginalGcpObserverClientInstallationContext(installation, callback);
+    await prepareInstalledObserverInputs(
+      async () => {
+        const { vm: current, serial: currentSerial } = await readOriginalGcpObserverVmAndSerial(vm, serial, callback);
+        if (
+          current.instanceId !== original.instanceId ||
+          JSON.stringify(currentSerial) !== JSON.stringify(originalSerial)
+        )
+          throw new Error('Original observer access VM or serial source changed');
+      },
+      async () => {
+        await readOriginalGcpSshClientProfile(profile);
+        await store.verify();
+        if (renewal || installation) await assertOriginalGcpObserverClientInstallationContext(installation, callback);
+      },
+      'Original observer access guard failed',
+    );
     await lifetime();
   };
   const assertActive = () => {
@@ -253,9 +263,14 @@ export async function openInstalledGcpObserverAccess(input: InstalledGcpObserver
       const abiReader = own('abi', await openGcpObserverClientAbi(abiCommand));
       clients = await abiReader.verify();
     }
-    await check();
-    await assertOriginalQualifiedGcpObserverClientsContext(clients, callback);
-    await localInputs.assertOriginal();
+    await prepareInstalledObserverInputs(
+      check,
+      async () => {
+        await assertOriginalQualifiedGcpObserverClientsContext(clients, callback);
+        await localInputs.assertOriginal();
+      },
+      'Original observer ABI and access checks failed',
+    );
     value = Object.freeze({
       callback,
       vm,

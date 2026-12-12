@@ -599,10 +599,10 @@ def capture_stderr_window(
             )
             if pause is not None:
                 pause()
-            elif candidates:
-                time.sleep(0 if read_eligible_pids is not None else 0.002)
-            else:
+            elif not candidates:
                 time.sleep(0.01)
+            elif read_eligible_pids is None:
+                time.sleep(0.002)
         verify()
         available, closed = inspect_executor(dict(monitor.parent))
         if not available and not closed:

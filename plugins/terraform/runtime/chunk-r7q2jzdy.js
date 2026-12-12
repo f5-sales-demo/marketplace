@@ -156,7 +156,7 @@ import {
   signalFreeTerraformExecutor,
   TerraformApplyHookParser2,
   validateIntent,
-} from './chunk-k48sg9e8.js';
+} from './chunk-mmcbg41h.js';
 
 var hash = (value) => createHash('sha256').update(value).digest('hex');
 var auditReasonPrefix = Buffer.from('f2e4b2c0062f1a2d', 'hex');
@@ -1928,12 +1928,22 @@ async function openInstalledGcpObserverAccess(input) {
   const guard = async () => {
     await lifetime();
     await context.assertInputs();
-    const { vm: current, serial: currentSerial } = await readOriginalGcpObserverVmAndSerial(vm, serial, callback);
-    if (current.instanceId !== original.instanceId || JSON.stringify(currentSerial) !== JSON.stringify(originalSerial))
-      throw new Error('Original observer access VM or serial source changed');
-    await readOriginalGcpSshClientProfile(profile);
-    await store.verify();
-    if (renewal || installation) await assertOriginalGcpObserverClientInstallationContext2(installation, callback);
+    await prepareInstalledObserverInputs(
+      async () => {
+        const { vm: current, serial: currentSerial } = await readOriginalGcpObserverVmAndSerial(vm, serial, callback);
+        if (
+          current.instanceId !== original.instanceId ||
+          JSON.stringify(currentSerial) !== JSON.stringify(originalSerial)
+        )
+          throw new Error('Original observer access VM or serial source changed');
+      },
+      async () => {
+        await readOriginalGcpSshClientProfile(profile);
+        await store.verify();
+        if (renewal || installation) await assertOriginalGcpObserverClientInstallationContext2(installation, callback);
+      },
+      'Original observer access guard failed',
+    );
     await lifetime();
   };
   const assertActive = () => {
@@ -2024,9 +2034,14 @@ async function openInstalledGcpObserverAccess(input) {
       const abiReader = own('abi', await openGcpObserverClientAbi2(abiCommand));
       clients = await abiReader.verify();
     }
-    await check();
-    await assertOriginalQualifiedGcpObserverClientsContext2(clients, callback);
-    await localInputs.assertOriginal();
+    await prepareInstalledObserverInputs(
+      check,
+      async () => {
+        await assertOriginalQualifiedGcpObserverClientsContext2(clients, callback);
+        await localInputs.assertOriginal();
+      },
+      'Original observer ABI and access checks failed',
+    );
     value = Object.freeze({
       callback,
       vm,
