@@ -1,8 +1,8 @@
-// A receipt is written before the first mutation and holds the prior state of
-// every object the remediation touches. It is what makes rollback a restore
-// rather than a guess.
+// A receipt is written before the first mutation and records what each change
+// replaced. It is evidence of the change, not a restore contract: the plugin is
+// prototype-stage and moves forward.
 
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import type { SuiteKey } from './catalog/v2';
@@ -71,18 +71,6 @@ export class ReceiptStore {
     const file = this.file(receipt.runId);
     writeFileSync(file, `${JSON.stringify(receipt, null, 2)}\n`, 'utf8');
     return file;
-  }
-
-  load(runId: string): Receipt {
-    const id = runId.trim();
-    const file = this.file(id);
-    if (!existsSync(file))
-      throw new Error(`no receipt for run ${id} under ${this.root}; nothing was recorded to restore`);
-    return JSON.parse(readFileSync(file, 'utf8')) as Receipt;
-  }
-
-  has(runId: string): boolean {
-    return existsSync(this.file(runId.trim()));
   }
 }
 

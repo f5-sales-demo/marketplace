@@ -1,6 +1,6 @@
 ---
 name: artex-verify
-description: Verify one or more F5 Distributed Cloud protection layers against an authorized demo target with a fixed ARTEX payload catalog, then report per-suite verdicts with the XC layer that acted, and remediate or roll back when asked.
+description: Verify one or more F5 Distributed Cloud protection layers against an authorized demo target with a fixed ARTEX payload catalog, then report per-suite verdicts with the XC layer that acted, and remediate when asked.
 ---
 
 # Verify XC protections
@@ -84,12 +84,13 @@ When the telemetry section says XC telemetry was unavailable, state the reason
 from the report and label the result ARTEX-only. Do not claim XC response codes,
 security events, or suspicious-user records that were not read.
 
-## Remediate and roll back
+## Remediate
 
 Use `artex_remediate { target, suites: [...] }` when the human wants the failing
 suites fixed. It resolves the load balancer from the host, verifies, applies one
-template per failing suite, re-verifies, and returns before/after verdicts. Name
-the suites; do not remediate `all` unless the human asked for every layer.
+template per failing suite, probes until the change is enforced, re-verifies, and
+returns before/after verdicts. Name the suites; do not remediate `all` unless the
+human asked for every layer.
 
 - Pass `apply: false` to plan the change and show it before writing.
 - Pass `namespace` when the load balancer is outside the applied context.
@@ -97,10 +98,14 @@ the suites; do not remediate `all` unless the human asked for every layer.
 - Objects it creates are prefixed `artex-<suite>-<host-slug>`; existing objects
   are referenced or switched, never deleted.
 
-`artex_rollback { run_id }` restores the receipt's prior configuration, deletes
-the objects the remediation created, re-verifies, and reports whether the
-pre-change verdicts returned. Report `restored: no` as a finding, not a detail:
-the configuration did not come back as recorded.
+Keep the receipt path in the answer. It records the prior spec of every object
+touched, so a person can compare or undo the change by hand. The tool does not
+roll back: this plugin is prototype-stage and moves forward, so do not promise an
+undo command.
+
+Quote the convergence table: which suites converged, how many probes and how long
+each took, and the layer telemetry named afterwards. A suite that did not
+converge inside the budget is a result, not a silent retry.
 
 Replacement is whole-object, so always let the tool read the served spec first.
 Never hand-write a partial load balancer spec over the top of a live one.

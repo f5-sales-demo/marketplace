@@ -25,9 +25,8 @@ traffic.
 Use `artex_remediate` when the human wants the configuration fixed, not just
 measured: "make the WAF block this", "turn on rate limiting", "remediate the
 failing suites". It verifies, applies the one XC template that matches each
-failing suite, re-verifies, and returns before/after verdicts. `artex_rollback`
-undoes that change from the receipt and reports whether the earlier verdicts
-returned.
+failing suite, probes until the change is enforced, re-verifies, and returns
+before/after verdicts with a receipt of what it replaced.
 
 Use `artex_attack` only when the human explicitly asks for a pentest, an
 assessment, or an autonomous agent run. That mode lets the ARTEX agent choose its

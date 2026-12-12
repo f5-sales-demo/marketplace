@@ -37,6 +37,20 @@ and this project adheres to
 
 - **`salesforce`** v3.2.2 updates the presentation regression for cancelled and late progress reports (#1559).
 
+- **`artex`** v0.4.0 removes `artex_rollback` and the receipt's restore path. The plugin is prototype-stage, so
+  the loop is forward-only: verify → remediate → re-verify, with the receipt recording what each change
+  replaced. Also drops two exports nothing called. No alias or deprecation note, because nothing released
+  depends on them (#1991).
+
+- **`artex`** v0.3.1 waits for an acting layer only when the run actually blocked something, so a restored
+  or served after-run finishes immediately instead of spending its attribution budget on a layer that
+  cannot exist (#1989).
+
+- **`artex`** v0.3.0 replaces the fixed settle window with convergence. After a template is written the
+  suite's own probe payload is sent until the change is enforced (immediate first probe, growing delay,
+  240 s budget), and a blocked after-run re-reads the telemetry window until it names the acting layer
+  (150 s budget), so `masked` and `blocked` arrive with a layer in one call instead of `inconclusive` (#1987).
+
 - **`artex`** v0.2.1 closes the verify → remediate → rollback loop. Every verification is a stored run id that
   `artex_verify_results` re-reads without traffic; suite verdicts gain `masked`, `inconclusive`, `partial` and
   `blocked-prerequisite` with the XC layer that acted; `artex_remediate` applies one template per failing suite

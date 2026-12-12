@@ -4,11 +4,15 @@
 
 import { PAYLOADS, type PayloadSpec, type SuiteKey } from './catalog/v2';
 import type { ArtexClient, FetchLike } from './client';
+import { type ConvergencePolicy, type ConvergenceResult, converge } from './converge';
 import type { Environment, SettingsLike } from './env';
+import { MASKABLE } from './layers';
+import { probeSuite, probeSuites, targetVerdict } from './probe';
 import { type Receipt, ReceiptStore, type SuiteOutcome, type TouchedObject } from './receipts';
 import { confirms, names, RULE_GROUPS, RULES, type RuleApplication } from './rules';
-import { parseTarget, type RunResult, runVerification } from './run';
+import { parseTarget as parseOrigin, parseTarget, type RunResult, runVerification } from './run';
 import { RunStore, type StoredRun } from './runs';
+import { settleAttribution } from './settle';
 import { SATISFIED, type SuiteVerdict } from './verify';
 import { resolveLoadBalancer, XcClient, type XcObject, xcContext } from './xc';
 
@@ -34,16 +38,19 @@ export interface RemediateOptions {
   receiptStore?: ReceiptStore;
   /** Pacing between repeated requests; injected by tests. */
   sleep?: (ms: number) => Promise<void>;
-  /** Wait for XC to enforce the change before re-verifying; defaults to 75 s. */
-  settleMs?: number;
+  /** Budget for XC to enforce each applied template; defaults to 240 s. */
+  convergenceBudgetMs?: number;
+  /** Budget for the access log to name the acting layer; defaults to 150 s. */
+  attributionBudgetMs?: number;
 }
 
 /**
- * XC accepts a configuration change before the data plane enforces it. The
- * campaign measured about a minute from PUT to enforced behaviour, so a
- * re-verification that runs immediately would report the old configuration.
+ * XC accepts a configuration change before the data plane enforces it: the
+ * campaign measured about a minute from PUT to enforced behaviour. Rather than
+ * sleep a fixed time, the loop probes the suite's own payload until the change
+ * is observable, and reports whether it converged inside the budget.
  */
-export const DEFAULT_SETTLE_MS = 75_000;
+export const DEFAULT_CONVERGENCE_BUDGET_MS = 240_000;
 
 export interface AppliedSuite {
   suite: SuiteKey;
@@ -66,8 +73,21 @@ export interface RemediateResult {
   objects: TouchedObject[];
   receiptPath: string;
   evidence: 'traffic' | 'autonomous';
-  /** Milliseconds the re-verification waited for XC to enforce the change. */
-  settleMs: number;
+  /** Per-suite convergence: whether the template became observable, and how long it took. */
+  convergence: SuiteConvergence[];
+  /** The layer named for the after-run, and how long log delivery took. */
+  attribution?: { layer?: string; waitedMs: number; timedOut: boolean };
+}
+
+export interface SuiteConvergence {
+  suite: SuiteKey;
+  /** False when the suite has no cheap probe, so convergence is read from the re-verification. */
+  probed: boolean;
+  converged: boolean;
+  attempts: number;
+  waitedMs: number;
+  /** Verdict the probe saw last. */
+  observed?: string;
 }
 
 function outcomesFrom(run: RunResult, evidence: SuiteOutcome['evidence']): SuiteOutcome[] {
@@ -224,7 +244,7 @@ export async function remediate(options: RemediateOptions): Promise<RemediateRes
       objects: [],
       receiptPath: '',
       evidence,
-      settleMs: 0,
+      convergence: [],
     };
   }
 
@@ -297,9 +317,40 @@ export async function remediate(options: RemediateOptions): Promise<RemediateRes
     receiptStore.save(receipt);
   }
 
-  // The data plane enforces a change after the API accepts it.
-  const settleMs = failing.length > 0 ? (options.settleMs ?? DEFAULT_SETTLE_MS) : 0;
-  if (settleMs > 0) await (options.sleep ?? ((ms: number) => Bun.sleep(ms)))(settleMs);
+  // The data plane enforces a change after the API accepts it. Probe each
+  // applied suite's own payload until the template is observable, instead of
+  // sleeping a fixed time and hoping.
+  const { origin } = parseOrigin(options.target);
+  const sleep = options.sleep ?? ((ms: number) => (ms > 0 ? Bun.sleep(ms) : Promise.resolve()));
+  const convergence: SuiteConvergence[] = [];
+  const probeable = probeSuites(applied.map((entry) => entry.suite).filter((suite) => suite !== undefined));
+  for (const suite of probeable) {
+    let observed: string | undefined;
+    const policy: Partial<ConvergencePolicy> = {
+      budgetMs: options.convergenceBudgetMs ?? DEFAULT_CONVERGENCE_BUDGET_MS,
+    };
+    const result: ConvergenceResult = await converge({
+      policy,
+      sleep,
+      probe: async () => {
+        const probe = await probeSuite({ client: options.client, origin, suite, sleep });
+        observed = probe?.verdict;
+        return probe?.reached ?? false;
+      },
+    });
+    convergence.push({
+      suite,
+      probed: true,
+      converged: result.converged,
+      attempts: result.attempts,
+      waitedMs: result.waitedMs,
+      ...(observed ? { observed } : {}),
+    });
+  }
+  for (const entry of applied) {
+    if (probeable.includes(entry.suite)) continue;
+    convergence.push({ suite: entry.suite, probed: false, converged: false, attempts: 0, waitedMs: 0 });
+  }
 
   const second = await verifyOnce({
     client: options.client,
@@ -312,6 +363,19 @@ export async function remediate(options: RemediateOptions): Promise<RemediateRes
   });
   storeRun(runStore, second);
 
+  // Log delivery names the layer after the block. Wait for it when a suite can
+  // be masked, so the loop reports `masked` or `blocked` with a layer instead of
+  // `inconclusive` and a note to re-read later.
+  const settled = await settleAttribution({
+    run: second,
+    environment: options.environment,
+    maskable: suites.some((suite) => MASKABLE.has(suite)),
+    ...(options.fetchImpl ? { fetchImpl: options.fetchImpl } : {}),
+    ...(options.attributionBudgetMs === undefined ? {} : { budgetMs: options.attributionBudgetMs }),
+    sleep,
+  });
+  const after: SuiteOutcome[] = settled.suiteVerdicts.map((verdict) => ({ ...verdict, evidence }));
+
   return {
     runId: first.runId,
     afterRunId: second.runId,
@@ -321,11 +385,20 @@ export async function remediate(options: RemediateOptions): Promise<RemediateRes
     loadBalancer,
     suites,
     before,
-    after: outcomesFrom(second, evidence),
+    after,
     applied,
     objects,
     receiptPath,
     evidence,
-    settleMs,
+    convergence,
+    ...(settled.attribution
+      ? {
+          attribution: {
+            ...(settled.attribution.layer ? { layer: settled.attribution.layer } : {}),
+            waitedMs: settled.wait?.waitedMs ?? 0,
+            timedOut: settled.wait?.timedOut ?? false,
+          },
+        }
+      : {}),
   };
 }
