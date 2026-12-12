@@ -39,7 +39,10 @@ export async function settleAttribution(input: {
       ),
     );
 
-  if (!run.telemetry?.available || run.attribution?.layer || !input.maskable) {
+  // Only a block needs attributing. A restored or served run has no layer to
+  // name, so waiting for one would burn the whole budget for nothing.
+  const hasBlock = run.rows.some((row) => row.verdict === 'blocked');
+  if (!run.telemetry?.available || run.attribution?.layer || !input.maskable || !hasBlock) {
     return {
       ...(run.attribution ? { attribution: run.attribution } : {}),
       suiteVerdicts: judge(run.attribution),

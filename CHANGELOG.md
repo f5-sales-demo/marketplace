@@ -15,6 +15,10 @@ and this project adheres to
 
 ## [Unreleased]
 
+- **`artex`** v0.3.1 waits for an acting layer only when the run actually blocked something, so a restored
+  or served after-run finishes immediately instead of spending its attribution budget on a layer that
+  cannot exist (#1989).
+
 - **`artex`** v0.3.0 replaces the fixed settle window with convergence. After a template is written the
   suite's own probe payload is sent until the change is enforced (immediate first probe, growing delay,
   240 s budget), and a blocked after-run re-reads the telemetry window until it names the acting layer
