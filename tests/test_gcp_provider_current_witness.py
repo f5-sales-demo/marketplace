@@ -367,6 +367,74 @@ def test_original_window_observes_seven_ms_tail_before_cooperative_exit(
     assert observation["lastObservedMs"] == 1011
 
 
+def test_original_window_covers_eleven_ms_tail_before_cooperative_exit(
+    original, monkeypatch
+):
+    """A real FIFO witness can cover the served endpoint before natural exit."""
+    monitor, command, row, _ = original
+    tick = 1000
+    first = None
+    live = True
+    stamps = []
+    check_inputs = monitor.check_inputs
+    inspect = monitor.inspect_prospective_stderr
+    inspect_candidate = monitor.inspect_candidate
+
+    def timed_check():
+        nonlocal tick
+        check_inputs()
+        tick += 2
+
+    def timed_inspect(candidate, observe):
+        def stamp():
+            nonlocal first
+            observe()
+            stamps.append(tick)
+            if first is None:
+                first = tick
+
+        return inspect(candidate, stamp)
+
+    def close_provider():
+        nonlocal live
+        command("zombie")
+        live = False
+
+    def timed_identity(pid):
+        if first is not None and live and tick + 2 >= first + 13:
+            close_provider()
+        return inspect_candidate(pid)
+
+    def emit(event):
+        nonlocal tick
+        if event["kind"] == "sample" and first is not None and tick >= first + 13:
+            if live:
+                close_provider()
+            command("reap")
+            tick = 46000
+
+    monkeypatch.setattr(monitor, "check_inputs", timed_check)
+    monkeypatch.setattr(monitor, "inspect_prospective_stderr", timed_inspect)
+    monkeypatch.setattr(monitor, "inspect_candidate", timed_identity)
+    result = reader.capture_stderr_window(
+        monitor,
+        deadline=61000,
+        verify=lambda: None,
+        emit=emit,
+        read_eligible_pids=lambda: frozenset({row["child"]}),
+        clock=lambda: tick,
+    )
+    assert len(result["observations"]) == 1
+    observation = result["observations"][0]
+    assert not live
+    assert first is not None
+    assert observation["firstObservedMs"] == first
+    # The live incident's RPC served at +11 ms. Its provider was first
+    # observed terminal at +13 ms. Neither time can stand in for a live sample.
+    assert first + 11 <= observation["lastObservedMs"] < first + 13
+    assert observation["lastObservedMs"] in stamps
+
+
 def test_changed_repeat_retains_original_and_current_joint_evidence(
     original, monkeypatch
 ):

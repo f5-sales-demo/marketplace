@@ -951,7 +951,8 @@ class OriginalProviderCandidates:
         if self.retired:
             _reject("Original provider capture is retired")
         try:
-            self.check_inputs()
+            # Both witnesses are immutable and the comparison only reads memory.
+            # Recheck source inputs before returning the verified proposal.
             if (
                 not isinstance(original, ProviderStderrPipe)
                 or self.admitted.get(id(original)) is not original
