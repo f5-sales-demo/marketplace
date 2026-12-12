@@ -42,19 +42,23 @@ test_manifest_declares_the_artex_integration() {
   }
 }
 
-test_required_environment_is_declared_and_used() {
-  local url password
-  url=$(jq -r '.lifecycle.requirements | length' "$plugin_root/.xcsh-plugin/plugin.json")
-  [ "$url" -ge 1 ] || {
+test_setup_plan_and_credentials_are_declared() {
+  local requirements token
+  requirements=$(jq -r '.lifecycle.requirements | length' "$plugin_root/.xcsh-plugin/plugin.json")
+  [ "$requirements" -ge 1 ] || {
     echo "lifecycle.requirements is empty"
     return 1
   }
-  grep -q "requiredEnvironment: \['ARTEX_URL', 'ARTEX_PASSWORD'\]" "$plugin_root/src/index.ts" || {
-    echo "requiredEnvironment does not declare ARTEX_URL and ARTEX_PASSWORD"
+  grep -q 'setup: defaultSetupPlan(SETUP_SCRIPT)' "$plugin_root/src/index.ts" || {
+    echo "the registration does not declare a setup plan"
     return 1
   }
-  password=$(grep -c 'ARTEX_TOKEN' "$plugin_root/src/client.ts" || true)
-  [ "$password" -ge 1 ] || {
+  grep -q 'requiredEnvironment: \[\]' "$plugin_root/src/setup/plan.ts" || {
+    echo "setup still requires an exported environment variable"
+    return 1
+  }
+  token=$(grep -c 'ARTEX_TOKEN' "$plugin_root/src/client.ts" || true)
+  [ "$token" -ge 1 ] || {
     echo "the client does not accept ARTEX_TOKEN"
     return 1
   }

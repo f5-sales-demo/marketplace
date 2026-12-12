@@ -13,8 +13,53 @@ suite are comparable, and ARTEX's recording proxy keeps every exchange.
 
 ## Requirements
 
-- A running ARTEX instance reachable from this host.
-- Its admin password, or a JWT for it, for anything beyond the health probe.
+- A source directory or archive of [ARTEX](../artex), staged where setup can find it.
+- Rootless Podman (preferred) or Docker, with a Compose provider, and `curl`,
+  `python3`, `bash`, `tar` and `sha256sum` on `PATH`.
+- The native `abliteration` provider configured in xcsh: setup resolves its key
+  through the xcsh credential store, so no key is exported or written by hand.
+
+`/plugin setup artex` builds and starts ARTEX, initialises its admin password,
+stores that password at `~/.xcsh/artex/credentials.json` (0600), and configures
+the OpenAI-compatible transport against the Abliteration endpoint. A fresh xcsh
+session then reports readiness with no exported `ARTEX_*` variable.
+
+### Setup
+
+Setup stages the source, writes `.env`, builds, starts, initialises and proves
+five readiness stages. The reviewed plan shows the source and its digest, the
+engine, the Compose provider and the provider configuration before anything runs.
+
+- **Source discovery.** `ARTEX_SOURCE` (process environment or the active
+  context's `bash.environment`) overrides discovery. Otherwise the working
+  directory, then `~/.xcsh/artex/inbox`, then `~/artex-cleanroom/inbox` are
+  searched. More than one valid candidate is an error that names each one, never
+  a silent pick.
+- **Safe staging.** The recorded SHA-256 is verified when supplied; members are
+  inspected before extraction; absolute paths, `..` components, escaping links,
+  more than 20 000 members or more than 2 GiB of expansion are refused.
+  Extraction lands only in `ARTEX_HOME/service` (default `~/.xcsh/artex`).
+- **Idempotent.** Re-running setup keeps the staged service, its `.env` and its
+  data, and does not reset the admin password.
+- **Installs only what is missing.** A missing Compose provider adds the
+  distribution install step (`sudo -n apt-get install -y docker-compose-v2`) to
+  the reviewed plan; an existing provider is left alone.
+
+### Readiness stages
+
+`artex_status` reports each stage separately. `ready` needs all five.
+
+| Stage             | Evidence                                                             |
+| ----------------- | -------------------------------------------------------------------- |
+| `dependency`      | engine, rootless mode, Compose provider, required host tools         |
+| `service`         | `GET /api/health` answers `ok`                                       |
+| `authentication`  | admin password initialised and the stored credential logs in         |
+| `provider`        | provider, model and base URL set, and a harmless model request works |
+| `recording-proxy` | a `CONNECT` through the recording proxy is forwarded                 |
+
+A configured key alone is not readiness: the provider stage runs ARTEX's own
+`POST /api/llm/test` and reports its latency.
+
 - For telemetry and remediation: an applied xcsh context (or `XCSH_API_URL`,
   `XCSH_API_TOKEN`, and the target's namespace). The context is read first and
   the process environment second, so an exported variable cannot silently
@@ -25,24 +70,34 @@ suite are comparable, and ARTEX's recording proxy keeps every exchange.
 
 ## Environment
 
-| Variable         | Required   | Purpose                                                                  |
-| ---------------- | ---------- | ------------------------------------------------------------------------ |
-| `ARTEX_URL`      | yes        | ARTEX base URL; defaults to `http://127.0.0.1:18787`                     |
-| `ARTEX_PASSWORD` | yes\*      | ARTEX admin password; the plugin logs in as `ARTEX` and caches the token |
-| `ARTEX_TOKEN`    | optional\* | A JWT to use instead of logging in                                       |
-| `XCSH_API_URL`   | optional   | Tenant API base URL for telemetry and remediation                        |
-| `XCSH_API_TOKEN` | optional   | Tenant API token for telemetry and remediation                           |
-| `XCSH_NAMESPACE` | optional   | Default telemetry and load-balancer namespace                            |
+| Variable              | Required   | Purpose                                                           |
+| --------------------- | ---------- | ----------------------------------------------------------------- |
+| `ARTEX_URL`           | optional   | ARTEX base URL; defaults to `http://127.0.0.1:8787`               |
+| `ARTEX_PASSWORD`      | optional\* | ARTEX admin password; overrides the stored credential             |
+| `ARTEX_TOKEN`         | optional\* | A JWT to use instead of logging in                                |
+| `ARTEX_HOME`          | optional   | Owned directory for the service, state and stored credential      |
+| `ARTEX_SOURCE`        | optional   | Directory or archive to stage; overrides discovery                |
+| `ARTEX_SOURCE_SHA256` | optional   | Expected archive digest; a mismatch stops staging                 |
+| `ARTEX_INBOX`         | optional   | Extra discovery directory; defaults to the two documented inboxes |
+| `ARTEX_PROXY`         | optional   | Recording proxy URL; defaults to `http://127.0.0.1:8788`          |
+| `ARTEX_LLM_PROVIDER`  | optional   | Transport for the provider step; defaults to `openai`             |
+| `ARTEX_LLM_MODEL`     | optional   | Model; defaults to `abliterated-model-large-v2`                   |
+| `ARTEX_LLM_BASE_URL`  | optional   | OpenAI-compatible base URL; defaults to the Abliteration endpoint |
+| `XCSH_API_URL`        | optional   | Tenant API base URL for telemetry and remediation                 |
+| `XCSH_API_TOKEN`      | optional   | Tenant API token for telemetry and remediation                    |
+| `XCSH_NAMESPACE`      | optional   | Default telemetry and load-balancer namespace                     |
 
-\* One of `ARTEX_PASSWORD` or `ARTEX_TOKEN` is required. Values set in an
-applied context's `bash.environment` are used when the process environment does
-not define them; for XC credentials the context wins over the environment.
+\* A credential is needed only for anything beyond the health probe. When
+`ARTEX_PASSWORD` and `ARTEX_TOKEN` are absent, the credential that setup stored
+at `ARTEX_HOME/credentials.json` is used. Values set in an applied context's
+`bash.environment` are used when the process environment does not define them;
+for XC credentials the context wins over the environment.
 
 ## Tools
 
 | Tool                   | Use                                                                                           |
 | ---------------------- | --------------------------------------------------------------------------------------------- |
-| `artex_status`         | Reachability and version, authentication state, engine/LLM configuration, traffic capture     |
+| `artex_status`         | Five readiness stages (dependency, service, authentication, provider, proxy) and traffic      |
 | `artex_verify`         | Fixed-catalog verification of one suite or all eight, under a run id                          |
 | `artex_verify_results` | Re-read a stored run by run id and re-query telemetry over its window; never re-sends traffic |
 | `artex_remediate`      | Verify, apply the matching XC template to each failing suite, re-verify, and keep a receipt   |
@@ -174,4 +229,5 @@ bun run scripts/live-smoke.ts https://ai-waf-after.f5-sales-demo.com waf
 ```
 
 The smoke script prints the same report the tool returns, with the run id. It
-needs a reachable ARTEX instance and `ARTEX_PASSWORD` (or `ARTEX_TOKEN`).
+needs a running ARTEX instance (`/plugin setup artex`) and the credential that
+setup stored, or `ARTEX_PASSWORD`/`ARTEX_TOKEN` in the environment.

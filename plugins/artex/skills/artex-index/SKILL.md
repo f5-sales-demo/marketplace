@@ -1,6 +1,6 @@
 ---
 name: artex-index
-description: Route "verify my WAF", "check my API security", "is this configuration blocking", "fix it", or "undo it" questions to deterministic ARTEX verification, remediation, and rollback, and pentest requests to the ARTEX autonomous agent.
+description: Route "verify my WAF", "check my API security", "is this configuration blocking", or "fix it" questions to deterministic ARTEX verification and remediation, and pentest requests to the ARTEX autonomous agent. Also covers installing and checking ARTEX readiness with /plugin setup artex and artex_status.
 ---
 
 # ARTEX
@@ -8,6 +8,20 @@ description: Route "verify my WAF", "check my API security", "is this configurat
 ARTEX is the fleet's attack-simulation runtime. It records every exchange it makes,
 so a verification run produces evidence a person can re-open rather than a model's
 recollection of a request.
+
+## Before verifying
+
+Run `/plugin setup artex` once. It discovers an ARTEX source (an explicit
+`ARTEX_SOURCE`, else the working directory or the designated inbox), reviews the
+plan, builds and starts the service, stores the admin credential privately, and
+configures the native Abliteration provider. It is idempotent: a second run keeps
+the service, its data and its password.
+
+Then read `artex_status`. It reports five stages — `dependency`, `service`,
+`authentication`, `provider`, `recording-proxy` — and says `ready` only when all
+five pass, including a harmless model request and a `CONNECT` through the
+recording proxy. If a stage fails, the status line carries the actionable detail
+and the last setup error; quote that rather than guessing.
 
 ## Choose the mode
 
