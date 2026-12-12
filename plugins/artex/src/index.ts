@@ -1,13 +1,33 @@
+import { homedir } from 'node:os';
+import { join } from 'node:path';
 import type { PresentationAPI } from '@f5-sales-demo/xcsh/presentation';
 import { ALL_SUITES, PAYLOADS, SUITE_KEYS, type SuiteKey, selectedSuites } from './catalog/v2';
 import { ArtexClient, ArtexError, resolveCredentials } from './client';
-import { resolveEnvironment } from './env';
+import { type Environment, resolveEnvironment } from './env';
 import { presentTool as enrichTool } from './presentation';
 import { type RemediateResult, remediate, suitesFromFindings } from './remediate';
 import { renderReport, suiteTable } from './report';
 import { readRunResults } from './results';
 import { runVerification } from './run';
 import { RunStore } from './runs';
+import { artexHome, resolvePassword } from './setup/credentials';
+import { type CommandRunner, detectHost, type HostDetection } from './setup/engine';
+import {
+  ABLITERATION_BASE_URL,
+  ABLITERATION_DEFAULT_MODEL,
+  buildConfigurationPlan,
+  buildSetupPlan,
+  composeCommand,
+  defaultSetupPlan,
+} from './setup/plan';
+import {
+  type ProviderConfig,
+  probeReadiness,
+  type ReadinessReport,
+  renderStages,
+  resolveEndpoints,
+} from './setup/readiness';
+import { digestOf, discoverSources, SetupError } from './setup/source';
 
 interface TypeFactory {
   Object(properties: Record<string, unknown>): unknown;
@@ -29,9 +49,15 @@ interface ToolContext {
   settings?: SettingsLike;
 }
 
+interface AuthStorageLike {
+  getApiKey(provider: string): Promise<string | undefined>;
+}
+
 interface ExtensionApi {
   presentation: PresentationAPI;
   settings?: SettingsLike;
+  /** The runtime module namespace: the supported path to native credential resolution. */
+  pi?: { discoverAuthStorage?: () => Promise<AuthStorageLike> };
   typebox: { Type: TypeFactory };
   setLabel(label: string): void;
   registerTool(tool: unknown): void;
@@ -137,6 +163,127 @@ function renderRemediation(result: RemediateResult): string {
   return lines.join('\n');
 }
 
+const SETUP_SCRIPT = `${import.meta.dir}/../scripts/artex-setup.sh`;
+const DETECTION_TTL_MS = 60_000;
+const READINESS_TTL_MS = 120_000;
+
+let detectionCache: { at: number; value: HostDetection } | undefined;
+
+/** Run a host command with a timeout; a spawn failure is a non-zero result, never a throw. */
+const runCommand: CommandRunner = async (argv, timeoutMs = 15_000) => {
+  try {
+    const child = Bun.spawn([...argv], {
+      stdin: 'ignore',
+      stdout: 'pipe',
+      stderr: 'pipe',
+      signal: AbortSignal.timeout(timeoutMs),
+    });
+    const [stdout, stderr, code] = await Promise.all([
+      new Response(child.stdout).text(),
+      new Response(child.stderr).text(),
+      child.exited,
+    ]);
+    return { code, stdout, stderr };
+  } catch (error) {
+    return { code: -1, stdout: '', stderr: error instanceof Error ? error.message : 'spawn failed' };
+  }
+};
+
+async function hostDetection(): Promise<HostDetection> {
+  if (detectionCache && Date.now() - detectionCache.at < DETECTION_TTL_MS) return detectionCache.value;
+  const value = await detectHost(runCommand);
+  detectionCache = { at: Date.now(), value };
+  return value;
+}
+
+function designatedInboxes(home: string, environment: Environment): string[] {
+  const configured = environment.ARTEX_INBOX?.trim();
+  if (configured) return [configured];
+  return [join(home, 'inbox'), join(homedir(), 'artex-cleanroom', 'inbox')];
+}
+
+function providerSettings(environment: Environment): ProviderConfig {
+  return {
+    provider: environment.ARTEX_LLM_PROVIDER?.trim() || 'openai',
+    model: environment.ARTEX_LLM_MODEL?.trim() || ABLITERATION_DEFAULT_MODEL,
+    baseUrl: environment.ARTEX_LLM_BASE_URL?.trim() || ABLITERATION_BASE_URL,
+  };
+}
+
+/** The native abliteration credential: the process environment first, then xcsh's store. */
+async function abliterationKey(pi: ExtensionApi, environment: Environment): Promise<string> {
+  const fromEnvironment = environment.ABLITERATION_API_KEY?.trim() || environment.ABLIT_KEY?.trim();
+  if (fromEnvironment) return fromEnvironment;
+  const discover = pi.pi?.discoverAuthStorage;
+  if (typeof discover === 'function') {
+    try {
+      const storage = await discover();
+      const key = await storage.getApiKey('abliteration');
+      if (typeof key === 'string' && key) return key;
+    } catch {
+      // Fall through to the actionable message below.
+    }
+  }
+  throw new SetupError(
+    'No Abliteration credential was resolved from the xcsh credential store. Select the native abliteration provider in xcsh, then run /plugin setup artex again.',
+  );
+}
+
+async function setupClient(environment: Environment, home: string, password?: string): Promise<ArtexClient> {
+  const resolved = await resolveEndpoints(home, environment);
+  return new ArtexClient(
+    {
+      url: resolved.url,
+      ...(environment.ARTEX_TOKEN ? { token: environment.ARTEX_TOKEN } : {}),
+      ...(password ? { password } : {}),
+    },
+    { timeoutMs: 20_000 },
+  );
+}
+
+/**
+ * Values the plan needs reach the steps through the process environment because the
+ * runtime resolves step variables from it. Only values this plugin introduced are
+ * removed before the next discovery, so a user's exported value still wins.
+ */
+const published = new Set<string>();
+
+function publish(name: string, value: string) {
+  if (process.env[name] === undefined) published.add(name);
+  process.env[name] = value;
+}
+
+function unpublish() {
+  for (const name of published) delete process.env[name];
+  published.clear();
+}
+
+/** A setup surface that cannot reach ARTEX says so in terms the next action can use. */
+async function reachable<T>(client: ArtexClient, action: () => Promise<T>): Promise<T> {
+  try {
+    return await action();
+  } catch (error) {
+    if (error instanceof ArtexError) throw error;
+    throw new SetupError(
+      `ARTEX at ${client.baseUrl} could not be reached (${error instanceof Error ? error.message : String(error)}). Start it, then run /plugin setup artex again.`,
+    );
+  }
+}
+
+/**
+ * A fresh readiness report every call: the runtime caches a ready result for
+ * `successTtlMs`, and a stale cached probe would hide the result of a setup that
+ * just finished.
+ */
+async function readiness(environment: Environment, home: string): Promise<ReadinessReport> {
+  return probeReadiness({
+    environment,
+    home,
+    createClient: (credentials) => new ArtexClient(credentials, { timeoutMs: 10_000 }),
+    detect: hostDetection,
+  });
+}
+
 const factory = async (pi: ExtensionApi) => {
   const presentTool = <T extends { name: string; label?: string }>(tool: T) => enrichTool(tool, pi.presentation);
   pi.setLabel('ARTEX');
@@ -147,38 +294,94 @@ const factory = async (pi: ExtensionApi) => {
     plugin: 'artex',
     kind: 'local',
     dependencies: [],
-    setup: {
-      pluginDependencies: [],
-      requiredEnvironment: ['ARTEX_URL', 'ARTEX_PASSWORD'],
-      profileFields: [],
-      steps: [],
-      // The runtime is the only local dependency; reachability is the probe's job.
-      verification: [{ argv: ['bun', '--version'], timeoutMs: 30_000 }],
+    // A ready report is proven by a model request and a proxy CONNECT; cache it briefly.
+    successTtlMs: READINESS_TTL_MS,
+    setup: defaultSetupPlan(SETUP_SCRIPT),
+    async prepareSetup() {
+      unpublish();
+      const environment = resolveEnvironment(pi);
+      const home = artexHome(environment);
+      const discovery = await discoverSources({
+        cwd: process.cwd(),
+        ...(environment.ARTEX_SOURCE ? { explicit: environment.ARTEX_SOURCE } : {}),
+        inboxes: designatedInboxes(home, environment),
+      });
+      const source = discovery.candidate;
+      if (!source) {
+        throw new SetupError(
+          `No ARTEX source was found in ${discovery.searched.join(', ')}. Stage the source directory or archive there, or set ARTEX_SOURCE to one.`,
+        );
+      }
+      const detection = await hostDetection();
+      const provider = providerSettings(environment);
+      const key = await abliterationKey(pi, environment);
+      const sourceSha256 =
+        environment.ARTEX_SOURCE_SHA256 ?? (source.kind === 'archive' ? await digestOf(source.path) : undefined);
+      // The plan carries environment names only; values reach the steps from here.
+      publish('ARTEX_HOME', home);
+      publish('ARTEX_SOURCE', source.path);
+      publish('ARTEX_ENGINE', detection.engine ?? 'podman');
+      publish('ARTEX_COMPOSE', composeCommand(detection));
+      publish('ARTEX_LLM_PROVIDER', provider.provider);
+      publish('ARTEX_LLM_MODEL', provider.model);
+      publish('ARTEX_LLM_BASE_URL', provider.baseUrl);
+      publish('ARTEX_LLM_API_KEY', key);
+      if (sourceSha256) publish('ARTEX_SOURCE_SHA256', sourceSha256);
+      return buildSetupPlan({
+        scriptPath: SETUP_SCRIPT,
+        source,
+        detection,
+        home,
+        provider,
+        ...(sourceSha256 ? { sourceSha256 } : {}),
+      });
+    },
+    async prepareConfiguration() {
+      const environment = resolveEnvironment(pi);
+      const home = artexHome(environment);
+      const stored = await resolvePassword(home, environment);
+      const client = await setupClient(environment, home, stored.password);
+      await reachable(client, () => client.login());
+      const record = await reachable(client, () => client.llm());
+      const current: ProviderConfig = {
+        provider: stringField(record, 'provider') ?? 'openai',
+        model: stringField(record, 'model') ?? ABLITERATION_DEFAULT_MODEL,
+        baseUrl: stringField(record, 'base_url') ?? ABLITERATION_BASE_URL,
+      };
+      return buildConfigurationPlan({
+        current,
+        apply: async (next) => {
+          const key = await abliterationKey(pi, environment);
+          const llmClient = await setupClient(environment, home, stored.password);
+          await llmClient.setLlm({
+            provider: next.provider,
+            model: next.model,
+            base_url: next.baseUrl,
+            api_key: key,
+          });
+        },
+        verify: async (next) => {
+          const testClient = await setupClient(environment, home, stored.password);
+          const result = await testClient.llmTest({
+            provider: next.provider,
+            model: next.model,
+            base_url: next.baseUrl,
+          });
+          if (result.ok !== true) {
+            const detail = stringField(result, 'error') ?? stringField(result, 'reply');
+            throw new Error(`The harmless model request failed${detail ? `: ${detail}` : ''}`);
+          }
+        },
+      });
     },
     async probe() {
       const environment = resolveEnvironment(pi);
-      const credentials = resolveCredentials(environment);
-      let response: Response;
-      try {
-        response = await fetch(`${credentials.url}/api/health`, {
-          method: 'GET',
-          signal: AbortSignal.timeout(4_000),
-        });
-      } catch {
-        return { state: 'setup_required', reason: 'service_unreachable' };
-      }
-      if (!response.ok) return { state: 'setup_required', reason: `service_unreachable:http_${response.status}` };
-      let body: unknown;
-      try {
-        body = await response.json();
-      } catch {
-        return { state: 'degraded', reason: 'invalid_response' };
-      }
-      if (!body || typeof body !== 'object' || (body as Record<string, unknown>).ok !== true) {
-        return { state: 'degraded', reason: 'invalid_response' };
-      }
-      if (!credentials.password && !credentials.token) return { state: 'setup_required', reason: 'not_authenticated' };
-      return { state: 'ready' };
+      const report = await readiness(environment, artexHome(environment));
+      return {
+        state: report.state,
+        ...(report.reason ? { reason: report.reason } : {}),
+        ...(report.value ? { value: report.value } : {}),
+      };
     },
   });
 
@@ -189,44 +392,50 @@ const factory = async (pi: ExtensionApi) => {
       name: 'artex_status',
       label: 'ARTEX Status',
       description:
-        'Report ARTEX readiness: reachability and version, authentication, engine and LLM configuration, and traffic capture.',
+        'Report ARTEX readiness in five stages: dependency, service, authentication, provider and recording proxy. Ready requires a harmless model request and a proxy CONNECT.',
       parameters: Type.Object({}),
       async execute(_id: string, _params: Record<string, never>, _signal: unknown, _update: unknown, ctx: ToolContext) {
         const environment = resolveEnvironment(pi, ctx?.settings);
-        const credentials = resolveCredentials(environment);
+        const home = artexHome(environment);
         try {
-          const client = new ArtexClient(credentials, { timeoutMs: 10_000 });
-          const health = await client.health();
-          const authStatus = await client.authStatus().catch(() => ({}) as { initialized?: boolean });
-          const authenticated = Boolean(credentials.password || credentials.token);
-          let stats: Record<string, unknown> = {};
-          let statsError: string | undefined;
-          if (authenticated) {
+          const report = await readiness(environment, home);
+          const lines = [`ARTEX at ${report.value?.url ?? 'unknown'}`, '', ...renderStages(report)];
+          if (report.state === 'ready') {
+            lines.push(
+              '',
+              `Version: ${report.value?.version ?? 'not reported'}`,
+              `Provider: ${report.value?.provider?.provider} / ${report.value?.provider?.model} at ${report.value?.provider?.baseUrl} (${report.value?.modelLatencyMs} ms)`,
+              `Recording proxy: ${report.value?.proxy}`,
+              `Credential: ${report.value?.authentication}`,
+            );
             try {
-              stats = await client.stats();
+              const stored = await resolvePassword(home, environment);
+              const stats = await new ArtexClient(
+                {
+                  ...resolveCredentials(environment),
+                  ...(stored.password ? { password: stored.password } : {}),
+                },
+                { timeoutMs: 10_000 },
+              ).stats();
+              lines.push(
+                `Engine: LLM ${stats.llm_configured === true ? 'configured' : 'not configured'}${
+                  stringField(stats, 'engine_mode') ? `, mode ${stringField(stats, 'engine_mode')}` : ''
+                }.`,
+                `Traffic capture: ${stats.traffic_enabled === true ? 'on' : 'off'}${
+                  numberField(stats, 'traffic') === undefined
+                    ? ''
+                    : `, ${numberField(stats, 'traffic')} recorded exchanges`
+                }.`,
+              );
             } catch (error) {
-              statsError = (error as Error).message;
+              lines.push(`Engine state unavailable: ${(error as Error).message}`);
             }
           }
-          const lines = [
-            `ARTEX at ${credentials.url}: reachable${stringField(health, 'version') ? `, version ${stringField(health, 'version')}` : ''}.`,
-            `Authentication: ${credentials.token ? 'ARTEX_TOKEN configured' : credentials.password ? 'ARTEX_PASSWORD configured' : 'not configured'}; admin password ${authStatus.initialized === true ? 'initialized' : authStatus.initialized === false ? 'not initialized' : 'unknown'}.`,
-          ];
-          if (statsError) lines.push(`Engine state unavailable: ${statsError}`);
-          else if (authenticated) {
-            lines.push(
-              `Engine: LLM ${stats.llm_configured === true ? 'configured' : 'not configured'}${stringField(stats, 'engine_mode') ? `, mode ${stringField(stats, 'engine_mode')}` : ''}.`,
-              `Traffic capture: ${stats.traffic_enabled === true ? 'on' : 'off'}${numberField(stats, 'traffic') === undefined ? '' : `, ${numberField(stats, 'traffic')} recorded exchanges`}.`,
-            );
-          } else lines.push('Engine state requires ARTEX_PASSWORD or ARTEX_TOKEN.');
           return text(lines.join('\n'), {
             tool: 'artex_status',
             ok: true,
-            url: credentials.url,
-            health,
-            authStatus,
-            stats,
-            ...(statsError ? { statsError } : {}),
+            home,
+            ...report,
           });
         } catch (error) {
           return errorResult('artex_status', error);
