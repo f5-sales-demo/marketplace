@@ -201,14 +201,27 @@ port_in_use() {
   return 1
 }
 
+# A stopped container still appears in `compose ps -q`, so ask the engine whether
+# ours is actually running before deciding the published ports are free.
+service_running() {
+  local container="$1" state
+  [ -n "$container" ] || return 1
+  if [ "$ENGINE" = docker ]; then
+    state=$(docker inspect -f '{{.State.Running}}' "$container" 2>/dev/null || true)
+  else
+    state=$(podman inspect -f '{{.State.Running}}' "$container" 2>/dev/null || true)
+  fi
+  [ "$state" = true ]
+}
+
 prepare() {
   [ -f "$SERVICE/docker-compose.yml" ] || fail "no staged service at $SERVICE; run the stage step first"
   cd "$SERVICE"
   write_env_file
 
-  local container
+  local container uplog
   container=$(compose ps -q artex 2>/dev/null | head -1 || true)
-  if [ -z "$container" ]; then
+  if ! service_running "$container"; then
     for port in 8787 8788; do
       if port_in_use "$port"; then
         fail "port $port is already in use by another process; stop it or publish ARTEX elsewhere"
@@ -217,9 +230,16 @@ prepare() {
   fi
 
   note "building with $ENGINE compose"
-  compose build || fail "compose build failed (see the build output above)"
+  uplog="$STATE/compose.log"
+  compose build >"$uplog" 2>&1 || {
+    tail -5 "$uplog" >&2
+    fail "compose build failed: $(tail -1 "$uplog")"
+  }
   note "starting containers"
-  compose up -d || fail "compose up failed (see the output above)"
+  compose up -d >>"$uplog" 2>&1 || {
+    tail -5 "$uplog" >&2
+    fail "$(grep -m1 -iE 'address already in use|port is already allocated' "$uplog" || tail -1 "$uplog")"
+  }
 
   container=$(compose ps -q artex 2>/dev/null | head -1 || true)
   [ -n "$container" ] || fail "the artex container did not start"
