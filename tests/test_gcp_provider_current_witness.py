@@ -359,7 +359,9 @@ def test_original_window_observes_seven_ms_tail_before_cooperative_exit(
         read_eligible_pids=lambda: frozenset({row["child"]}),
         clock=lambda: tick,
     )
-    (observation,) = result["observations"]
+    observations = result["observations"]
+    assert len(observations) == 1
+    observation = observations[0]
     assert not live
     assert observation["firstObservedMs"] == 1004
     assert observation["lastObservedMs"] == 1011
