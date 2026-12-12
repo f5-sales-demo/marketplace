@@ -76,9 +76,10 @@ it('isolated installed GCloud tools expose deploy review and refuse unapproved o
       execute: (...args: unknown[]) => Promise<{ isError?: boolean; details: { mutationAttempted?: boolean } }>;
     }
   >();
-  const presence = spyOn(Bun, 'spawnSync').mockImplementation((argv) => {
-    expect([...argv]).toEqual(['which', 'gcloud']);
-    return { exitCode: 0, stdout: new Uint8Array(), stderr: new Uint8Array() } as ReturnType<typeof Bun.spawnSync>;
+  const presence = spyOn(Bun, 'which').mockImplementation((command, options) => {
+    expect(command).toBe('gcloud');
+    expect(options).toEqual({ PATH: process.env.PATH });
+    return join(root, 'gcloud');
   });
   try {
     await (await import(runtime)).default({
