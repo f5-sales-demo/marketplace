@@ -241,6 +241,18 @@ async function setupClient(environment: Environment, home: string, password?: st
   );
 }
 
+/** A setup surface that cannot reach ARTEX says so in terms the next action can use. */
+async function reachable<T>(client: ArtexClient, action: () => Promise<T>): Promise<T> {
+  try {
+    return await action();
+  } catch (error) {
+    if (error instanceof ArtexError) throw error;
+    throw new SetupError(
+      `ARTEX at ${client.baseUrl} could not be reached (${error instanceof Error ? error.message : String(error)}). Start it, then run /plugin setup artex again.`,
+    );
+  }
+}
+
 /**
  * A fresh readiness report every call: the runtime caches a ready result for
  * `successTtlMs`, and a stale cached probe would hide the result of a setup that
@@ -311,8 +323,8 @@ const factory = async (pi: ExtensionApi) => {
       const home = artexHome(environment);
       const stored = await resolvePassword(home, environment);
       const client = await setupClient(environment, home, stored.password);
-      await client.login();
-      const record = await client.llm();
+      await reachable(client, () => client.login());
+      const record = await reachable(client, () => client.llm());
       const current: ProviderConfig = {
         provider: stringField(record, 'provider') ?? 'openai',
         model: stringField(record, 'model') ?? ABLITERATION_DEFAULT_MODEL,
