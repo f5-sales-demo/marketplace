@@ -73,7 +73,8 @@ test('verify, remediate, re-verify flips the verdict and records a receipt first
     target,
     suites: ['waf'],
     apply: true,
-    settleMs: 0,
+    convergenceBudgetMs: 0,
+    attributionBudgetMs: 0,
     fetchImpl: observed,
     runStore,
     receiptStore,
@@ -116,7 +117,8 @@ test('verify, remediate, re-verify flips the verdict and records a receipt first
     receiptStore,
     runStore,
     fetchImpl,
-    settleMs: 0,
+    convergenceBudgetMs: 0,
+    attributionBudgetMs: 0,
   });
   expect(rolled.restored).toBe(true);
   expect(rolled.after.map((entry) => entry.verdict)).toEqual(['passed']);
@@ -135,7 +137,8 @@ test('a remediation of several suites writes one whole-object replacement each',
     target,
     suites: ['rate_limit', 'bot'],
     apply: true,
-    settleMs: 0,
+    convergenceBudgetMs: 0,
+    attributionBudgetMs: 0,
     fetchImpl,
     runStore,
     receiptStore,
@@ -177,7 +180,8 @@ test('the api suite stores the document before it references it', async () => {
     target,
     suites: ['api'],
     apply: true,
-    settleMs: 0,
+    convergenceBudgetMs: 0,
+    attributionBudgetMs: 0,
     fetchImpl,
     runStore,
     receiptStore,
@@ -202,7 +206,7 @@ test('the api suite stores the document before it references it', async () => {
   expect(receipt.objects.map((object) => object.resource)).toEqual(['swagger_objects', 'api_definitions']);
 });
 
-test('the re-verification waits for XC to enforce the change', async () => {
+test('convergence probes the suite payload instead of sleeping a fixed time', async () => {
   const { fetchImpl, state } = createXcStub({ namespace, host, lbName, reasons: { blocked_by_waf: 2 } });
   const { runStore, receiptStore } = stores();
   const waits: number[] = [];
@@ -213,7 +217,8 @@ test('the re-verification waits for XC to enforce the change', async () => {
     target,
     suites: ['waf'],
     apply: true,
-    settleMs: 40_000,
+    convergenceBudgetMs: 40_000,
+    attributionBudgetMs: 20_000,
     sleep: async (ms) => {
       waits.push(ms);
     },
@@ -222,9 +227,14 @@ test('the re-verification waits for XC to enforce the change', async () => {
     receiptStore,
   });
 
-  expect(waits).toEqual([40_000]);
-  expect(result.settleMs).toBe(40_000);
+  // The first probe is immediate; the change is already observable, so no wait.
+  expect(waits).toEqual([]);
+  expect(result.convergence).toHaveLength(1);
+  expect(result.convergence[0]).toMatchObject({ suite: 'waf', probed: true, converged: true, attempts: 1 });
+  expect(result.convergence[0]?.observed).toBe('blocked');
   expect(result.after[0]?.verdict).toBe('blocked');
+  expect(result.after[0]?.actingLayer).toBe('waf');
+  expect(result.attribution).toEqual({ layer: 'waf', waitedMs: 0, timedOut: false });
 });
 
 test('a plan writes nothing and keeps the run id as the after run', async () => {
@@ -237,7 +247,8 @@ test('a plan writes nothing and keeps the run id as the after run', async () => 
     target,
     suites: ['waf'],
     apply: false,
-    settleMs: 0,
+    convergenceBudgetMs: 0,
+    attributionBudgetMs: 0,
     fetchImpl,
     runStore,
     receiptStore,
@@ -266,7 +277,8 @@ test('rollback without a receipt is refused by name', async () => {
       receiptStore,
       runStore,
       fetchImpl,
-      settleMs: 0,
+      convergenceBudgetMs: 0,
+      attributionBudgetMs: 0,
     }),
   ).rejects.toThrow(/no receipt for run/);
 });

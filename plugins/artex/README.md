@@ -112,6 +112,28 @@ spec XC stored. Objects a template creates are prefixed
 `artex-<suite>-<host-slug>`; existing non-prefixed objects are referenced or
 switched, never deleted.
 
+### Convergence
+
+XC accepts a change before the data plane enforces it, and the access log that
+names the acting layer arrives after the request. Both are waits, so the loop
+polls instead of sleeping a fixed time:
+
+- **Enforcement.** After a template is written, the suite's own probe payload
+  is sent until it reaches the verdict the template aims for — `blocked`, or
+  `present` for client-side defense. The first probe is immediate; the delay
+  grows from 10 s to a 45 s cap inside a 240 s budget. `ddos_l7` has no probe
+  (its signal needs the full burst), so its convergence is read from the final
+  verification.
+- **Attribution.** When the after-run is blocked but no layer is named, the
+  telemetry window is re-read until it names one, inside a 150 s budget. That is
+  what turns an `inconclusive` suite into `blocked` or `masked` with a layer, in
+  one call.
+
+Both budgets are arguments (`convergenceBudgetMs`, `attributionBudgetMs`), and
+the report states whether each suite converged, how many probes it took, how long
+it waited, and the last verdict the probe saw. A change that never converges is
+reported as `converged: no` rather than assumed.
+
 A receipt is written before the first mutation and holds the prior spec and UID
 of every object touched, so `artex_rollback { run_id }` restores the
 configuration, deletes the objects the remediation created, re-verifies, and

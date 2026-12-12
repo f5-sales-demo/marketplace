@@ -15,6 +15,11 @@ and this project adheres to
 
 ## [Unreleased]
 
+- **`artex`** v0.3.0 replaces the fixed settle window with convergence. After a template is written the
+  suite's own probe payload is sent until the change is enforced (immediate first probe, growing delay,
+  240 s budget), and a blocked after-run re-reads the telemetry window until it names the acting layer
+  (150 s budget), so `masked` and `blocked` arrive with a layer in one call instead of `inconclusive` (#1987).
+
 - **`artex`** v0.2.1 closes the verify → remediate → rollback loop. Every verification is a stored run id that
   `artex_verify_results` re-reads without traffic; suite verdicts gain `masked`, `inconclusive`, `partial` and
   `blocked-prerequisite` with the XC layer that acted; `artex_remediate` applies one template per failing suite
