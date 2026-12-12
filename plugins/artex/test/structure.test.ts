@@ -38,7 +38,11 @@ test('the runtime registers exactly the manifest integrations and required envir
     (match) => match[1],
   );
   expect(registered).toEqual(manifest.lifecycle.integrations);
-  expect(source).toContain("requiredEnvironment: ['ARTEX_URL', 'ARTEX_PASSWORD']");
+  // Setup owns its own credentials: no exported variable gates the plan.
+  expect(source).not.toContain('requiredEnvironment:');
+  expect(source).toContain('prepareSetup');
+  expect(source).toContain('prepareConfiguration');
+  expect(source).toContain('setup: defaultSetupPlan(SETUP_SCRIPT)');
   expect(source).toContain('kind:');
   for (const name of [
     'artex_status',

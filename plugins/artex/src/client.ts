@@ -1,6 +1,6 @@
 import type { Environment } from './env';
 
-export const DEFAULT_ARTEX_URL = 'http://127.0.0.1:18787';
+export const DEFAULT_ARTEX_URL = 'http://127.0.0.1:8787';
 export const DEFAULT_TIMEOUT_MS = 30_000;
 const LOGIN_USERNAME = 'ARTEX';
 
@@ -207,8 +207,48 @@ export class ArtexClient {
     return (await response.json()) as Record<string, unknown>;
   }
 
-  authStatus(): Promise<{ initialized?: boolean }> {
-    return this.requestJson('GET', '/api/auth/status');
+  /** Whether the admin password exists. The route is unauthenticated, so no token is needed. */
+  async authStatus(): Promise<{ initialized?: boolean }> {
+    const response = await this.send('/api/auth/status', { method: 'GET' });
+    if (!response.ok)
+      throw new ArtexError(
+        `ARTEX auth status failed (HTTP ${response.status}): ${await this.message(response)}`,
+        response.status,
+      );
+    return (await response.json()) as { initialized?: boolean };
+  }
+
+  /** First-run initialisation: the one-time setup token and the new admin password. */
+  async authInit(password: string, setupToken: string): Promise<string> {
+    const response = await this.send('/api/auth/init', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ password, setup_token: setupToken }),
+    });
+    if (!response.ok)
+      throw new ArtexError(
+        `ARTEX auth init failed (HTTP ${response.status}): ${await this.message(response)}`,
+        response.status,
+      );
+    const body = (await response.json()) as { token?: unknown };
+    if (typeof body.token !== 'string' || !body.token) throw new ArtexError('ARTEX auth init returned no token');
+    this.token = body.token;
+    return body.token;
+  }
+
+  /** Configure ARTEX's supported OpenAI-compatible transport. */
+  setLlm(config: {
+    provider: string;
+    model: string;
+    base_url: string;
+    api_key: string;
+  }): Promise<Record<string, unknown>> {
+    return this.requestJson('POST', '/api/llm', config);
+  }
+
+  /** The harmless model request that proves the configured provider. */
+  llmTest(config: { provider: string; model: string; base_url: string }): Promise<Record<string, unknown>> {
+    return this.requestJson('POST', '/api/llm/test', config);
   }
 
   stats(): Promise<Record<string, unknown>> {

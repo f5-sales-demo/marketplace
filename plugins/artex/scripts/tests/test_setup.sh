@@ -1,0 +1,200 @@
+#!/usr/bin/env bash
+# Staging acceptance tests for plugins/artex/scripts/artex-setup.sh. Sourced by run-tests.sh.
+set -euo pipefail
+
+setup_script() { printf '%s/scripts/artex-setup.sh' "$PLUGIN_ROOT"; }
+
+make_archive() {
+  # make_archive <target> <root-name>  — a minimal, valid ARTEX source tree.
+  python3 - "$1" "$2" <<'PY'
+import os, sys, tarfile, tempfile
+
+target, root = sys.argv[1], sys.argv[2]
+with tempfile.TemporaryDirectory() as work:
+    tree = os.path.join(work, root)
+    os.makedirs(tree)
+    open(os.path.join(tree, "go.mod"), "w").write("module artex\n")
+    open(os.path.join(tree, "docker-compose.yml"), "w").write("services: {}\n")
+    with tarfile.open(target, "w:gz") as archive:
+        archive.add(tree, arcname=root)
+PY
+}
+
+make_unsafe_archive() {
+  # make_unsafe_archive <target> <kind>
+  python3 - "$1" "$2" <<'PY'
+import io, sys, tarfile
+
+target, kind = sys.argv[1], sys.argv[2]
+with tarfile.open(target, "w:gz") as archive:
+    root = tarfile.TarInfo("ARTEX")
+    root.type = tarfile.DIRTYPE
+    archive.addfile(root)
+    if kind == "traversal":
+        member = tarfile.TarInfo("ARTEX/../../escape.txt")
+        body = b"x"
+        member.size = len(body)
+        archive.addfile(member, io.BytesIO(body))
+    elif kind == "absolute":
+        member = tarfile.TarInfo("/absolute.txt")
+        body = b"x"
+        member.size = len(body)
+        archive.addfile(member, io.BytesIO(body))
+    elif kind == "symlink":
+        member = tarfile.TarInfo("ARTEX/outside")
+        member.type = tarfile.SYMTYPE
+        member.linkname = "../../outside"
+        archive.addfile(member)
+    else:
+        raise SystemExit(f"unknown kind {kind}")
+PY
+}
+
+stage_fails() {
+  # stage_fails <archive> <expected-fragment>
+  local archive="$1" expected="$2" output
+  local home
+  home=$(mktemp -d)
+  output=$(ARTEX_HOME="$home" ARTEX_SOURCE="$archive" bash "$(setup_script)" stage 2>&1) || true
+  rm -rf "$home"
+  printf '%s' "$output" | grep -q "$expected" || {
+    echo "expected '$expected' in: $output"
+    return 1
+  }
+  printf '%s' "$output" | grep -q 'unsafe archive\|escapes the root\|link escapes' || {
+    echo "stage accepted $archive: $output"
+    return 1
+  }
+}
+
+test_setup_stages_a_safe_archive() {
+  local home archive
+  home=$(mktemp -d)
+  archive="$home/source.tar.gz"
+  make_archive "$archive" ARTEX-1a2b3c4
+  ARTEX_HOME="$home/artex" ARTEX_SOURCE="$archive" bash "$(setup_script)" stage 2>/dev/null || {
+    echo "stage failed"
+    rm -rf "$home"
+    return 1
+  }
+  [ -f "$home/artex/service/go.mod" ] || {
+    echo "go.mod missing"; return 1
+  }
+  [ -f "$home/artex/service/docker-compose.yml" ] || {
+    echo "compose missing"; return 1
+  }
+  grep -q '"sha256"' "$home/artex/state/source.json" || {
+    echo "digest not recorded"; return 1
+  }
+  rm -rf "$home"
+}
+
+test_setup_stages_a_directory_without_runtime_state() {
+  local home source
+  home=$(mktemp -d)
+  source="$home/ARTEX-src"
+  mkdir -p "$source/data" "$source/keys" "$source/web"
+  printf 'module artex\n' >"$source/go.mod"
+  printf 'services: {}\n' >"$source/docker-compose.yml"
+  printf 'POSTGRES_PASSWORD=local\n' >"$source/.env"
+  printf 'runtime\n' >"$source/data/traffic.json"
+  printf 'key\n' >"$source/keys/jwt.key"
+  printf 'uncommitted\n' >"$source/web/notes.tmp"
+  ARTEX_HOME="$home/artex" ARTEX_SOURCE="$source" bash "$(setup_script)" stage >/dev/null 2>&1 || {
+    echo "directory stage failed"
+    rm -rf "$home"
+    return 1
+  }
+  [ -f "$home/artex/service/go.mod" ] || {
+    echo "go.mod missing"; return 1
+  }
+  [ -f "$home/artex/service/web/notes.tmp" ] || {
+    echo "source file missing"; return 1
+  }
+  for excluded in .env data keys; do
+    [ ! -e "$home/artex/service/$excluded" ] || {
+      echo "$excluded was copied from the source"
+      return 1
+    }
+  done
+  grep -q '"kind": "directory"' "$home/artex/state/source.json" || {
+    echo "kind not recorded"; return 1
+  }
+  rm -rf "$home"
+}
+
+test_setup_keeps_an_existing_service() {
+  local home archive marker
+  home=$(mktemp -d)
+  archive="$home/source.tar.gz"
+  make_archive "$archive" ARTEX
+  ARTEX_HOME="$home/artex" ARTEX_SOURCE="$archive" bash "$(setup_script)" stage >/dev/null 2>&1
+  marker="$home/artex/service/.env"
+  echo "POSTGRES_PASSWORD=keep-me" >"$marker"
+  ARTEX_HOME="$home/artex" ARTEX_SOURCE="$archive" bash "$(setup_script)" stage >/dev/null 2>&1 || {
+    echo "second stage failed"
+    return 1
+  }
+  grep -q 'keep-me' "$marker" || {
+    echo "existing service was replaced"; return 1
+  }
+  rm -rf "$home"
+}
+
+test_setup_refuses_a_digest_mismatch() {
+  local home archive output
+  home=$(mktemp -d)
+  archive="$home/source.tar.gz"
+  make_archive "$archive" ARTEX
+  output=$(ARTEX_HOME="$home/artex" ARTEX_SOURCE="$archive" ARTEX_SOURCE_SHA256="$(printf 'a%.0s' {1..64})" \
+    bash "$(setup_script)" stage 2>&1) || true
+  printf '%s' "$output" | grep -q 'digest mismatch' || {
+    echo "mismatched digest was accepted: $output"
+    return 1
+  }
+  rm -rf "$home"
+}
+
+test_setup_rejects_traversal() {
+  local home archive
+  home=$(mktemp -d)
+  archive="$home/bad.tar.gz"
+  make_unsafe_archive "$archive" traversal
+  stage_fails "$archive" "escapes the root" || return 1
+  rm -rf "$home"
+}
+
+test_setup_rejects_absolute_members() {
+  local home archive
+  home=$(mktemp -d)
+  archive="$home/bad.tar.gz"
+  make_unsafe_archive "$archive" absolute
+  stage_fails "$archive" "escapes the root" || return 1
+  rm -rf "$home"
+}
+
+test_setup_rejects_escaping_links() {
+  local home archive
+  home=$(mktemp -d)
+  archive="$home/bad.tar.gz"
+  make_unsafe_archive "$archive" symlink
+  stage_fails "$archive" "link escapes the root" || return 1
+  rm -rf "$home"
+}
+
+test_setup_requires_a_source() {
+  local home output
+  home=$(mktemp -d)
+  output=$(ARTEX_HOME="$home" bash "$(setup_script)" stage 2>&1) || true
+  printf '%s' "$output" | grep -q 'ARTEX_SOURCE is not set' || {
+    echo "a missing source was accepted: $output"
+    rm -rf "$home"
+    return 1
+  }
+  rm -rf "$home"
+}
+
+test_setup_script_is_executable_and_syntax_clean() {
+  bash -n "$(setup_script)" || return 1
+  python3 -c 'import ast,sys; ast.parse(open(sys.argv[1]).read())' "$PLUGIN_ROOT/scripts/artex_control.py" || return 1
+}
