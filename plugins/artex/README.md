@@ -45,6 +45,10 @@ engine, the Compose provider and the provider configuration before anything runs
   distribution install step (`sudo -n apt-get install -y docker-compose-v2`) to
   the reviewed plan; an existing provider is left alone.
 
+Discovery and the reviewed configuration require xcsh 26.0.0 or later. On an
+older runtime the plugin keeps a static plan that stages `ARTEX_SOURCE`, and
+`artex_status` still reports every stage.
+
 ### Readiness stages
 
 `artex_status` reports each stage separately. `ready` needs all five.

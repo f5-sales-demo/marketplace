@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# ARTEX staging, build and start. HTTP steps live in artex-control.py.
+# ARTEX staging, build and start. HTTP steps live in artex_control.py.
 #
 # Usage: artex-setup.sh <stage|prepare|init|provider>
 #
@@ -277,7 +277,7 @@ case "${1:-}" in
 stage) stage ;;
 prepare) prepare ;;
 init | provider)
-  exec python3 "$HERE/artex-control.py" "$1" "$ARTEX_HOME" "$ENDPOINTS" "${ARTEX_COMPOSE:-$ENGINE compose}"
+  exec python3 "$HERE/artex_control.py" "$1" "$ARTEX_HOME" "$ENDPOINTS" "${ARTEX_COMPOSE:-$ENGINE compose}"
   ;;
 *)
   fail "usage: $0 <stage|prepare|init|provider>"

@@ -1,6 +1,6 @@
 {
   "name": "@f5-sales-demo/xcsh-artex",
-  "version": "0.5.6",
+  "version": "0.5.7",
   "description": "Deterministic F5 Distributed Cloud security verification with curated ARTEX attack traffic",
   "main": "src/index.ts",
   "scripts": {
@@ -11,12 +11,12 @@
     "bun-types": "^1.4.4"
   },
   "peerDependencies": {
-    "@f5-sales-demo/xcsh": ">=26.0.0"
+    "@f5-sales-demo/xcsh": ">=23.5.1"
   },
   "license": "Apache-2.0",
   "xcsh": {
     "name": "ARTEX",
-    "version": "0.5.6",
+    "version": "0.5.7",
     "description": "Verify XC protections with curated attack traffic and recorded evidence",
     "extensions": [
       "src/index.ts"

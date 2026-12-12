@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """ARTEX first-run authentication and provider configuration.
 
-Usage: artex-control.py <init|provider> <home> <endpoints.json> <compose prefix>
+Usage: artex_control.py <init|provider> <home> <endpoints.json> <compose prefix>
 
 Secrets stay out of argv: the admin password is generated here and written to
 <home>/credentials.json (0600), and the provider key arrives in ARTEX_LLM_API_KEY.
@@ -36,12 +36,12 @@ def fail(message: str) -> None:
     os.makedirs(STATE, mode=0o700, exist_ok=True)
     with open(os.path.join(STATE, "last-error.txt"), "w", encoding="utf-8") as handle:
         handle.write(f"{message}\n")
-    print(f"artex-control: {message}", file=sys.stderr)
+    print(f"artex_control: {message}", file=sys.stderr)
     raise SystemExit(1)
 
 
 def note(message: str) -> None:
-    print(f"artex-control: {message}", file=sys.stderr)
+    print(f"artex_control: {message}", file=sys.stderr)
 
 
 def read_json(path: str) -> dict:
@@ -115,7 +115,7 @@ def setup_token() -> str:
     service = os.path.join(HOME, "service")
     result = subprocess.run(
         [*COMPOSE, "logs", "artex"], cwd=service if os.path.isdir(service) else None,
-        capture_output=True, text=True, timeout=120,
+        capture_output=True, text=True, timeout=120, check=False,
     )
     text = (result.stdout or "") + (result.stderr or "")
     matches = re.findall(r"Setup token for the /setup page: ([0-9a-f]{16,})", text)
@@ -200,7 +200,7 @@ def main() -> None:
     elif action == "provider":
         configure_provider()
     else:
-        fail("usage: artex-control.py <init|provider> <home> <endpoints.json> <compose prefix>")
+        fail("usage: artex_control.py <init|provider> <home> <endpoints.json> <compose prefix>")
 
 
 if __name__ == "__main__":

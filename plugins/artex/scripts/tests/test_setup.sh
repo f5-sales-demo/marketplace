@@ -196,5 +196,5 @@ test_setup_requires_a_source() {
 
 test_setup_script_is_executable_and_syntax_clean() {
   bash -n "$(setup_script)" || return 1
-  python3 -c 'import ast,sys; ast.parse(open(sys.argv[1]).read())' "$PLUGIN_ROOT/scripts/artex-control.py" || return 1
+  python3 -c 'import ast,sys; ast.parse(open(sys.argv[1]).read())' "$PLUGIN_ROOT/scripts/artex_control.py" || return 1
 }

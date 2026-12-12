@@ -15,7 +15,7 @@ and this project adheres to
 
 ## [Unreleased]
 
-- **`artex`** bumped to v0.5.6
+- **`artex`** bumped to v0.5.7
 
 - **`aws`** v2.3.4 runs the startup identity probe asynchronously with cancellation and a 30-second deadline (#1993).
 - **`azure`** v4.6.3 runs the startup subscription probe asynchronously with cancellation and a 30-second deadline (#1993).
