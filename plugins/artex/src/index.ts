@@ -6,7 +6,6 @@ import { presentTool as enrichTool } from './presentation';
 import { type RemediateResult, remediate, suitesFromFindings } from './remediate';
 import { renderReport, suiteTable } from './report';
 import { readRunResults } from './results';
-import { type RollbackResult, rollback } from './rollback';
 import { runVerification } from './run';
 import { RunStore } from './runs';
 
@@ -132,55 +131,9 @@ function renderRemediation(result: RemediateResult): string {
     }
   }
   if (result.receiptPath)
-    lines.push(
-      '',
-      `Receipt: ${result.receiptPath}`,
-      `Roll back with \`artex_rollback { run_id: "${result.runId}" }\`.`,
-    );
+    lines.push('', `Receipt: ${result.receiptPath}`, 'It records the prior spec of every object written.');
   else lines.push('', 'Plan only: nothing was written; re-run with apply=true to write it.');
   lines.push('', ...suiteTable(result.after));
-  return lines.join('\n');
-}
-
-function renderRollback(result: RollbackResult): string {
-  const lines = [
-    `# ARTEX rollback — ${result.host}`,
-    '',
-    `Run \`${result.runId}\` restored · load balancer \`${result.loadBalancer.name}\` · re-verified as \`${result.afterRunId}\``,
-    '',
-    `Pre-change verdicts returned: ${result.restored ? 'yes' : 'no'}.`,
-    '',
-    ...comparisonTable(result.before, result.after),
-  ];
-  if (result.convergence.length) {
-    lines.push(
-      '',
-      '## Convergence',
-      '',
-      '| Suite | Probe | Converged | Attempts | Waited | Observed |',
-      '| --- | --- | --- | --- | --- | --- |',
-    );
-    for (const entry of result.convergence) {
-      lines.push(
-        `| ${entry.suite} | ${entry.probed ? 'suite payload' : 're-verification'} | ${
-          entry.converged ? 'yes' : 'no'
-        } | ${entry.attempts} | ${Math.round(entry.waitedMs / 1000)} s | ${entry.observed ?? '—'} |`,
-      );
-    }
-    if (result.attribution)
-      lines.push(
-        '',
-        result.attribution.layer
-          ? `Telemetry named ${result.attribution.layer} after ${Math.round(result.attribution.waitedMs / 1000)} s.`
-          : `No layer was named within ${Math.round(result.attribution.waitedMs / 1000)} s; the after-verdicts say so.`,
-      );
-  }
-  if (result.restoredObjects.length) lines.push('', `Restored: ${result.restoredObjects.join(', ')}`);
-  if (result.deletedObjects.length) lines.push('', `Deleted: ${result.deletedObjects.join(', ')}`);
-  if (result.notes.length) {
-    lines.push('', '## Notes');
-    for (const note of result.notes) lines.push(`- ${note}`);
-  }
   return lines.join('\n');
 }
 
@@ -394,7 +347,7 @@ const factory = async (pi: ExtensionApi) => {
       name: 'artex_remediate',
       label: 'Remediate XC Protection',
       description:
-        'Resolve the load balancer behind the host, verify the named suites, apply the one matching XC template to each failing suite, re-verify, and return before/after verdicts under a receipt that artex_rollback restores.',
+        'Resolve the load balancer behind the host, verify the named suites, apply the one matching XC template to each failing suite, re-verify, and probe each change, re-verify, and return before/after verdicts under a receipt that records what it replaced.',
       parameters: Type.Object({
         target: Type.String({ description: 'Protected host or URL whose load balancer should be remediated' }),
         suites: Type.Optional(
@@ -468,33 +421,6 @@ const factory = async (pi: ExtensionApi) => {
           });
         } catch (error) {
           return errorResult('artex_remediate', error);
-        }
-      },
-    }),
-  );
-
-  pi.registerTool(
-    presentTool({
-      name: 'artex_rollback',
-      label: 'Roll Back ARTEX Remediation',
-      description:
-        'Restore the config a remediation changed, from its receipt, then re-verify and report whether the pre-change verdicts returned.',
-      parameters: Type.Object({
-        run_id: Type.String({ description: 'Run id of the remediation to undo' }),
-      }),
-      async execute(_id: string, params: { run_id: string }, _signal: unknown, _update: unknown, ctx: ToolContext) {
-        try {
-          const environment = resolveEnvironment(pi, ctx?.settings);
-          const client = new ArtexClient(resolveCredentials(environment));
-          const result = await rollback({
-            runId: String(params.run_id).trim(),
-            client,
-            environment,
-            runStore: new RunStore(),
-          });
-          return text(renderRollback(result), { tool: 'artex_rollback', ok: true, ...result });
-        } catch (error) {
-          return errorResult('artex_rollback', error);
         }
       },
     }),

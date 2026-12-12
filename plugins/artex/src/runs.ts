@@ -1,6 +1,6 @@
 // Every verification is a named run. The run id is the handle a later
-// `artex_verify_results` re-reads and the handle `artex_rollback` undoes, so a
-// verdict can always be traced to the traffic and the window that produced it.
+// `artex_verify_results` re-reads, so a verdict can always be traced to the
+// traffic and the window that produced it.
 
 import { randomBytes } from 'node:crypto';
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';

@@ -93,11 +93,6 @@ function readString(record: Record<string, unknown>, keys: readonly string[]): s
   return undefined;
 }
 
-/** A record is a JSON object, or a JSON string holding one. */
-export function normaliseRecord(log: unknown): Record<string, unknown> | undefined {
-  return asRecord(log);
-}
-
 /**
  * Response code from one access-log record. The documented `rsp_code` field is
  * read at the top level, then once below it in sorted key order so the search

@@ -27,11 +27,6 @@ export const SUITE_LAYER: Record<SuiteKey, Layer> = {
  */
 export const MASKABLE: ReadonlySet<SuiteKey> = new Set<SuiteKey>(['malware', 'malicious_user', 'api']);
 
-/** Layer each suite is expected to answer for itself, spelled for a report. */
-export function suiteLayer(suite: SuiteKey): Layer {
-  return SUITE_LAYER[suite];
-}
-
 /**
  * Response-detail tokens and security-event types that name a layer. Order
  * matters: the more specific token is read first, so `blocked_by_bot_defense`

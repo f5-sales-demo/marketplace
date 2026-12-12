@@ -1,13 +1,14 @@
 # ARTEX
 
-Deterministic F5 Distributed Cloud security verification, remediation, and rollback for xcsh.
+Deterministic F5 Distributed Cloud security verification and remediation for xcsh.
 
 `artex_verify` sends a fixed, versioned catalog of attack payloads through a
 running [ARTEX](../artex) instance, compares every response with one baseline
 request, attributes each block to the XC layer that acted, and reports a verdict
 per payload and per suite under a run id. `artex_remediate` then applies the one
-XC template that matches a failing suite, re-verifies, and records a receipt
-`artex_rollback` restores. No model chooses the requests, so two runs of the same
+XC template that matches a failing suite, probes until the change is enforced,
+re-verifies, and records a receipt of what it changed. No model chooses the
+requests, so two runs of the same
 suite are comparable, and ARTEX's recording proxy keeps every exchange.
 
 ## Requirements
@@ -45,7 +46,6 @@ not define them; for XC credentials the context wins over the environment.
 | `artex_verify`         | Fixed-catalog verification of one suite or all eight, under a run id                          |
 | `artex_verify_results` | Re-read a stored run by run id and re-query telemetry over its window; never re-sends traffic |
 | `artex_remediate`      | Verify, apply the matching XC template to each failing suite, re-verify, and keep a receipt   |
-| `artex_rollback`       | Restore the receipt's prior configuration and report whether the pre-change verdicts returned |
 | `artex_attack`         | Autonomous ARTEX assessment task; only on an explicit human request                           |
 | `artex_results`        | Task status, outcome, and findings, labelled `evidence: autonomous`                           |
 
@@ -134,10 +134,10 @@ the report states whether each suite converged, how many probes it took, how lon
 it waited, and the last verdict the probe saw. A change that never converges is
 reported as `converged: no` rather than assumed.
 
-A receipt is written before the first mutation and holds the prior spec and UID
-of every object touched, so `artex_rollback { run_id }` restores the
-configuration, deletes the objects the remediation created, re-verifies, and
-reports whether the pre-change verdicts returned.
+A receipt is written before the first mutation and records the prior spec and
+UID of every object touched. It is evidence of the change — what was written and
+what it replaced — not a restore contract: the plugin is prototype-stage and
+moves forward, so undo is an operator action against the recorded spec.
 
 ## Telemetry
 
@@ -162,8 +162,8 @@ The tools do not enforce a target allowlist. Confirm with the human that the
 target is an authorized demo or lab host before sending attack traffic. The
 verification suite is read-only; the failed-login sequence posts wrong
 credentials and the L7 burst is capped at 200 requests. Remediation writes XC
-configuration: name the load balancer through its host, and roll back a demo
-change when the demonstration is over.
+configuration: name the load balancer through its host, and keep the receipt path
+so the previous spec is on record.
 
 ## Development
 

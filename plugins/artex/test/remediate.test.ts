@@ -1,11 +1,10 @@
 import { expect, test } from 'bun:test';
-import { existsSync, mkdtempSync, readdirSync } from 'node:fs';
+import { existsSync, mkdtempSync, readdirSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { ArtexClient, FetchLike, ToolObservation } from '../src/client';
 import { type Receipt, ReceiptStore } from '../src/receipts';
 import { remediate } from '../src/remediate';
-import { rollback } from '../src/rollback';
 import { RunStore } from '../src/runs';
 import { createXcStub, type StubState } from './xc-stub';
 
@@ -102,29 +101,13 @@ test('verify, remediate, re-verify flips the verdict and records a receipt first
   expect(body.spec.https_auto_cert).toBeDefined();
   expect(body.metadata.description).toBe('stub load balancer');
 
-  const receipt = receiptStore.load(result.runId) as Receipt;
+  const receipt = JSON.parse(readFileSync(receiptStore.file(result.runId), 'utf8')) as Receipt;
   expect(receipt.loadBalancer.priorSpec.disable_waf).toEqual({});
   expect(receipt.loadBalancer.name).toBe(lbName);
   expect(receipt.before[0]?.verdict).toBe('passed');
   expect(receipt.objects.map((object) => object.resource)).toEqual(['app_firewalls']);
   expect(runStore.list()).toHaveLength(2);
   expect(result.runId).not.toBe(result.afterRunId);
-
-  const rolled = await rollback({
-    runId: result.runId,
-    client,
-    environment,
-    receiptStore,
-    runStore,
-    fetchImpl,
-    convergenceBudgetMs: 0,
-    attributionBudgetMs: 0,
-  });
-  expect(rolled.restored).toBe(true);
-  expect(rolled.after.map((entry) => entry.verdict)).toEqual(['passed']);
-  expect(rolled.deletedObjects).toEqual(['app_firewalls/artex-waf-artex-uat-r20261211a-bankexample-com']);
-  expect(state.lbSpec).toEqual(receipt.loadBalancer.priorSpec);
-  expect(state.objects.has('app_firewalls/artex-waf-artex-uat-r20261211a-bankexample-com')).toBe(false);
 });
 
 test('a remediation of several suites writes one whole-object replacement each', async () => {
@@ -202,7 +185,7 @@ test('the api suite stores the document before it references it', async () => {
       settings: { validation_mode: { validation_mode_active: { enforcement_block: {} } } },
     },
   });
-  const receipt = receiptStore.load(result.runId) as Receipt;
+  const receipt = JSON.parse(readFileSync(receiptStore.file(result.runId), 'utf8')) as Receipt;
   expect(receipt.objects.map((object) => object.resource)).toEqual(['swagger_objects', 'api_definitions']);
 });
 
@@ -262,23 +245,6 @@ test('a plan writes nothing and keeps the run id as the after run', async () => 
   expect(result.receiptPath).toBe('');
   expect(result.applied[0]?.note).toContain('planned only');
   expect(result.runId).toBe(result.afterRunId);
-  expect(existsSync(join(receiptStore.path, `${result.runId}.json`))).toBe(false);
+  expect(existsSync(receiptStore.file(result.runId))).toBe(false);
   expect(runStore.list()).toHaveLength(1);
-});
-
-test('rollback without a receipt is refused by name', async () => {
-  const { fetchImpl } = createXcStub({ namespace, host, lbName });
-  const { runStore, receiptStore } = stores();
-  await expect(
-    rollback({
-      runId: '01KCG6XQ4R7Z3W8T2M4N6P8Q0S',
-      client: artexClient(() => ({ lbSpec: {}, objects: new Map(), calls: [], protectedDomainExists: false })),
-      environment,
-      receiptStore,
-      runStore,
-      fetchImpl,
-      convergenceBudgetMs: 0,
-      attributionBudgetMs: 0,
-    }),
-  ).rejects.toThrow(/no receipt for run/);
 });

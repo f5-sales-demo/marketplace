@@ -15,6 +15,11 @@ and this project adheres to
 
 ## [Unreleased]
 
+- **`artex`** v0.4.0 removes `artex_rollback` and the receipt's restore path. The plugin is prototype-stage, so
+  the loop is forward-only: verify → remediate → re-verify, with the receipt recording what each change
+  replaced. Also drops two exports nothing called. No alias or deprecation note, because nothing released
+  depends on them (#1991).
+
 - **`artex`** v0.3.1 waits for an acting layer only when the run actually blocked something, so a restored
   or served after-run finishes immediately instead of spending its attribution budget on a layer that
   cannot exist (#1989).
