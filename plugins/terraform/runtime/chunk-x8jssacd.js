@@ -156,7 +156,7 @@ import {
   signalFreeTerraformExecutor,
   TerraformApplyHookParser2,
   validateIntent,
-} from './chunk-2hq30048.js';
+} from './chunk-k48sg9e8.js';
 
 var hash = (value) => createHash('sha256').update(value).digest('hex');
 var auditReasonPrefix = Buffer.from('f2e4b2c0062f1a2d', 'hex');
@@ -1871,13 +1871,13 @@ async function readOriginalInstalledGcpObserverAccess(value, callback) {
   await origin.check();
   return value;
 }
-async function prepareInstalledObserverAbi(retainInstallation, openCommand) {
-  const [installation, command] = await Promise.allSettled([retainInstallation(), openCommand()]);
-  if (installation.status === 'rejected' && command.status === 'rejected')
-    throw new AggregateError([installation.reason, command.reason], 'Original observer ABI preparation failed');
-  if (installation.status === 'rejected') throw installation.reason;
-  if (command.status === 'rejected') throw command.reason;
-  return command.value;
+async function prepareInstalledObserverInputs(prepareFirst, prepareSecond, failureMessage) {
+  const [first, second] = await Promise.allSettled([prepareFirst(), prepareSecond()]);
+  if (first.status === 'rejected' && second.status === 'rejected')
+    throw new AggregateError([first.reason, second.reason], failureMessage);
+  if (first.status === 'rejected') throw first.reason;
+  if (second.status === 'rejected') throw second.reason;
+  return [first.value, second.value];
 }
 async function openInstalledGcpObserverAccess(input) {
   const { vm, serial, callback, store, profile } = input;
@@ -1976,10 +1976,21 @@ async function openInstalledGcpObserverAccess(input) {
     );
     const localInputs = own('ssh-inputs', await openOriginalGcpObserverSshInputLease(command, callback));
     const peerReader = own('peer', await openGcpObserverSshPeer(command));
-    const peer = await peerReader.probe();
+    const [peer, payload] = renewal
+      ? [await peerReader.probe(), undefined]
+      : await prepareInstalledObserverInputs(
+          () => peerReader.probe(),
+          async () =>
+            ownReference(
+              'payload',
+              await openOriginalGcpObserverClientPayload(profile, callback),
+              closeOriginalGcpObserverClientPayload,
+            ),
+          'Original observer delivery preparation failed',
+        );
     await check();
     let clients;
-    if (renewal) {
+    if (!payload) {
       const abiCommand = ownReference(
         'renewal-command',
         await openOriginalGcpObserverClientAbiRenewalCommand2(installation, peer, callback),
@@ -1988,11 +1999,6 @@ async function openInstalledGcpObserverAccess(input) {
       const abiReader = own('renewal', await openGcpObserverClientAbiRenewal2(abiCommand));
       clients = await abiReader.verify();
     } else {
-      const payload = ownReference(
-        'payload',
-        await openOriginalGcpObserverClientPayload(profile, callback),
-        closeOriginalGcpObserverClientPayload,
-      );
       const deliveryCommand = ownReference(
         'delivery-command',
         await openOriginalGcpObserverClientDeliveryCommand(peer, payload, callback),
@@ -2001,7 +2007,7 @@ async function openInstalledGcpObserverAccess(input) {
       const deliveryReader = own('delivery', await openGcpObserverClientDelivery(deliveryCommand));
       clientDeliveryAttempted = true;
       const delivery = await deliveryReader.deliver();
-      const abiCommand = await prepareInstalledObserverAbi(
+      const [, abiCommand] = await prepareInstalledObserverInputs(
         async () => {
           installation = await openOriginalGcpObserverClientInstallation2(delivery);
           await retain('installed');
@@ -2013,6 +2019,7 @@ async function openInstalledGcpObserverAccess(input) {
             await openOriginalGcpObserverClientAbiCommand2(delivery, callback),
             closeOriginalGcpObserverClientAbiCommand2,
           ),
+        'Original observer ABI preparation failed',
       );
       const abiReader = own('abi', await openGcpObserverClientAbi2(abiCommand));
       clients = await abiReader.verify();

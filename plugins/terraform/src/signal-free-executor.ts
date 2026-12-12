@@ -557,7 +557,8 @@ export async function signalFreeGcpObserverClientDeliveryExecutor(
           await (input.assertFinalInputs ?? input.assertOriginal)();
         },
         beforeRelease: async (admission) => {
-          await readOriginalGcpObserverClientDeliveryCommand(command);
+          // Admission records the sealed stdin. The native gate checks the full
+          // original command after admission and immediately before release.
           if (
             !admission.stdin ||
             admission.stdin.path !== source.stdin.path ||

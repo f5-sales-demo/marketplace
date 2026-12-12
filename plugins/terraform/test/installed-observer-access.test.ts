@@ -14,7 +14,7 @@ import {
 } from '../src/gcp-observer-insert-evidence';
 import { closeOriginalGcpSshClientProfile, openGcpSshClientProfile } from '../src/gcp-ssh-client-profile';
 import { assertOriginalApplyCallback, type OriginalApplyCallbackContext } from '../src/installed-apply-controller';
-import { openInstalledGcpObserverAccess, prepareInstalledObserverAbi } from '../src/installed-observer-access';
+import { openInstalledGcpObserverAccess, prepareInstalledObserverInputs } from '../src/installed-observer-access';
 import { linuxMonotonicMs } from '../src/linux-clock';
 import { inspectFinalReaderReserve } from '../src/reader-final-reserve';
 import { type ObserverInsertFixtureInput, withObserverInsert } from './fixtures/observer-insert.fixture';
@@ -29,13 +29,14 @@ test('observer ABI preparation overlaps installation retention and waits for it 
   const command = Promise.withResolvers<object>();
   let preparing = false;
   let ready = false;
-  const operation = prepareInstalledObserverAbi(
+  const operation = prepareInstalledObserverInputs(
     () => installation.promise,
     () => {
       preparing = true;
       return command.promise;
     },
-  ).then((value) => {
+    'Original observer ABI preparation failed',
+  ).then(([, value]) => {
     ready = true;
     return value;
   });
@@ -52,11 +53,12 @@ test('observer ABI preparation drains the command when installation retention re
   const command = Promise.withResolvers<object>();
   const refusal = new Error('Original installation retention refused');
   let settled = false;
-  const operation = prepareInstalledObserverAbi(
+  const operation = prepareInstalledObserverInputs(
     async () => {
       throw refusal;
     },
     () => command.promise,
+    'Original observer ABI preparation failed',
   ).finally(() => {
     settled = true;
   });
@@ -65,6 +67,27 @@ test('observer ABI preparation drains the command when installation retention re
   expect(settled).toBe(false);
   command.resolve({});
   expect(await outcome).toBe(refusal);
+});
+
+test('observer payload preparation overlaps the peer probe and retains both original sources', async () => {
+  const peer = Promise.withResolvers<object>();
+  const archive = {};
+  let started = false;
+  const operation = prepareInstalledObserverInputs(
+    () => peer.promise,
+    async () => {
+      started = true;
+      return archive;
+    },
+    'Original observer delivery preparation failed',
+  );
+
+  const originalPeer = {};
+  expect(started).toBe(true);
+  peer.resolve(originalPeer);
+  const [preparedPeer, preparedArchive] = await operation;
+  expect(preparedPeer).toBe(originalPeer);
+  expect(preparedArchive).toBe(archive);
 });
 
 async function withAccess(

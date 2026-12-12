@@ -74,18 +74,18 @@ export interface InstalledGcpObserverAccessInput {
   readonly installation?: OriginalGcpObserverClientInstallation;
 }
 
-/** Prepare the local ABI command while retaining installation evidence.
- * Both operations must settle before the caller can start execution or close sources. */
-export async function prepareInstalledObserverAbi<Command>(
-  retainInstallation: () => Promise<void>,
-  openCommand: () => Promise<Command>,
-): Promise<Command> {
-  const [installation, command] = await Promise.allSettled([retainInstallation(), openCommand()]);
-  if (installation.status === 'rejected' && command.status === 'rejected')
-    throw new AggregateError([installation.reason, command.reason], 'Original observer ABI preparation failed');
-  if (installation.status === 'rejected') throw installation.reason;
-  if (command.status === 'rejected') throw command.reason;
-  return command.value;
+/** Settle both operations before a dependent command can start or its owner can close sources. */
+export async function prepareInstalledObserverInputs<First, Second>(
+  prepareFirst: () => Promise<First>,
+  prepareSecond: () => Promise<Second>,
+  failureMessage: string,
+): Promise<readonly [First, Second]> {
+  const [first, second] = await Promise.allSettled([prepareFirst(), prepareSecond()]);
+  if (first.status === 'rejected' && second.status === 'rejected')
+    throw new AggregateError([first.reason, second.reason], failureMessage);
+  if (first.status === 'rejected') throw first.reason;
+  if (second.status === 'rejected') throw second.reason;
+  return [first.value, second.value];
 }
 
 /** Concrete source composition only. Every command, trust record and reply is
@@ -204,10 +204,21 @@ export async function openInstalledGcpObserverAccess(input: InstalledGcpObserver
     );
     const localInputs = own('ssh-inputs', await openOriginalGcpObserverSshInputLease(command, callback));
     const peerReader = own('peer', await openGcpObserverSshPeer(command));
-    const peer = await peerReader.probe();
+    const [peer, payload] = renewal
+      ? ([await peerReader.probe(), undefined] as const)
+      : await prepareInstalledObserverInputs(
+          () => peerReader.probe(),
+          async () =>
+            ownReference(
+              'payload',
+              await openOriginalGcpObserverClientPayload(profile, callback),
+              closeOriginalGcpObserverClientPayload,
+            ),
+          'Original observer delivery preparation failed',
+        );
     await check();
     let clients: AccessView['clients'];
-    if (renewal) {
+    if (!payload) {
       const abiCommand = ownReference(
         'renewal-command',
         await openOriginalGcpObserverClientAbiRenewalCommand(installation, peer, callback),
@@ -216,11 +227,6 @@ export async function openInstalledGcpObserverAccess(input: InstalledGcpObserver
       const abiReader = own('renewal', await openGcpObserverClientAbiRenewal(abiCommand));
       clients = await abiReader.verify();
     } else {
-      const payload = ownReference(
-        'payload',
-        await openOriginalGcpObserverClientPayload(profile, callback),
-        closeOriginalGcpObserverClientPayload,
-      );
       const deliveryCommand = ownReference(
         'delivery-command',
         await openOriginalGcpObserverClientDeliveryCommand(peer, payload, callback),
@@ -229,7 +235,7 @@ export async function openInstalledGcpObserverAccess(input: InstalledGcpObserver
       const deliveryReader = own('delivery', await openGcpObserverClientDelivery(deliveryCommand));
       clientDeliveryAttempted = true;
       const delivery = await deliveryReader.deliver();
-      const abiCommand = await prepareInstalledObserverAbi(
+      const [, abiCommand] = await prepareInstalledObserverInputs(
         async () => {
           // Preserve original installed bytes even if independent ABI qualification fails.
           installation = await openOriginalGcpObserverClientInstallation(delivery);
@@ -242,6 +248,7 @@ export async function openInstalledGcpObserverAccess(input: InstalledGcpObserver
             await openOriginalGcpObserverClientAbiCommand(delivery, callback),
             closeOriginalGcpObserverClientAbiCommand,
           ),
+        'Original observer ABI preparation failed',
       );
       const abiReader = own('abi', await openGcpObserverClientAbi(abiCommand));
       clients = await abiReader.verify();

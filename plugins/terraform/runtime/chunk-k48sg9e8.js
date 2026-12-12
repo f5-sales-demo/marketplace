@@ -19428,7 +19428,6 @@ async function signalFreeGcpObserverClientDeliveryExecutor(input, command) {
           await (input.assertFinalInputs ?? input.assertOriginal)();
         },
         beforeRelease: async (admission) => {
-          await readOriginalGcpObserverClientDeliveryCommand(command);
           if (
             !admission.stdin ||
             admission.stdin.path !== source.stdin.path ||
