@@ -513,5 +513,45 @@
     "reason": "Deprecated Devcontainer plugin removed at the users request; preserve historical qualification and receipts.",
     "removalSha": "fd70eb54f3685036da3fc8fec9d8dd1834a3478d",
     "delivery": "https://github.com/f5-sales-demo/marketplace/issues/1707"
+  },
+  "artex.tool.artex_rollback.capture": {
+    "reason": "artex_rollback removed: the plugin is prototype-stage and the loop moves forward; the receipt records the change instead of undoing it.",
+    "removalSha": "ce1ee5daa039d78e526fa3cde7126f65913c7c04",
+    "delivery": "https://github.com/f5-sales-demo/marketplace/issues/1991"
+  },
+  "artex.tool.artex_rollback.defaults": {
+    "reason": "artex_rollback removed: the plugin is prototype-stage and the loop moves forward; the receipt records the change instead of undoing it.",
+    "removalSha": "ce1ee5daa039d78e526fa3cde7126f65913c7c04",
+    "delivery": "https://github.com/f5-sales-demo/marketplace/issues/1991"
+  },
+  "artex.tool.artex_rollback.layout": {
+    "reason": "artex_rollback removed: the plugin is prototype-stage and the loop moves forward; the receipt records the change instead of undoing it.",
+    "removalSha": "ce1ee5daa039d78e526fa3cde7126f65913c7c04",
+    "delivery": "https://github.com/f5-sales-demo/marketplace/issues/1991"
+  },
+  "artex.tool.artex_rollback.outcomes": {
+    "reason": "artex_rollback removed: the plugin is prototype-stage and the loop moves forward; the receipt records the change instead of undoing it.",
+    "removalSha": "ce1ee5daa039d78e526fa3cde7126f65913c7c04",
+    "delivery": "https://github.com/f5-sales-demo/marketplace/issues/1991"
+  },
+  "artex.tool.artex_rollback.fidelity": {
+    "reason": "artex_rollback removed: the plugin is prototype-stage and the loop moves forward; the receipt records the change instead of undoing it.",
+    "removalSha": "ce1ee5daa039d78e526fa3cde7126f65913c7c04",
+    "delivery": "https://github.com/f5-sales-demo/marketplace/issues/1991"
+  },
+  "artex.tool.artex_rollback.expansion": {
+    "reason": "artex_rollback removed: the plugin is prototype-stage and the loop moves forward; the receipt records the change instead of undoing it.",
+    "removalSha": "ce1ee5daa039d78e526fa3cde7126f65913c7c04",
+    "delivery": "https://github.com/f5-sales-demo/marketplace/issues/1991"
+  },
+  "artex.tool.artex_rollback.live": {
+    "reason": "artex_rollback removed: the plugin is prototype-stage and the loop moves forward; the receipt records the change instead of undoing it.",
+    "removalSha": "ce1ee5daa039d78e526fa3cde7126f65913c7c04",
+    "delivery": "https://github.com/f5-sales-demo/marketplace/issues/1991"
+  },
+  "artex.tool.artex_rollback.acceptance": {
+    "reason": "artex_rollback removed: the plugin is prototype-stage and the loop moves forward; the receipt records the change instead of undoing it.",
+    "removalSha": "ce1ee5daa039d78e526fa3cde7126f65913c7c04",
+    "delivery": "https://github.com/f5-sales-demo/marketplace/issues/1991"
   }
 }

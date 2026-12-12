@@ -1,5 +1,5 @@
 ---
-description: Remediate failing XC protection suites on an authorized target, then roll back when asked
+description: Remediate failing XC protection suites on an authorized target and report the change
 argument-hint: "[suite ...] <host-or-url>"
 ---
 
@@ -23,7 +23,7 @@ rather than picking one.
 - `task_id` to add the suites an autonomous task's findings name, labelled
   `evidence: autonomous`.
 
-Report the run id, the applied templates, the objects written (created or
-replaced), and the before/after verdicts with the acting layer. Keep the receipt
-path in the answer. Use `artex_rollback { run_id }` to restore the recorded
-configuration and report whether the pre-change verdicts returned.
+Report the run id, the applied templates, the convergence of each suite, the
+objects written (created or replaced), and the before/after verdicts with the
+acting layer. Keep the receipt path in the answer: it records what each change
+replaced, and undo is a person's decision against that record.

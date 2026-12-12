@@ -45,7 +45,6 @@ test('the runtime registers exactly the manifest integrations and required envir
     'artex_verify',
     'artex_verify_results',
     'artex_remediate',
-    'artex_rollback',
     'artex_attack',
     'artex_results',
   ])

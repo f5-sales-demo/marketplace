@@ -71,7 +71,7 @@ export interface TrafficBinding {
 }
 
 export interface RunResult {
-  /** Identity of this run; the handle results and rollback are read by. */
+  /** Identity of this run; the handle results are read by. */
   runId: string;
   catalogVersion: string;
   target: string;
