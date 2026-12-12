@@ -116,7 +116,9 @@ export function createInstalledApplyController(
     finalCapture: worker.finalCapture.bind(worker),
     close: worker.closeAfterExecutorExit.bind(worker),
     readClosedInputs: worker.readClosedReaderGroupInputs?.bind(worker),
+    retainFailedInputs: worker.retainFailedReaderGroupInputs?.bind(worker),
   };
+  const retainFailedInputs = methods.retainFailedInputs;
   const nonce = randomUUID();
   let sequence = 0,
     prepared = false,
@@ -124,6 +126,8 @@ export function createInstalledApplyController(
     finalStarted = false,
     groupClosed = false,
     closed = false;
+  let submittedFinal = false;
+  let finalSettlement: Promise<void> | undefined;
   let closureInputs: Awaited<ReturnType<typeof monitorOriginalInputs>> | undefined;
   let preparation: Promise<void> | undefined;
   const within = async () => {
@@ -391,40 +395,54 @@ export function createInstalledApplyController(
       }
       finalStarted = true;
       groupClosed = finished.originalGroupClosed;
-      const failures: unknown[] = [];
-      const attempt = async (fn: () => Promise<void>) => {
-        try {
-          await fn();
-          return true;
-        } catch (error) {
-          failures.push(error);
-          return false;
-        }
-      };
-      await attempt(() =>
-        record('final-start', {
-          finalStartedMs: finished.finalStartedMs,
-          finalDeadlineMs: finished.finalDeadlineMs,
-          originalGroupClosed: groupClosed,
-        }),
-      );
-      const bound = callback('after', started, reserve);
-      const authorized = await attempt(() => assertOriginalApplyCallback(bound));
-      if (authorized) {
-        await attempt(() => methods.finalCapture(finished, reserve, bound));
-        await attempt(() => assertOriginalApplyCallback(bound));
-      }
-      if (!failures.length) await attempt(() => record('final-complete'));
-      else
+      submittedFinal = finished.submitted && finished.signalsSent === false;
+      finalSettlement = (async () => {
+        const failures: unknown[] = [];
+        const attempt = async (fn: () => Promise<void>) => {
+          try {
+            await fn();
+            return true;
+          } catch (error) {
+            failures.push(error);
+            return false;
+          }
+        };
         await attempt(() =>
-          record('final-failed', {
-            failureTypes: failures.map((error) => (error instanceof Error ? error.name : typeof error)),
+          record('final-start', {
+            finalStartedMs: finished.finalStartedMs,
+            finalDeadlineMs: finished.finalDeadlineMs,
+            originalGroupClosed: groupClosed,
           }),
         );
-      if (failures.length === 1) throw failures[0];
-      if (failures.length > 1)
-        throw new AggregateError(failures, 'Original apply final capture and retention incomplete');
+        const bound = callback('after', started, reserve);
+        const authorized = await attempt(() => assertOriginalApplyCallback(bound));
+        if (authorized) {
+          await attempt(() => methods.finalCapture(finished, reserve, bound));
+          await attempt(() => assertOriginalApplyCallback(bound));
+        }
+        if (!failures.length) await attempt(() => record('final-complete'));
+        else
+          await attempt(() =>
+            record('final-failed', {
+              failureTypes: failures.map((error) => (error instanceof Error ? error.name : typeof error)),
+            }),
+          );
+        if (failures.length === 1) throw failures[0];
+        if (failures.length > 1)
+          throw new AggregateError(failures, 'Original apply final capture and retention incomplete');
+      })();
+      await finalSettlement;
     },
+    ...(retainFailedInputs
+      ? {
+          async retainFailedReaderGroupInputs() {
+            if (!submittedFinal || !finalSettlement || closed) return false;
+            await finalSettlement.catch(() => undefined);
+            await original.assertInputs();
+            return retainFailedInputs();
+          },
+        }
+      : {}),
     // Inspection preserves the actual source accessor even after failed closure.
     // Its owner validates durable inputs; no callback or plan authority is renewed.
     ...(methods.readClosedInputs ? { readClosedReaderGroupInputs: methods.readClosedInputs } : {}),

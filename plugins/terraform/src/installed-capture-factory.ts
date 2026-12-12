@@ -122,6 +122,8 @@ export function createInstalledGcpCaptureFactory() {
     let store: CeDeploymentStore | undefined;
     let groupInputs: Readonly<Record<string, OriginalInputBinding>> | undefined;
     let requiredReaderSources: readonly string[] = [];
+    let drainCreateReaders: (() => Promise<void>) | undefined;
+    let groupRetention: Promise<void> | undefined;
     let collectReaderSources: (() => Promise<readonly OriginalReaderSourceClosure[]>) | undefined;
     const persist = async (event: Readonly<Record<string, unknown>>) => {
       if (!store) throw new Error('Original factory storage is not prepared');
@@ -149,6 +151,26 @@ export function createInstalledGcpCaptureFactory() {
       preparationClosure ??= closeOriginalCaptureSources([...preparationSources].reverse());
       return preparationClosure;
     };
+    const retainGroups = (captureFailureRetained: boolean) =>
+      (groupRetention ??= (async () => {
+        if (!store || !collectReaderSources) throw new Error('Original factory source store unavailable');
+        await context.assertInputs();
+        const sources = await collectReaderSources();
+        await context.assertInputs();
+        const retained = await persistOriginalReaderGroupSet({
+          store,
+          owner: context.owner,
+          requiredSources: requiredReaderSources,
+          sources,
+        });
+        await persist({
+          phase: 'reader-group-set',
+          inputs: retained,
+          requiredSources: requiredReaderSources,
+          captureFailureRetained,
+        });
+        groupInputs = retained;
+      })());
     const coordinated = createInstalledCaptureCoordinator(context, {
       persist,
       async stages(original) {
@@ -918,6 +940,11 @@ export function createInstalledGcpCaptureFactory() {
           },
           async closeAfterExecutorExit() {},
         };
+        drainCreateReaders = async () => {
+          finishing = true;
+          await Promise.allSettled([trace.whenSettled(), providerSchedule, observation]);
+          await Promise.allSettled([(async () => bootstrap.waitForGrants())(), ...nodes.map((node) => node.round)]);
+        };
         const stages: InstalledCaptureStage[] = [
           { name: 'inventory', worker: inventory, closeAfter: ['vm', 'guest', 'trace', 'bootstrap'] },
           { name: 'bootstrap', worker: bootstrap, closeAfter: ['guest', 'access'] },
@@ -1009,20 +1036,7 @@ export function createInstalledGcpCaptureFactory() {
           }
           if (collectReaderSources) {
             try {
-              if (!store) throw new Error('Original factory source store unavailable');
-              const sources = await collectReaderSources();
-              groupInputs = await persistOriginalReaderGroupSet({
-                store,
-                owner: context.owner,
-                requiredSources: requiredReaderSources,
-                sources,
-              });
-              await persist({
-                phase: 'reader-group-set',
-                inputs: groupInputs,
-                requiredSources: requiredReaderSources,
-                captureFailureRetained: failures.length > 0,
-              });
+              await retainGroups(failures.length > 0);
             } catch (error) {
               failures.push(error);
             }
@@ -1031,6 +1045,13 @@ export function createInstalledGcpCaptureFactory() {
             throw new AggregateError(failures, 'Original factory closure or durable source coverage incomplete');
         })();
         return closure;
+      },
+      async retainFailedReaderGroupInputs() {
+        if (!drainCreateReaders || !preparing || preparationFailed) return false;
+        closing = true;
+        await drainCreateReaders();
+        await retainGroups(true);
+        return true;
       },
       async readClosedReaderGroupInputs() {
         await closure?.catch(() => undefined);

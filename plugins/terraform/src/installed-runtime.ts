@@ -85,7 +85,9 @@ export interface InstalledGcpCapture {
     callback?: OriginalApplyCallbackContext,
   ): Promise<void>;
   closeAfterExecutorExit(): Promise<void>;
-  /** Durable original source inputs after closure; legacy/custom captures may omit this. */
+  /** Seal source-issued reader inputs after a failed final capture. This grants no parent closure. */
+  retainFailedReaderGroupInputs?(): Promise<boolean>;
+  /** Durable original reader evidence; legacy/custom captures may omit this. */
   readClosedReaderGroupInputs?(): Promise<Readonly<Record<string, OriginalInputBinding>>>;
 }
 export class InstalledCaptureSourcesUnavailable extends Error {
@@ -481,6 +483,10 @@ export function createInstalledRuntimeResolver(
     });
     let originalEnvironment: { XCSH_API_URL: string; XCSH_API_TOKEN: string } | undefined;
     let contextDirectory: Awaited<ReturnType<typeof admitCeContextDirectory>> | undefined;
+    const retainCaptureSources = async (parentClosed: boolean, workerClosed = false) => {
+      const retained = !workerClosed && originalCreateReceipt && (await capture?.retainFailedReaderGroupInputs?.());
+      if (parentClosed || retained) await retainReaderInputs.retain();
+    };
     const close = async () => {
       if (active) throw new Error('Original installed executor remains in flight');
       closing = true;
@@ -494,7 +500,8 @@ export function createInstalledRuntimeResolver(
         closeCapture: async () => {
           await capture?.closeAfterExecutorExit();
         },
-        retainCaptureSources: retainReaderInputs.retain,
+        retainCaptureSources: (captureClosed) => retainCaptureSources(true, captureClosed),
+        retainLiveCaptureSources: () => retainCaptureSources(false),
         retire: () => {
           closePreparedCreationScope(preparedCreationScope);
           providers?.close();

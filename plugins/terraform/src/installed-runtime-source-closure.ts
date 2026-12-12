@@ -15,8 +15,8 @@ export interface OriginalInstalledRuntimeGroup {
   readonly inputs: Readonly<Record<string, OriginalInputBinding>>;
 }
 
-/** Physical parent closure permits inspection of owned nested sources. Capture
- * failure remains a refusal and never retires credentials or clears a lock. */
+/** The source may retain reader inputs while the parent is live. Physical
+ * parent closure still gates retirement, and capture failure retains the lock. */
 export async function closeInstalledOriginalRuntimeSources(input: {
   readonly active: number;
   readonly executionDirectory: string;
@@ -25,7 +25,8 @@ export async function closeInstalledOriginalRuntimeSources(input: {
   readonly absenceSource?: AbsentGcpCreateSource;
   readonly completedCleanup?: CompletedCleanupSource;
   readonly closeCapture: () => Promise<void>;
-  readonly retainCaptureSources?: () => Promise<void>;
+  readonly retainCaptureSources?: (captureClosed: boolean) => Promise<void>;
+  readonly retainLiveCaptureSources?: () => Promise<void>;
   readonly retire: () => void;
 }) {
   if (!Number.isSafeInteger(input.active) || input.active !== 0)
@@ -62,6 +63,7 @@ export async function closeInstalledOriginalRuntimeSources(input: {
         : '.terraform-executor-lock';
   const monitors: Awaited<ReturnType<typeof monitorOriginalInputs>>[] = [];
   try {
+    const failures: unknown[] = [];
     for (const group of input.groups) {
       if (
         Object.keys(group.inputs).sort().join(',') !== 'claim,lifetime' ||
@@ -72,18 +74,25 @@ export async function closeInstalledOriginalRuntimeSources(input: {
       const monitor = await monitorOriginalInputs(group.inputs);
       monitors.push(monitor);
       await monitor.assertOriginal();
-      await assertExecutorProcessGroupAbsent(group.directory);
+      try {
+        await assertExecutorProcessGroupAbsent(group.directory);
+      } catch (error) {
+        if (!(error instanceof Error) || error.message !== 'Original executor process group remains live') throw error;
+        failures.push(error);
+      }
       await monitor.assertOriginal();
     }
-    const failures: unknown[] = [];
-    try {
-      await input.closeCapture();
-    } catch (error) {
-      failures.push(error);
+    const parentClosed = failures.length === 0;
+    if (parentClosed) {
+      try {
+        await input.closeCapture();
+      } catch (error) {
+        failures.push(error);
+      }
     }
-    // Retain independent reader bindings even when capture acceptance failed.
     try {
-      await input.retainCaptureSources?.();
+      if (parentClosed) await input.retainCaptureSources?.(failures.length === 0);
+      else await input.retainLiveCaptureSources?.();
     } catch (error) {
       failures.push(error);
     }

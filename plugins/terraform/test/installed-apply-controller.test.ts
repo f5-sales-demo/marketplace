@@ -492,3 +492,44 @@ test('custom capture without durable source inputs retains its unavailable capab
   const run = fixture();
   expect(run.control.readClosedReaderGroupInputs).toBeUndefined();
 });
+
+test('failed submitted capture can seal its original reader source after the reserve ends', async () => {
+  const run = fixture();
+  let retained = 0;
+  const worker: InstalledGcpCapture = {
+    ...run.worker,
+    finalCapture: async () => {
+      throw new Error('Fixture capture failed while the parent was live');
+    },
+    retainFailedReaderGroupInputs: async () => {
+      retained++;
+      return true;
+    },
+  };
+  const control = createInstalledApplyController(run.context, worker, {
+    clock: run.now,
+    persist: async () => {},
+  });
+  expect(await control.retainFailedReaderGroupInputs?.()).toBe(false);
+  await control.prepare?.(run.context);
+  const admission = run.admission();
+  await control.start(admission);
+  const finished = { ...run.final(admission), originalGroupClosed: false, actualExitCode: null };
+  const reserve = admitFinalReaderReserve(
+    {
+      identity: admission.identity,
+      originalStartMs: admission.originalStartMs,
+      originalDeadlineMs: admission.originalDeadlineMs,
+      finalStartedMs: finished.finalStartedMs,
+      finalDeadlineMs: finished.finalDeadlineMs,
+      assertOriginal: run.context.assertInputs,
+    },
+    { clock: run.now },
+  );
+  await expect(control.finalCapture(finished, reserve)).rejects.toThrow('Fixture capture failed');
+  run.setNow(finished.finalDeadlineMs + 1);
+  expect(await control.retainFailedReaderGroupInputs?.()).toBe(true);
+  expect(retained).toBe(1);
+  await expect(control.closeAfterExecutorExit()).rejects.toThrow('Original apply executor closure required');
+  await expect(control.finalCapture(finished, reserve)).rejects.toThrow('already claimed');
+});

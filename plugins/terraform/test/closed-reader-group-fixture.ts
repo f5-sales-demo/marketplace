@@ -6,7 +6,7 @@ import {
 } from '../src/installed-reader-input-retention';
 import { persistOriginalReaderGroupSet } from '../src/original-reader-group-closure';
 import { closedCreateReaderFixture } from './closed-gcp-create-reader-fixtures';
-export async function closedReaderGroupFixture() {
+export async function closedReaderGroupFixture(deferRetention = false) {
   const f = await closedCreateReaderFixture();
   const initial = await f.retention.readReference();
   await rm(initial.binding.path);
@@ -25,6 +25,6 @@ export async function closedReaderGroupFixture() {
     createReceipt: () => f.receipt,
     executionGroups: () => [],
   });
-  await retention.retain();
+  if (!deferRetention) await retention.retain();
   return { ...f, retention, readers };
 }

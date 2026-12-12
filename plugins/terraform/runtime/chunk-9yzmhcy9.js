@@ -156,7 +156,7 @@ import {
   signalFreeTerraformExecutor,
   TerraformApplyHookParser2,
   validateIntent,
-} from './chunk-s20a04zw.js';
+} from './chunk-psv8g4fa.js';
 
 var hash = (value) => createHash('sha256').update(value).digest('hex');
 var auditReasonPrefix = Buffer.from('f2e4b2c0062f1a2d', 'hex');
@@ -6018,6 +6018,8 @@ function createInstalledGcpCaptureFactory2() {
     let store;
     let groupInputs;
     let requiredReaderSources = [];
+    let drainCreateReaders;
+    let groupRetention;
     let collectReaderSources;
     const persist = async (event) => {
       if (!store) throw new Error('Original factory storage is not prepared');
@@ -6045,6 +6047,26 @@ function createInstalledGcpCaptureFactory2() {
       preparationClosure ??= closeOriginalCaptureSources([...preparationSources].reverse());
       return preparationClosure;
     };
+    const retainGroups = (captureFailureRetained) =>
+      (groupRetention ??= (async () => {
+        if (!store || !collectReaderSources) throw new Error('Original factory source store unavailable');
+        await context.assertInputs();
+        const sources = await collectReaderSources();
+        await context.assertInputs();
+        const retained = await persistOriginalReaderGroupSet2({
+          store,
+          owner: context.owner,
+          requiredSources: requiredReaderSources,
+          sources,
+        });
+        await persist({
+          phase: 'reader-group-set',
+          inputs: retained,
+          requiredSources: requiredReaderSources,
+          captureFailureRetained,
+        });
+        groupInputs = retained;
+      })());
     const coordinated = createInstalledCaptureCoordinator(context, {
       persist,
       async stages(original) {
@@ -6808,6 +6830,11 @@ function createInstalledGcpCaptureFactory2() {
           },
           async closeAfterExecutorExit() {},
         };
+        drainCreateReaders = async () => {
+          finishing = true;
+          await Promise.allSettled([trace.whenSettled(), providerSchedule, observation]);
+          await Promise.allSettled([(async () => bootstrap.waitForGrants())(), ...nodes.map((node) => node.round)]);
+        };
         const stages = [
           { name: 'inventory', worker: inventory, closeAfter: ['vm', 'guest', 'trace', 'bootstrap'] },
           { name: 'bootstrap', worker: bootstrap, closeAfter: ['guest', 'access'] },
@@ -6898,20 +6925,7 @@ function createInstalledGcpCaptureFactory2() {
           }
           if (collectReaderSources) {
             try {
-              if (!store) throw new Error('Original factory source store unavailable');
-              const sources = await collectReaderSources();
-              groupInputs = await persistOriginalReaderGroupSet2({
-                store,
-                owner: context.owner,
-                requiredSources: requiredReaderSources,
-                sources,
-              });
-              await persist({
-                phase: 'reader-group-set',
-                inputs: groupInputs,
-                requiredSources: requiredReaderSources,
-                captureFailureRetained: failures.length > 0,
-              });
+              await retainGroups(failures.length > 0);
             } catch (error) {
               failures.push(error);
             }
@@ -6920,6 +6934,13 @@ function createInstalledGcpCaptureFactory2() {
             throw new AggregateError(failures, 'Original factory closure or durable source coverage incomplete');
         })();
         return closure;
+      },
+      async retainFailedReaderGroupInputs() {
+        if (!drainCreateReaders || !preparing || preparationFailed) return false;
+        closing = true;
+        await drainCreateReaders();
+        await retainGroups(true);
+        return true;
       },
       async readClosedReaderGroupInputs() {
         await closure?.catch(() => {

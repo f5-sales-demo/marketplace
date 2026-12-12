@@ -3850,7 +3850,9 @@ function createInstalledApplyController(original, worker, hooks) {
     finalCapture: worker.finalCapture.bind(worker),
     close: worker.closeAfterExecutorExit.bind(worker),
     readClosedInputs: worker.readClosedReaderGroupInputs?.bind(worker),
+    retainFailedInputs: worker.retainFailedReaderGroupInputs?.bind(worker),
   };
+  const retainFailedInputs = methods.retainFailedInputs;
   const nonce = randomUUID3();
   let sequence = 0,
     prepared = false,
@@ -3858,6 +3860,8 @@ function createInstalledApplyController(original, worker, hooks) {
     finalStarted = false,
     groupClosed = false,
     closed = false;
+  let submittedFinal = false;
+  let finalSettlement;
   let closureInputs;
   let preparation;
   const within = async () => {
@@ -4119,40 +4123,56 @@ function createInstalledApplyController(original, worker, hooks) {
       }
       finalStarted = true;
       groupClosed = finished.originalGroupClosed;
-      const failures = [];
-      const attempt = async (fn) => {
-        try {
-          await fn();
-          return true;
-        } catch (error) {
-          failures.push(error);
-          return false;
-        }
-      };
-      await attempt(() =>
-        record('final-start', {
-          finalStartedMs: finished.finalStartedMs,
-          finalDeadlineMs: finished.finalDeadlineMs,
-          originalGroupClosed: groupClosed,
-        }),
-      );
-      const bound = callback('after', started, reserve);
-      const authorized = await attempt(() => assertOriginalApplyCallback(bound));
-      if (authorized) {
-        await attempt(() => methods.finalCapture(finished, reserve, bound));
-        await attempt(() => assertOriginalApplyCallback(bound));
-      }
-      if (!failures.length) await attempt(() => record('final-complete'));
-      else
+      submittedFinal = finished.submitted && finished.signalsSent === false;
+      finalSettlement = (async () => {
+        const failures = [];
+        const attempt = async (fn) => {
+          try {
+            await fn();
+            return true;
+          } catch (error) {
+            failures.push(error);
+            return false;
+          }
+        };
         await attempt(() =>
-          record('final-failed', {
-            failureTypes: failures.map((error) => (error instanceof Error ? error.name : typeof error)),
+          record('final-start', {
+            finalStartedMs: finished.finalStartedMs,
+            finalDeadlineMs: finished.finalDeadlineMs,
+            originalGroupClosed: groupClosed,
           }),
         );
-      if (failures.length === 1) throw failures[0];
-      if (failures.length > 1)
-        throw new AggregateError(failures, 'Original apply final capture and retention incomplete');
+        const bound = callback('after', started, reserve);
+        const authorized = await attempt(() => assertOriginalApplyCallback(bound));
+        if (authorized) {
+          await attempt(() => methods.finalCapture(finished, reserve, bound));
+          await attempt(() => assertOriginalApplyCallback(bound));
+        }
+        if (!failures.length) await attempt(() => record('final-complete'));
+        else
+          await attempt(() =>
+            record('final-failed', {
+              failureTypes: failures.map((error) => (error instanceof Error ? error.name : typeof error)),
+            }),
+          );
+        if (failures.length === 1) throw failures[0];
+        if (failures.length > 1)
+          throw new AggregateError(failures, 'Original apply final capture and retention incomplete');
+      })();
+      await finalSettlement;
     },
+    ...(retainFailedInputs
+      ? {
+          async retainFailedReaderGroupInputs() {
+            if (!submittedFinal || !finalSettlement || closed) return false;
+            await finalSettlement.catch(() => {
+              return;
+            });
+            await original.assertInputs();
+            return retainFailedInputs();
+          },
+        }
+      : {}),
     ...(methods.readClosedInputs ? { readClosedReaderGroupInputs: methods.readClosedInputs } : {}),
     async closeAfterExecutorExit() {
       if (closed) return;
@@ -25738,6 +25758,7 @@ async function closeInstalledOriginalRuntimeSources(input) {
         : '.terraform-executor-lock';
   const monitors = [];
   try {
+    const failures = [];
     for (const group of input.groups) {
       if (
         Object.keys(group.inputs).sort().join(',') !== 'claim,lifetime' ||
@@ -25748,17 +25769,25 @@ async function closeInstalledOriginalRuntimeSources(input) {
       const monitor = await monitorOriginalInputs2(group.inputs);
       monitors.push(monitor);
       await monitor.assertOriginal();
-      await assertExecutorProcessGroupAbsent(group.directory);
+      try {
+        await assertExecutorProcessGroupAbsent(group.directory);
+      } catch (error) {
+        if (!(error instanceof Error) || error.message !== 'Original executor process group remains live') throw error;
+        failures.push(error);
+      }
       await monitor.assertOriginal();
     }
-    const failures = [];
-    try {
-      await input.closeCapture();
-    } catch (error) {
-      failures.push(error);
+    const parentClosed = failures.length === 0;
+    if (parentClosed) {
+      try {
+        await input.closeCapture();
+      } catch (error) {
+        failures.push(error);
+      }
     }
     try {
-      await input.retainCaptureSources?.();
+      if (parentClosed) await input.retainCaptureSources?.(failures.length === 0);
+      else await input.retainLiveCaptureSources?.();
     } catch (error) {
       failures.push(error);
     }
@@ -26427,6 +26456,10 @@ function createInstalledRuntimeResolver(environment = process.env, options = {})
     });
     let originalEnvironment;
     let contextDirectory;
+    const retainCaptureSources = async (parentClosed, workerClosed = false) => {
+      const retained = !workerClosed && originalCreateReceipt && (await capture?.retainFailedReaderGroupInputs?.());
+      if (parentClosed || retained) await retainReaderInputs.retain();
+    };
     const close = async () => {
       if (active) throw new Error('Original installed executor remains in flight');
       closing = true;
@@ -26440,7 +26473,8 @@ function createInstalledRuntimeResolver(environment = process.env, options = {})
         closeCapture: async () => {
           await capture?.closeAfterExecutorExit();
         },
-        retainCaptureSources: retainReaderInputs.retain,
+        retainCaptureSources: (captureClosed) => retainCaptureSources(true, captureClosed),
+        retainLiveCaptureSources: () => retainCaptureSources(false),
         retire: () => {
           closePreparedCreationScope(preparedCreationScope);
           providers?.close();
