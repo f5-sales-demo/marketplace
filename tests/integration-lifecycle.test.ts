@@ -1,5 +1,5 @@
 import { afterAll, describe, expect, it, spyOn } from 'bun:test';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { readdir, readFile } from 'node:fs/promises';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -16,6 +16,7 @@ import {
   parseZoomCommand,
   parseZoomToolInput,
 } from '../plugins/zoom/extensions/integration';
+import { execCommand } from '../scripts/agent-validation-runtime/node_modules/@f5-sales-demo/xcsh/src/exec/exec';
 import { presentation } from '../scripts/agent-validation-runtime/node_modules/@f5-sales-demo/xcsh/src/extensibility/presentation';
 
 const xorgVersion = (
@@ -41,7 +42,7 @@ type Definition = {
     verification: Array<{ argv: string[]; timeoutMs: number }>;
     guidedAction?: { kind: 'context_wizard' };
   };
-  probe(): Promise<{ state: string; reason?: string; retryAfterMs?: number; value?: unknown }>;
+  probe(signal?: AbortSignal): Promise<{ state: string; reason?: string; retryAfterMs?: number; value?: unknown }>;
   profile?(value: unknown): { facts: Record<string, unknown>; observations: unknown[] };
 };
 type ToolDefinition = {
@@ -60,16 +61,27 @@ type AdvisoryDefinition = {
   capabilities: readonly string[];
   match: (event: unknown) => unknown;
 };
+type ProbeExec = (
+  command: string,
+  args: string[],
+  options?: Parameters<typeof execCommand>[3],
+) => ReturnType<typeof execCommand>;
+
 type Definitions = Definition[] & {
   tools: ToolDefinition[];
   commands: CommandDefinition[];
   advisories: AdvisoryDefinition[];
 };
 
-async function definitionsFor(plugin: string, commandAvailable = false): Promise<Definitions> {
-  const spawn = spyOn(Bun, 'spawnSync').mockReturnValue({
-    exitCode: commandAvailable ? 0 : 1,
-  } as ReturnType<typeof Bun.spawnSync>);
+async function definitionsFor(plugin: string, commandAvailable = false, fixtureExec?: ProbeExec): Promise<Definitions> {
+  const spawn = fixtureExec
+    ? undefined
+    : spyOn(Bun, 'spawnSync').mockReturnValue({
+        exitCode: commandAvailable ? 0 : 1,
+      } as ReturnType<typeof Bun.spawnSync>);
+  const lookup = fixtureExec
+    ? undefined
+    : spyOn(Bun, 'which').mockImplementation((name) => (commandAvailable ? name : null));
   const definitions: Definition[] = [];
   const tools: ToolDefinition[] = [];
   const commands: CommandDefinition[] = [];
@@ -101,14 +113,16 @@ async function definitionsFor(plugin: string, commandAvailable = false): Promise
     personProfile: { get: async () => ({ facts: {} }) },
     host: { findExecutable: (name: string) => name },
     software: { prepareSetup: async (_recipe: unknown, plan: unknown) => plan },
-    exec: async (command: string, args: string[]) => {
-      const result = Bun.spawnSync([command, ...args]);
-      return {
-        code: result.exitCode,
-        stdout: new TextDecoder().decode(result.stdout ?? new Uint8Array()),
-        stderr: new TextDecoder().decode(result.stderr ?? new Uint8Array()),
-      };
-    },
+    exec:
+      fixtureExec ??
+      (async (command: string, args: string[]) => {
+        const result = Bun.spawnSync([command, ...args]);
+        return {
+          code: result.exitCode,
+          stdout: new TextDecoder().decode(result.stdout ?? new Uint8Array()),
+          stderr: new TextDecoder().decode(result.stderr ?? new Uint8Array()),
+        };
+      }),
     integrations: {
       register(definition: Definition) {
         definitions.push(definition);
@@ -152,11 +166,274 @@ async function definitionsFor(plugin: string, commandAvailable = false): Promise
     }[plugin] ?? 'src/index.ts';
   const module = await import(`../plugins/${plugin}/${entrypoint}`);
   pi.host.findExecutable = (name: string) => (commandAvailable ? name : undefined);
-  await module.default(pi);
-  pi.host.findExecutable = (name: string) => name;
-  spawn.mockRestore();
+  try {
+    await module.default(pi);
+    pi.host.findExecutable = (name: string) => name;
+  } finally {
+    spawn?.mockRestore();
+    lookup?.mockRestore();
+  }
   return Object.assign(definitions, { tools, commands, advisories });
 }
+
+const cliProbes = [
+  {
+    plugin: 'aws',
+    cli: 'aws',
+    args: ['sts', 'get-caller-identity', '--output', 'json'],
+    stdout: '{"Account":"123456789012","Arn":"arn:aws:iam::123456789012:role/fixture"}',
+    value: { Account: '123456789012', Arn: 'arn:aws:iam::123456789012:role/fixture' },
+  },
+  {
+    plugin: 'azure',
+    cli: 'az',
+    args: ['account', 'show', '--output', 'json'],
+    stdout: '{"id":"fixture-subscription","user":{"name":"fixture-user"}}',
+    value: { id: 'fixture-subscription', user: { name: 'fixture-user' } },
+  },
+  {
+    plugin: 'gcloud',
+    cli: 'gcloud',
+    args: ['auth', 'list', '--filter=status:ACTIVE', '--format=json'],
+    stdout: '[{"account":"fixture@example.com"}]',
+    value: {
+      account: 'fixture@example.com',
+      project: 'fixture-project',
+      region: 'fixture-region',
+      zone: 'fixture-zone',
+    },
+  },
+  {
+    plugin: 'gitlab',
+    cli: 'glab',
+    args: ['api', 'user'],
+    stdout: '{"id":123,"username":"fixture-user"}',
+    value: { id: 123, username: 'fixture-user' },
+  },
+];
+
+const gcloudConfig = {
+  args: ['config', 'list', '--format=json'],
+  stdout: '{"core":{"project":"fixture-project"},"compute":{"region":"fixture-region","zone":"fixture-zone"}}',
+};
+
+type ProbeStep = {
+  args: string[];
+  stdout?: string;
+  stderr?: string;
+  code?: number;
+  delay?: number;
+  waitForTermination?: boolean;
+};
+
+async function withCliProbe(
+  provider: (typeof cliProbes)[number],
+  steps: ProbeStep[],
+  verify: (definition: Definition, definitions: Definitions, directory: string) => Promise<void>,
+) {
+  const directory = mkdtempSync(join(tmpdir(), 'xcsh-cli-probe-'));
+  const which = Bun.which;
+  const lookup = spyOn(Bun, 'which').mockImplementation((name) => which(name, { PATH: directory }));
+  const spawnSync = Bun.spawnSync;
+  const sync = spyOn(Bun, 'spawnSync').mockImplementation((argv) => {
+    if (Array.isArray(argv) && (argv[0] === 'which' || argv[0] === provider.cli)) {
+      return spawnSync([join(directory, argv[0]), ...argv.slice(1)], { env: { PATH: directory } });
+    }
+    throw new Error('Unexpected synchronous command in startup probe');
+  });
+  const quote = (value: string) => "'" + value.replaceAll("'", "'\\''") + "'";
+  try {
+    writeFileSync(join(directory, 'which'), '#!/bin/sh\ncommand -v "$1"\n', { mode: 0o755 });
+    const branches = steps.map((step, index) => {
+      const exactArgs = step.args.map((arg, i) => '[ "$' + (i + 1) + '" = ' + quote(arg) + ' ]').join(' && ');
+      const delay = step.waitForTermination ? 'exec /bin/sleep 5' : '/bin/sleep ' + (step.delay ?? 0);
+      return [
+        'if [ "$#" -eq ' + step.args.length + ' ] && ' + exactArgs + '; then',
+        '  printf "%s\\n" "$$" > ' + index + '.started',
+        '  ' + delay,
+        '  printf "%s" ' + quote(step.stdout ?? ''),
+        '  printf "%s" ' + quote(step.stderr ?? '') + ' >&2',
+        '  : > ' + index + '.finished',
+        '  exit ' + (step.code ?? 0),
+        'fi',
+      ].join('\n');
+    });
+    if (steps.length > 0) {
+      writeFileSync(
+        join(directory, provider.cli),
+        [
+          '#!/bin/sh',
+          'cd -- ' + quote(directory) + ' || exit 98',
+          ...branches,
+          ': > unexpected-argv',
+          'exit 99',
+          '',
+        ].join('\n'),
+        { mode: 0o755 },
+      );
+    }
+
+    const definitions = await definitionsFor(provider.plugin, steps.length > 0, (command, args, options) =>
+      execCommand(command, args, directory, options),
+    );
+    const definition = definitions.find(({ id }) => id === provider.plugin);
+    if (!definition) throw new Error(provider.plugin + ' did not register its probe');
+    await verify(definition, definitions, directory);
+    expect(existsSync(join(directory, 'unexpected-argv'))).toBe(false);
+  } finally {
+    sync.mockRestore();
+    lookup.mockRestore();
+    rmSync(directory, { recursive: true, force: true });
+  }
+}
+
+function assertFixtureExited(marker: string) {
+  const pid = Number(readFileSync(marker, 'utf8').trim());
+  expect(pid).toBeGreaterThan(0);
+  expect(() => process.kill(pid, 0)).toThrow(expect.objectContaining({ code: 'ESRCH' }));
+}
+
+describe('startup CLI probes', () => {
+  for (const provider of cliProbes) {
+    it.skipIf(process.platform === 'win32')(
+      provider.plugin + ' lets the event loop run while its CLI is pending',
+      async () => {
+        const steps = [{ ...provider, delay: 0.25 }];
+        await withCliProbe(
+          provider,
+          provider.plugin === 'gcloud' ? [...steps, gcloudConfig] : steps,
+          async (definition, definitions, directory) => {
+            let callbackRanDuringProbe = false;
+            const timer = setInterval(() => {
+              if (existsSync(join(directory, '0.started')) && !existsSync(join(directory, '0.finished'))) {
+                callbackRanDuringProbe = true;
+              }
+            }, 5);
+            try {
+              expect(await definition.probe()).toMatchObject({ state: 'ready', value: provider.value });
+              expect(callbackRanDuringProbe).toBe(true);
+              expect(definitions.tools.length).toBeGreaterThan(0);
+            } finally {
+              clearInterval(timer);
+            }
+          },
+        );
+      },
+    );
+
+    it.skipIf(process.platform === 'win32')(
+      provider.plugin + ' preserves CLI status and retry classification',
+      async () => {
+        const cases: [Partial<ProbeStep>, object][] = [
+          [{ stdout: '{' }, { state: 'error', reason: 'invalid_response' }],
+          [
+            { code: 1, stderr: 'HTTP 429\nRetry-After: 120' },
+            { state: 'rate_limited', reason: 'rate_limited', retryAfterMs: 120_000 },
+          ],
+          [
+            { code: 1, stderr: 'permission denied (403 Forbidden)' },
+            provider.plugin === 'gcloud'
+              ? { state: 'setup_required', reason: 'not_authenticated' }
+              : { state: 'unavailable', reason: 'permission_denied' },
+          ],
+        ];
+        if (provider.plugin !== 'gcloud') {
+          cases.push([
+            { code: 1, stderr: 'credential expired' },
+            { state: 'setup_required', reason: 'expired' },
+          ]);
+        }
+        for (const [response, status] of cases) {
+          await withCliProbe(
+            provider,
+            [{ args: provider.args, ...response }],
+            async (definition, _definitions, directory) => {
+              expect(await definition.probe()).toEqual(status);
+              expect(existsSync(join(directory, '0.finished'))).toBe(true);
+            },
+          );
+        }
+        await withCliProbe(provider, [], async (definition, definitions) => {
+          expect(await definition.probe()).toEqual({ state: 'setup_required', reason: 'cli_missing' });
+          expect(definitions.tools).toEqual([]);
+        });
+      },
+    );
+
+    it.skipIf(process.platform === 'win32')(provider.plugin + ' stops on the caller signal', async () => {
+      await withCliProbe(
+        provider,
+        [{ args: provider.args, waitForTermination: true }],
+        async (definition, _definitions, directory) => {
+          const reason = new Error('fixture caller cancelled');
+          const marker = join(directory, '0.started');
+          await expect(definition.probe(AbortSignal.abort(reason))).rejects.toBe(reason);
+          expect(existsSync(marker)).toBe(false);
+
+          const controller = new AbortController();
+          const probe = definition.probe(controller.signal);
+          try {
+            for (let i = 0; i < 100 && !existsSync(marker); i++) await Bun.sleep(5);
+            expect(existsSync(marker)).toBe(true);
+          } finally {
+            controller.abort(reason);
+            await expect(probe).rejects.toBe(reason);
+          }
+          assertFixtureExited(marker);
+        },
+      );
+    });
+
+    it.skipIf(process.platform === 'win32')(
+      provider.plugin + ' exits its process on the 30-second probe deadline',
+      async () => {
+        const requestedTimeout = AbortSignal.timeout;
+        const timeout = spyOn(AbortSignal, 'timeout').mockImplementation(() => requestedTimeout(500));
+        const waiting = { args: provider.args, waitForTermination: true };
+        const steps =
+          provider.plugin === 'gcloud'
+            ? [
+                { ...provider, delay: 0.1 },
+                { ...gcloudConfig, waitForTermination: true },
+              ]
+            : [waiting];
+        try {
+          await withCliProbe(provider, steps, async (definition, _definitions, directory) => {
+            expect(await definition.probe()).toEqual({ state: 'unavailable', reason: 'network' });
+            expect(timeout.mock.calls).toEqual([[30_000]]);
+            assertFixtureExited(join(directory, steps.length - 1 + '.started'));
+          });
+        } finally {
+          timeout.mockRestore();
+        }
+      },
+    );
+  }
+
+  it.skipIf(process.platform === 'win32')(
+    'Google Cloud preserves optional config failure and retry results',
+    async () => {
+      const provider = cliProbes.find(({ plugin }) => plugin === 'gcloud')!;
+      for (const [response, status] of [
+        [{ code: 1 }, { state: 'degraded', reason: 'invalid_response' }],
+        [
+          { code: 1, stderr: 'HTTP 429\nRetry-After: 120' },
+          { state: 'rate_limited', reason: 'rate_limited', retryAfterMs: 120_000 },
+        ],
+        [{ stdout: '{' }, { state: 'error', reason: 'invalid_response' }],
+      ] as const) {
+        await withCliProbe(
+          provider,
+          [provider, { ...gcloudConfig, ...response }],
+          async (definition, _definitions, directory) => {
+            expect(await definition.probe()).toEqual(status);
+            expect(existsSync(join(directory, '1.finished'))).toBe(true);
+          },
+        );
+      }
+    },
+  );
+});
 
 describe('provider integration lifecycle', () => {
   it('keeps the Zoom controller on documented generic xorgctl calls', async () => {
@@ -1723,11 +2000,7 @@ describe('provider integration lifecycle', () => {
 
   it('uses exact provider argv and propagates retry headers without extra probes', async () => {
     for (const [plugin, integrationId, executable, probeArgv] of [
-      ['aws', 'aws', 'aws', ['aws', 'sts', 'get-caller-identity', '--output', 'json']],
-      ['azure', 'azure', 'az', ['az', 'account', 'show', '--output', 'json']],
-      ['gcloud', 'gcloud', 'gcloud', ['gcloud', 'auth', 'list', '--filter=status:ACTIVE', '--format=json']],
       ['github', 'github', 'gh', ['gh', 'api', 'user']],
-      ['gitlab', 'gitlab', 'glab', ['glab', 'api', 'user']],
       ['salesforce', 'salesforce', 'sf', ['sf', 'org', 'display', '--json']],
     ] as const) {
       const definition = (await definitionsFor(plugin)).find((candidate) => candidate.id === integrationId);

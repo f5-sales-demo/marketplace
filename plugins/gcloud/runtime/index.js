@@ -25294,28 +25294,37 @@ var factory = async (pi) => {
       ],
       verification: [{ argv: ['gcloud', 'auth', 'list', '--filter=status:ACTIVE', '--format=json'], timeoutMs: 30000 }],
     },
-    async probe() {
-      const checker = process.platform === 'win32' ? 'where' : 'which';
-      if (Bun.spawnSync([checker, 'gcloud']).exitCode !== 0) return { state: 'setup_required', reason: 'cli_missing' };
-      const auth = Bun.spawnSync(['gcloud', 'auth', 'list', '--filter=status:ACTIVE', '--format=json']);
-      if (auth.exitCode !== 0) {
-        const rawError = new TextDecoder().decode(auth.stderr);
+    async probe(signal) {
+      signal?.throwIfAborted();
+      const executable = Bun.which('gcloud', { PATH: process.env.PATH });
+      if (!executable) return { state: 'setup_required', reason: 'cli_missing' };
+      const deadline = AbortSignal.timeout(30000);
+      const probeSignal = signal ? AbortSignal.any([signal, deadline]) : deadline;
+      const auth = await pi.exec(executable, ['auth', 'list', '--filter=status:ACTIVE', '--format=json'], {
+        signal: probeSignal,
+      });
+      signal?.throwIfAborted();
+      if (deadline.aborted) return { state: 'unavailable', reason: 'network' };
+      if (auth.code !== 0) {
+        const rawError = auth.stderr;
         if (/rate limit|too many requests|resource_exhausted|429/i.test(rawError))
           return { state: 'rate_limited', reason: 'rate_limited', retryAfterMs: retryAfterMsFromHeaders(rawError) };
         return { state: 'setup_required', reason: 'not_authenticated' };
       }
       try {
-        const accounts = JSON.parse(new TextDecoder().decode(auth.stdout));
+        const accounts = JSON.parse(auth.stdout);
         const account = accounts[0]?.account;
         if (!account) return { state: 'setup_required', reason: 'not_authenticated' };
-        const configResult = Bun.spawnSync(['gcloud', 'config', 'list', '--format=json']);
-        if (configResult.exitCode !== 0) {
-          const rawError = new TextDecoder().decode(configResult.stderr);
+        const configResult = await pi.exec(executable, ['config', 'list', '--format=json'], { signal: probeSignal });
+        signal?.throwIfAborted();
+        if (deadline.aborted) return { state: 'unavailable', reason: 'network' };
+        if (configResult.code !== 0) {
+          const rawError = configResult.stderr;
           if (/rate limit|too many requests|resource_exhausted|429/i.test(rawError))
             return { state: 'rate_limited', reason: 'rate_limited', retryAfterMs: retryAfterMsFromHeaders(rawError) };
           return { state: 'degraded', reason: 'invalid_response' };
         }
-        const config = JSON.parse(new TextDecoder().decode(configResult.stdout));
+        const config = JSON.parse(configResult.stdout);
         return {
           state: 'ready',
           value: {
@@ -25326,6 +25335,8 @@ var factory = async (pi) => {
           },
         };
       } catch {
+        signal?.throwIfAborted();
+        if (deadline.aborted) return { state: 'unavailable', reason: 'network' };
         return { state: 'error', reason: 'invalid_response' };
       }
     },
@@ -25347,11 +25358,7 @@ var factory = async (pi) => {
       };
     },
   });
-  let gcloudAvailable = false;
-  try {
-    const checker = process.platform === 'win32' ? 'where' : 'which';
-    gcloudAvailable = Bun.spawnSync([checker, 'gcloud']).exitCode === 0;
-  } catch {}
+  const gcloudAvailable = Boolean(Bun.which('gcloud', { PATH: process.env.PATH }));
   if (gcloudAvailable && typeof pi.registerTool === 'function') {
     await Promise.resolve().then(() => init_gcloud_config_list2());
     await Promise.resolve().then(() => init_gcloud_projects_list2());

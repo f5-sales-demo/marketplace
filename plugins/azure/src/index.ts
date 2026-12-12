@@ -16,7 +16,11 @@ interface AzureAccount {
 
 interface AzureExtensionApi extends PluginInterface {
   presentation: import('@f5-sales-demo/xcsh/presentation').PresentationAPI;
-  exec(command: string, args: string[]): Promise<{ stdout: string; stderr: string; code: number }>;
+  exec(
+    command: string,
+    args: string[],
+    options?: { signal?: AbortSignal },
+  ): Promise<{ stdout: string; stderr: string; code: number }>;
   setLabel(label: string): void;
   registerTool?(tool: unknown): void;
   integrations: {
@@ -89,12 +93,17 @@ const factory: ExtensionFactory = async (pi) => {
         },
       ],
     },
-    async probe() {
-      const checker = process.platform === 'win32' ? 'where' : 'which';
-      if (Bun.spawnSync([checker, 'az']).exitCode !== 0) return { state: 'setup_required', reason: 'cli_missing' };
-      const result = Bun.spawnSync(['az', 'account', 'show', '--output', 'json']);
-      if (result.exitCode !== 0) {
-        const rawError = new TextDecoder().decode(result.stderr);
+    async probe(signal?: AbortSignal) {
+      signal?.throwIfAborted();
+      const executable = Bun.which('az', { PATH: process.env.PATH });
+      if (!executable) return { state: 'setup_required', reason: 'cli_missing' };
+      const deadline = AbortSignal.timeout(30_000);
+      const probeSignal = signal ? AbortSignal.any([signal, deadline]) : deadline;
+      const result = await pi.exec(executable, ['account', 'show', '--output', 'json'], { signal: probeSignal });
+      signal?.throwIfAborted();
+      if (deadline.aborted) return { state: 'unavailable', reason: 'network' };
+      if (result.code !== 0) {
+        const rawError = result.stderr;
         const error = rawError.toLowerCase();
         if (/rate limit|too many requests|throttl|429/.test(error))
           return {
@@ -109,7 +118,7 @@ const factory: ExtensionFactory = async (pi) => {
         return { state: 'setup_required', reason: 'not_authenticated' };
       }
       try {
-        const value = JSON.parse(new TextDecoder().decode(result.stdout)) as AzureAccount;
+        const value = JSON.parse(result.stdout) as AzureAccount;
         if (!value.id || !value.user?.name) return { state: 'error', reason: 'invalid_response' };
         return { state: 'ready', value };
       } catch {
@@ -136,13 +145,7 @@ const factory: ExtensionFactory = async (pi) => {
     },
   });
 
-  let azAvailable = false;
-  try {
-    const checker = process.platform === 'win32' ? 'where' : 'which';
-    azAvailable = Bun.spawnSync([checker, 'az']).exitCode === 0;
-  } catch {
-    // az not available
-  }
+  const azAvailable = Boolean(Bun.which('az', { PATH: process.env.PATH }));
 
   if (azAvailable && typeof pi.registerTool === 'function') {
     const { createAzAccountShowTool } = await import('./tools/az-account-show');

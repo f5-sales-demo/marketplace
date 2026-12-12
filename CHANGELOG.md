@@ -15,6 +15,10 @@ and this project adheres to
 
 ## [Unreleased]
 
+- **`aws`** bumped to v2.3.5
+
+- **`gcloud`** v1.7.189 includes the asynchronous startup probes in the packaged Customer Edge runtime (#1993, #1559).
+
 - **`terraform`** v2.4.325 verifies ABI proofs once per read, retires the observer installation that was created, and takes provider FIFO samples with one fewer repeated input check (#1559).
 
 - **`terraform`** v2.4.324 retains observer admission timings and verifies original provider inputs once at the end of each FIFO acquisition (#1559).
@@ -40,6 +44,11 @@ and this project adheres to
 - **`terraform`** v2.4.313 waits for the original observer serial output to contain host-key frames before issuing its trust packet. Provider samples use the clock after identity verification and require matching FIFO rereads before admission (#1559).
 
 - **`salesforce`** v3.2.2 updates the presentation regression for cancelled and late progress reports (#1559).
+
+- **`aws`** v2.3.4 runs the startup identity probe asynchronously with cancellation and a 30-second deadline (#1993).
+- **`azure`** v4.6.3 runs the startup subscription probe asynchronously with cancellation and a 30-second deadline (#1993).
+- **`gcloud`** v1.6.3 runs startup auth and config probes asynchronously under one cancellable 30-second deadline (#1993).
+- **`gitlab`** v1.5.4 runs the startup identity probe asynchronously with cancellation and a 30-second deadline (#1993).
 
 - **`artex`** v0.4.0 removes `artex_rollback` and the receipt's restore path. The plugin is prototype-stage, so
   the loop is forward-only: verify → remediate → re-verify, with the receipt recording what each change
