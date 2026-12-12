@@ -34,6 +34,7 @@ function reportSections(details: Record<string, unknown>, p: PresentationAPI) {
   const matched = rows(details.rows).filter((row) => row.matched === true).length;
   const baseline = record(details.baseline);
   const scope = {
+    ...(text(details.runId) ? { run: text(details.runId) } : {}),
     ...(text(details.host) ? { host: text(details.host) } : {}),
     ...(Array.isArray(details.suites) ? { suites: (details.suites as unknown[]).join(', ') } : {}),
     ...(typeof details.requestCount === 'number' ? { requests: details.requestCount } : {}),
@@ -41,7 +42,25 @@ function reportSections(details: Record<string, unknown>, p: PresentationAPI) {
     ...(rows(details.rows).length ? { expectations: `${matched}/${rows(details.rows).length} met` } : {}),
     ...Object.fromEntries(Object.entries(counts).sort(([left], [right]) => left.localeCompare(right))),
   };
+  const suiteRows = rows(details.suiteVerdicts).map((verdict) => ({
+    suite: text(verdict.suite) ?? '',
+    verdict: text(verdict.verdict) ?? '',
+    payloads: `${typeof verdict.matched === 'number' ? verdict.matched : 0}/${
+      typeof verdict.total === 'number' ? verdict.total : 0
+    }`,
+    layer: text(verdict.actingLayer) ?? 'unattributed',
+    basis: text(verdict.basis) ?? '',
+  }));
   const sections: Section[] = [p.fields(scope, 'Verification')];
+  if (suiteRows.length)
+    sections.push({
+      ...p.table(
+        suiteRows,
+        [{ key: 'suite' }, { key: 'verdict' }, { key: 'payloads' }, { key: 'layer' }, { key: 'basis' }],
+        'Suite verdicts',
+      ),
+      previewRows: 8,
+    });
   if (runRows.length)
     sections.push({
       ...p.table(

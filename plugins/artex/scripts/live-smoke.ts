@@ -7,10 +7,11 @@
 // performs: one baseline request, then every payload, then recorded traffic and
 // XC telemetry when the tenant variables are set.
 
-import { ALL_SUITES, PAYLOADS, selectedSuites } from '../src/catalog/v1';
+import { ALL_SUITES, PAYLOADS, selectedSuites } from '../src/catalog/v2';
 import { ArtexClient, resolveCredentials } from '../src/client';
 import { renderReport } from '../src/report';
 import { runVerification } from '../src/run';
+import { RunStore } from '../src/runs';
 
 const target = process.argv[2];
 const suiteArgument = process.argv[3] ?? ALL_SUITES;
@@ -31,6 +32,14 @@ const result = await runVerification({
   xcTelemetry: process.env.XCSH_API_URL !== undefined,
 });
 
+// Save the run so `artex_verify_results` can re-read its window later.
+const file = new RunStore().save({
+  ...result,
+  savedAt: new Date().toISOString(),
+  suiteVerdicts: result.suiteVerdicts,
+});
+
 process.stdout.write(`${renderReport(result)}\n`);
+process.stdout.write(`\nRun stored at ${file}\n`);
 const mismatched = result.rows.filter((row) => !row.matched).length;
 process.stdout.write(`\n${mismatched} payload(s) differ from their expected verdict.\n`);

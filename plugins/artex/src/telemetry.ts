@@ -176,11 +176,39 @@ export function undecodedCount(logs: readonly unknown[]): number {
   return logs.filter((log) => extractResponseCode(log) === undefined).length;
 }
 
+const EVENT_TYPE_KEYS = ['sec_event_type', 'event_type', 'type', 'attack_type'] as const;
+
+/** Security-event type from one event record. */
+export function extractEventType(event: unknown): string | undefined {
+  const record = asRecord(event);
+  if (!record) return undefined;
+  return readString(record, EVENT_TYPE_KEYS);
+}
+
+export function eventTypeHistogram(events: readonly unknown[]): Record<string, number> {
+  const histogram: Record<string, number> = {};
+  for (const event of events) {
+    const type = extractEventType(event);
+    if (type === undefined) continue;
+    histogram[type] = (histogram[type] ?? 0) + 1;
+  }
+  return histogram;
+}
+
 export interface SuspiciousUserSummary {
   available: boolean;
   sampled: number;
   totalHits?: string;
   reason?: string;
+}
+
+/** Security events in the run window, by type (`waf_sec_event`, `bot_defense_sec_event`, ...). */
+export interface SecurityEventsSummary {
+  available: boolean;
+  reason?: string;
+  totalHits?: string;
+  scanned: number;
+  types: Record<string, number>;
 }
 
 export interface TelemetryResult {
@@ -198,6 +226,8 @@ export interface TelemetryResult {
   reasons: Record<string, number>;
   undecoded: number;
   suspicious?: SuspiciousUserSummary;
+  /** Second attribution signal, used when a response detail names no layer. */
+  events?: SecurityEventsSummary;
 }
 
 export interface TelemetryOptions {
@@ -209,6 +239,8 @@ export interface TelemetryOptions {
   vhName?: string;
   /** Also read suspicious-user logs; used by the malicious-user suite. */
   suspicious?: boolean;
+  /** Also read security events; used to attribute a block to a layer. */
+  events?: boolean;
   fetchImpl?: FetchLike;
   timeoutMs?: number;
 }
@@ -278,26 +310,55 @@ export async function collectTelemetry(options: TelemetryOptions): Promise<Telem
     undecoded: undecodedCount(logs),
     ...(typeof access.total_hits === 'string' ? { totalHits: access.total_hits } : {}),
   };
-  if (!options.suspicious) return result;
 
-  try {
-    const suspicious = await query(
-      'app_security/suspicious_user_logs',
-      buildLogRequest(window, TELEMETRY_LIMIT, options.vhName),
-    );
-    const rows = Array.isArray(suspicious.logs) ? suspicious.logs : [];
-    const matching = options.vhName ? rows : rows.filter((log) => recordMatchesHost(log, host));
-    result.suspicious = {
-      available: true,
-      sampled: matching.length,
-      ...(typeof suspicious.total_hits === 'string' ? { totalHits: suspicious.total_hits } : {}),
-    };
-  } catch (error) {
-    result.suspicious = {
-      available: false,
-      sampled: 0,
-      reason: `suspicious-user log query failed: ${(error as Error).message}`,
-    };
-  }
+  /** Suspicious-user logs: the malicious-user suite's own cross-check. */
+  const collectSuspicious = async (): Promise<void> => {
+    try {
+      const suspicious = await query(
+        'app_security/suspicious_user_logs',
+        buildLogRequest(window, TELEMETRY_LIMIT, options.vhName),
+      );
+      const rows = Array.isArray(suspicious.logs) ? suspicious.logs : [];
+      const matching = options.vhName ? rows : rows.filter((log) => recordMatchesHost(log, host));
+      result.suspicious = {
+        available: true,
+        sampled: matching.length,
+        ...(typeof suspicious.total_hits === 'string' ? { totalHits: suspicious.total_hits } : {}),
+      };
+    } catch (error) {
+      result.suspicious = {
+        available: false,
+        sampled: 0,
+        reason: `suspicious-user log query failed: ${(error as Error).message}`,
+      };
+    }
+  };
+
+  /**
+   * Security events in the same window: the attribution signal that still names
+   * a layer when the access log carries no response detail.
+   */
+  const collectEvents = async (): Promise<void> => {
+    try {
+      const response = await query('app_security/events', buildLogRequest(window, TELEMETRY_LIMIT, options.vhName));
+      const records = Array.isArray(response.events) ? response.events : [];
+      result.events = {
+        available: true,
+        scanned: records.length,
+        types: eventTypeHistogram(records),
+        ...(typeof response.total_hits === 'string' ? { totalHits: response.total_hits } : {}),
+      };
+    } catch (error) {
+      result.events = {
+        available: false,
+        scanned: 0,
+        types: {},
+        reason: `security-event query failed: ${(error as Error).message}`,
+      };
+    }
+  };
+
+  if (options.suspicious) await collectSuspicious();
+  if (options.events) await collectEvents();
   return result;
 }

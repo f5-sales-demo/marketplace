@@ -1,28 +1,16 @@
 import type { PayloadRun, RunResult } from './run';
 import type { TelemetryResult } from './telemetry';
-import type { Verdict } from './verify';
-
-const VERDICT_ORDER: readonly Verdict[] = [
-  'blocked',
-  'altered',
-  'passed',
-  'present',
-  'absent',
-  'origin-fixture-required',
-  'error',
-];
+import { type SuiteVerdict, VERDICTS, type Verdict } from './verify';
 
 export function verdictCounts(rows: readonly PayloadRun[]): Record<Verdict, number> {
-  const counts = Object.fromEntries(VERDICT_ORDER.map((verdict) => [verdict, 0])) as Record<Verdict, number>;
+  const counts = Object.fromEntries(VERDICTS.map((verdict) => [verdict, 0])) as Record<Verdict, number>;
   for (const row of rows) counts[row.verdict] += 1;
   return counts;
 }
 
 function countsLine(rows: readonly PayloadRun[]): string {
   const counts = verdictCounts(rows);
-  const parts = VERDICT_ORDER.filter((verdict) => counts[verdict] > 0).map(
-    (verdict) => `${verdict} ${counts[verdict]}`,
-  );
+  const parts = VERDICTS.filter((verdict) => counts[verdict] > 0).map((verdict) => `${verdict} ${counts[verdict]}`);
   return parts.length ? parts.join(' · ') : 'no verdicts';
 }
 
@@ -56,6 +44,25 @@ function table(rows: readonly PayloadRun[]): string[] {
   return lines;
 }
 
+/** Suite verdicts: what each layer proved, and which mechanism acted. */
+export function suiteTable(verdicts: readonly SuiteVerdict[]): string[] {
+  if (verdicts.length === 0) return [];
+  const lines = [
+    '## Suite verdicts',
+    '',
+    '| Suite | Verdict | Payloads | Acting layer | Basis |',
+    '| --- | --- | --- | --- | --- |',
+  ];
+  for (const verdict of verdicts) {
+    lines.push(
+      `| ${verdict.suite} | ${verdict.verdict} | ${verdict.matched}/${verdict.total} | ${
+        verdict.actingLayer ?? 'unattributed'
+      } | ${verdict.basis} |`,
+    );
+  }
+  return lines;
+}
+
 function telemetryLines(telemetry: TelemetryResult, host: string): string[] {
   const lines = ['', `## XC telemetry (access logs, domain \`${host}\`)`];
   if (!telemetry.available) {
@@ -74,7 +81,7 @@ function telemetryLines(telemetry: TelemetryResult, host: string): string[] {
   if (telemetry.scanned === 0) {
     lines.push(
       '',
-      'No records were in the window yet. Access logs arrive about a minute after the request; re-read this window shortly after the run.',
+      'No records were in the window yet. Access logs arrive about a minute after the request; re-read this window with `artex_verify_results` once delivery catches up.',
     );
   }
   const codes = Object.entries(telemetry.codes);
@@ -95,6 +102,24 @@ function telemetryLines(telemetry: TelemetryResult, host: string): string[] {
   }
   if (telemetry.undecoded > 0)
     lines.push('', `${telemetry.undecoded} sampled records carried no readable response code.`);
+  if (telemetry.events) {
+    if (telemetry.events.available) {
+      const types = Object.entries(telemetry.events.types);
+      lines.push(
+        '',
+        `Security events: ${telemetry.events.scanned} record(s)${
+          telemetry.events.totalHits ? `, total hits ${telemetry.events.totalHits}` : ''
+        }.`,
+      );
+      if (types.length) {
+        lines.push('', '| Event type | Records |', '| --- | --- |');
+        for (const [type, count] of types.sort(([left], [right]) => left.localeCompare(right)))
+          lines.push(`| ${type} | ${count} |`);
+      }
+    } else {
+      lines.push('', `Security events unavailable: ${telemetry.events.reason ?? 'unknown reason'}.`);
+    }
+  }
   if (telemetry.suspicious) {
     if (telemetry.suspicious.available) {
       lines.push(
@@ -120,14 +145,19 @@ function trafficLine(result: RunResult): string {
 /** Markdown report for one verification run. */
 export function renderReport(result: RunResult): string {
   const matched = result.rows.filter((row) => row.matched).length;
+  // A stored run from an older catalog may predate these fields.
+  const suiteVerdicts = result.suiteVerdicts ?? [];
+  const runId = result.runId ?? 'unrecorded';
   const lines = [
     `# ARTEX verification — ${result.host}`,
     '',
-    `Catalog v${result.catalogVersion} · suites ${result.suites.join(', ')} · ${result.rows.length} payloads, ${result.requestCount} requests · ${result.durationMs} ms`,
+    `Run \`${runId}\` · catalog v${result.catalogVersion} · suites ${result.suites.join(', ')} · ${result.rows.length} payloads, ${result.requestCount} requests · ${result.durationMs} ms`,
     '',
     `Baseline: HTTP ${result.baseline.status ?? 'no response'}, ${result.baseline.bytes} bytes.`,
     `Verdicts: ${countsLine(result.rows)}. Expectations met: ${matched}/${result.rows.length}.`,
     '',
+    ...suiteTable(suiteVerdicts),
+    ...(suiteVerdicts.length ? [''] : []),
     ...table(result.rows),
     '',
     trafficLine(result),

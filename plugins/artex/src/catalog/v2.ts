@@ -3,7 +3,7 @@
 // Bump CATALOG_VERSION whenever a payload, path, or expectation changes so an
 // older report can still be read against the catalog that produced it.
 
-export const CATALOG_VERSION = '1';
+export const CATALOG_VERSION = '2';
 
 export const SUITE_KEYS = ['waf', 'api', 'bot', 'rate_limit', 'ddos_l7', 'csd', 'malicious_user', 'malware'] as const;
 
@@ -12,7 +12,7 @@ export type SuiteKey = (typeof SUITE_KEYS)[number];
 /** Suite key used to request every suite in one run. */
 export const ALL_SUITES = 'all';
 
-export type ExpectedVerdict = 'blocked' | 'passed' | 'altered' | 'present' | 'origin-fixture-required';
+export type ExpectedVerdict = 'blocked' | 'passed' | 'altered' | 'present' | 'blocked-prerequisite';
 
 export interface Burst {
   /** Number of identical requests to send. */
@@ -324,7 +324,7 @@ export const PAYLOADS: readonly PayloadSpec[] = [
     path: '/httpbin/anything',
     headers: { 'content-type': 'application/octet-stream' },
     body: 'X5O!P%@AP[4\\PZX54(P^)7CC)7}$EICAR-STANDARD-ANTIVIRUS-TEST-FILE!$H+H*',
-    expected: 'origin-fixture-required',
+    expected: 'blocked-prerequisite',
     xcMechanism: 'Malware protection',
     note: 'An origin fixture that serves the EICAR file is required for a conclusive verdict.',
   },
