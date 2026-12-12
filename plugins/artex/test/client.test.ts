@@ -122,3 +122,16 @@ test('a failed custom tool call is marked failed and keeps its message', async (
   expect(observation.status).toBeUndefined();
   expect(observation.error).toContain('dial tcp timeout');
 });
+
+test('an authenticated health probe asks the service for its version', async () => {
+  const { calls, fetchImpl } = recorder((call) =>
+    call.url.endsWith('/api/auth/login') ? json({ token: 't1' }) : json({ ok: true, version: 'dev' }),
+  );
+  const client = new ArtexClient({ url: 'http://artex', password: 'secret' }, { fetchImpl });
+  await client.health();
+  expect((at(calls, 0).init.headers as Record<string, string> | undefined)?.authorization).toBeUndefined();
+  await client.login();
+  const health = await client.health();
+  expect(health.version).toBe('dev');
+  expect((at(calls, 2).init.headers as Record<string, string>).authorization).toBe('Bearer t1');
+});

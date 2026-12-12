@@ -197,8 +197,12 @@ export class ArtexClient {
     return (await response.json()) as T;
   }
 
+  /** Health; with a token the service also reports its version. */
   async health(): Promise<Record<string, unknown>> {
-    const response = await this.send('/api/health', { method: 'GET' });
+    const response = await this.send('/api/health', {
+      method: 'GET',
+      ...(this.token ? { headers: { authorization: `Bearer ${this.token}` } } : {}),
+    });
     if (!response.ok)
       throw new ArtexError(
         `ARTEX health check failed (HTTP ${response.status}): ${await this.message(response)}`,
