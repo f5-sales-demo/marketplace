@@ -192,6 +192,7 @@ def initialise() -> None:
         except RuntimeError as error:
             fail(f"the stored ARTEX credential was refused: {error}")
         if not credentials().get("password"):
+            timestamp = datetime.now(timezone.utc).isoformat()  # noqa: UP017 - Python 3.9 has no datetime.UTC
             write_json(
                 CREDENTIALS,
                 {
@@ -199,7 +200,7 @@ def initialise() -> None:
                     "url": base,
                     "proxy": proxy,
                     "password": password,
-                    "updatedAt": datetime.now(timezone.utc),  # noqa: UP017 — Python 3.9 on macOS has no datetime.UTC.isoformat(),
+                    "updatedAt": timestamp,
                 },
             )
         note(f"ARTEX at {base} is already initialised and the credential works")
@@ -215,6 +216,7 @@ def initialise() -> None:
         login(base, password)
     except RuntimeError as error:
         fail(f"first-run initialisation failed: {error}")
+    timestamp = datetime.now(timezone.utc).isoformat()  # noqa: UP017 - Python 3.9 has no datetime.UTC
     write_json(
         CREDENTIALS,
         {
@@ -222,7 +224,7 @@ def initialise() -> None:
             "url": base,
             "proxy": proxy,
             "password": password,
-            "updatedAt": datetime.now(timezone.utc),  # noqa: UP017 — Python 3.9 on macOS has no datetime.UTC.isoformat(),
+            "updatedAt": timestamp,
         },
     )
     note(f"set the ARTEX admin password and stored it at {CREDENTIALS} (0600)")
