@@ -156,7 +156,7 @@ import {
   signalFreeTerraformExecutor,
   TerraformApplyHookParser2,
   validateIntent,
-} from './chunk-agdgyb2h.js';
+} from './chunk-37zt5d7e.js';
 
 var hash = (value) => createHash('sha256').update(value).digest('hex');
 var auditReasonPrefix = Buffer.from('f2e4b2c0062f1a2d', 'hex');
@@ -1996,18 +1996,26 @@ async function openInstalledGcpObserverAccess(input) {
     );
     const wireReader = own('wire', await openGcpObserverWireKeyReader2(vm, callback, profile));
     const wire = await measure('wire-scan', () => wireReader.scan());
-    await check();
-    const material = await compileOriginalGcpObserverTrustMaterial2(vm, serial, wire, callback);
-    const trustReader = own('trust', await openGcpObserverHostTrustReader2(material, callback));
-    const trust = await trustReader.verify();
-    await check();
+    await measure('after-wire-inputs', () => check());
+    const material = await measure('trust-material', () =>
+      compileOriginalGcpObserverTrustMaterial2(vm, serial, wire, callback),
+    );
+    const trustReader = own(
+      'trust',
+      await measure('trust-reader', () => openGcpObserverHostTrustReader2(material, callback)),
+    );
+    const trust = await measure('trust-verification', () => trustReader.verify());
+    await measure('after-trust-inputs', () => check());
     const command = ownReference(
       'ssh-command',
-      await openOriginalGcpObserverSshCommand(trust, key, profile, callback),
+      await measure('ssh-command', () => openOriginalGcpObserverSshCommand(trust, key, profile, callback)),
       closeOriginalGcpObserverSshCommand,
     );
-    const localInputs = own('ssh-inputs', await openOriginalGcpObserverSshInputLease(command, callback));
-    const peerReader = own('peer', await openGcpObserverSshPeer(command));
+    const localInputs = own(
+      'ssh-inputs',
+      await measure('ssh-input-lease', () => openOriginalGcpObserverSshInputLease(command, callback)),
+    );
+    const peerReader = own('peer', await measure('peer-reader', () => openGcpObserverSshPeer(command)));
     const [peer, payload] = renewal
       ? [await measure('peer-probe', () => peerReader.probe()), undefined]
       : await prepareInstalledObserverInputs(

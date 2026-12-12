@@ -25,6 +25,28 @@ test('final VM and serial handoff retains one original incarnation through the a
   );
 }, 60000);
 
+test('a before read overtaken by final capture leaves the original VM handoff available', async () => {
+  let original: unknown;
+  await withEarlyVmFixture(
+    async (input) => {
+      original = await evidence.collectOriginalEarlyGcpVmEvidence(input);
+    },
+    async (final) => {
+      await expect(evidence.readOriginalEarlyGcpVmEvidence(original)).rejects.toThrow(
+        'Original before callback retired',
+      );
+      await expect(evidence.collectOriginalEarlyGcpSerialEvidence(original, '0')).rejects.toThrow(
+        'Original before callback retired',
+      );
+      const packet = await evidence.handoffOriginalEarlyGcpVmEvidence(original, final);
+      expect((await evidence.readOriginalFinalGcpVmEvidence(packet)).instanceId).toBe(
+        final.identity.targetId as string,
+      );
+      await expect(evidence.readOriginalEarlyGcpVmEvidence(original)).rejects.toThrow('retired');
+    },
+  );
+}, 60000);
+
 test('final handoff refuses copied original packets, callbacks and readers', async () => {
   let original: unknown;
   await withEarlyVmFixture(

@@ -2992,6 +2992,7 @@ var init_gcp_vm_evidence = __esm(() => {
   init_gcp_cloud_serial_reader();
   init_gcp_insert_evidence();
   init_gcp_insert_interval();
+  init_installed_apply_controller();
   init_installed_initial_inventory();
   init_installed_runtime();
   init_original_input_monitor();

@@ -19,6 +19,10 @@ and this project adheres to
 
 - **`gcloud`** v1.7.189 includes the asynchronous startup probes in the packaged Customer Edge runtime (#1993, #1559).
 
+- **`gcloud`** v1.7.190 and **`platform`** v6.3.113 include rebuilt runtimes for the original VM handoff fix (#1559).
+
+- **`terraform`** v2.4.329 preserves the original VM handoff when before capture ends and records observer host-trust timings (#1559).
+
 - **`terraform`** v2.4.328 reduces source verification latency between live provider FIFO observations (#1559).
 
 - **`terraform`** v2.4.327 preserves original reader inputs after failed GCP final capture so typed cleanup can verify the owning executor after its natural exit (#1559).

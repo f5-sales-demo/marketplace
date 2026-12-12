@@ -14355,6 +14355,10 @@ async function collectOriginalEarlyGcpVmEvidence2(input) {
   let handoffPromise;
   let handoffCallback;
   let handoffReader;
+  const refuseRead = (error) => {
+    if (callback.phase !== 'before' || !isOriginalApplyLifetimeEndCause(error, callback)) refused = true;
+    throw error;
+  };
   const read = async () => {
     if (transferred) throw new Error('Original before VM evidence retired after final handoff');
     if (refused) throw new Error('Original early VM evidence retired');
@@ -14416,8 +14420,7 @@ async function collectOriginalEarlyGcpVmEvidence2(input) {
         executionAuthorized: false,
       });
     } catch (error) {
-      refused = true;
-      throw error;
+      return refuseRead(error);
     }
   };
   await read();
@@ -14440,8 +14443,7 @@ async function collectOriginalEarlyGcpVmEvidence2(input) {
         freshOriginalSerial(value);
         return source;
       } catch (error) {
-        refused = true;
-        throw error;
+        return refuseRead(error);
       }
     },
     async handoff(input) {
@@ -14545,8 +14547,7 @@ async function collectOriginalEarlyGcpVmEvidence2(input) {
         capturedSerials.add(captured);
         return captured;
       } catch (error) {
-        refused = true;
-        throw error;
+        return refuseRead(error);
       }
     },
   });

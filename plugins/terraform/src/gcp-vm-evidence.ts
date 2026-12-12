@@ -22,7 +22,7 @@ import {
 } from './gcp-insert-evidence';
 import { assertGcpInsertCreationInterval } from './gcp-insert-interval';
 import { type GcpSerialTextFidelity, inspectGcpSerialTextFidelity } from './gcp-serial-text-fidelity';
-import type { OriginalApplyCallbackContext } from './installed-apply-controller';
+import { isOriginalApplyLifetimeEndCause, type OriginalApplyCallbackContext } from './installed-apply-controller';
 import {
   assertOriginalApplyGcpInventoryCallback,
   type OriginalApplyGcpInventory,
@@ -659,6 +659,12 @@ export async function collectOriginalEarlyGcpVmEvidence(input: OriginalEarlyGcpV
   let handoffPromise: Promise<OriginalFinalGcpVmEvidence> | undefined;
   let handoffCallback: OriginalApplyCallbackContext | undefined;
   let handoffReader: Reader | undefined;
+  const refuseRead = (error: unknown): never => {
+    // An input-verified before lifetime end leaves the sealed inputs available
+    // to the final handoff, which verifies them under its own original reader.
+    if (callback.phase !== 'before' || !isOriginalApplyLifetimeEndCause(error, callback)) refused = true;
+    throw error;
+  };
   const read = async (): Promise<EarlyVmView> => {
     if (transferred) throw new Error('Original before VM evidence retired after final handoff');
     if (refused) throw new Error('Original early VM evidence retired');
@@ -720,8 +726,7 @@ export async function collectOriginalEarlyGcpVmEvidence(input: OriginalEarlyGcpV
         executionAuthorized: false,
       });
     } catch (error) {
-      refused = true;
-      throw error;
+      return refuseRead(error);
     }
   };
   await read();
@@ -744,8 +749,7 @@ export async function collectOriginalEarlyGcpVmEvidence(input: OriginalEarlyGcpV
         freshOriginalSerial(value as OriginalSerial);
         return source;
       } catch (error) {
-        refused = true;
-        throw error;
+        return refuseRead(error);
       }
     },
     async handoff(input) {
@@ -854,8 +858,7 @@ export async function collectOriginalEarlyGcpVmEvidence(input: OriginalEarlyGcpV
         capturedSerials.add(captured);
         return captured;
       } catch (error) {
-        refused = true;
-        throw error;
+        return refuseRead(error);
       }
     },
   });
