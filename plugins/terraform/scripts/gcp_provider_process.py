@@ -495,20 +495,19 @@ class OriginalProviderCandidates:
         require_candidate()
         if self.descriptor(candidate.pid, PROVIDER_STDERR_FD) != writer:
             _reject("Original provider stderr pipe changed during capture")
-        self.check_inputs()
-        return ProviderStderrPipe(
-            candidate, parent_fd, *writer[:2], writer[2], reader[2]
-        )
+        return ProviderStderrPipe(candidate, parent_fd, *writer, reader[2])
 
     def inspect_stderr(self, candidate: ProviderCandidate) -> ProviderStderrPipe:
-        """Reinspect a legacy issued candidate with strict capability checks."""
+        """Reinspect an issued candidate and verify inputs before returning its FIFO."""
         self.require(candidate)
-        return self.inspect_pipe(candidate, lambda: self.require(candidate))
+        witness = self.inspect_pipe(candidate, lambda: self.require(candidate))
+        self.check_inputs()
+        return witness
 
     def inspect_prospective_stderr(
         self, candidate: ProviderCandidate, observe: Callable[[], None] = lambda: None
     ) -> ProviderStderrPipe:
-        """Stamp after parent FIFO and actor verification, before the writer reread."""
+        """Stamp before the writer reread. Acquisition rechecks inputs before admitting this witness."""
 
         def require_candidate() -> None:
             with check_terminal_executable_loss(candidate.pid):

@@ -184,7 +184,12 @@ test('empty original native wire output retains refusal and prevents replay and 
     const events = await Promise.all(
       names.filter((name) => name.startsWith('gcp-observer-access-')).map((name) => input.store.read(name)),
     );
-    expect(events.some((event) => (event as { phase: string }).phase === 'initialization-refused')).toBe(true);
+    const refused = events.find((event) => (event as { phase: string }).phase === 'initialization-refused') as
+      | { timings?: Array<{ step: string; startedMs: number; finishedMs: number; outcome: string }> }
+      | undefined;
+    const wire = refused?.timings?.find((timing) => timing.step === 'wire-scan');
+    expect(wire?.outcome).toBe('refused');
+    expect(wire?.finishedMs).toBeGreaterThanOrEqual(wire?.startedMs ?? Infinity);
   });
 }, 120000);
 

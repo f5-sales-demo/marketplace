@@ -151,6 +151,33 @@ def test_current_joint_witness_retains_changed_input_refusal(original, monkeypat
     assert monitor.retired
 
 
+def test_provisional_fifo_witness_cannot_admit_changed_inputs(original, monkeypatch):
+    """Source verification still follows the last FIFO read before issuance."""
+    monitor, _, _, _ = original
+    inspect = monitor.inspect_prospective_stderr
+    changed = False
+
+    def after_fifo(candidate, observe):
+        nonlocal changed
+        witness = inspect(candidate, observe)
+        changed = True
+        return witness
+
+    def verify():
+        if changed:
+            message = "Original provider input changed after FIFO read"
+            raise ValueError(message)
+
+    monkeypatch.setattr(monitor, "inspect_prospective_stderr", after_fifo)
+    monkeypatch.setattr(monitor, "assert_inputs", verify)
+    with pytest.raises(ValueError, match="Original provider input changed after FIFO"):
+        monitor.acquire_stderr()
+    assert changed
+    assert monitor.retired
+    assert not monitor.witness_state.current_acquisition
+    assert not monitor.admitted
+
+
 @pytest.mark.parametrize("deny_eligible", [False, True])
 def test_apply_window_reads_only_issued_provider_descriptors(
     original, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, deny_eligible: bool

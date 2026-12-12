@@ -156,7 +156,7 @@ import {
   signalFreeTerraformExecutor,
   TerraformApplyHookParser2,
   validateIntent,
-} from './chunk-mmcbg41h.js';
+} from './chunk-wersepj3.js';
 
 var hash = (value) => createHash('sha256').update(value).digest('hex');
 var auditReasonPrefix = Buffer.from('f2e4b2c0062f1a2d', 'hex');
@@ -1909,8 +1909,23 @@ async function openInstalledGcpObserverAccess(input) {
   let pending, closure;
   const sources = [];
   let value;
+  const timings = [];
+  const measure = async (step, operation) => {
+    const startedMs = linuxMonotonicMs();
+    let outcome = 'refused';
+    try {
+      const result = await operation();
+      outcome = 'completed';
+      return result;
+    } finally {
+      timings.push({ step, startedMs, finishedMs: linuxMonotonicMs(), outcome });
+    }
+  };
+  let timingsRetained = false;
   const retain = async (phase, extra = {}) => {
     await store.verify();
+    const includeTimings =
+      timings.length > 0 && !timingsRetained && (phase === 'initialization-refused' || phase === 'closed');
     await store.write(`gcp-observer-access-${randomUUID3()}.json`, {
       schemaVersion: 1,
       kind: 'original-installed-gcp-observer-access-event',
@@ -1921,30 +1936,37 @@ async function openInstalledGcpObserverAccess(input) {
       mode: renewal ? 'renewal' : 'initial',
       originalBudget: context.budget,
       ...extra,
+      ...(includeTimings ? { timings: [...timings] } : {}),
       guestAcceptanceComplete: false,
       executionAuthorized: false,
     });
+    if (includeTimings) timingsRetained = true;
   };
-  const guard = async () => {
-    await lifetime();
-    await context.assertInputs();
+  const guard = async (stage) => {
+    const verify = (step, operation) => (stage ? measure(`${stage}:${step}`, operation) : operation());
+    await verify('callback-before', lifetime);
+    await verify('original-inputs', () => context.assertInputs());
     await prepareInstalledObserverInputs(
+      () =>
+        verify('vm-serial', async () => {
+          const { vm: current, serial: currentSerial } = await readOriginalGcpObserverVmAndSerial(vm, serial, callback);
+          if (
+            current.instanceId !== original.instanceId ||
+            JSON.stringify(currentSerial) !== JSON.stringify(originalSerial)
+          )
+            throw new Error('Original observer access VM or serial source changed');
+        }),
       async () => {
-        const { vm: current, serial: currentSerial } = await readOriginalGcpObserverVmAndSerial(vm, serial, callback);
-        if (
-          current.instanceId !== original.instanceId ||
-          JSON.stringify(currentSerial) !== JSON.stringify(originalSerial)
-        )
-          throw new Error('Original observer access VM or serial source changed');
-      },
-      async () => {
-        await readOriginalGcpSshClientProfile(profile);
-        await store.verify();
-        if (renewal || installation) await assertOriginalGcpObserverClientInstallationContext2(installation, callback);
+        await verify('client-profile', () => readOriginalGcpSshClientProfile(profile));
+        await verify('store', () => store.verify());
+        if (renewal || installation)
+          await verify('installation', () =>
+            assertOriginalGcpObserverClientInstallationContext2(installation, callback),
+          );
       },
       'Original observer access guard failed',
     );
-    await lifetime();
+    await verify('callback-after', lifetime);
   };
   const assertActive = () => {
     if (closing || closed) throw new Error('Original observer access retired');
@@ -1960,9 +1982,9 @@ async function openInstalledGcpObserverAccess(input) {
     sources.push({ name, close: () => close(reference) });
     return reference;
   };
-  const check = async () => {
+  const check = async (stage) => {
     assertActive();
-    await guard();
+    await guard(stage);
     assertActive();
   };
   const initialize = async () => {
@@ -1973,7 +1995,7 @@ async function openInstalledGcpObserverAccess(input) {
       closeOriginalGcpObserverCampaignKey,
     );
     const wireReader = own('wire', await openGcpObserverWireKeyReader2(vm, callback, profile));
-    const wire = await wireReader.scan();
+    const wire = await measure('wire-scan', () => wireReader.scan());
     await check();
     const material = await compileOriginalGcpObserverTrustMaterial2(vm, serial, wire, callback);
     const trustReader = own('trust', await openGcpObserverHostTrustReader2(material, callback));
@@ -1987,18 +2009,18 @@ async function openInstalledGcpObserverAccess(input) {
     const localInputs = own('ssh-inputs', await openOriginalGcpObserverSshInputLease(command, callback));
     const peerReader = own('peer', await openGcpObserverSshPeer(command));
     const [peer, payload] = renewal
-      ? [await peerReader.probe(), undefined]
+      ? [await measure('peer-probe', () => peerReader.probe()), undefined]
       : await prepareInstalledObserverInputs(
-          () => peerReader.probe(),
+          () => measure('peer-probe', () => peerReader.probe()),
           async () =>
             ownReference(
               'payload',
-              await openOriginalGcpObserverClientPayload(profile, callback),
+              await measure('delivery-payload', () => openOriginalGcpObserverClientPayload(profile, callback)),
               closeOriginalGcpObserverClientPayload,
             ),
           'Original observer delivery preparation failed',
         );
-    await check();
+    await check('peer-handoff');
     let clients;
     if (!payload) {
       const abiCommand = ownReference(
@@ -2011,34 +2033,41 @@ async function openInstalledGcpObserverAccess(input) {
     } else {
       const deliveryCommand = ownReference(
         'delivery-command',
-        await openOriginalGcpObserverClientDeliveryCommand(peer, payload, callback),
+        await measure('delivery-command', () => openOriginalGcpObserverClientDeliveryCommand(peer, payload, callback)),
         closeOriginalGcpObserverClientDeliveryCommand,
       );
-      const deliveryReader = own('delivery', await openGcpObserverClientDelivery(deliveryCommand));
+      const deliveryReader = own(
+        'delivery',
+        await measure('delivery-reader', () => openGcpObserverClientDelivery(deliveryCommand)),
+      );
       clientDeliveryAttempted = true;
-      const delivery = await deliveryReader.deliver();
+      const delivery = await measure('delivery', () => deliveryReader.deliver());
       const [, abiCommand] = await prepareInstalledObserverInputs(
         async () => {
-          installation = await openOriginalGcpObserverClientInstallation2(delivery);
-          await retain('installed');
-          await check();
+          installation = await measure('installation-evidence', () =>
+            openOriginalGcpObserverClientInstallation2(delivery),
+          );
+          await measure('retain-installed', () => retain('installed'));
+          await check('abi-preparation');
         },
         async () =>
           ownReference(
             'abi-command',
-            await openOriginalGcpObserverClientAbiCommand2(delivery, callback),
+            await measure('abi-command', () => openOriginalGcpObserverClientAbiCommand2(delivery, callback)),
             closeOriginalGcpObserverClientAbiCommand2,
           ),
         'Original observer ABI preparation failed',
       );
-      const abiReader = own('abi', await openGcpObserverClientAbi2(abiCommand));
-      clients = await abiReader.verify();
+      const abiReader = own('abi', await measure('abi-reader', () => openGcpObserverClientAbi2(abiCommand)));
+      clients = await measure('abi-verification', () => abiReader.verify());
     }
     await prepareInstalledObserverInputs(
-      check,
+      () => check('post-abi'),
       async () => {
-        await assertOriginalQualifiedGcpObserverClientsContext2(clients, callback);
-        await localInputs.assertOriginal();
+        await measure('post-abi:qualified-clients', () =>
+          assertOriginalQualifiedGcpObserverClientsContext2(clients, callback),
+        );
+        await measure('post-abi:ssh-inputs', () => localInputs.assertOriginal());
       },
       'Original observer ABI and access checks failed',
     );
@@ -2064,8 +2093,8 @@ async function openInstalledGcpObserverAccess(input) {
         await check();
       },
     });
-    await retain('initialized');
-    await check();
+    await measure('retain-initialized', () => retain('initialized'));
+    await check('publication');
     initialized = true;
   };
   await guard();
