@@ -2,7 +2,7 @@ import { readFile } from 'node:fs/promises';
 import { connect } from 'node:net';
 import { join } from 'node:path';
 import { type ArtexCredentials, DEFAULT_ARTEX_URL } from '../client';
-import { resolvePassword } from './credentials';
+import { readStoredCredential, resolvePassword } from './credentials';
 import type { HostDetection } from './engine';
 import type { IntegrationReason, IntegrationState } from './status-types';
 
@@ -59,6 +59,39 @@ export interface ReadinessOptions {
 }
 
 export const DEFAULT_PROXY_URL = 'http://127.0.0.1:8788';
+
+export interface ResolvedEndpoints {
+  url: string;
+  proxy: string;
+  source: 'environment' | 'store' | 'endpoints' | 'default';
+}
+
+/**
+ * The endpoint the running service actually publishes: an explicit value wins, then
+ * what setup recorded when it stored the credential or staged the service.
+ */
+export async function resolveEndpoints(
+  home: string,
+  environment: Record<string, string | undefined>,
+): Promise<ResolvedEndpoints> {
+  const stored = await readStoredCredential(home);
+  let recorded: { api?: string; proxy?: string } = {};
+  try {
+    recorded = JSON.parse(await readFile(join(home, 'state', 'endpoints.json'), 'utf8')) as {
+      api?: string;
+      proxy?: string;
+    };
+  } catch {
+    recorded = {};
+  }
+  const fromEnvironment = environment.ARTEX_URL?.trim();
+  const url = fromEnvironment || stored?.url || recorded.api || DEFAULT_ARTEX_URL;
+  return {
+    url: url.replace(/\/+$/, ''),
+    proxy: environment.ARTEX_PROXY?.trim() || stored?.proxy || recorded.proxy || DEFAULT_PROXY_URL,
+    source: fromEnvironment ? 'environment' : stored?.url ? 'store' : recorded.api ? 'endpoints' : 'default',
+  };
+}
 
 function firstFailure(stages: readonly ReadinessStage[]): ReadinessStage | undefined {
   return stages.find((stage) => stage.state === 'failed');
@@ -148,12 +181,13 @@ export async function probeReadiness(options: ReadinessOptions): Promise<Readine
   stages.push({ name: 'dependency', state: host.missing.length ? 'failed' : 'ready', detail: dependencyDetail });
 
   const stored = await resolvePassword(options.home, options.environment);
+  const resolved = await resolveEndpoints(options.home, options.environment);
   const credentials: ArtexCredentials = {
-    url: (options.environment.ARTEX_URL?.trim() || DEFAULT_ARTEX_URL).replace(/\/+$/, ''),
+    url: resolved.url,
     ...(options.environment.ARTEX_TOKEN ? { token: options.environment.ARTEX_TOKEN } : {}),
     ...(stored.password ? { password: stored.password } : {}),
   };
-  const proxyUrl = options.environment.ARTEX_PROXY?.trim() || DEFAULT_PROXY_URL;
+  const proxyUrl = resolved.proxy;
   const value: ReadinessValue = {
     url: credentials.url,
     proxy: proxyUrl,

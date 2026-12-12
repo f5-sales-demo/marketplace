@@ -1,6 +1,6 @@
 import type { Environment } from './env';
 
-export const DEFAULT_ARTEX_URL = 'http://127.0.0.1:18787';
+export const DEFAULT_ARTEX_URL = 'http://127.0.0.1:8787';
 export const DEFAULT_TIMEOUT_MS = 30_000;
 const LOGIN_USERNAME = 'ARTEX';
 

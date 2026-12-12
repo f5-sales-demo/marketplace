@@ -1,10 +1,10 @@
 import { afterEach, expect, test } from 'bun:test';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { writeStoredCredential } from '../src/setup/credentials';
 import type { HostDetection } from '../src/setup/engine';
-import { probeReadiness, type ReadinessClient, renderStages } from '../src/setup/readiness';
+import { probeReadiness, type ReadinessClient, renderStages, resolveEndpoints } from '../src/setup/readiness';
 
 const homes: string[] = [];
 
@@ -187,4 +187,29 @@ test('the rendered stages name each state', async () => {
   expect(rendered).toContain('Readiness: ready');
   expect(rendered).toContain('dependency: ready');
   expect(rendered).toContain('recording-proxy: ready');
+});
+
+test('the recorded endpoint is used when no variable is exported', async () => {
+  const directory = home();
+  await writeStoredCredential(directory, {
+    url: 'http://127.0.0.1:9797',
+    proxy: 'http://127.0.0.1:9798',
+    password: 'p',
+  });
+  const resolved = await resolveEndpoints(directory, {});
+  expect(resolved).toEqual({ url: 'http://127.0.0.1:9797', proxy: 'http://127.0.0.1:9798', source: 'store' });
+  const overridden = await resolveEndpoints(directory, { ARTEX_URL: 'http://127.0.0.1:1234/' });
+  expect(overridden.url).toBe('http://127.0.0.1:1234');
+  expect(overridden.source).toBe('environment');
+});
+
+test('a staged service endpoint is read from its state file', async () => {
+  const directory = home();
+  mkdirSync(join(directory, 'state'), { recursive: true });
+  writeFileSync(
+    join(directory, 'state', 'endpoints.json'),
+    JSON.stringify({ api: 'http://127.0.0.1:8787', proxy: 'http://127.0.0.1:8788' }),
+  );
+  const resolved = await resolveEndpoints(directory, {});
+  expect(resolved).toEqual({ url: 'http://127.0.0.1:8787', proxy: 'http://127.0.0.1:8788', source: 'endpoints' });
 });

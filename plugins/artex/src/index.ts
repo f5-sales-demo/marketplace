@@ -20,7 +20,13 @@ import {
   composeCommand,
   defaultSetupPlan,
 } from './setup/plan';
-import { type ProviderConfig, probeReadiness, type ReadinessReport, renderStages } from './setup/readiness';
+import {
+  type ProviderConfig,
+  probeReadiness,
+  type ReadinessReport,
+  renderStages,
+  resolveEndpoints,
+} from './setup/readiness';
 import { digestOf, discoverSources, SetupError } from './setup/source';
 
 interface TypeFactory {
@@ -223,10 +229,11 @@ async function abliterationKey(pi: ExtensionApi, environment: Environment): Prom
   );
 }
 
-function setupClient(environment: Environment, password?: string): ArtexClient {
+async function setupClient(environment: Environment, home: string, password?: string): Promise<ArtexClient> {
+  const resolved = await resolveEndpoints(home, environment);
   return new ArtexClient(
     {
-      url: (environment.ARTEX_URL?.trim() || 'http://127.0.0.1:8787').replace(/\/+$/, ''),
+      url: resolved.url,
       ...(environment.ARTEX_TOKEN ? { token: environment.ARTEX_TOKEN } : {}),
       ...(password ? { password } : {}),
     },
@@ -303,7 +310,7 @@ const factory = async (pi: ExtensionApi) => {
       const environment = resolveEnvironment(pi);
       const home = artexHome(environment);
       const stored = await resolvePassword(home, environment);
-      const client = setupClient(environment, stored.password);
+      const client = await setupClient(environment, home, stored.password);
       await client.login();
       const record = await client.llm();
       const current: ProviderConfig = {
@@ -315,7 +322,8 @@ const factory = async (pi: ExtensionApi) => {
         current,
         apply: async (next) => {
           const key = await abliterationKey(pi, environment);
-          await setupClient(environment, stored.password).setLlm({
+          const llmClient = await setupClient(environment, home, stored.password);
+          await llmClient.setLlm({
             provider: next.provider,
             model: next.model,
             base_url: next.baseUrl,
@@ -323,7 +331,8 @@ const factory = async (pi: ExtensionApi) => {
           });
         },
         verify: async (next) => {
-          const result = await setupClient(environment, stored.password).llmTest({
+          const testClient = await setupClient(environment, home, stored.password);
+          const result = await testClient.llmTest({
             provider: next.provider,
             model: next.model,
             base_url: next.baseUrl,
