@@ -53,6 +53,16 @@ SETUP_TOKEN = re.compile(r"Setup token for the /setup page: ([0-9a-f]{16,})")
 
 def fail(message: str) -> NoReturn:
     """Record the last setup error, then exit non-zero."""
+    secrets_to_hide = [
+        os.environ.get(name, "")
+        for name in ("ARTEX_LLM_API_KEY", "ARTEX_ADMIN_PASSWORD", "ARTEX_PASSWORD", "ARTEX_TOKEN")
+    ]
+    saved = credentials().get("password")
+    if isinstance(saved, str):
+        secrets_to_hide.append(saved)
+    for secret in secrets_to_hide:
+        if secret:
+            message = message.replace(secret, "[redacted]")
     os.makedirs(STATE, mode=0o700, exist_ok=True)
     with open(os.path.join(STATE, "last-error.txt"), "w", encoding="utf-8") as handle:
         handle.write(f"{message}\n")

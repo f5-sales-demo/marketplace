@@ -247,3 +247,78 @@ test_setup_script_is_executable_and_syntax_clean() {
 test_setup_source_prompt_and_atomic_stage() {
   python3 "$PLUGIN_ROOT/scripts/tests/test_stage.py"
 }
+
+test_setup_failure_keeps_compose_output_private() {
+  local home output
+  home=$(mktemp -d)
+  mkdir -p "$home/service" "$home/bin"
+  printf 'module artex\n' >"$home/service/go.mod"
+  printf 'services: {}\n' >"$home/service/docker-compose.yml"
+  printf 'POSTGRES_PASSWORD=fixture-only\n' >"$home/service/.env"
+  cat >"$home/bin/compose-stub" <<'STUB'
+#!/bin/sh
+case "$1" in
+config) exit 0 ;;
+ps) printf 'fixture-container\n'; exit 0 ;;
+build) printf 'fixture-only-private-output\n' >&2; exit 1 ;;
+*) exit 1 ;;
+esac
+STUB
+  chmod +x "$home/bin/compose-stub"
+  cat >"$home/bin/podman" <<'STUB'
+#!/bin/sh
+if [ "$1" = inspect ]; then printf 'true\n'; exit 0; fi
+exit 1
+STUB
+  chmod +x "$home/bin/podman"
+  output=$(PATH="$home/bin:$PATH" ARTEX_HOME="$home" ARTEX_COMPOSE="$home/bin/compose-stub" bash "$(setup_script)" prepare 2>&1) || true
+  if ! printf '%s' "$output" | grep -q 'compose build failed; inspect the private log'; then
+    echo "missing safe failure category: $output"
+    rm -rf "$home"
+    return 1
+  fi
+  if printf '%s' "$output" | grep -q 'fixture-only-private-output'; then
+    echo "private compose output reached the setup terminal"
+    rm -rf "$home"
+    return 1
+  fi
+  grep -q 'fixture-only-private-output' "$home/state/compose.log" || {
+    echo "private log did not preserve failure details"
+    rm -rf "$home"
+    return 1
+  }
+  rm -rf "$home"
+}
+
+test_control_redacts_credential_values_from_errors() {
+  local home output
+  home=$(mktemp -d)
+  output=$(ARTEX_LLM_API_KEY=fixture-private python3 - "$PLUGIN_ROOT/scripts/artex_control.py" "$home" <<'PY' 2>&1
+import importlib.util
+import sys
+
+source, home = sys.argv[1:3]
+sys.argv = [source, "test", home]
+spec = importlib.util.spec_from_file_location("artex_control_test", source)
+module = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(module)
+module.fail("provider refused fixture-private")
+PY
+  ) || true
+  if printf '%s' "$output" | grep -q 'fixture-private'; then
+    echo "credential reached terminal output"
+    rm -rf "$home"
+    return 1
+  fi
+  if grep -q 'fixture-private' "$home/state/last-error.txt"; then
+    echo "credential reached stored error"
+    rm -rf "$home"
+    return 1
+  fi
+  printf '%s' "$output" | grep -q '\[redacted\]' || {
+    echo "redaction marker missing"
+    rm -rf "$home"
+    return 1
+  }
+  rm -rf "$home"
+}

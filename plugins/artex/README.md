@@ -37,7 +37,9 @@ Setup stages the source, writes `.env`, builds, starts, initialises and proves
 five readiness stages. The reviewed plan shows the engine, Compose provider and
 provider configuration. The setup terminal asks for one source path. Press Enter
 on a valid path to begin staging; an invalid path displays a specific error and
-keeps the prompt open.
+keeps the prompt open. Esc or Ctrl+C cancels the prompt. Compose and provider
+failures show a concise category while private details stay in the plugin's
+state directory.
 
 - **Scripted setup.** `ARTEX_SOURCE` (process environment or the active
   context's `bash.environment`) stages that path without prompting.

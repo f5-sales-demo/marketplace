@@ -7,11 +7,14 @@ import hashlib
 import io
 import os
 import pathlib
+import pty
+import select
 import stat
 import subprocess
 import sys
 import tarfile
 import tempfile
+import tty
 import unittest
 import zipfile
 
@@ -205,6 +208,32 @@ class StageTests(unittest.TestCase):
         self.assertEqual(resumed.returncode, 0, resumed.stderr)
         self.assertNotIn("ARTEX source path:", resumed.stdout)
         self.assertIn("service already staged", resumed.stdout)
+
+    def test_raw_setup_terminal_cancels_immediately(self) -> None:
+        script = pathlib.Path(__file__).resolve().parents[1] / "artex_stage.py"
+        master, slave = pty.openpty()
+        tty.setraw(slave)
+        process = subprocess.Popen(
+            [sys.executable, str(script), str(self.home)],
+            stdin=slave,
+            stdout=slave,
+            stderr=slave,
+            cwd=self.root,
+            env={**os.environ, "ARTEX_SOURCE": ""},
+        )
+        os.close(slave)
+        try:
+            readable, _, _ = select.select([master], [], [], 3)
+            self.assertTrue(readable, "setup prompt did not appear")
+            self.assertIn(b"ARTEX source path:", os.read(master, 4096))
+            os.write(master, b"\x03")
+            self.assertEqual(process.wait(timeout=3), 130)
+            self.assertFalse((self.home / "service").exists())
+        finally:
+            if process.poll() is None:
+                process.kill()
+                process.wait()
+            os.close(master)
 
 
 if __name__ == "__main__":

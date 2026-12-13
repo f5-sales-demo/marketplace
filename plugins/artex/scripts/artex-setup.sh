@@ -99,6 +99,17 @@ service_running() {
   [ "$state" = true ]
 }
 
+compose_failure() {
+  local action="$1" log="$STATE/compose.log"
+  if grep -qiE 'short-name .* did not resolve|no unqualified-search registries' "$log"; then
+    fail "container image name could not be resolved by $ENGINE; configure trusted registry aliases (private details: $log)"
+  fi
+  if grep -qiE 'address already in use|port is already allocated' "$log"; then
+    fail "a service port is already in use (private details: $log)"
+  fi
+  fail "compose $action failed; inspect the private log at $log"
+}
+
 prepare() {
   [ -f "$SERVICE/docker-compose.yml" ] || fail "no staged service at $SERVICE; run the stage step first"
   cd "$SERVICE"
@@ -120,18 +131,12 @@ prepare() {
 
   note "building with $ENGINE compose"
   uplog="$STATE/compose.log"
-  compose build >"$uplog" 2>&1 || {
-    tail -5 "$uplog" >&2
-    fail "compose build failed: $(tail -1 "$uplog")"
-  }
+  compose build >"$uplog" 2>&1 || compose_failure build
   note "starting containers"
-  compose up -d >>"$uplog" 2>&1 || {
-    tail -5 "$uplog" >&2
-    fail "$(grep -m1 -iE 'address already in use|port is already allocated' "$uplog" || tail -1 "$uplog")"
-  }
+  compose up -d >>"$uplog" 2>&1 || compose_failure start
 
   container=$(compose ps -q artex 2>/dev/null | head -1 || true)
-  [ -n "$container" ] || fail "the artex container did not start"
+  [ -n "$container" ] || compose_failure start
 
   local api_port proxy_port deadline
   api_port=$(port_of "$container" "$API_CONTAINER_PORT")
@@ -156,8 +161,8 @@ PY
     fi
     sleep 3
   done
-  compose logs --tail 20 artex >&2 || true
-  fail "ARTEX did not answer on http://127.0.0.1:$api_port/api/health within 240 s: $(compose logs --tail 3 artex 2>&1 | tail -1)"
+  compose logs --tail 20 artex >>"$uplog" 2>&1 || true
+  fail "ARTEX did not answer on http://127.0.0.1:$api_port/api/health within 240 s (private details: $uplog)"
 }
 
 case "${1:-}" in
