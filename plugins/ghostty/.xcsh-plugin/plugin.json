@@ -42,7 +42,7 @@
     "setupNotes": [],
     "setupEffects": [
       {
-        "description": "Apply ghostty host setup",
+        "description": "Install Ghostty with a classic Snap fallback and apply desktop configuration",
         "kind": "install",
         "argv": ["python3", "<plugin>/scripts/ghostty-setup.py", "apply", "1.2.3"],
         "persists": "Ghostty binary and desktop configuration",

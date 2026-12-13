@@ -137,6 +137,20 @@ class PlatformAndInstallTests(unittest.TestCase):
                 True,
             )
 
+    def test_snap_fallback_uses_the_published_classic_confinement(self):
+        target = setup.Platform("ubuntu", "24.04", "x86_64", "amd64")
+        installation = setup.Installation((1, 4, 0), "/snap/bin/ghostty")
+        with (
+            patch.object(setup, "inspect_installation", side_effect=[None, installation]),
+            patch.object(setup, "_apt_candidate", return_value=None),
+            patch.object(setup, "_fetch_release", return_value={"assets": []}),
+            patch.object(setup, "_command") as command,
+        ):
+            self.assertEqual(setup.install_ghostty(target), installation)
+        command.assert_called_once_with(
+            ["sudo", "-n", "snap", "install", "ghostty", "--channel=latest/stable", "--classic"]
+        )
+
     def test_release_asset_is_exact_for_platform_and_has_published_digest(self):
         release = {
             "tag_name": "1.3.1-0-ppa2",

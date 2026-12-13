@@ -37,7 +37,7 @@ and this project adheres to
 - **`ansible`** v0.1.1 declares immediate installation and checks controller prerequisites on first use. (#2007)
 - **`xorg`** v1.3.2 declares supported hosts, readiness checks, and prerequisites for the plugin manager. (#2007)
 - **`zoom`** v1.3.3 declares supported hosts, readiness checks, and prerequisites for the plugin manager. (#2007)
-- **`ghostty`** v1.2.3 declares supported hosts, readiness checks, and prerequisites for the plugin manager. (#2007)
+- **`ghostty`** v1.2.3 declares setup effects and installs the stable Snap with its required classic confinement when other packages are unavailable. (#2007)
 - **`artex`** v0.5.13 declares supported hosts, readiness checks, and prerequisites for the plugin manager. (#2007)
 
 - **`artex`** bumped to v0.5.12

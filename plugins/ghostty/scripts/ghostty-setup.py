@@ -421,7 +421,7 @@ def install_ghostty(
             _install_apt(str(package))
     elif source == "snap":
         _command(
-            ["sudo", "-n", "snap", "install", "ghostty", "--channel=latest/stable"]
+            ["sudo", "-n", "snap", "install", "ghostty", "--channel=latest/stable", "--classic"]
         )
     installed = inspect_installation(source, digest)
     if installed is None or installed.version < MIN_VERSION:
