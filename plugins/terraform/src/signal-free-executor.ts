@@ -1657,7 +1657,12 @@ export async function signalFreeGcpObserverClientAbiExecutor(
         if (!reserve) throw new Error('Original final observer ABI reserve required');
         await assertFinalReaderReserve(reserve);
       }
-      const execute = originalExecutor({ ...policy, assertFinalOutputIdentity: undefined }, reserve);
+      // Full delivery checks bracket capture. The output reads keep the
+      // admitted command, SSH, and delivery identities under observation.
+      const execute = originalExecutor(
+        { ...policy, assertFinalOutputIdentity: policy.assertOriginalIdentity },
+        reserve,
+      );
       return execute;
     },
     async () => {

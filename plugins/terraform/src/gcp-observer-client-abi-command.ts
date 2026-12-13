@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import pins from './gcp-observer-client-abi-pins.json';
 import { assertOriginalGcpObserverClientDeliveryContext } from './gcp-observer-client-delivery';
 import {
+  assertOriginalGcpObserverClientDeliveryIdentity,
   assertOriginalGcpObserverClientDeliveryInputs,
   projectOriginalGcpGuestDeliveryDeadline,
 } from './gcp-observer-client-delivery-command';
@@ -137,6 +138,7 @@ export async function openOriginalGcpObserverClientAbiCommand(
     if (closed) throw new Error('Original observer ABI inputs closed');
     await monitor.assertOriginalIdentity();
     await sshInputs.assertOriginalIdentity();
+    await assertOriginalGcpObserverClientDeliveryIdentity(delivered.command);
   };
   const view: Readonly<CommandView> = Object.freeze({
     callback,

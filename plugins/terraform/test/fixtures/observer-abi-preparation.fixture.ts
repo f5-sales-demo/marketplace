@@ -1,24 +1,43 @@
-/** Offline fixture for ABI metadata preparation, with no native child execution. */
+/** Offline ABI metadata preparation and native output fixture. */
 import { mock } from 'bun:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
+import { mkdtemp, readFile, realpath, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { OriginalApplyCallbackContext } from '../../src/installed-apply-controller';
+import { linuxMonotonicMs } from '../../src/linux-clock';
+import type { OriginalExecutionOutput } from '../../src/original-output-stream';
 
 const directory = await mkdtemp(join(tmpdir(), 'observer-abi-preparation-'));
 try {
   let deliveryReads = 0;
   let identityReads = 0;
   let available = true;
-  const now = 1200000;
+  let fullDeliveryChecks = 0;
+  let deliveryIdentityChecks = 0;
+  const captureOutput = process.argv[2] === 'capture-output';
+  const now = linuxMonotonicMs();
   const callback = {
     phase: 'before',
-    original: { executionDirectory: directory, budget: { start: now - 1000, deadline: now + 300000 } },
+    original: { executionDirectory: directory, budget: { start: now - 1000, deadline: now - 1000 + 7200000 } },
   } as OriginalApplyCallbackContext;
   const delivery = Object.freeze({});
-  const python = Object.freeze({ path: '/fixture/python', sha256: '1'.repeat(64) });
-  const executable = Object.freeze({ path: '/fixture/ssh', sha256: '2'.repeat(64) });
+  const pin = async (path: string) => {
+    const canonical = await realpath(path);
+    return Object.freeze({
+      path: canonical,
+      sha256: createHash('sha256')
+        .update(await readFile(canonical))
+        .digest('hex'),
+    });
+  };
+  const python = captureOutput
+    ? await pin(process.env.CE_TEST_PYTHON ?? Bun.which('python3') ?? '')
+    : Object.freeze({ path: '/fixture/python', sha256: '1'.repeat(64) });
+  const executable = captureOutput
+    ? await pin('/usr/bin/true')
+    : Object.freeze({ path: '/fixture/ssh', sha256: '2'.repeat(64) });
   const source = Object.freeze({ python, executable, args: Object.freeze(['observer', 'original-command']) });
   const verifiedPeer = {
     command: Object.freeze({}),
@@ -43,7 +62,6 @@ try {
     callback,
   };
 
-  mock.module('../../src/linux-clock', () => ({ linuxMonotonicMs: () => now }));
   const originalDelivery = await import('../../src/gcp-observer-client-delivery');
   mock.module('../../src/gcp-observer-client-delivery', () => ({
     ...originalDelivery,
@@ -71,6 +89,11 @@ try {
     ...originalDeliveryCommand,
     async assertOriginalGcpObserverClientDeliveryInputs(value: unknown) {
       assert.equal(value, deliveryView.command);
+      fullDeliveryChecks++;
+    },
+    async assertOriginalGcpObserverClientDeliveryIdentity(value: unknown) {
+      assert.equal(value, deliveryView.command);
+      deliveryIdentityChecks++;
     },
   }));
 
@@ -79,6 +102,8 @@ try {
   const ref = await command.openOriginalGcpObserverClientAbiCommand(delivery, callback);
   try {
     assert.equal(deliveryReads, 1);
+    let output: OriginalExecutionOutput | undefined;
+    let checksDuringOutput: { before: number; after: number; deliveryIdentity: number } | undefined;
     const execute = await native.signalFreeGcpObserverClientAbiExecutor(
       {
         python,
@@ -86,8 +111,20 @@ try {
         originalStartMs: callback.original.budget.start,
         originalDeadlineMs: callback.original.budget.deadline,
         async assertOriginal() {},
-        async finalCapture() {
-          throw new Error('Offline ABI preparation fixture cannot start a native child');
+        async beforeRelease(admission) {
+          output = admission.output;
+        },
+        async finalCapture(value) {
+          assert.ok(captureOutput && output && value.originalGroupClosed);
+          const before = fullDeliveryChecks;
+          const identityBefore = deliveryIdentityChecks;
+          for (const channel of ['stdout', 'stderr'] as const) while (await output.read(channel)) {}
+          await output.finish();
+          checksDuringOutput = {
+            before,
+            after: fullDeliveryChecks,
+            deliveryIdentity: deliveryIdentityChecks - identityBefore,
+          };
         },
       },
       ref,
@@ -100,14 +137,31 @@ try {
     assert.deepEqual(prepared.python, python);
     assert.ok(Object.isFrozen(prepared));
     assert.ok(Object.isFrozen(prepared.args));
+    if (captureOutput) {
+      const result = await execute({ cwd: directory, args: [...prepared.args], env: { LC_ALL: 'C' } });
+      assert.equal(result.code, 0);
+      assert.ok(checksDuringOutput);
+      assert.ok(checksDuringOutput.before > 0);
+      assert.equal(
+        checksDuringOutput.after - checksDuringOutput.before,
+        0,
+        'ABI output reads repeated full delivery input checks',
+      );
+      assert.ok(checksDuringOutput.deliveryIdentity > 0);
+      assert.ok(fullDeliveryChecks > checksDuringOutput.after);
+    }
     available = false;
-    await assert.rejects(
-      command.checkoutOriginalGcpObserverClientAbiCommand(ref),
-      /Original fixture delivery is no longer current/,
-    );
-    assert.equal(deliveryReads, 2);
-    await assert.rejects(command.checkoutOriginalGcpObserverClientAbiCommand(ref), /single-use/);
-    await assert.rejects(command.inspectOriginalGcpObserverClientAbiCommand(ref), /retired/);
+    if (captureOutput) {
+      await assert.rejects(command.checkoutOriginalGcpObserverClientAbiCommand(ref), /single-use/);
+    } else {
+      await assert.rejects(
+        command.checkoutOriginalGcpObserverClientAbiCommand(ref),
+        /Original fixture delivery is no longer current/,
+      );
+      assert.equal(deliveryReads, 2);
+      await assert.rejects(command.checkoutOriginalGcpObserverClientAbiCommand(ref), /single-use/);
+      await assert.rejects(command.inspectOriginalGcpObserverClientAbiCommand(ref), /retired/);
+    }
   } finally {
     command.closeOriginalGcpObserverClientAbiCommand(ref);
   }

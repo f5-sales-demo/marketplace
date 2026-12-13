@@ -16,6 +16,7 @@ for (const mode of [
   'reverse',
   'gap',
   'one-ms-gap',
+  'one-ms-tail',
   'clock',
   'changed-start',
   'changed-fifo',
@@ -42,6 +43,7 @@ for (const mode of [
     let admission: ExecutionCaptureAdmission | undefined;
     let failure: unknown;
     let epochForEvidence = 0;
+    const servedOffset = mode === 'one-ms-tail' ? 75000 : mode === 'outside' ? 80000 : 70000;
     const start = linuxMonotonicMs();
     const execute = signalFreeTerraformExecutor({
       python: executable,
@@ -100,7 +102,7 @@ for (const mode of [
             row(-3000, 'starting plugin', { path: providerPath, args: [providerPath] }) +
             row(-2999, 'plugin started', { path: providerPath, pid: 3456 }) +
             rpc(1000, 'Received request') +
-            rpc(mode === 'outside' ? 80000 : 70000, 'Served request') +
+            rpc(servedOffset, 'Served request') +
             row(mode === 'after-exit' ? 74000 : 90000, 'plugin process exited', { plugin: providerPath, id: '3456' });
           await writeFile(script, `import sys\nsys.stderr.write(${JSON.stringify(raw)})\n`);
         } catch (error) {
@@ -122,19 +124,35 @@ for (const mode of [
           binding,
         };
         if (
-          ['gap', 'one-ms-gap', 'clock', 'changed-start', 'changed-fifo', 'outside', 'after-exit', 'copied'].includes(
-            mode,
-          )
+          [
+            'gap',
+            'one-ms-gap',
+            'one-ms-tail',
+            'clock',
+            'changed-start',
+            'changed-fifo',
+            'outside',
+            'after-exit',
+            'copied',
+          ].includes(mode)
         ) {
           const refused = await corroborateOriginalGoogleRpcProvider(input).catch((error) => error);
           expect(refused).toBeInstanceOf(Error);
-          if (['gap', 'one-ms-gap', 'outside'].includes(mode)) {
+          if (['gap', 'one-ms-gap', 'one-ms-tail', 'outside'].includes(mode)) {
             expect(refused.message).toBe('Original RPC temporal interval is outside independent provider observations');
             const evidence = JSON.parse(refused.cause.message);
             expect(evidence.kind).toBe('original-rpc-temporal-coverage');
             expect(evidence.rpcRequestId).toBe('11111111-2222-3333-4444-555555555555');
             expect(evidence.receivedEpochMs).toBe(epochForEvidence + 1000);
-            expect(evidence.servedEpochMs).toBe(epochForEvidence + (mode === 'outside' ? 80000 : 70000));
+            expect(evidence.servedEpochMs).toBe(epochForEvidence + servedOffset);
+            if (mode === 'one-ms-tail') {
+              const last = evidence.lastObservation;
+              expect(last.windowSha256).toBe(windows[1].evidenceSha256);
+              expect(last.lastObservedMs).toBe(windows[1].observations[0].lastObservedMs);
+              expect(last.upperEpochMs).toBe(last.lastObservedMs + last.offsetLowerMs);
+              expect(last.offsetUpperMs).toBe(last.offsetLowerMs);
+              expect(evidence.servedEpochMs - last.upperEpochMs).toBe(1);
+            }
             if (mode === 'one-ms-gap')
               expect(evidence.coverage[1].lowerEpochMs - evidence.coverage[0].upperEpochMs).toBe(1);
           }

@@ -23,6 +23,15 @@ export async function corroborateOriginalGoogleRpcProvider(input: {
     throw new Error('Original distinct provider windows required');
   const witnesses = [];
   const temporalWindows: Array<{ lowerEpochMs: number; upperEpochMs: number }> = [];
+  let lastObservation:
+    | {
+        windowSha256: string;
+        lastObservedMs: number;
+        offsetLowerMs: number;
+        offsetUpperMs: number;
+        upperEpochMs: number;
+      }
+    | undefined;
   for (const window of windows) {
     const raw = await readOriginalInstalledProviderWindow(window);
     if (
@@ -67,6 +76,15 @@ export async function corroborateOriginalGoogleRpcProvider(input: {
       });
     }
     temporalWindows.push({ lowerEpochMs: firstUpper, upperEpochMs: lastLower });
+    if (!lastObservation || lastLower > lastObservation.upperEpochMs) {
+      lastObservation = {
+        windowSha256: window.evidenceSha256,
+        lastObservedMs: witness.lastObservedMs,
+        offsetLowerMs: clock.offsetLowerMs,
+        offsetUpperMs: clock.offsetUpperMs,
+        upperEpochMs: lastLower,
+      };
+    }
     witnesses.push(witness);
   }
   const original = witnesses[0];
@@ -101,6 +119,7 @@ export async function corroborateOriginalGoogleRpcProvider(input: {
         providerPid: rpc.providerPid,
         receivedEpochMs: source.receivedEpochMs,
         servedEpochMs: source.servedEpochMs,
+        lastObservation,
         coverage,
       }),
     );

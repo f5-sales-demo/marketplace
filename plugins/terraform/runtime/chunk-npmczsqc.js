@@ -3971,7 +3971,7 @@ function createInstalledApplyController(original, worker, hooks) {
         await original.assertInputs();
         if (!closureInputs) throw new Error('Original acknowledged output input leases required');
         await closureInputs.assertOriginal();
-        const { assertRecordedProcessGroupAbsent } = await import('./chunk-f1qfze5f.js');
+        const { assertRecordedProcessGroupAbsent } = await import('./chunk-f19vg3tm.js');
         await assertRecordedProcessGroupAbsent(execution.identity);
         await original.assertInputs();
         await closureInputs.assertOriginal();
@@ -10198,6 +10198,7 @@ print(json.dumps(result,sort_keys=True))
     if (closed) throw new Error('Original observer ABI inputs closed');
     await monitor.assertOriginalIdentity();
     await sshInputs.assertOriginalIdentity();
+    await assertOriginalGcpObserverClientDeliveryIdentity(delivered.command);
   };
   const view = Object.freeze({
     callback,
@@ -12711,6 +12712,7 @@ async function corroborateOriginalGoogleRpcProvider(input) {
     throw new Error('Original distinct provider windows required');
   const witnesses = [];
   const temporalWindows = [];
+  let lastObservation;
   for (const window of windows) {
     const raw = await readOriginalInstalledProviderWindow2(window);
     if (
@@ -12755,6 +12757,15 @@ async function corroborateOriginalGoogleRpcProvider(input) {
       });
     }
     temporalWindows.push({ lowerEpochMs: firstUpper, upperEpochMs: lastLower });
+    if (!lastObservation || lastLower > lastObservation.upperEpochMs) {
+      lastObservation = {
+        windowSha256: window.evidenceSha256,
+        lastObservedMs: witness.lastObservedMs,
+        offsetLowerMs: clock.offsetLowerMs,
+        offsetUpperMs: clock.offsetUpperMs,
+        upperEpochMs: lastLower,
+      };
+    }
     witnesses.push(witness);
   }
   const original = witnesses[0];
@@ -12786,6 +12797,7 @@ async function corroborateOriginalGoogleRpcProvider(input) {
         providerPid: rpc.providerPid,
         receivedEpochMs: source.receivedEpochMs,
         servedEpochMs: source.servedEpochMs,
+        lastObservation,
         coverage,
       }),
     );
@@ -20463,7 +20475,10 @@ async function signalFreeGcpObserverClientAbiExecutor(input, command) {
         if (!reserve) throw new Error('Original final observer ABI reserve required');
         await assertFinalReaderReserve(reserve);
       }
-      const execute = originalExecutor({ ...policy, assertFinalOutputIdentity: undefined }, reserve);
+      const execute = originalExecutor(
+        { ...policy, assertFinalOutputIdentity: policy.assertOriginalIdentity },
+        reserve,
+      );
       return execute;
     },
     async () => {

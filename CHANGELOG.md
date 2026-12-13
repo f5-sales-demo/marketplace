@@ -15,6 +15,8 @@ and this project adheres to
 
 ## [Unreleased]
 
+- **`terraform`** v2.4.343 checks admitted identities while reading observer ABI output, preserves full capture boundary checks, and reports the provider clock bounds used for an RPC coverage refusal (#1559).
+
 - **`salesforce`** v3.2.3 stabilizes the progress renderer test under variable timer delivery (#1559).
 
 - **`aws`** bumped to v2.3.6

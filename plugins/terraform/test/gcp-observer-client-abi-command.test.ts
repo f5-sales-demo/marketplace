@@ -25,3 +25,9 @@ test('ABI setup reads bound metadata and checkout revalidates current delivery',
   const result = Bun.spawnSync([process.execPath, fixture], { stdout: 'pipe', stderr: 'pipe' });
   if (result.exitCode !== 0) throw new Error(result.stderr.toString());
 }, 15000);
+
+test('native ABI output uses admitted identities between the full delivery checks', () => {
+  const fixture = join(import.meta.dir, 'fixtures/observer-abi-preparation.fixture.ts');
+  const result = Bun.spawnSync([process.execPath, fixture, 'capture-output'], { stdout: 'pipe', stderr: 'pipe' });
+  if (result.exitCode !== 0) throw new Error(result.stderr.toString());
+}, 30000);
