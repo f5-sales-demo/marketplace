@@ -1,7 +1,7 @@
 import { fileURLToPath } from 'node:url';
 
 interface ExtensionApi {
-  integrations: { register<T>(definition: unknown): unknown };
+  integrations: { register<_T>(definition: unknown): unknown };
 }
 
 export default function firecrawlIntegration(pi: ExtensionApi) {
@@ -22,7 +22,7 @@ export default function firecrawlIntegration(pi: ExtensionApi) {
         },
       ],
     },
-    async probe() {
+    async probe(signal?: AbortSignal) {
       let url: URL;
       try {
         url = new URL(process.env.FIRECRAWL_API_URL ?? 'http://127.0.0.1:3002/');
@@ -32,22 +32,30 @@ export default function firecrawlIntegration(pi: ExtensionApi) {
       } catch {
         return { state: 'setup_required', reason: 'invalid_configuration' };
       }
+      const timeout = AbortSignal.timeout(5_000);
       try {
         const response = await fetch(url.toString(), {
-          signal: AbortSignal.timeout(5_000),
+          signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
           redirect: 'error',
         });
-        if (!response.ok) return { state: 'setup_required', reason: 'invalid_response' };
+        if (response.status === 401 || response.status === 403)
+          return { state: 'unavailable', reason: 'permission_denied' };
+        if (response.status === 429) return { state: 'rate_limited', reason: 'rate_limited' };
+        if (response.status >= 500) return { state: 'unavailable', reason: 'network' };
+        if (!response.ok) return { state: 'error', reason: 'invalid_response' };
         try {
           const body = await response.json();
           return body?.message === 'Firecrawl API' && body?.documentation_url === 'https://docs.firecrawl.dev'
             ? { state: 'ready' }
-            : { state: 'setup_required', reason: 'invalid_response' };
+            : { state: 'error', reason: 'invalid_response' };
         } catch {
-          return { state: 'setup_required', reason: 'invalid_response' };
+          signal?.throwIfAborted();
+          if (timeout.aborted) return { state: 'unavailable', reason: 'network' };
+          return { state: 'error', reason: 'invalid_response' };
         }
       } catch {
-        return { state: 'setup_required', reason: 'network' };
+        signal?.throwIfAborted();
+        return { state: 'unavailable', reason: 'network' };
       }
     },
   });

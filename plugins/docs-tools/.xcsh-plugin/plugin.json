@@ -1,7 +1,7 @@
 {
   "name": "docs-tools",
   "description": "MDX content validation and review tools for f5-sales-demo docs repos",
-  "version": "1.3.1",
+  "version": "1.3.2",
   "homepage": "https://github.com/f5-sales-demo/marketplace/tree/main/plugins/docs-tools",
   "license": "Apache-2.0",
   "author": {
@@ -28,7 +28,16 @@
     "requirements": ["Documentation content only"],
     "setupRequired": false,
     "collectedData": [],
-    "pluginDependencies": []
+    "pluginDependencies": [],
+    "readiness": {
+      "kind": "installation",
+      "check": "Discover the shipped skills and commands after installation."
+    },
+    "hosts": ["Linux", "macOS", "Windows"],
+    "platforms": ["linux", "darwin", "win32"],
+    "setupInput": [],
+    "persistentChanges": [],
+    "setupNotes": []
   },
   "minimumRuntimeVersion": "23.5.1"
 }

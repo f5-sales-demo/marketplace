@@ -1,7 +1,7 @@
 {
   "name": "gcloud",
   "description": "Google Cloud authentication and CLI tools with gated Customer Edge discovery and lifecycle readiness planning",
-  "version": "1.6.3",
+  "version": "1.6.4",
   "homepage": "https://github.com/f5-sales-demo/marketplace/tree/main/plugins/gcloud",
   "license": "Apache-2.0",
   "author": {
@@ -29,7 +29,47 @@
     "requirements": ["Google Cloud CLI", "An authenticated Google Cloud account"],
     "setupRequired": true,
     "collectedData": ["accounts"],
-    "pluginDependencies": []
+    "pluginDependencies": [],
+    "readiness": {
+      "kind": "integration",
+      "id": "gcloud",
+      "action": "setup",
+      "check": "Read active Google Cloud account and configuration"
+    },
+    "hosts": ["Linux", "macOS", "Windows"],
+    "platforms": ["linux", "darwin", "win32"],
+    "setupInput": ["Google account and browser sign-in"],
+    "persistentChanges": [],
+    "setupNotes": ["Linux package installation requires sudo and an apt repository carrying the CLI."],
+    "setupEffects": [
+      {
+        "description": "Install Google Cloud CLI",
+        "kind": "install",
+        "argv": ["brew", "install", "--cask", "google-cloud-sdk"],
+        "persists": "Google Cloud CLI",
+        "platform": "darwin"
+      },
+      {
+        "description": "Install Google Cloud CLI",
+        "kind": "install",
+        "argv": ["sudo", "apt-get", "install", "--yes", "google-cloud-cli"],
+        "persists": "Google Cloud CLI",
+        "platform": "linux"
+      },
+      {
+        "description": "Install Google Cloud CLI",
+        "kind": "install",
+        "argv": ["winget", "install", "--exact", "--id", "Google.CloudSDK"],
+        "persists": "Google Cloud CLI",
+        "platform": "win32"
+      },
+      {
+        "description": "Sign in to gcloud",
+        "kind": "login",
+        "argv": ["gcloud", "auth", "login"],
+        "persists": "Google Cloud CLI authentication"
+      }
+    ]
   },
   "minimumRuntimeVersion": "23.8.0"
 }

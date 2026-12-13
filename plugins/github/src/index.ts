@@ -119,12 +119,20 @@ const factory: ExtensionFactory = async (pi) => {
               {
                 kind: 'install' as const,
                 argv: githubInstallArgv(),
+                isSatisfied: async () => Boolean(Bun.which('gh', { PATH: process.env.PATH })),
                 timeoutMs: 300_000,
               },
             ]),
         {
           kind: 'login',
           argv: ['gh', 'auth', 'login'],
+          isSatisfied: async () => {
+            const status = probeGitHubUser();
+            if (status.state === 'ready') return true;
+            if (status.state !== 'setup_required')
+              throw new Error('Authentication could not be checked. Retry readiness.');
+            return false;
+          },
           timeoutMs: 300_000,
           stdin: 'inherit',
         },

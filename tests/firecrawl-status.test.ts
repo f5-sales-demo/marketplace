@@ -24,7 +24,7 @@ function integration() {
 test('Firecrawl readiness verifies identity instead of accepting another HTTP service', async () => {
   globalThis.fetch = (async () => Response.json({ message: 'other service' })) as typeof fetch;
   expect(await integration().probe()).toMatchObject({
-    state: 'setup_required',
+    state: 'error',
     reason: 'invalid_response',
   });
 });
@@ -32,14 +32,14 @@ test('Firecrawl readiness verifies identity instead of accepting another HTTP se
 test('Firecrawl readiness keeps malformed and unavailable evidence distinct', async () => {
   globalThis.fetch = (async () => new Response('{broken')) as typeof fetch;
   expect(await integration().probe()).toMatchObject({
-    state: 'setup_required',
+    state: 'error',
     reason: 'invalid_response',
   });
   globalThis.fetch = (async () => {
     throw new Error('unreachable');
   }) as typeof fetch;
   expect(await integration().probe()).toMatchObject({
-    state: 'setup_required',
+    state: 'unavailable',
     reason: 'network',
   });
 });

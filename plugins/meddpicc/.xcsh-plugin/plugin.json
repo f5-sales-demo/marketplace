@@ -1,7 +1,7 @@
 {
   "name": "meddpicc",
   "description": "MEDDPICC sales qualification and deal-execution framework — evidence-based deal management, stakeholder mapping, mutual action plans, and forecast integrity for complex enterprise B2B sales",
-  "version": "7.8.4",
+  "version": "7.8.5",
   "homepage": "https://github.com/f5-sales-demo/marketplace/tree/main/plugins/meddpicc",
   "license": "Apache-2.0",
   "author": {
@@ -38,7 +38,16 @@
     "requirements": ["MEDDPICC content only"],
     "setupRequired": false,
     "collectedData": [],
-    "pluginDependencies": []
+    "pluginDependencies": [],
+    "readiness": {
+      "kind": "installation",
+      "check": "Discover the shipped skills and commands after installation."
+    },
+    "hosts": ["Linux", "macOS", "Windows"],
+    "platforms": ["linux", "darwin", "win32"],
+    "setupInput": [],
+    "persistentChanges": [],
+    "setupNotes": []
   },
   "minimumRuntimeVersion": "23.5.1"
 }

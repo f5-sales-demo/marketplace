@@ -1,7 +1,7 @@
 {
   "name": "sales-engineer",
   "description": "Sales Engineer persona framework for F5 XC demo repositories — demo execution, environment operations, presentation, Q&A, post-session debrief",
-  "version": "1.2.3",
+  "version": "1.2.4",
   "homepage": "https://github.com/f5-sales-demo/marketplace/tree/main/plugins/sales-engineer",
   "license": "Apache-2.0",
   "author": {
@@ -28,7 +28,16 @@
     "requirements": ["Sales engineering content only"],
     "setupRequired": false,
     "collectedData": [],
-    "pluginDependencies": []
+    "pluginDependencies": [],
+    "readiness": {
+      "kind": "installation",
+      "check": "Discover the shipped skills and commands after installation."
+    },
+    "hosts": ["Linux", "macOS", "Windows"],
+    "platforms": ["linux", "darwin", "win32"],
+    "setupInput": [],
+    "persistentChanges": [],
+    "setupNotes": []
   },
   "minimumRuntimeVersion": "23.5.1"
 }

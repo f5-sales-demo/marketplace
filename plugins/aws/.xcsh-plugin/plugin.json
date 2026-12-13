@@ -1,7 +1,7 @@
 {
   "name": "aws",
   "description": "AWS CLI integration and deterministic F5 Secure Mesh Site v2 Customer Edge discovery, planning, lifecycle, and diagnostics",
-  "version": "2.3.4",
+  "version": "2.3.5",
   "homepage": "https://github.com/f5-sales-demo/marketplace/tree/main/plugins/aws",
   "license": "Apache-2.0",
   "author": {
@@ -29,7 +29,47 @@
     "requirements": ["AWS CLI", "AWS credentials or an authenticated SSO profile"],
     "setupRequired": true,
     "collectedData": ["accounts"],
-    "pluginDependencies": []
+    "pluginDependencies": [],
+    "readiness": {
+      "kind": "integration",
+      "id": "aws",
+      "action": "setup",
+      "check": "Run STS GetCallerIdentity"
+    },
+    "hosts": ["Linux", "macOS", "Windows"],
+    "platforms": ["linux", "darwin", "win32"],
+    "setupInput": ["An existing AWS SSO profile or AWS credentials"],
+    "persistentChanges": [],
+    "setupNotes": ["Linux package installation requires sudo and an apt repository carrying the CLI."],
+    "setupEffects": [
+      {
+        "description": "Install AWS CLI",
+        "kind": "install",
+        "argv": ["brew", "install", "awscli"],
+        "persists": "AWS CLI",
+        "platform": "darwin"
+      },
+      {
+        "description": "Install AWS CLI",
+        "kind": "install",
+        "argv": ["sudo", "apt-get", "install", "--yes", "awscli"],
+        "persists": "AWS CLI",
+        "platform": "linux"
+      },
+      {
+        "description": "Install AWS CLI",
+        "kind": "install",
+        "argv": ["winget", "install", "--exact", "--id", "Amazon.AWSCLI"],
+        "persists": "AWS CLI",
+        "platform": "win32"
+      },
+      {
+        "description": "Sign in to aws",
+        "kind": "login",
+        "argv": ["aws", "sso", "login"],
+        "persists": "AWS CLI authentication"
+      }
+    ]
   },
   "minimumRuntimeVersion": "23.8.0"
 }

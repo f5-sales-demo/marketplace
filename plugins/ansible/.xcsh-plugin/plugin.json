@@ -1,12 +1,17 @@
 {
   "name": "ansible",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Look up Ansible modules and validate, check, and run trusted playbooks",
   "homepage": "https://f5-sales-demo.github.io/ansible/en/quickstart/",
-  "author": { "name": "f5-sales-demo" },
+  "author": {
+    "name": "f5-sales-demo"
+  },
   "license": "Apache-2.0",
   "extensions": ["src/index.ts"],
-  "xcsh": { "name": "Ansible", "version": "0.1.0" },
+  "xcsh": {
+    "name": "Ansible",
+    "version": "0.1.1"
+  },
   "minimumRuntimeVersion": "25.2.3",
   "marketplace": {
     "order": 20,
@@ -28,6 +33,15 @@
     ],
     "setupRequired": false,
     "collectedData": [],
-    "pluginDependencies": []
+    "pluginDependencies": [],
+    "readiness": {
+      "kind": "installation",
+      "check": "Discover the installed Ansible tools. The controller is checked on first use."
+    },
+    "hosts": ["Ubuntu controller for playbook execution"],
+    "platforms": ["linux", "darwin", "win32"],
+    "setupInput": [],
+    "persistentChanges": [],
+    "setupNotes": ["Installation does not change the controller."]
   }
 }

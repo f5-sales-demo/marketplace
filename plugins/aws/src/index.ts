@@ -89,6 +89,49 @@ const factory: ExtensionFactory = async (pi) => {
   const presentTool = <T extends { name: string; label?: string }>(tool: T) => enrichTool(tool, pi.presentation);
   pi.setLabel('AWS');
 
+  async function probe(signal?: AbortSignal) {
+    signal?.throwIfAborted();
+    const executable = Bun.which('aws', { PATH: process.env.PATH });
+    if (!executable) return { state: 'setup_required', reason: 'cli_missing' };
+    const deadline = AbortSignal.timeout(30_000);
+    const probeSignal = signal ? AbortSignal.any([signal, deadline]) : deadline;
+    const result = await pi.exec(executable, ['sts', 'get-caller-identity', '--output', 'json'], {
+      signal: probeSignal,
+    });
+    signal?.throwIfAborted();
+    if (deadline.aborted) return { state: 'unavailable', reason: 'network' };
+    if (result.code !== 0) {
+      const rawError = result.stderr;
+      const error = rawError.toLowerCase();
+      if (/rate limit|rate exceeded|too many requests|throttl|429/.test(error))
+        return {
+          state: 'rate_limited',
+          reason: 'rate_limited',
+          retryAfterMs: retryAfterMsFromHeaders(rawError),
+        };
+      if (error.includes('expired') || error.includes('sso token'))
+        return { state: 'setup_required', reason: 'expired' };
+      if (error.includes('denied') || error.includes('unauthorized'))
+        return { state: 'unavailable', reason: 'permission_denied' };
+      if (error.includes('connect') || error.includes('network')) return { state: 'unavailable', reason: 'network' };
+      return { state: 'setup_required', reason: 'not_authenticated' };
+    }
+    try {
+      const value = JSON.parse(result.stdout) as AwsIdentity;
+      value.profile = process.env.AWS_PROFILE;
+      value.region = process.env.AWS_REGION || process.env.AWS_DEFAULT_REGION;
+      if (!value.Account || !value.Arn) return { state: 'error', reason: 'invalid_response' };
+      return { state: 'ready', value };
+    } catch {
+      return { state: 'error', reason: 'invalid_response' };
+    }
+  }
+  const authenticationIsReady = async (signal?: AbortSignal): Promise<boolean> => {
+    const status = await probe(signal);
+    if (status.state === 'ready') return true;
+    if (status.state !== 'setup_required') throw new Error('Authentication could not be checked. Retry readiness.');
+    return false;
+  };
   const integration = pi.integrations.register<AwsIdentity>({
     id: 'aws',
     name: 'AWS',
@@ -102,9 +145,10 @@ const factory: ExtensionFactory = async (pi) => {
         {
           kind: 'install',
           argv: awsInstallArgv(),
+          isSatisfied: async () => Boolean(Bun.which('aws', { PATH: process.env.PATH })),
           timeoutMs: 300_000,
         },
-        { kind: 'login', argv: ['aws', 'sso', 'login'], timeoutMs: 300_000 },
+        { kind: 'login', argv: ['aws', 'sso', 'login'], isSatisfied: authenticationIsReady, timeoutMs: 300_000 },
       ],
       verification: [
         {
@@ -113,43 +157,7 @@ const factory: ExtensionFactory = async (pi) => {
         },
       ],
     },
-    async probe(signal?: AbortSignal) {
-      signal?.throwIfAborted();
-      const executable = Bun.which('aws', { PATH: process.env.PATH });
-      if (!executable) return { state: 'setup_required', reason: 'cli_missing' };
-      const deadline = AbortSignal.timeout(30_000);
-      const probeSignal = signal ? AbortSignal.any([signal, deadline]) : deadline;
-      const result = await pi.exec(executable, ['sts', 'get-caller-identity', '--output', 'json'], {
-        signal: probeSignal,
-      });
-      signal?.throwIfAborted();
-      if (deadline.aborted) return { state: 'unavailable', reason: 'network' };
-      if (result.code !== 0) {
-        const rawError = result.stderr;
-        const error = rawError.toLowerCase();
-        if (/rate limit|rate exceeded|too many requests|throttl|429/.test(error))
-          return {
-            state: 'rate_limited',
-            reason: 'rate_limited',
-            retryAfterMs: retryAfterMsFromHeaders(rawError),
-          };
-        if (error.includes('expired') || error.includes('sso token'))
-          return { state: 'setup_required', reason: 'expired' };
-        if (error.includes('denied') || error.includes('unauthorized'))
-          return { state: 'unavailable', reason: 'permission_denied' };
-        if (error.includes('connect') || error.includes('network')) return { state: 'unavailable', reason: 'network' };
-        return { state: 'setup_required', reason: 'not_authenticated' };
-      }
-      try {
-        const value = JSON.parse(result.stdout) as AwsIdentity;
-        value.profile = process.env.AWS_PROFILE;
-        value.region = process.env.AWS_REGION || process.env.AWS_DEFAULT_REGION;
-        if (!value.Account || !value.Arn) return { state: 'error', reason: 'invalid_response' };
-        return { state: 'ready', value };
-      } catch {
-        return { state: 'error', reason: 'invalid_response' };
-      }
-    },
+    probe,
     profile(value: AwsIdentity) {
       const principalType = value.Arn?.includes(':user/')
         ? 'user'

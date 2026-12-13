@@ -1,7 +1,7 @@
 {
   "name": "artex",
   "description": "Deterministic F5 Distributed Cloud security verification with curated ARTEX attack traffic and recorded evidence.",
-  "version": "0.5.12",
+  "version": "0.5.13",
   "author": {
     "name": "f5-sales-demo",
     "url": "https://github.com/f5-sales-demo"
@@ -32,12 +32,23 @@
     "requirements": ["A running ARTEX instance reachable from this host"],
     "setupRequired": true,
     "collectedData": [],
-    "pluginDependencies": []
+    "pluginDependencies": [],
+    "readiness": {
+      "kind": "integration",
+      "id": "artex",
+      "action": "setup",
+      "check": "Read ARTEX readiness and service status"
+    },
+    "hosts": ["Linux", "macOS", "Windows"],
+    "platforms": ["linux", "darwin", "win32"],
+    "setupInput": ["An existing authorized ARTEX instance and its setup configuration"],
+    "persistentChanges": ["ARTEX installation, local service and configuration"],
+    "setupNotes": ["The locally discovered setup plan requires review before any host changes."]
   },
   "extensions": ["src/index.ts"],
   "xcsh": {
     "name": "ARTEX",
-    "version": "0.5.12"
+    "version": "0.5.13"
   },
   "minimumRuntimeVersion": "23.5.1"
 }

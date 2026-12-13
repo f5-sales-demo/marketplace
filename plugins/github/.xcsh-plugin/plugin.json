@@ -1,7 +1,7 @@
 {
   "name": "github",
   "description": "GitHub and Git operations with typed lifecycle stages, normalized evidence, and advisory governance",
-  "version": "3.3.2",
+  "version": "3.3.3",
   "author": {
     "name": "f5-sales-demo",
     "url": "https://github.com/f5-sales-demo"
@@ -44,7 +44,48 @@
     "setupRequired": true,
     "setupAuthorization": "install",
     "collectedData": ["accounts", "email", "identifiers", "sameAs"],
-    "pluginDependencies": []
+    "pluginDependencies": [],
+    "readiness": {
+      "kind": "integration",
+      "id": "github",
+      "action": "setup",
+      "check": "Read the GitHub account from gh api user"
+    },
+    "hosts": ["Linux", "macOS", "Windows"],
+    "platforms": ["linux", "darwin", "win32"],
+    "setupInput": ["GitHub account and interactive sign-in"],
+    "persistentChanges": [],
+    "setupNotes": ["Linux package installation requires sudo and an apt repository carrying the CLI."],
+    "setupEffects": [
+      {
+        "description": "Install GitHub CLI",
+        "kind": "install",
+        "argv": ["brew", "install", "gh"],
+        "persists": "GitHub CLI",
+        "platform": "darwin"
+      },
+      {
+        "description": "Install GitHub CLI",
+        "kind": "install",
+        "argv": ["sudo", "apt-get", "install", "--yes", "gh"],
+        "persists": "GitHub CLI",
+        "platform": "linux"
+      },
+      {
+        "description": "Install GitHub CLI",
+        "kind": "install",
+        "argv": ["winget", "install", "--exact", "--id", "GitHub.cli"],
+        "persists": "GitHub CLI",
+        "platform": "win32"
+      },
+      {
+        "description": "Sign in to github",
+        "kind": "login",
+        "argv": ["gh", "auth", "login"],
+        "persists": "GitHub CLI authentication",
+        "stdin": "inherit"
+      }
+    ]
   },
   "minimumRuntimeVersion": "23.5.1"
 }

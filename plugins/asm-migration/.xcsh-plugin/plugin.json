@@ -1,7 +1,7 @@
 {
   "name": "asm-migration",
   "description": "Deterministic BIG-IP ASM conversion and guarded F5 Distributed Cloud deployment",
-  "version": "2.3.3",
+  "version": "2.3.4",
   "author": {
     "name": "f5-sales-demo",
     "url": "https://github.com/f5-sales-demo"
@@ -32,7 +32,18 @@
     "requirements": ["Bun runtime"],
     "setupRequired": true,
     "collectedData": [],
-    "pluginDependencies": []
+    "pluginDependencies": [],
+    "readiness": {
+      "kind": "integration",
+      "id": "asm_migration",
+      "action": "verify",
+      "check": "Run bun --version"
+    },
+    "hosts": ["Linux", "macOS", "Windows"],
+    "platforms": ["linux", "darwin", "win32"],
+    "setupInput": [],
+    "persistentChanges": [],
+    "setupNotes": ["Install Bun separately if it is missing."]
   },
   "minimumRuntimeVersion": "23.5.1"
 }
