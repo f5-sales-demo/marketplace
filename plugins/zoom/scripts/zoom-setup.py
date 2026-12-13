@@ -23,6 +23,7 @@ from typing import Any
 
 from camera_profile import CameraProfile
 from camera_verification import CameraVerification
+from host_commands import session_records, version_at_least, xorg_result
 from zoom_hd import ZoomHd
 
 PLUGIN_VERSION = "1.1.11"
@@ -178,25 +179,6 @@ def run_json(runner: Runner, argv: list[str]) -> dict[str, Any]:
     if not isinstance(value, dict):
         raise SetupError(f"invalid_json:{pathlib.Path(argv[0]).name}")
     return value
-
-
-def session_records(value: dict[str, Any]) -> list[dict[str, Any]]:
-    result = value.get("result", value)
-    if isinstance(result, list):
-        sessions = result
-    else:
-        sessions = result.get("sessions", []) if isinstance(result, dict) else []
-    return [item for item in sessions if isinstance(item, dict)]
-
-
-def version_at_least(value: str, minimum: tuple[int, int, int]) -> bool:
-    version = re.fullmatch(r"([0-9]+)\.([0-9]+)\.([0-9]+)", value)
-    return version is not None and tuple(map(int, version.groups())) >= minimum
-
-
-def xorg_result(value: dict[str, Any]) -> dict[str, Any]:
-    result = value.get("result", value)
-    return result if isinstance(result, dict) else {}
 
 
 def render_camera_unit(display: str, xauthority: str) -> str:
