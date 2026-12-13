@@ -533,9 +533,7 @@ class OriginalProviderCandidates:
             and len(fields) >= PROC_STAT_MIN_FIELDS
             and raw.split(" ", 1)[0] == str(pid)
             and fields[0] == snapshot["state"]
-            and fields[1] == discovered[1]
-            and fields[2] == discovered[2]
-            and fields[19] == discovered[19]
+            and all(fields[index] == discovered[index] for index in (1, 2, 19))
             and not any(
                 isinstance(value, ProviderCandidate) and value.pid == pid
                 for value in self.admitted.values()
@@ -711,7 +709,8 @@ class OriginalProviderCandidates:
         self, pid: int, start: str, clock: Callable[[], int]
     ) -> tuple[ProviderStderrPipe, dict[str, object]]:
         """Recheck the process and both ends of its original FIFO."""
-        candidate, evidence = self.inspect_candidate(pid)
+        with check_terminal_executable_loss(pid):
+            candidate, evidence = self.inspect_candidate(pid)
         if candidate.start != start:
             _reject("Prospective original provider identity changed")
 

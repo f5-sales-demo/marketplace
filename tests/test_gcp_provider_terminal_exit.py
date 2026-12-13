@@ -403,8 +403,9 @@ def test_terminal_sdk_evidence_survives_reaping_after_corroboration(original):
 
 
 @pytest.mark.parametrize("terminal", [True, False])
+@pytest.mark.parametrize("missing_read", [2, 3])
 def test_stderr_executable_disappears_during_original_revalidation(
-    original, monkeypatch, terminal
+    original, monkeypatch, terminal, missing_read
 ):
     """The original provider can become a zombie while resolving its executable."""
     monitor, command, row, root = original
@@ -419,7 +420,7 @@ def test_stderr_executable_disappears_during_original_revalidation(
         nonlocal reads
         if path == executable and strict:
             reads += 1
-            if reads == 3:
+            if reads == missing_read:
                 if terminal:
                     command("zombie")
                 raise FileNotFoundError(
@@ -434,7 +435,7 @@ def test_stderr_executable_disappears_during_original_revalidation(
         assert monitor.retired
         return
     result = monitor.acquire_stderr(eligible, established={pid: witness})
-    assert reads == 3
+    assert reads == missing_read
     assert result.ended_pids == (pid,)
     assert not result.witnesses
     assert not monitor.retired
