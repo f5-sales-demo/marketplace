@@ -15,7 +15,7 @@ and this project adheres to
 
 ## [Unreleased]
 
-- **`artex`** v0.5.15 accepts a source directory or archive path in the setup terminal, handles raw terminal cancellation, and stages atomically while preserving existing service data. Setup errors keep credential values private. (#2013)
+- **`artex`** v0.5.16 accepts source paths and masked model keys in the setup terminal, handles raw input and cancellation, and stages atomically while preserving existing service data. Setup errors keep credential values private. (#2013)
 
 - **`zoom`** v1.3.7 resolves Ubuntu package dependencies and verifies newly created Herdr camera sessions. (#2011)
 

@@ -1,7 +1,7 @@
 {
   "name": "artex",
   "description": "Deterministic F5 Distributed Cloud security verification with curated ARTEX attack traffic and recorded evidence.",
-  "version": "0.5.15",
+  "version": "0.5.16",
   "author": {
     "name": "f5-sales-demo",
     "url": "https://github.com/f5-sales-demo"
@@ -32,7 +32,7 @@
     "requirements": [
       "An ARTEX source directory or supported archive",
       "Rootless Podman or Docker with Compose",
-      "An Abliteration credential stored in xcsh"
+      "An Abliteration project API key or a saved xcsh credential"
     ],
     "setupRequired": true,
     "collectedData": [],
@@ -45,16 +45,22 @@
     },
     "hosts": ["Linux", "macOS", "Windows"],
     "platforms": ["linux", "darwin", "win32"],
-    "setupInput": ["An ARTEX source directory or supported archive path"],
-    "persistentChanges": ["ARTEX installation, local service and configuration"],
+    "setupInput": [
+      "An ARTEX source directory or supported archive path",
+      "An Abliteration project API key (masked input)"
+    ],
+    "persistentChanges": [
+      "ARTEX installation, local service and configuration",
+      "A model key in xcsh's credential store"
+    ],
     "setupNotes": [
-      "Review setup, then enter one source path in the setup terminal. Uninstall retains the service and its data."
+      "Review setup, then enter one source path and a masked model key in the setup terminal. Uninstall retains the service and its data."
     ]
   },
   "extensions": ["src/index.ts"],
   "xcsh": {
     "name": "ARTEX",
-    "version": "0.5.15"
+    "version": "0.5.16"
   },
   "minimumRuntimeVersion": "23.5.1"
 }

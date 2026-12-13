@@ -23,8 +23,9 @@ suite are comparable, and ARTEX's recording proxy keeps every exchange.
   package only when none is present.
 - `bash`, `python3` (3.8 or later), `curl` and `tar` on `PATH`. No GNU-only tool
   is required: archive hashing and extraction use Python's standard library.
-- The native `abliteration` provider configured in xcsh: setup resolves its key
-  through the xcsh credential store, so no key is exported or written by hand.
+- An Abliteration project API key. Fresh interactive setup asks for it in the
+  terminal and displays a fixed `XXXXXXXX` mask. Press Enter to reuse an
+  existing xcsh credential instead.
 
 `/plugin setup artex` builds and starts ARTEX, initialises its admin password,
 stores that password at `~/.xcsh/artex/credentials.json` (0600), and configures
@@ -37,12 +38,15 @@ Setup stages the source, writes `.env`, builds, starts, initialises and proves
 five readiness stages. The reviewed plan shows the engine, Compose provider and
 provider configuration. The setup terminal asks for one source path. Press Enter
 on a valid path to begin staging; an invalid path displays a specific error and
-keeps the prompt open. Esc or Ctrl+C cancels the prompt. Compose and provider
+keeps the prompt open. After the service starts, the model key prompt masks
+input and stores a successfully tested key in xcsh's credential store.
+Esc or Ctrl+C cancels a prompt. Compose and provider
 failures show a concise category while private details stay in the plugin's
 state directory.
 
 - **Scripted setup.** `ARTEX_SOURCE` (process environment or the active
-  context's `bash.environment`) stages that path without prompting.
+  context's `bash.environment`) stages that path without prompting. The model
+  key then comes from xcsh's credential store or an existing environment value.
 - **Safe staging.** Archives are hashed before extraction; `ARTEX_SOURCE_SHA256`
   is enforced when supplied. Members are inspected before extraction; absolute
   paths, `..` components, links, special files, more than 20 000 members or

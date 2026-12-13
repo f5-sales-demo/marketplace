@@ -81,14 +81,21 @@ export function buildSetupPlan(input: PlanInput): IntegrationSetupPlan {
     step('install', ['bash', input.scriptPath, 'stage'], STAGE_TIMEOUT_MS, env, 'inherit'),
     step('install', ['bash', input.scriptPath, 'prepare'], PREPARE_TIMEOUT_MS, [...env, 'ARTEX_BIND_ADDR']),
     step('login', ['bash', input.scriptPath, 'init'], AUTH_TIMEOUT_MS, ['ARTEX_HOME', 'ARTEX_COMPOSE'], 'inherit'),
-    step('install', ['bash', input.scriptPath, 'provider'], PROVIDER_TIMEOUT_MS, [
-      'ARTEX_HOME',
-      'ARTEX_COMPOSE',
-      'ARTEX_LLM_PROVIDER',
-      'ARTEX_LLM_MODEL',
-      'ARTEX_LLM_BASE_URL',
-      'ARTEX_LLM_API_KEY',
-    ]),
+    step(
+      'install',
+      ['bash', input.scriptPath, 'provider'],
+      PROVIDER_TIMEOUT_MS,
+      [
+        'ARTEX_HOME',
+        'ARTEX_COMPOSE',
+        'ARTEX_LLM_PROVIDER',
+        'ARTEX_LLM_MODEL',
+        'ARTEX_LLM_BASE_URL',
+        'ARTEX_LLM_API_KEY',
+        'ARTEX_KEY_PROMPT',
+      ],
+      'inherit',
+    ),
   );
 
   const engineArgv = input.detection.engine === 'docker' ? ['docker', '--version'] : ['podman', '--version'];
@@ -131,14 +138,21 @@ export function defaultSetupPlan(scriptPath: string): IntegrationSetupPlan {
         'ARTEX_ENGINE',
       ]),
       step('login', ['bash', scriptPath, 'init'], AUTH_TIMEOUT_MS, ['ARTEX_HOME', 'ARTEX_COMPOSE'], 'inherit'),
-      step('install', ['bash', scriptPath, 'provider'], PROVIDER_TIMEOUT_MS, [
-        'ARTEX_HOME',
-        'ARTEX_COMPOSE',
-        'ARTEX_LLM_PROVIDER',
-        'ARTEX_LLM_MODEL',
-        'ARTEX_LLM_BASE_URL',
-        'ARTEX_LLM_API_KEY',
-      ]),
+      step(
+        'install',
+        ['bash', scriptPath, 'provider'],
+        PROVIDER_TIMEOUT_MS,
+        [
+          'ARTEX_HOME',
+          'ARTEX_COMPOSE',
+          'ARTEX_LLM_PROVIDER',
+          'ARTEX_LLM_MODEL',
+          'ARTEX_LLM_BASE_URL',
+          'ARTEX_LLM_API_KEY',
+          'ARTEX_KEY_PROMPT',
+        ],
+        'inherit',
+      ),
     ],
     verification: [{ argv: ['bash', '--version'], timeoutMs: 15_000 }],
   };

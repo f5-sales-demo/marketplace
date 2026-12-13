@@ -11,6 +11,7 @@
 #   ARTEX_COMPOSE      compose argv prefix (default: "<engine> compose")
 #   ARTEX_BIND_ADDR    host address the service publishes on (default: 127.0.0.1)
 #   ARTEX_LLM_*        provider, model, base URL and API key for `provider`
+#   ARTEX_KEY_PROMPT   ask for a masked model key in interactive setup
 set -euo pipefail
 
 HERE="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"

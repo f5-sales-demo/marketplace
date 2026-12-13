@@ -36,6 +36,7 @@ test('the reviewed plan runs stage, prepare, init and provider in order', () => 
   expect(plan.steps.map((step) => step.kind)).toEqual(['install', 'install', 'login', 'install']);
   expect(plan.steps[2]?.stdin).toBe('inherit');
   expect(plan.steps[0]?.stdin).toBe('inherit');
+  expect(plan.steps[3]?.stdin).toBe('inherit');
   expect(plan.steps[0]?.environment).toContain('ARTEX_SOURCE');
   expect(plan.steps[3]?.environment).toContain('ARTEX_LLM_API_KEY');
   expect(plan.requiredEnvironment).toEqual([]);

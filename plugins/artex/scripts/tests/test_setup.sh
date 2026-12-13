@@ -248,6 +248,10 @@ test_setup_source_prompt_and_atomic_stage() {
   python3 "$PLUGIN_ROOT/scripts/tests/test_stage.py"
 }
 
+test_setup_terminal_masks_key_and_accepts_paste() {
+  python3 "$PLUGIN_ROOT/scripts/tests/test_terminal.py"
+}
+
 test_setup_failure_keeps_compose_output_private() {
   local home output
   home=$(mktemp -d)
@@ -296,9 +300,11 @@ test_control_redacts_credential_values_from_errors() {
   output=$(ARTEX_LLM_API_KEY=fixture-private python3 - "$PLUGIN_ROOT/scripts/artex_control.py" "$home" <<'PY' 2>&1
 import importlib.util
 import sys
+from pathlib import Path
 
 source, home = sys.argv[1:3]
 sys.argv = [source, "test", home]
+sys.path.insert(0, str(Path(source).parent))
 spec = importlib.util.spec_from_file_location("artex_control_test", source)
 module = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(module)
@@ -317,6 +323,58 @@ PY
   fi
   printf '%s' "$output" | grep -q '\[redacted\]' || {
     echo "redaction marker missing"
+    rm -rf "$home"
+    return 1
+  }
+  rm -rf "$home"
+}
+
+test_control_prompts_for_a_private_model_key() {
+  local home output
+  home=$(mktemp -d)
+  output=$(ARTEX_KEY_PROMPT=1 ARTEX_LLM_API_KEY=existing-key python3 - "$PLUGIN_ROOT/scripts/artex_control.py" "$home" <<'PY' 2>&1
+import importlib.util
+import json
+import os
+import sys
+from pathlib import Path
+
+source, home = sys.argv[1:3]
+sys.argv = [source, "provider", home]
+sys.path.insert(0, str(Path(source).parent))
+spec = importlib.util.spec_from_file_location("artex_control_test", source)
+module = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(module)
+module.stored_password = lambda: "fixture-admin"
+module.endpoints = lambda: ("http://127.0.0.1:8787", "http://127.0.0.1:8788")
+module.login = lambda _base, _password: "fixture-token"
+module.read_terminal_line = lambda _prompt, mask: "fixture-new-key" if mask else ""
+used = []
+def request(_base, path, payload=None, **_kwargs):
+    if path == "/api/llm":
+        used.append(payload["api_key"])
+        return {}
+    return {"ok": True, "latency_ms": 1}
+module.request = request
+module.configure_provider()
+handoff = Path(home) / "state" / "pending-model-key.json"
+assert used == ["fixture-new-key"]
+assert handoff.stat().st_mode & 0o777 == 0o600
+assert json.loads(handoff.read_text())["key"] == "fixture-new-key"
+print("key handoff private")
+PY
+  ) || {
+    echo "masked model key setup failed"
+    rm -rf "$home"
+    return 1
+  }
+  if printf '%s' "$output" | grep -q 'fixture-new-key'; then
+    echo "model key reached setup output"
+    rm -rf "$home"
+    return 1
+  fi
+  printf '%s' "$output" | grep -q 'key handoff private' || {
+    echo "private handoff check failed"
     rm -rf "$home"
     return 1
   }

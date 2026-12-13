@@ -17,6 +17,8 @@ import tempfile
 import zipfile
 from typing import TYPE_CHECKING
 
+from artex_terminal import read_terminal_line
+
 if TYPE_CHECKING:
     from collections.abc import Callable
 
@@ -269,41 +271,6 @@ def stage_source(
     return result
 
 
-def _read_source_path() -> str:
-    """Read a path from either a normal line terminal or xcsh's raw setup terminal."""
-    if not sys.stdin.isatty():
-        return input("ARTEX source path: ")
-    try:
-        import termios  # noqa: PLC0415 - unavailable on some supported Python hosts
-
-        canonical = bool(termios.tcgetattr(sys.stdin.fileno())[3] & termios.ICANON)
-    except (ImportError, OSError):
-        canonical = True
-    if canonical:
-        return input("ARTEX source path: ")
-
-    print("ARTEX source path: ", end="", flush=True)
-    entered = bytearray()
-    while True:
-        key = os.read(sys.stdin.fileno(), 1)
-        if not key:
-            raise EOFError
-        if key in (b"\x03", b"\x1b"):
-            raise KeyboardInterrupt
-        if key in (b"\r", b"\n"):
-            print(flush=True)
-            return os.fsdecode(entered)
-        if key in (b"\x7f", b"\x08"):
-            if entered:
-                entered.pop()
-                sys.stdout.write("\b \b")
-                sys.stdout.flush()
-        elif key >= b" ":
-            entered.extend(key)
-            sys.stdout.buffer.write(key)
-            sys.stdout.buffer.flush()
-
-
 def main() -> int:
     """Prompt for one source or run a scripted stage."""
     home = pathlib.Path(sys.argv[1])
@@ -313,7 +280,7 @@ def main() -> int:
     while True:
         if not scripted and not _complete(home / "service"):
             try:
-                source = _read_source_path()
+                source = read_terminal_line("ARTEX source path: ")
             except EOFError:
                 print("artex-setup: source path was not provided", file=sys.stderr)
                 return 1

@@ -22,6 +22,8 @@ import urllib.request
 from datetime import datetime, timezone
 from typing import NoReturn
 
+from artex_terminal import read_terminal_line
+
 ARGC_HOME = 2
 ARGC_ENDPOINTS = 3
 ARGC_COMPOSE = 4
@@ -51,11 +53,16 @@ BASE_URL = os.environ.get("ARTEX_LLM_BASE_URL", "https://api.abliteration.ai/v1"
 SETUP_TOKEN = re.compile(r"Setup token for the /setup page: ([0-9a-f]{16,})")
 
 
-def fail(message: str) -> NoReturn:
+def fail(message: str, sensitive: tuple[str, ...] = ()) -> NoReturn:
     """Record the last setup error, then exit non-zero."""
-    secrets_to_hide = [
+    secrets_to_hide = list(sensitive) + [
         os.environ.get(name, "")
-        for name in ("ARTEX_LLM_API_KEY", "ARTEX_ADMIN_PASSWORD", "ARTEX_PASSWORD", "ARTEX_TOKEN")
+        for name in (
+            "ARTEX_LLM_API_KEY",
+            "ARTEX_ADMIN_PASSWORD",
+            "ARTEX_PASSWORD",
+            "ARTEX_TOKEN",
+        )
     ]
     saved = credentials().get("password")
     if isinstance(saved, str):
@@ -225,7 +232,7 @@ def initialise() -> None:
         request(base, "/api/auth/init", {"password": password, "setup_token": token})
         login(base, password)
     except RuntimeError as error:
-        fail(f"first-run initialisation failed: {error}")
+        fail(f"first-run initialisation failed: {error}", (password,))
     timestamp = datetime.now(timezone.utc).isoformat()  # noqa: UP017 - Python 3.9 has no datetime.UTC
     write_json(
         CREDENTIALS,
@@ -247,10 +254,27 @@ def configure_provider() -> None:
     if not password:
         fail(f"no ARTEX credential at {CREDENTIALS}; run /plugin setup artex first")
     key = os.environ.get("ARTEX_LLM_API_KEY", "").strip()
+    prompted = False
+    if os.environ.get("ARTEX_KEY_PROMPT") == "1" or (not key and sys.stdin.isatty()):
+        while True:
+            try:
+                entered = read_terminal_line(
+                    "ARTEX model API key (input masked; Enter reuses saved key): ",
+                    mask=True,
+                ).strip()
+            except (EOFError, KeyboardInterrupt, RuntimeError):
+                fail("model key entry cancelled")
+            if entered:
+                key = entered
+                prompted = True
+                break
+            if key:
+                break
+            note("a model API key is required; enter one to continue")
     if not key:
         message = (
-            "no Abliteration credential was resolved from the xcsh credential store; "
-            "select the native abliteration provider in xcsh, then run /plugin setup artex again"
+            "no model API key was supplied; use interactive setup or configure "
+            "the native abliteration provider in xcsh"
         )
         fail(message)
     try:
@@ -274,12 +298,17 @@ def configure_provider() -> None:
             timeout=180,
         )
     except RuntimeError as error:
-        fail(f"provider configuration failed: {error}")
+        fail(f"provider configuration failed: {error}", (key,))
     if result.get("ok") is not True:
         detail = (
             result.get("error") or result.get("reply") or "the model request failed"
         )
-        fail(f"the harmless model request failed: {detail}")
+        fail(f"the harmless model request failed: {detail}", (key,))
+    if prompted:
+        write_json(
+            os.path.join(STATE, "pending-model-key.json"),
+            {"key": key, "createdAt": datetime.now(timezone.utc).isoformat()},  # noqa: UP017 - Python 3.9
+        )
     latency = result.get("latency_ms")
     note(
         f"configured {PROVIDER} / {MODEL} at {BASE_URL}; harmless request ok ({latency} ms)"

@@ -8,7 +8,7 @@ import { renderReport, suiteTable } from './report';
 import { readRunResults } from './results';
 import { runVerification } from './run';
 import { RunStore } from './runs';
-import { artexHome, resolvePassword } from './setup/credentials';
+import { artexHome, consumePendingModelKey, type ModelKeyStore, resolvePassword } from './setup/credentials';
 import { type CommandRunner, detectHost, type HostDetection } from './setup/engine';
 import {
   ABLITERATION_BASE_URL,
@@ -49,6 +49,8 @@ interface ToolContext {
 
 interface AuthStorageLike {
   getApiKey(provider: string): Promise<string | undefined>;
+  set(provider: string, credential: { type: 'api_key'; key: string }): Promise<void>;
+  close?(): void;
 }
 
 interface ExtensionApi {
@@ -210,8 +212,12 @@ async function abliterationKey(pi: ExtensionApi, environment: Environment): Prom
   if (typeof discover === 'function') {
     try {
       const storage = await discover();
-      const key = await storage.getApiKey('abliteration');
-      if (typeof key === 'string' && key) return key;
+      try {
+        const key = await storage.getApiKey('abliteration');
+        if (typeof key === 'string' && key) return key;
+      } finally {
+        storage.close?.();
+      }
     } catch {
       // Fall through to the actionable message below.
     }
@@ -299,7 +305,11 @@ const factory = async (pi: ExtensionApi) => {
         : undefined;
       const detection = await hostDetection();
       const provider = providerSettings(environment);
-      const key = await abliterationKey(pi, environment);
+      const promptForKey = Boolean(process.stdin.isTTY && !sourcePath);
+      const key = await abliterationKey(pi, environment).catch((error: unknown) => {
+        if (!promptForKey) throw error;
+        return undefined;
+      });
       const sourceSha256 = environment.ARTEX_SOURCE_SHA256;
       // The plan carries environment names only; values reach the steps from here.
       publish('ARTEX_HOME', home);
@@ -309,7 +319,8 @@ const factory = async (pi: ExtensionApi) => {
       publish('ARTEX_LLM_PROVIDER', provider.provider);
       publish('ARTEX_LLM_MODEL', provider.model);
       publish('ARTEX_LLM_BASE_URL', provider.baseUrl);
-      publish('ARTEX_LLM_API_KEY', key);
+      if (key) publish('ARTEX_LLM_API_KEY', key);
+      if (promptForKey) publish('ARTEX_KEY_PROMPT', '1');
       if (sourceSha256) publish('ARTEX_SOURCE_SHA256', sourceSha256);
       return buildSetupPlan({
         scriptPath: SETUP_SCRIPT,
@@ -360,7 +371,13 @@ const factory = async (pi: ExtensionApi) => {
     },
     async probe() {
       const environment = resolveEnvironment(pi);
-      const report = await readiness(environment, artexHome(environment));
+      const home = artexHome(environment);
+      await consumePendingModelKey(home, async (): Promise<ModelKeyStore> => {
+        const discover = pi.pi?.discoverAuthStorage;
+        if (typeof discover !== 'function') throw new SetupError('xcsh credential storage is unavailable.');
+        return await discover();
+      });
+      const report = await readiness(environment, home);
       return {
         state: report.state,
         ...(report.reason ? { reason: report.reason } : {}),

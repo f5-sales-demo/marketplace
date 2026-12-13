@@ -1,6 +1,7 @@
-import { chmod, mkdir, readFile, rename, writeFile } from 'node:fs/promises';
+import { chmod, lstat, mkdir, readFile, rename, unlink, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
+import { SetupError } from './source';
 
 /** The ARTEX-owned home directory: service checkout, state and the stored credential. */
 export const DEFAULT_ARTEX_HOME = join('.xcsh', 'artex');
@@ -20,6 +21,57 @@ export function artexHome(environment: Record<string, string | undefined>): stri
 
 export function credentialPath(home: string): string {
   return join(home, 'credentials.json');
+}
+
+export function pendingModelKeyPath(home: string): string {
+  return join(home, 'state', 'pending-model-key.json');
+}
+
+export interface ModelKeyStore {
+  set(provider: string, credential: { type: 'api_key'; key: string }): Promise<void>;
+  close?(): void;
+}
+
+/** Save a successfully tested interactive key through xcsh, then erase its short-lived handoff. */
+export async function consumePendingModelKey(home: string, openStore: () => Promise<ModelKeyStore>): Promise<boolean> {
+  const path = pendingModelKeyPath(home);
+  let file: Awaited<ReturnType<typeof lstat>>;
+  try {
+    file = await lstat(path);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return false;
+    throw error;
+  }
+  if (!file.isFile() || (file.mode & 0o077) !== 0) {
+    await unlink(path);
+    throw new SetupError('The pending model key handoff was not a private regular file.');
+  }
+  let record: { key?: unknown; createdAt?: unknown };
+  try {
+    record = JSON.parse(await readFile(path, 'utf8')) as { key?: unknown; createdAt?: unknown };
+  } catch {
+    await unlink(path);
+    throw new SetupError('The pending model key handoff was invalid.');
+  }
+  const createdAt = typeof record.createdAt === 'string' ? Date.parse(record.createdAt) : NaN;
+  if (
+    typeof record.key !== 'string' ||
+    !record.key ||
+    !Number.isFinite(createdAt) ||
+    createdAt > Date.now() + 60_000 ||
+    Date.now() - createdAt > 5 * 60_000
+  ) {
+    await unlink(path);
+    throw new SetupError('The pending model key handoff was invalid or expired.');
+  }
+  const storage = await openStore();
+  try {
+    await storage.set('abliteration', { type: 'api_key', key: record.key });
+  } finally {
+    storage.close?.();
+  }
+  await unlink(path);
+  return true;
 }
 
 /** Read the credential ARTEX setup owns; a malformed or empty file is not a credential. */
