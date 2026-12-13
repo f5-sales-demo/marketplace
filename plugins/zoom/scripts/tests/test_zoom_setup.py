@@ -25,6 +25,8 @@ class FakeRunner:
     def __init__(self) -> None:
         self.calls: list[list[str]] = []
         self.package = zoom_setup.ZOOM_VERSION
+        self.xorg_version = "1.3.2"
+        self.herdr_version = "herdr 0.19.4"
         self.existing_herdr = True
         self.live_producer = False
         self.session_environment = {"DISPLAY": ":91", "XAUTHORITY": "/tmp/Xauthority"}
@@ -60,10 +62,10 @@ class FakeRunner:
             return zoom_setup.CommandResult(0, self.package)
         if argv[:3] == ["xorgctl", "--json", "capabilities"]:
             return zoom_setup.CommandResult(
-                0, json.dumps({"result": {"version": "1.1.9"}})
+                0, json.dumps({"result": {"version": self.xorg_version}})
             )
         if argv[:2] == ["herdr", "--version"]:
-            return zoom_setup.CommandResult(0, "herdr 0.19.2")
+            return zoom_setup.CommandResult(0, self.herdr_version)
         if argv[:2] == ["ghostty", "--version"]:
             return zoom_setup.CommandResult(0, "Ghostty 1.3.1")
         if argv[:2] == ["xcsh", "--version"]:
@@ -644,21 +646,44 @@ class ZoomSetupTests(unittest.TestCase):
             ):
                 self.assertTrue(controller.await_ready()["ready"])
 
-    def test_dependency_versions_fail_closed(self):
-        with tempfile.TemporaryDirectory() as directory:
-            runner = FakeRunner()
-            original = runner.run
-
-            def run(argv, *, check=True):
-                if argv[:2] == ["herdr", "--version"]:
-                    return zoom_setup.CommandResult(0, "herdr 0.19.1")
-                return original(argv, check=check)
-
-            runner.run = run
-            with self.assertRaisesRegex(
-                zoom_setup.SetupError, "dependency_version_mismatch"
+    def test_dependency_versions_accept_supported_releases(self):
+        for xorg, herdr in (
+            ("1.1.9", "herdr 0.19.2"),
+            ("1.3.2", "herdr 0.19.4"),
+        ):
+            with (
+                self.subTest(xorg=xorg, herdr=herdr),
+                tempfile.TemporaryDirectory() as directory,
             ):
-                zoom_setup.Controller(runner, pathlib.Path(directory)).dependencies()
+                runner = FakeRunner()
+                runner.xorg_version = xorg
+                runner.herdr_version = herdr
+                versions = zoom_setup.Controller(
+                    runner, pathlib.Path(directory)
+                ).dependencies()
+                self.assertEqual(versions["xorg"], xorg)
+                self.assertEqual(versions["herdr"], herdr)
+
+    def test_dependency_versions_fail_closed(self):
+        for xorg, herdr in (
+            ("1.1.8", "herdr 0.19.4"),
+            ("1.3.2", "herdr 0.19.1"),
+            ("unknown", "herdr 0.19.4"),
+            ("1.3.2", "herdr unavailable (expected 0.19.2)"),
+        ):
+            with (
+                self.subTest(xorg=xorg, herdr=herdr),
+                tempfile.TemporaryDirectory() as directory,
+            ):
+                runner = FakeRunner()
+                runner.xorg_version = xorg
+                runner.herdr_version = herdr
+                with self.assertRaisesRegex(
+                    zoom_setup.SetupError, "dependency_version_mismatch"
+                ):
+                    zoom_setup.Controller(
+                        runner, pathlib.Path(directory)
+                    ).dependencies()
 
     def test_resolves_the_user_local_xorg_launcher_when_path_omits_it(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -669,6 +694,64 @@ class ZoomSetupTests(unittest.TestCase):
             launcher.chmod(0o700)
             controller = zoom_setup.Controller(FakeRunner(), home)
             self.assertEqual(controller.xorgctl, str(launcher.resolve()))
+
+
+class ZoomColdSetupTests(unittest.TestCase):
+    def test_installs_verified_package_with_apt_dependency_resolution(self):
+        for installed, action in (
+            ("", "install"),
+            (zoom_setup.ZOOM_VERSION, "reinstall"),
+        ):
+            with (
+                self.subTest(action=action),
+                tempfile.TemporaryDirectory() as directory,
+                patch.object(
+                    zoom_setup, "sha256_file", return_value=zoom_setup.ZOOM_SHA256
+                ) as digest,
+            ):
+                runner = FakeRunner()
+                runner.package = installed
+                execute = runner.run
+
+                def run(
+                    argv, *, check=True, execute=execute, runner=runner, digest=digest
+                ):
+                    result = execute(argv, check=check)
+                    if "apt-get" in argv:
+                        self.assertTrue(digest.called)
+                        runner.package = zoom_setup.ZOOM_VERSION
+                    return result
+
+                runner.run = run
+                controller = zoom_setup.Controller(runner, pathlib.Path(directory))
+                self.assertEqual(controller.ensure_zoom_package(), action)
+                package = next(call[-1] for call in runner.calls if call[0] == "curl")
+                install = [
+                    "sudo",
+                    "-n",
+                    "env",
+                    "DEBIAN_FRONTEND=noninteractive",
+                    "apt-get",
+                    "-y",
+                    "--no-remove",
+                    "install",
+                ]
+                if action == "reinstall":
+                    install.append("--reinstall")
+                self.assertIn([*install, package], runner.calls)
+                self.assertFalse(pathlib.Path(package).exists())
+
+    def test_new_herdr_session_window_is_ready_and_reusable(self):
+        with tempfile.TemporaryDirectory() as directory:
+            runner = FakeRunner()
+            runner.existing_herdr = False
+            controller = zoom_setup.Controller(runner, pathlib.Path(directory))
+            self.assertEqual(controller.ensure_herdr_window(), (True, 444))
+            self.assertTrue(controller.window_matches(444))
+
+            runner.existing_herdr = True
+            self.assertEqual(controller.ensure_herdr_window(), (False, 444))
+            self.assertEqual(sum("launch" in call for call in runner.calls), 1)
 
 
 class ZoomPlatformTests(unittest.TestCase):

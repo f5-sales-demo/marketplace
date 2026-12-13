@@ -12,7 +12,6 @@ import os
 import pathlib
 import platform
 import re
-import shlex
 import stat
 import subprocess
 import sys
@@ -23,6 +22,7 @@ from typing import Any
 
 from camera_profile import CameraProfile
 from camera_verification import CameraVerification
+from host_commands import session_records, version_at_least, xorg_result
 from zoom_hd import ZoomHd
 
 PLUGIN_VERSION = "1.1.11"
@@ -180,20 +180,6 @@ def run_json(runner: Runner, argv: list[str]) -> dict[str, Any]:
     return value
 
 
-def session_records(value: dict[str, Any]) -> list[dict[str, Any]]:
-    result = value.get("result", value)
-    if isinstance(result, list):
-        sessions = result
-    else:
-        sessions = result.get("sessions", []) if isinstance(result, dict) else []
-    return [item for item in sessions if isinstance(item, dict)]
-
-
-def xorg_result(value: dict[str, Any]) -> dict[str, Any]:
-    result = value.get("result", value)
-    return result if isinstance(result, dict) else {}
-
-
 def render_camera_unit(display: str, xauthority: str) -> str:
     if not re.fullmatch(r":\d+(?:\.\d+)?", display):
         raise SetupError("invalid_display")
@@ -288,7 +274,10 @@ class Controller:
             "ghostty": self.command_version(["ghostty", "--version"]),
             "xcsh": self.command_version(["xcsh", "--version"]),
         }
-        if versions["xorg"] != "1.1.9" or "0.19.2" not in versions["herdr"]:
+        if not (
+            version_at_least(versions["xorg"], (1, 1, 9))
+            and version_at_least(versions["herdr"].removeprefix("herdr "), (0, 19, 2))
+        ):
             raise SetupError("dependency_version_mismatch")
         return versions
 
@@ -321,7 +310,11 @@ class Controller:
             )
             if sha256_file(package) != ZOOM_SHA256:
                 raise SetupError("package_digest_mismatch")
-            self.runner.run(["sudo", "-n", "dpkg", "--install", str(package)])
+            sudo = ["sudo", "-n", "env", "DEBIAN_FRONTEND=noninteractive"]
+            apt = ["apt-get", "-y", "--no-remove", "install"]
+            if action == "reinstall":
+                apt.append("--reinstall")
+            self.runner.run([*sudo, *apt, str(package)])
         finally:
             package.unlink(missing_ok=True)
         observed = self.package_version()
@@ -433,38 +426,12 @@ class Controller:
                 [self.xorgctl, "--session", SESSION, "--json", "app", "list"],
             )
         )
-        windows = xorg_result(
-            run_json(
-                self.runner,
-                [self.xorgctl, "--session", SESSION, "--json", "window", "list"],
-            )
-        )
         for app in applications.get("owned_processes", []):
             pid = app.get("pid")
-            if not isinstance(pid, int) or app.get("running") is not True:
-                continue
-            args = self.runner.run(["ps", "-p", str(pid), "-o", "args="], check=False)
-            try:
-                argv = shlex.split(args.stdout)
-            except ValueError:
-                continue
-            matches = all(
-                value in argv
-                for value in (
-                    "--font-size=9",
-                    "--gtk-single-instance=false",
-                    f"--config-file={self.profile}",
-                    "attach",
-                    HERDR_SESSION,
-                )
-            )
-            window: dict[str, Any] = next(
-                (item for item in windows.get("windows", []) if item.get("pid") == pid),
-                {},
-            )
-            if matches and all(
-                window.get(key) == value
-                for key, value in {"x": 0, "y": 0, "width": 1280, "height": 720}.items()
+            if (
+                isinstance(pid, int)
+                and app.get("running") is True
+                and self.window_matches(pid)
             ):
                 return False, pid
         launch = xorg_result(
