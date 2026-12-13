@@ -15,6 +15,7 @@ and this project adheres to
 
 ## [Unreleased]
 
+- **`zoom`** v1.3.4 accepts newer Xorg and Herdr releases during setup. (#2009)
 - **`docs-tools`** v1.3.2 declares readiness through discovery of its shipped content. (#2007)
 - **`sales-engineer`** v1.2.4 declares readiness through discovery of its shipped content. (#2007)
 - **`docs-pipeline`** v1.2.2 declares readiness through discovery of its shipped content. (#2007)

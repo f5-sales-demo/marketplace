@@ -189,6 +189,11 @@ def session_records(value: dict[str, Any]) -> list[dict[str, Any]]:
     return [item for item in sessions if isinstance(item, dict)]
 
 
+def version_at_least(value: str, minimum: tuple[int, int, int]) -> bool:
+    version = re.fullmatch(r"([0-9]+)\.([0-9]+)\.([0-9]+)", value)
+    return version is not None and tuple(map(int, version.groups())) >= minimum
+
+
 def xorg_result(value: dict[str, Any]) -> dict[str, Any]:
     result = value.get("result", value)
     return result if isinstance(result, dict) else {}
@@ -288,7 +293,10 @@ class Controller:
             "ghostty": self.command_version(["ghostty", "--version"]),
             "xcsh": self.command_version(["xcsh", "--version"]),
         }
-        if versions["xorg"] != "1.1.9" or "0.19.2" not in versions["herdr"]:
+        if not (
+            version_at_least(versions["xorg"], (1, 1, 9))
+            and version_at_least(versions["herdr"].removeprefix("herdr "), (0, 19, 2))
+        ):
             raise SetupError("dependency_version_mismatch")
         return versions
 
