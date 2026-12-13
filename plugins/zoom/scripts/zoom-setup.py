@@ -23,6 +23,7 @@ from typing import Any
 
 from camera_profile import CameraProfile
 from camera_verification import CameraVerification
+from host_commands import session_records, version_at_least, xorg_result
 from zoom_hd import ZoomHd
 
 PLUGIN_VERSION = "1.1.11"
@@ -180,20 +181,6 @@ def run_json(runner: Runner, argv: list[str]) -> dict[str, Any]:
     return value
 
 
-def session_records(value: dict[str, Any]) -> list[dict[str, Any]]:
-    result = value.get("result", value)
-    if isinstance(result, list):
-        sessions = result
-    else:
-        sessions = result.get("sessions", []) if isinstance(result, dict) else []
-    return [item for item in sessions if isinstance(item, dict)]
-
-
-def xorg_result(value: dict[str, Any]) -> dict[str, Any]:
-    result = value.get("result", value)
-    return result if isinstance(result, dict) else {}
-
-
 def render_camera_unit(display: str, xauthority: str) -> str:
     if not re.fullmatch(r":\d+(?:\.\d+)?", display):
         raise SetupError("invalid_display")
@@ -288,7 +275,10 @@ class Controller:
             "ghostty": self.command_version(["ghostty", "--version"]),
             "xcsh": self.command_version(["xcsh", "--version"]),
         }
-        if versions["xorg"] != "1.1.9" or "0.19.2" not in versions["herdr"]:
+        if not (
+            version_at_least(versions["xorg"], (1, 1, 9))
+            and version_at_least(versions["herdr"].removeprefix("herdr "), (0, 19, 2))
+        ):
             raise SetupError("dependency_version_mismatch")
         return versions
 

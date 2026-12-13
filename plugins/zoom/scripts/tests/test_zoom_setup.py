@@ -25,6 +25,8 @@ class FakeRunner:
     def __init__(self) -> None:
         self.calls: list[list[str]] = []
         self.package = zoom_setup.ZOOM_VERSION
+        self.xorg_version = "1.3.2"
+        self.herdr_version = "herdr 0.19.4"
         self.existing_herdr = True
         self.live_producer = False
         self.session_environment = {"DISPLAY": ":91", "XAUTHORITY": "/tmp/Xauthority"}
@@ -60,10 +62,10 @@ class FakeRunner:
             return zoom_setup.CommandResult(0, self.package)
         if argv[:3] == ["xorgctl", "--json", "capabilities"]:
             return zoom_setup.CommandResult(
-                0, json.dumps({"result": {"version": "1.1.9"}})
+                0, json.dumps({"result": {"version": self.xorg_version}})
             )
         if argv[:2] == ["herdr", "--version"]:
-            return zoom_setup.CommandResult(0, "herdr 0.19.2")
+            return zoom_setup.CommandResult(0, self.herdr_version)
         if argv[:2] == ["ghostty", "--version"]:
             return zoom_setup.CommandResult(0, "Ghostty 1.3.1")
         if argv[:2] == ["xcsh", "--version"]:
@@ -644,21 +646,44 @@ class ZoomSetupTests(unittest.TestCase):
             ):
                 self.assertTrue(controller.await_ready()["ready"])
 
-    def test_dependency_versions_fail_closed(self):
-        with tempfile.TemporaryDirectory() as directory:
-            runner = FakeRunner()
-            original = runner.run
-
-            def run(argv, *, check=True):
-                if argv[:2] == ["herdr", "--version"]:
-                    return zoom_setup.CommandResult(0, "herdr 0.19.1")
-                return original(argv, check=check)
-
-            runner.run = run
-            with self.assertRaisesRegex(
-                zoom_setup.SetupError, "dependency_version_mismatch"
+    def test_dependency_versions_accept_supported_releases(self):
+        for xorg, herdr in (
+            ("1.1.9", "herdr 0.19.2"),
+            ("1.3.2", "herdr 0.19.4"),
+        ):
+            with (
+                self.subTest(xorg=xorg, herdr=herdr),
+                tempfile.TemporaryDirectory() as directory,
             ):
-                zoom_setup.Controller(runner, pathlib.Path(directory)).dependencies()
+                runner = FakeRunner()
+                runner.xorg_version = xorg
+                runner.herdr_version = herdr
+                versions = zoom_setup.Controller(
+                    runner, pathlib.Path(directory)
+                ).dependencies()
+                self.assertEqual(versions["xorg"], xorg)
+                self.assertEqual(versions["herdr"], herdr)
+
+    def test_dependency_versions_fail_closed(self):
+        for xorg, herdr in (
+            ("1.1.8", "herdr 0.19.4"),
+            ("1.3.2", "herdr 0.19.1"),
+            ("unknown", "herdr 0.19.4"),
+            ("1.3.2", "herdr unavailable (expected 0.19.2)"),
+        ):
+            with (
+                self.subTest(xorg=xorg, herdr=herdr),
+                tempfile.TemporaryDirectory() as directory,
+            ):
+                runner = FakeRunner()
+                runner.xorg_version = xorg
+                runner.herdr_version = herdr
+                with self.assertRaisesRegex(
+                    zoom_setup.SetupError, "dependency_version_mismatch"
+                ):
+                    zoom_setup.Controller(
+                        runner, pathlib.Path(directory)
+                    ).dependencies()
 
     def test_resolves_the_user_local_xorg_launcher_when_path_omits_it(self):
         with tempfile.TemporaryDirectory() as directory:
