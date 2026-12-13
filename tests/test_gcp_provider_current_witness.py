@@ -411,13 +411,10 @@ def test_original_window_covers_short_rpc_before_cooperative_exit(
     tail_start = None
     live = True
     stamps = []
-    check_inputs = monitor.check_inputs
-    inspect = monitor.inspect_prospective_stderr
-    inspect_candidate = monitor.inspect_candidate
 
     def timed_check():
         nonlocal tick
-        check_inputs()
+        module.OriginalProviderCandidates.check_inputs(monitor)
         tick += input_check_ms
 
     def timed_inspect(candidate, observe):
@@ -425,7 +422,9 @@ def test_original_window_covers_short_rpc_before_cooperative_exit(
             observe()
             stamps.append(tick)
 
-        return inspect(candidate, stamp)
+        return module.OriginalProviderCandidates.inspect_prospective_stderr(
+            monitor, candidate, stamp
+        )
 
     def close_provider_if_due():
         nonlocal live
@@ -435,7 +434,7 @@ def test_original_window_covers_short_rpc_before_cooperative_exit(
 
     def timed_identity(pid):
         close_provider_if_due()
-        return inspect_candidate(pid)
+        return module.OriginalProviderCandidates.inspect_candidate(monitor, pid)
 
     def emit(event):
         nonlocal tail_start, tick
