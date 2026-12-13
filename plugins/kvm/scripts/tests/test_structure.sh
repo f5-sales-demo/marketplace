@@ -3,20 +3,30 @@
 test_kvm_plugin_manifest() {
   jq -e '
     .name == "kvm" and
-    .version == "3.2.2" and
     .version == (input | .version) and
     .lifecycle.setupRequired == true and
     .lifecycle.setupAuthorization == "install" and
+    .lifecycle.readiness.kind == "integration" and
+    .lifecycle.readiness.id == "kvm" and
     .lifecycle.pluginDependencies == ["platform"]
   ' "$PLUGIN_ROOT/.xcsh-plugin/plugin.json" "$PLUGIN_ROOT/package.json" >/dev/null
 }
 
 test_kvm_marketplace_entry() {
   local marketplace_manifest="$MARKETPLACE_ROOT/.xcsh-plugin/marketplace.json"
+  local plugin_manifest="$PLUGIN_ROOT/.xcsh-plugin/plugin.json"
   if [ -f "$marketplace_manifest" ]; then
-    jq -e '[.plugins[] | select(.name == "kvm" and .version == "3.2.2" and .source == "./plugins/kvm" and .recommended == true and .lifecycle.setupAuthorization == "install")] | length == 1' "$marketplace_manifest" >/dev/null
+    jq -e --slurpfile manifest "$plugin_manifest" '
+      [.plugins[] | select(
+        .name == "kvm" and
+        .version == $manifest[0].version and
+        .source == "./plugins/kvm" and
+        .recommended == true and
+        .lifecycle == $manifest[0].lifecycle
+      )] | length == 1
+    ' "$marketplace_manifest" >/dev/null
   else
-    jq -e '.name == "kvm" and .version == "3.2.2"' "$PLUGIN_ROOT/.xcsh-plugin/plugin.json" >/dev/null
+    test_kvm_plugin_manifest
   fi
 }
 
