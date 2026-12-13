@@ -287,7 +287,7 @@ class OriginalProviderCandidates:
     def inspect_candidate(
         self, pid: int
     ) -> tuple[ProviderCandidate, dict[str, object]]:
-        """Inspect a prospective process without publishing a capability."""
+        """Read only process identity. Callers verify inputs before admission."""
         raw = (Path("/proc") / str(pid) / "stat").read_text()
         fields = raw[raw.rfind(")") + 2 :].split()
         if (
@@ -304,7 +304,6 @@ class OriginalProviderCandidates:
         sdk_kernel = process_identity(pid)
         if sdk_kernel != first:
             _reject("Original provider identity changed during capture")
-        self.check_inputs()
         self.require_parent()
         candidate = ProviderCandidate(
             pid,
@@ -332,6 +331,7 @@ class OriginalProviderCandidates:
     def capture(self, pid: int) -> ProviderCandidate:
         """Retain and issue the legacy independent process witness."""
         candidate, evidence = self.inspect_candidate(pid)
+        self.check_inputs()
         record(self.root / ("provider-" + uuid4().hex + ".private.json"), evidence)
         self.admitted[id(candidate)] = candidate
         return candidate
@@ -708,7 +708,7 @@ class OriginalProviderCandidates:
     def _inspect_joint(
         self, pid: int, start: str, clock: Callable[[], int]
     ) -> tuple[ProviderStderrPipe, dict[str, object]]:
-        """Recheck the process and both ends of its original FIFO."""
+        """Read the live process and FIFO between acquisition's input checks."""
         with check_terminal_executable_loss(pid):
             candidate, evidence = self.inspect_candidate(pid)
         if candidate.start != start:
@@ -866,17 +866,18 @@ class OriginalProviderCandidates:
         original: ProviderStderrPipe | None,
     ) -> None:
         """Admit a fresh observation. Window endpoints retain unchanged repeats."""
+        prior = None if original is None else asdict(original)
+        same = prior == asdict(witness) and self.admitted.get(id(original)) is original
         try:
-            self.check_inputs()
+            # Only new or changed witnesses write before the final cohort check.
+            if not same:
+                self.check_inputs()
             self.require_parent()
         except Exception:
             if original is not None:
                 self._retain_prospect(prospective)
             raise
-        if original is not None and (
-            self.admitted.get(id(original)) is not original
-            or asdict(witness) != asdict(original)
-        ):
+        if original is not None and not same:
             self._retain_prospect(prospective)
             record(
                 self.root / ("acquisition-" + uuid4().hex + ".private.json"),
@@ -885,7 +886,7 @@ class OriginalProviderCandidates:
                     "outcome": "changed-after-issuance",
                     "samplingComplete": False,
                     "processEvidence": evidence,
-                    "originalWitness": asdict(original),
+                    "originalWitness": prior,
                     "currentWitness": asdict(witness),
                 },
             )

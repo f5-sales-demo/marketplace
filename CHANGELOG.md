@@ -23,6 +23,8 @@ and this project adheres to
 
 - **`gcloud`** v1.7.190 and **`platform`** v6.3.113 include rebuilt runtimes for the original VM handoff fix (#1559).
 
+- **`terraform`** v2.4.341 reduces time between live provider FIFO samples while preserving input checks before and after acquisition (#1559).
+
 - **`terraform`** v2.4.339 validates final guest VM packets concurrently and retains each guest capture failure in private receipts (#1559).
 
 - **`terraform`** v2.4.338 verifies original input identities while reading observer key-scan output and keeps full VM and command checks before and after capture (#1559).

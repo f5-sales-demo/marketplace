@@ -174,9 +174,15 @@ def test_current_joint_witness_retains_changed_input_refusal(original, monkeypat
     assert monitor.retired
 
 
-def test_provisional_fifo_witness_cannot_admit_changed_inputs(original, monkeypatch):
+@pytest.mark.parametrize("repeat", [False, True])
+def test_provisional_fifo_witness_cannot_admit_changed_inputs(
+    original, monkeypatch, repeat
+):
     """Source verification still follows the last FIFO read before issuance."""
-    monitor, _, _, _ = original
+    monitor, _, row, _ = original
+    eligible = frozenset({row["child"]})
+    previous = monitor.acquire_stderr(eligible).witnesses if repeat else ()
+    established = {witness.provider.pid: witness for witness in previous}
     inspect = monitor.inspect_prospective_stderr
     changed = False
 
@@ -194,11 +200,14 @@ def test_provisional_fifo_witness_cannot_admit_changed_inputs(original, monkeypa
     monkeypatch.setattr(monitor, "inspect_prospective_stderr", after_fifo)
     monkeypatch.setattr(monitor, "assert_inputs", verify)
     with pytest.raises(ValueError, match="Original provider input changed after FIFO"):
-        monitor.acquire_stderr()
+        monitor.acquire_stderr(eligible, established=established)
     assert changed
     assert monitor.retired
-    assert not monitor.witness_state.current_acquisition
-    assert not monitor.admitted
+    exposed = monitor.witness_state.current_acquisition
+    assert len(exposed) == len(previous)
+    assert all(
+        current is prior for current, prior in zip(exposed, previous, strict=True)
+    )
 
 
 @pytest.mark.parametrize("deny_eligible", [False, True])
@@ -390,13 +399,16 @@ def test_original_window_observes_seven_ms_tail_before_cooperative_exit(
     assert observation["lastObservedMs"] == 1011
 
 
-def test_original_window_covers_eleven_ms_tail_before_cooperative_exit(
-    original, monkeypatch
+@pytest.mark.parametrize(
+    ("input_check_ms", "served_offset", "exit_offset"), [(2, 11, 13), (1, 3, 5)]
+)
+def test_original_window_covers_short_rpc_before_cooperative_exit(
+    original, monkeypatch, input_check_ms, served_offset, exit_offset
 ):
-    """A real FIFO witness can cover the served endpoint before natural exit."""
+    """Cover the response with a live FIFO witness before the provider exits."""
     monitor, command, row, _ = original
     tick = 1000
-    first = None
+    tail_start = None
     live = True
     stamps = []
     check_inputs = monitor.check_inputs
@@ -406,33 +418,34 @@ def test_original_window_covers_eleven_ms_tail_before_cooperative_exit(
     def timed_check():
         nonlocal tick
         check_inputs()
-        tick += 2
+        tick += input_check_ms
 
     def timed_inspect(candidate, observe):
         def stamp():
-            nonlocal first
             observe()
             stamps.append(tick)
-            if first is None:
-                first = tick
 
         return inspect(candidate, stamp)
 
-    def close_provider():
+    def close_provider_if_due():
         nonlocal live
-        command("zombie")
-        live = False
+        if tail_start is not None and live and tick >= tail_start + exit_offset:
+            command("zombie")
+            live = False
 
     def timed_identity(pid):
-        if first is not None and live and tick + 2 >= first + 13:
-            close_provider()
+        close_provider_if_due()
         return inspect_candidate(pid)
 
     def emit(event):
-        nonlocal tick
-        if event["kind"] == "sample" and first is not None and tick >= first + 13:
-            if live:
-                close_provider()
+        nonlocal tail_start, tick
+        if event["kind"] != "sample":
+            return
+        # Model the tail of a running window, after its first durable discovery.
+        if tail_start is None and len(stamps) == 2:
+            tail_start = stamps[-1]
+        close_provider_if_due()
+        if not live:
             command("reap")
             tick = 46000
 
@@ -449,12 +462,16 @@ def test_original_window_covers_eleven_ms_tail_before_cooperative_exit(
     )
     assert len(result["observations"]) == 1
     observation = result["observations"][0]
+    assert tail_start is not None
     assert not live
-    assert first is not None
-    assert observation["firstObservedMs"] == first
-    # The live incident's RPC served at +11 ms. Its provider was first
-    # observed terminal at +13 ms. Neither time can stand in for a live sample.
-    assert first + 11 <= observation["lastObservedMs"] < first + 13
+    assert observation["candidate"]["pid"] == row["child"]
+    assert observation["firstObservedMs"] == stamps[0]
+    # Neither the logged response time nor terminal evidence is a live sample.
+    assert (
+        tail_start + served_offset
+        <= observation["lastObservedMs"]
+        < tail_start + exit_offset
+    )
     assert observation["lastObservedMs"] in stamps
 
 
