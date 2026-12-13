@@ -15,6 +15,8 @@ and this project adheres to
 
 ## [Unreleased]
 
+- **`zoom`** v1.3.6 resolves Ubuntu package dependencies and verifies newly created Herdr camera sessions. (#2011)
+
 - **`zoom`** v1.3.5 accepts newer Xorg and Herdr releases during setup. (#2009)
 - **`docs-tools`** v1.3.2 declares readiness through discovery of its shipped content. (#2007)
 - **`sales-engineer`** v1.2.4 declares readiness through discovery of its shipped content. (#2007)

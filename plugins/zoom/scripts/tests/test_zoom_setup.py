@@ -168,6 +168,18 @@ class ZoomSetupTests(unittest.TestCase):
             self.assertTrue(any("geometry" in call for call in runner.calls))
             self.assertFalse(any("maximize" in call for call in runner.calls))
 
+    def test_new_herdr_session_window_is_ready_and_reusable(self):
+        with tempfile.TemporaryDirectory() as directory:
+            runner = FakeRunner()
+            runner.existing_herdr = False
+            controller = zoom_setup.Controller(runner, pathlib.Path(directory))
+            self.assertEqual(controller.ensure_herdr_window(), (True, 444))
+            self.assertTrue(controller.window_matches(444))
+
+            runner.existing_herdr = True
+            self.assertEqual(controller.ensure_herdr_window(), (False, 444))
+            self.assertEqual(sum("launch" in call for call in runner.calls), 1)
+
     def test_ghostty_profile_preserves_unrelated_defaults_and_is_noop(self):
         with tempfile.TemporaryDirectory() as directory:
             home = pathlib.Path(directory)
@@ -645,6 +657,48 @@ class ZoomSetupTests(unittest.TestCase):
                 patch.object(zoom_setup.time, "sleep"),
             ):
                 self.assertTrue(controller.await_ready()["ready"])
+
+    def test_installs_verified_package_with_apt_dependency_resolution(self):
+        for installed, action in (
+            ("", "install"),
+            (zoom_setup.ZOOM_VERSION, "reinstall"),
+        ):
+            with (
+                self.subTest(action=action),
+                tempfile.TemporaryDirectory() as directory,
+                patch.object(
+                    zoom_setup, "sha256_file", return_value=zoom_setup.ZOOM_SHA256
+                ) as digest,
+            ):
+                runner = FakeRunner()
+                runner.package = installed
+                execute = runner.run
+
+                def run(argv, *, check=True, execute=execute, runner=runner):
+                    result = execute(argv, check=check)
+                    if "apt-get" in argv:
+                        self.assertTrue(digest.called)
+                        runner.package = zoom_setup.ZOOM_VERSION
+                    return result
+
+                runner.run = run
+                controller = zoom_setup.Controller(runner, pathlib.Path(directory))
+                self.assertEqual(controller.ensure_zoom_package(), action)
+                package = next(call[-1] for call in runner.calls if call[0] == "curl")
+                install = [
+                    "sudo",
+                    "-n",
+                    "env",
+                    "DEBIAN_FRONTEND=noninteractive",
+                    "apt-get",
+                    "-y",
+                    "--no-remove",
+                    "install",
+                ]
+                if action == "reinstall":
+                    install.append("--reinstall")
+                self.assertIn([*install, package], runner.calls)
+                self.assertFalse(pathlib.Path(package).exists())
 
     def test_dependency_versions_accept_supported_releases(self):
         for xorg, herdr in (

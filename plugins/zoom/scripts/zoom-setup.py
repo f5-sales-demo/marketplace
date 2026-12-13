@@ -12,7 +12,6 @@ import os
 import pathlib
 import platform
 import re
-import shlex
 import stat
 import subprocess
 import sys
@@ -311,7 +310,11 @@ class Controller:
             )
             if sha256_file(package) != ZOOM_SHA256:
                 raise SetupError("package_digest_mismatch")
-            self.runner.run(["sudo", "-n", "dpkg", "--install", str(package)])
+            sudo = ["sudo", "-n", "env", "DEBIAN_FRONTEND=noninteractive"]
+            apt = ["apt-get", "-y", "--no-remove", "install"]
+            if action == "reinstall":
+                apt.append("--reinstall")
+            self.runner.run([*sudo, *apt, str(package)])
         finally:
             package.unlink(missing_ok=True)
         observed = self.package_version()
@@ -423,38 +426,12 @@ class Controller:
                 [self.xorgctl, "--session", SESSION, "--json", "app", "list"],
             )
         )
-        windows = xorg_result(
-            run_json(
-                self.runner,
-                [self.xorgctl, "--session", SESSION, "--json", "window", "list"],
-            )
-        )
         for app in applications.get("owned_processes", []):
             pid = app.get("pid")
-            if not isinstance(pid, int) or app.get("running") is not True:
-                continue
-            args = self.runner.run(["ps", "-p", str(pid), "-o", "args="], check=False)
-            try:
-                argv = shlex.split(args.stdout)
-            except ValueError:
-                continue
-            matches = all(
-                value in argv
-                for value in (
-                    "--font-size=9",
-                    "--gtk-single-instance=false",
-                    f"--config-file={self.profile}",
-                    "attach",
-                    HERDR_SESSION,
-                )
-            )
-            window: dict[str, Any] = next(
-                (item for item in windows.get("windows", []) if item.get("pid") == pid),
-                {},
-            )
-            if matches and all(
-                window.get(key) == value
-                for key, value in {"x": 0, "y": 0, "width": 1280, "height": 720}.items()
+            if (
+                isinstance(pid, int)
+                and app.get("running") is True
+                and self.window_matches(pid)
             ):
                 return False, pid
         launch = xorg_result(
