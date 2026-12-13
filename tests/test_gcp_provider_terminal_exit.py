@@ -4,6 +4,7 @@ import errno
 import json
 import os
 from pathlib import Path
+from types import MappingProxyType
 
 import pytest
 
@@ -495,7 +496,7 @@ def test_established_stderr_denial_requires_original_provider_exit(
                 fields = fields.split()
                 fields[0], fields[6] = "R", str(int(fields[6]) | 4)
                 snapshot["actorStatAfterFailure"] = head + ") " + " ".join(fields)
-                failure.snapshot = snapshot
+                failure.snapshot = MappingProxyType(snapshot)
             raise failure from error
         return inspect(actor, descriptor)
 
