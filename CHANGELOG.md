@@ -23,6 +23,8 @@ and this project adheres to
 
 - **`gcloud`** v1.7.190 and **`platform`** v6.3.113 include rebuilt runtimes for the original VM handoff fix (#1559).
 
+- **`terraform`** v2.4.335 verifies Ubuntu cloud-init journal summaries for repeated blank randomart rows against the original host-key generation output (#1559).
+
 - **`terraform`** v2.4.334 corroborates a provider exit when its executable disappears during the first joint FIFO inspection (#1559).
 
 - **`terraform`** v2.4.333 retains closure evidence for an independently verified provider exit and keeps acknowledged reader closure verifiable after the capture deadline (#1559).

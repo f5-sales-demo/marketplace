@@ -93,6 +93,12 @@ INIT_BANNER = re.compile(
     r"Up (?P<uptime>[0-9]+(?:\.[0-9]+)?) seconds\."
 )
 RANDOMART_SYMBOLS = " .o+=*BOX@%&#/^SE"
+EMPTY_RANDOMART_ROW = "|                 |"
+NOBLE_JOURNAL_REPEAT_SUMMARY = re.compile(
+    r"message repeated (?P<count>[1-9][0-9]?) times: \[ "
+    + re.escape(EMPTY_RANDOMART_ROW)
+    + r"\]"
+)
 SYSLOG_HEADER = re.compile(
     r"<14>(?P<month>Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) "
     r"(?P<day> [1-9]|[12][0-9]|3[01]) "
@@ -402,6 +408,24 @@ def _checked_mirror_timestamp(
     return stamp
 
 
+def _mirrored_generation_payload(
+    row: re.Match[str] | None, block: list[str], position: int
+) -> tuple[str, int]:
+    """Match a journal repeat summary only to identical original blank rows."""
+    if (
+        row is None
+        or (repeat := NOBLE_JOURNAL_REPEAT_SUMMARY.fullmatch(row["payload"])) is None
+    ):
+        return block[position], 0
+    copies = int(repeat["count"])
+    if not position or block[position - 1 : position + copies] != [
+        EMPTY_RANDOMART_ROW
+    ] * (copies + 1):
+        msg = "Changed mirrored cloud-init generation repeat summary"
+        raise ValueError(msg)
+    return row["payload"], copies - 1
+
+
 def _split_journal_mirror_indices(
     rows: list[str],
     mirror: int,
@@ -428,7 +452,11 @@ def _split_journal_mirror_indices(
         removed.update(range(start, following))
     end = min(len(rows), mirror + GENERATION_ROWS + NOBLE_JOURNAL_INTERLEAVED_ROW_LIMIT)
     index = mirror
-    for payload in block:
+    repeats_left = 0
+    for position in range(len(block)):
+        if repeats_left:
+            repeats_left -= 1
+            continue
         while index < end:
             row, following = _noble_boot_journal_row(rows, index)
             if following > end:
@@ -439,6 +467,7 @@ def _split_journal_mirror_indices(
             ):
                 index = following
                 continue
+            payload, repeats_left = _mirrored_generation_payload(row, block, position)
             previous = _checked_mirror_timestamp(
                 row, hostname, producer, payload, previous
             )

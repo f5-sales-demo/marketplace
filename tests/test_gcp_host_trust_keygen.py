@@ -289,6 +289,8 @@ class KeyGenerationTrustTests(unittest.TestCase):
             self._assert_exact_split_journal_mirror()
         with self.subTest(case="Noble .3 split rows and kernel gap"):
             self._assert_noble_split_journal_mirror()
+        with self.subTest(case="Noble .3 repeat summary for blank randomart rows"):
+            self._assert_noble_repeat_summary()
 
     def _assert_noble_split_journal_mirror(self):
         original = self._serial(version="26.2-0ubuntu1~24.04.3")
@@ -319,6 +321,50 @@ class KeyGenerationTrustTests(unittest.TestCase):
         ):
             with pytest.raises(ValueError, match=r"generation|init banner boundary"):
                 self._verify(original + changed)
+
+    def _assert_noble_repeat_summary(self):
+        wire = b"\0\0\0\x0bssh-ed25519\0\0\0\x20" + (188).to_bytes(32, "big")
+        key = "192.0.2.7 ssh-ed25519 " + base64.b64encode(wire).decode()
+        digest = hashlib.sha256(wire).digest()
+        fingerprint = "SHA256:" + base64.b64encode(digest).decode().rstrip("=")
+        public = Path(self.fixture) / "repeat-summary.pub"
+        public.write_text(key.split(" ", 1)[1] + " root@fixture\n")
+        display = subprocess.run(
+            ["/usr/bin/ssh-keygen", "-lv", "-E", "sha256", "-f", "repeat-summary.pub"],
+            cwd=self.fixture,
+            env={**os.environ, "LANG": "C", "LC_ALL": "C"},
+            capture_output=True,
+            check=True,
+            text=True,
+        ).stdout.splitlines()
+        assert fingerprint in display[0]
+        generation = [*self.outputs[0][:6], *display[1:]]
+        generation[4] = fingerprint + " root@fixture"
+        original = self._serial(generation, version="26.2-0ubuntu1~24.04.3")
+        payloads = [line.split(b": ", 1)[1] for line in original.splitlines()]
+        blank = b"|                 |"
+        offset = next(
+            i for i in range(1, len(payloads)) if payloads[i : i + 3] == [blank] * 3
+        )
+        host = self.expected["nodeName"].encode()
+        journal = b"2026-10-26T12:00:01.000000+00:00 " + host + b" cloud-init[1198]: "
+        repeat = b"message repeated 2 times: [ " + blank + b"]"
+        mirrored = [*payloads[: offset + 1], repeat, *payloads[offset + 3 :]]
+        tail = b"2026-10-26T12:00:02.000000+00:00 " + host + b" kernel: boot ready\r\n"
+        mirror = b"".join(journal + row + b"\r\n" for row in mirrored) + tail * 2
+        assert self._verify(original + mirror, key=key) == fingerprint
+        for changed in (
+            repeat.replace(b"2 times", b"3 times"),
+            repeat.replace(blank, b"|+                |"),
+            b"message repeated 2 times: [ The key fingerprint is:]",
+        ):
+            with pytest.raises(ValueError, match="generation"):
+                self._verify(original + mirror.replace(repeat, changed), key=key)
+        foreign = mirror.replace(
+            journal + repeat, journal.replace(b"1198", b"1199") + repeat
+        )
+        with pytest.raises(ValueError, match="generation"):
+            self._verify(original + foreign, key=key)
 
     def _assert_exact_split_journal_mirror(self):
         """Keep a displaced journal payload only with the original complete evidence."""
