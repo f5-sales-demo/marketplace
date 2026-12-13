@@ -288,7 +288,7 @@ export function probeHerdr(dependencies: ProbeDependencies = systemDependencies(
   } catch {
     return {
       state: 'unavailable',
-      reason: 'dependency_missing',
+      reason: 'unsupported_host',
       value: {
         installation: { state: 'unsupported_target' },
         context: { state: 'unpaired' },
@@ -301,7 +301,7 @@ export function probeHerdr(dependencies: ProbeDependencies = systemDependencies(
   if (!pinned) {
     return {
       state: 'unavailable',
-      reason: 'dependency_missing',
+      reason: 'unsupported_host',
       value: {
         installation: { state: 'unsupported_target', target },
         context: { state: 'unpaired' },

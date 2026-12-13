@@ -1,7 +1,7 @@
 {
   "name": "salesforce",
   "description": "Salesforce pipeline intelligence with shared lifecycle setup, account discovery, context, and reporting tools",
-  "version": "3.2.1",
+  "version": "3.2.2",
   "author": {
     "name": "f5-sales-demo",
     "url": "https://github.com/f5-sales-demo"
@@ -50,7 +50,21 @@
     "setupRequired": true,
     "collectedData": ["accounts", "identifiers", "business_profile"],
     "pluginDependencies": [],
-    "prerequisites": []
+    "prerequisites": [],
+    "readiness": {
+      "kind": "integration",
+      "id": "salesforce",
+      "action": "setup",
+      "check": "Read the authenticated default Salesforce org through the Salesforce CLI"
+    },
+    "hosts": ["Linux", "macOS", "Windows"],
+    "platforms": ["linux", "darwin", "win32"],
+    "setupInput": ["Salesforce org URL, browser authentication and reviewed private org configuration"],
+    "persistentChanges": ["Salesforce CLI and authenticated default org", "Private Salesforce plugin configuration"],
+    "setupNotes": [
+      "Review the Salesforce CLI installer and exact org login command before execution.",
+      "Review private configuration separately after authentication."
+    ]
   },
   "minimumRuntimeVersion": "25.2.0"
 }

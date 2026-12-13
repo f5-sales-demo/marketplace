@@ -1438,12 +1438,13 @@ describe('provider integration lifecycle', () => {
 
   it('does not request package-manager privileges when GitHub CLI is already installed', async () => {
     const [github] = await definitionsFor('github', true);
-    expect(github.setup?.steps).toEqual([
+    expect(github.setup?.steps).toMatchObject([
       {
         kind: 'login',
         argv: ['gh', 'auth', 'login'],
         timeoutMs: 300000,
         stdin: 'inherit',
+        isSatisfied: expect.any(Function),
       },
     ]);
 
@@ -2341,4 +2342,78 @@ describe('Ghostty unsupported host readiness', () => {
       }
     });
   }
+});
+
+describe('registered health and authenticated readiness probes', () => {
+  it('only reports Platform ready after an authenticated namespace read', async () => {
+    const platform = (await definitionsFor('platform'))[0];
+    const names = ['XCSH_API_URL', 'XCSH_API_TOKEN', 'XCSH_TENANT'] as const;
+    const before = names.map((name) => process.env[name]);
+    let status = 200;
+    let body = { items: [] as unknown[] };
+    let method = '';
+    let route = '';
+    let authenticated = false;
+    const server = Bun.serve({
+      hostname: '127.0.0.1',
+      port: 0,
+      fetch(request) {
+        method = request.method;
+        route = new URL(request.url).pathname;
+        authenticated = request.headers.get('authorization') === 'APIToken fixture-token';
+        return Response.json(body, { status });
+      },
+    });
+    try {
+      delete process.env.XCSH_API_TOKEN;
+      expect(await platform.probe()).toMatchObject({ state: 'setup_required', reason: 'not_authenticated' });
+      process.env.XCSH_API_URL = server.url.href;
+      process.env.XCSH_API_TOKEN = 'fixture-token';
+      process.env.XCSH_TENANT = 'fixture';
+      expect(await platform.probe()).toMatchObject({ state: 'ready' });
+      expect({ method, route, authenticated }).toEqual({
+        method: 'GET',
+        route: '/api/web/namespaces',
+        authenticated: true,
+      });
+      status = 403;
+      expect(await platform.probe()).toMatchObject({ state: 'unavailable', reason: 'permission_denied' });
+      status = 401;
+      expect(await platform.probe()).toMatchObject({ state: 'setup_required', reason: 'expired' });
+      status = 503;
+      expect(await platform.probe()).toMatchObject({ state: 'unavailable', reason: 'network' });
+      status = 200;
+      body = {} as typeof body;
+      expect(await platform.probe()).toMatchObject({ state: 'error', reason: 'invalid_response' });
+    } finally {
+      server.stop(true);
+      names.forEach((name, index) => {
+        if (before[index] === undefined) delete process.env[name];
+        else process.env[name] = before[index];
+      });
+    }
+  });
+
+  it('returns Firecrawl outage and recovery without a setup command', async () => {
+    const firecrawl = (await definitionsFor('firecrawl'))[0];
+    const original = process.env.FIRECRAWL_API_URL;
+    let status = 503;
+    const server = Bun.serve({
+      hostname: '127.0.0.1',
+      port: 0,
+      fetch: () =>
+        Response.json({ message: 'Firecrawl API', documentation_url: 'https://docs.firecrawl.dev' }, { status }),
+    });
+    try {
+      process.env.FIRECRAWL_API_URL = server.url.href;
+      expect(await firecrawl.probe()).toMatchObject({ state: 'unavailable', reason: 'network' });
+      expect(firecrawl.setup?.steps).toEqual([]);
+      status = 200;
+      expect(await firecrawl.probe()).toMatchObject({ state: 'ready' });
+    } finally {
+      server.stop(true);
+      if (original === undefined) delete process.env.FIRECRAWL_API_URL;
+      else process.env.FIRECRAWL_API_URL = original;
+    }
+  });
 });

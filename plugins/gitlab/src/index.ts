@@ -65,6 +65,40 @@ type GitLabHost = PluginHost &
 const factory = async (pi: GitLabHost) => {
   const presentTool = <T extends { name: string; label?: string }>(tool: T) => enrichTool(tool, pi.presentation);
   pi.setLabel('GitLab');
+  async function probe(signal?: AbortSignal) {
+    signal?.throwIfAborted();
+    const executable = Bun.which('glab', { PATH: process.env.PATH });
+    if (!executable) return { state: 'setup_required', reason: 'cli_missing' };
+    const deadline = AbortSignal.timeout(30_000);
+    const probeSignal = signal ? AbortSignal.any([signal, deadline]) : deadline;
+    const result = await pi.exec(executable, ['api', 'user'], { signal: probeSignal });
+    signal?.throwIfAborted();
+    if (deadline.aborted) return { state: 'unavailable', reason: 'network' };
+    if (result.code !== 0) {
+      const rawError = result.stderr;
+      const error = rawError.toLowerCase();
+      if (error.includes('rate limit') || error.includes('429'))
+        return { state: 'rate_limited', reason: 'rate_limited', retryAfterMs: retryAfterMsFromHeaders(rawError) };
+      if (error.includes('expired')) return { state: 'setup_required', reason: 'expired' };
+      if (error.includes('403') || error.includes('forbidden'))
+        return { state: 'unavailable', reason: 'permission_denied' };
+      if (error.includes('connect') || error.includes('network')) return { state: 'unavailable', reason: 'network' };
+      return { state: 'setup_required', reason: 'not_authenticated' };
+    }
+    try {
+      const value = JSON.parse(result.stdout) as GitLabUser;
+      if (!Number.isInteger(value.id) || !value.username) return { state: 'error', reason: 'invalid_response' };
+      return { state: 'ready', value };
+    } catch {
+      return { state: 'error', reason: 'invalid_response' };
+    }
+  }
+  const authenticationIsReady = async (signal?: AbortSignal): Promise<boolean> => {
+    const status = await probe(signal);
+    if (status.state === 'ready') return true;
+    if (status.state !== 'setup_required') throw new Error('Authentication could not be checked. Retry readiness.');
+    return false;
+  };
   pi.integrations.register<GitLabUser>({
     id: 'gitlab',
     name: 'GitLab',
@@ -78,45 +112,20 @@ const factory = async (pi: GitLabHost) => {
         {
           kind: 'install',
           argv: gitlabInstallArgv(),
+          isSatisfied: async () => Boolean(Bun.which('glab', { PATH: process.env.PATH })),
           timeoutMs: 300_000,
         },
         {
           kind: 'login',
           argv: ['glab', 'auth', 'login', '--hostname', 'gitlab.com', '--git-protocol', 'https', '--web'],
+          isSatisfied: authenticationIsReady,
           timeoutMs: 300_000,
           stdin: 'inherit',
         },
       ],
       verification: [{ argv: ['glab', 'api', 'user'], timeoutMs: 30_000 }],
     },
-    async probe(signal?: AbortSignal) {
-      signal?.throwIfAborted();
-      const executable = Bun.which('glab', { PATH: process.env.PATH });
-      if (!executable) return { state: 'setup_required', reason: 'cli_missing' };
-      const deadline = AbortSignal.timeout(30_000);
-      const probeSignal = signal ? AbortSignal.any([signal, deadline]) : deadline;
-      const result = await pi.exec(executable, ['api', 'user'], { signal: probeSignal });
-      signal?.throwIfAborted();
-      if (deadline.aborted) return { state: 'unavailable', reason: 'network' };
-      if (result.code !== 0) {
-        const rawError = result.stderr;
-        const error = rawError.toLowerCase();
-        if (error.includes('rate limit') || error.includes('429'))
-          return { state: 'rate_limited', reason: 'rate_limited', retryAfterMs: retryAfterMsFromHeaders(rawError) };
-        if (error.includes('expired')) return { state: 'setup_required', reason: 'expired' };
-        if (error.includes('403') || error.includes('forbidden'))
-          return { state: 'unavailable', reason: 'permission_denied' };
-        if (error.includes('connect') || error.includes('network')) return { state: 'unavailable', reason: 'network' };
-        return { state: 'setup_required', reason: 'not_authenticated' };
-      }
-      try {
-        const value = JSON.parse(result.stdout) as GitLabUser;
-        if (!Number.isInteger(value.id) || !value.username) return { state: 'error', reason: 'invalid_response' };
-        return { state: 'ready', value };
-      } catch {
-        return { state: 'error', reason: 'invalid_response' };
-      }
-    },
+    probe,
     profile(value: GitLabUser) {
       return {
         facts: {

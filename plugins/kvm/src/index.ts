@@ -48,7 +48,7 @@ const factory = async (pi: KvmExtensionApi, invokeController: ControllerInvoker 
     },
     async probe() {
       if (process.platform !== 'linux' || process.arch !== 'x64')
-        return { state: 'unavailable', reason: 'dependency_missing' };
+        return { state: 'unavailable', reason: 'unsupported_host' };
       try {
         const result = invokeController('setup', {}, 'status', controllerEnvironment({ settings: pi.settings }));
         const status = result.result as { state?: string } | undefined;

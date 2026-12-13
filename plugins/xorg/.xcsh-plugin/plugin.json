@@ -1,6 +1,6 @@
 {
   "name": "xorg",
-  "version": "1.3.1",
+  "version": "1.3.2",
   "description": "Ubuntu 24.04 Xorg desktop automation substrate",
   "license": "Apache-2.0",
   "author": {
@@ -28,12 +28,32 @@
     "setupRequired": true,
     "setupAuthorization": "install",
     "collectedData": [],
-    "pluginDependencies": []
+    "pluginDependencies": [],
+    "readiness": {
+      "kind": "integration",
+      "id": "xorg",
+      "action": "setup",
+      "check": "Read xorgctl capabilities and setup status"
+    },
+    "hosts": ["Ubuntu 24.04 with passwordless sudo"],
+    "platforms": ["linux"],
+    "setupInput": [],
+    "persistentChanges": [],
+    "setupNotes": [],
+    "setupEffects": [
+      {
+        "description": "Apply xorg host setup",
+        "kind": "install",
+        "argv": ["<plugin>/scripts/xorgctl", "setup", "apply", "--params", "{\"expected_version\":\"1.3.2\"}"],
+        "persists": "Xorg packages, desktop services and xorgctl installation",
+        "platform": "linux"
+      }
+    ]
   },
   "extensions": ["extensions/integration.ts"],
   "xcsh": {
     "name": "Xorg",
-    "version": "1.3.1"
+    "version": "1.3.2"
   },
   "minimumRuntimeVersion": "23.5.1"
 }

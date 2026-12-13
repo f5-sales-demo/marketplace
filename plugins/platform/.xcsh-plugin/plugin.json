@@ -1,7 +1,7 @@
 {
   "name": "platform",
   "description": "Provider-neutral F5 Distributed Cloud Secure Mesh Site v2 capabilities, configuration, bootstrap, and status tools",
-  "version": "6.2.2",
+  "version": "6.2.3",
   "homepage": "https://github.com/f5-sales-demo/marketplace/tree/main/plugins/platform",
   "license": "Apache-2.0",
   "author": {
@@ -39,10 +39,23 @@
   "lifecycle": {
     "mode": "integrated",
     "integrations": ["platform"],
-    "requirements": ["F5 Distributed Cloud API URL and token environment variables"],
+    "requirements": ["An active xcsh context or F5 Distributed Cloud API URL, tenant and token"],
     "setupRequired": true,
     "collectedData": [],
-    "pluginDependencies": []
+    "pluginDependencies": [],
+    "readiness": {
+      "kind": "integration",
+      "id": "platform",
+      "action": "setup",
+      "check": "Read the namespace list using the active F5 Distributed Cloud context"
+    },
+    "hosts": ["Linux", "macOS", "Windows"],
+    "platforms": ["linux", "darwin", "win32"],
+    "setupInput": ["An F5 Distributed Cloud tenant and a credential with namespace read access"],
+    "persistentChanges": ["The xcsh context and its stored credentials"],
+    "setupNotes": ["Open the native xcsh context wizard."],
+    "guidedSetup": "context_wizard",
+    "setupEnvironment": ["XCSH_API_URL", "XCSH_API_TOKEN", "XCSH_TENANT"]
   },
   "minimumRuntimeVersion": "23.5.1"
 }

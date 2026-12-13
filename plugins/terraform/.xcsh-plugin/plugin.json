@@ -1,7 +1,7 @@
 {
   "name": "terraform",
   "description": "Senior DevOps Infrastructure-as-Code plugin providing HashiCorp Registry proactive version checks, HCL authoring, testing frameworks, and troubleshooting playbooks.",
-  "version": "2.3.1",
+  "version": "2.3.2",
   "homepage": "https://github.com/f5-sales-demo/marketplace/tree/main/plugins/terraform",
   "license": "Apache-2.0",
   "author": {
@@ -28,7 +28,41 @@
     "requirements": ["Terraform CLI"],
     "setupRequired": true,
     "collectedData": [],
-    "pluginDependencies": []
+    "pluginDependencies": [],
+    "readiness": {
+      "kind": "integration",
+      "id": "terraform",
+      "action": "setup",
+      "check": "Run terraform version"
+    },
+    "hosts": ["Linux", "macOS", "Windows"],
+    "platforms": ["linux", "darwin", "win32"],
+    "setupInput": [],
+    "persistentChanges": [],
+    "setupNotes": ["Linux package installation requires sudo and an apt repository carrying the CLI."],
+    "setupEffects": [
+      {
+        "description": "Install Terraform CLI",
+        "kind": "install",
+        "argv": ["brew", "install", "terraform"],
+        "persists": "Terraform CLI",
+        "platform": "darwin"
+      },
+      {
+        "description": "Install Terraform CLI",
+        "kind": "install",
+        "argv": ["sudo", "apt-get", "install", "--yes", "terraform"],
+        "persists": "Terraform CLI",
+        "platform": "linux"
+      },
+      {
+        "description": "Install Terraform CLI",
+        "kind": "install",
+        "argv": ["winget", "install", "--exact", "--id", "Hashicorp.Terraform"],
+        "persists": "Terraform CLI",
+        "platform": "win32"
+      }
+    ]
   },
   "minimumRuntimeVersion": "23.5.1"
 }

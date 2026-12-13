@@ -1,7 +1,7 @@
 {
   "name": "azure",
   "description": "Azure CLI integration and deterministic F5 Customer Edge discovery, planning, lifecycle, and diagnostics",
-  "version": "4.6.4",
+  "version": "4.6.5",
   "homepage": "https://github.com/f5-sales-demo/marketplace/tree/main/plugins/azure",
   "license": "Apache-2.0",
   "author": {
@@ -64,7 +64,18 @@
       }
     ],
     "collectedData": ["accounts"],
-    "pluginDependencies": []
+    "pluginDependencies": [],
+    "readiness": {
+      "kind": "integration",
+      "id": "azure",
+      "action": "setup",
+      "check": "Read the current Azure account and verify the Resource Graph extension"
+    },
+    "hosts": ["Linux", "macOS", "Windows"],
+    "platforms": ["linux", "darwin", "win32"],
+    "setupInput": ["Microsoft account and device sign-in"],
+    "persistentChanges": [],
+    "setupNotes": ["Linux CLI installation requires sudo and a configured Azure CLI apt repository."]
   },
   "minimumRuntimeVersion": "23.8.0"
 }
