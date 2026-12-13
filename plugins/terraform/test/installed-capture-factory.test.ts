@@ -503,11 +503,15 @@ for (const preparationMode of [
                 )?.path;
                 if (!startupPath) throw new Error('Original startup failure evidence required');
                 const diagnostic = JSON.parse(await readFile(startupPath, 'utf8'));
-                expect(diagnostic.error.message).toBe(
-                  nativeFiles
-                    ? 'Intentional qualified startup refusal before submission'
-                    : 'Original xcsh reader closure incomplete',
-                );
+                if (nativeFiles) {
+                  expect(diagnostic.error.message).toBe('Intentional qualified startup refusal before submission');
+                } else {
+                  expect(diagnostic.error.message).toBe('Original collector startup group incomplete');
+                  expect(diagnostic.error.errors.map((error: { message: string }) => error.message)).toEqual([
+                    'Original xcsh reader closure incomplete',
+                    'Original provider window ended before readiness',
+                  ]);
+                }
                 const { readdir } = await import('node:fs/promises');
                 const stageEvents = await Promise.all(
                   (await readdir(store.directory))

@@ -13,6 +13,8 @@ import type { ExecutionCaptureAdmission, FinalExecutionCapture } from './signal-
 export interface InstalledCaptureStage {
   readonly name: string;
   readonly worker: InstalledGcpCapture;
+  /** Adjacent stages with the same group start together and must all finish before proceeding. */
+  readonly startupGroup?: string;
   /** Wait for predecessor settlement, including refusal, before this final capture. */
   readonly finalAfter?: readonly string[];
   /** Keep shared sources open until dependent closure settles, including refusal. */
@@ -118,6 +120,7 @@ export function createInstalledCaptureCoordinator(
             supplied.map((stage) =>
               Object.freeze({
                 name: stage.name,
+                startupGroup: stage.startupGroup,
                 finalAfter: Object.freeze([...(stage.finalAfter ?? [])]),
                 closeAfter: Object.freeze([...(stage.closeAfter ?? [])]),
                 worker: Object.freeze({
@@ -190,12 +193,24 @@ export function createInstalledCaptureCoordinator(
       actor = admission;
       before = callback;
       try {
+        const batches: InstalledCaptureStage[][] = [];
         for (const stage of stageSet()) {
+          const previous = batches.at(-1);
+          if (stage.startupGroup && previous?.[0].startupGroup === stage.startupGroup) previous.push(stage);
+          else batches.push([stage]);
+        }
+        const start = async (stage: InstalledCaptureStage) => {
           await record('starting', stage.name);
           await checkCallback(callback, 'before');
           await stage.worker.start(admission, callback);
           await checkCallback(callback, 'before');
           await record('started', stage.name);
+        };
+        for (const batch of batches) {
+          const outcomes = await Promise.allSettled(batch.map(start));
+          const failures = outcomes.flatMap((outcome) => (outcome.status === 'rejected' ? [outcome.reason] : []));
+          if (failures.length === 1) throw failures[0];
+          aggregate(failures, 'Original collector startup group incomplete');
         }
       } catch (error) {
         operationFailure ??= error;

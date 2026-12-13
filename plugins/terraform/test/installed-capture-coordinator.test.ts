@@ -14,6 +14,7 @@ function fixture(
   lateStart = false,
   orderedClose = false,
   failPrepare = '',
+  startReaders?: (name: string) => Promise<void>,
 ) {
   const start = 1000;
   let now = start,
@@ -74,6 +75,7 @@ function fixture(
       calls.push(`start:${name}`);
       if (lateStart && name === 'bootstrap') now += 15000;
       if (name === failStart) throw new Error(`start ${name}`);
+      await startReaders?.(name);
     },
     assertOriginal: async () => {
       calls.push(`guard:${name}`);
@@ -99,6 +101,13 @@ function fixture(
     stages: async () => {
       prepared++;
       now += 20000;
+      if (startReaders)
+        return [
+          { name: 'inventory', worker: worker('inventory') },
+          { name: 'bootstrap', worker: worker('bootstrap'), startupGroup: 'readers' },
+          { name: 'provider', worker: worker('provider'), startupGroup: 'readers' },
+          { name: 'trace', worker: worker('trace') },
+        ];
       return [
         { name: 'bootstrap', worker: worker('bootstrap'), ...(orderedClose ? { closeAfter: ['guest'] } : {}) },
         { name: 'vm', worker: worker('vm') },
@@ -226,6 +235,52 @@ test('a delayed stage startup preserves the original release deadline and final 
   expect(run.calls.filter((value) => value.startsWith('start:'))).toEqual(['start:bootstrap']);
   await run.control.finalCapture(run.capture, run.reserve);
   expect(run.capture.finalDeadlineMs).toBe(301000);
+});
+
+test.each([false, true])('startup waits for both readers with expired deadline %s', async (expired) => {
+  const bootstrapStarted = Promise.withResolvers<void>();
+  const bootstrapReady = Promise.withResolvers<void>();
+  const providerReady = Promise.withResolvers<void>();
+  const run = fixture('', '', '', false, false, '', async (name) => {
+    if (name === 'bootstrap') {
+      bootstrapStarted.resolve();
+      await bootstrapReady.promise;
+    }
+    if (name === 'provider') await providerReady.promise;
+  });
+  await run.control.prepare?.(run.context);
+  const admission = run.admission();
+  const outcome = run.control.start(admission).then(
+    () => undefined,
+    (error: unknown) => error,
+  );
+  try {
+    await bootstrapStarted.promise;
+    await Bun.sleep(0);
+    expect(run.calls.filter((value) => value.startsWith('start:'))).toEqual([
+      'start:inventory',
+      'start:bootstrap',
+      'start:provider',
+    ]);
+    bootstrapReady.resolve();
+    await Bun.sleep(0);
+    expect(run.calls).not.toContain('start:trace');
+    run.setNow(admission.startupDeadlineMs - (expired ? 0 : 1));
+  } finally {
+    bootstrapReady.resolve();
+    providerReady.resolve();
+    await outcome;
+  }
+  const refusal = await outcome;
+  if (expired) {
+    expect(String(refusal)).toContain('startup');
+    expect(run.calls).not.toContain('start:trace');
+  } else {
+    expect(refusal).toBeUndefined();
+    expect(run.calls).toContain('start:trace');
+  }
+  await run.control.finalCapture(run.capture, run.reserve);
+  await run.control.closeAfterExecutorExit();
 });
 
 test('concurrent startup calls have only one admitted stage submission', async () => {

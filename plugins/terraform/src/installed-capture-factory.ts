@@ -968,8 +968,8 @@ export function createInstalledGcpCaptureFactory() {
         };
         const stages: InstalledCaptureStage[] = [
           { name: 'inventory', worker: inventory, closeAfter: ['vm', 'guest', 'trace', 'bootstrap'] },
-          { name: 'bootstrap', worker: bootstrap, closeAfter: ['guest', 'access'] },
-          { name: 'provider', worker: providerWorker, closeAfter: ['correspondence'] },
+          { name: 'bootstrap', worker: bootstrap, startupGroup: 'readers', closeAfter: ['guest', 'access'] },
+          { name: 'provider', worker: providerWorker, startupGroup: 'readers', closeAfter: ['correspondence'] },
           { name: 'vm', worker: vmWorker, finalAfter: ['trace'], closeAfter: ['guest', 'access'] },
           { name: 'trace', worker: trace, closeAfter: ['correspondence', 'vm', 'guest'] },
           { name: 'correspondence', worker: correspondenceWorker, finalAfter: ['trace', 'provider', 'vm'] },
@@ -978,7 +978,12 @@ export function createInstalledGcpCaptureFactory() {
         ];
         await persist({
           phase: 'assembled',
-          stages: stages.map(({ name, finalAfter, closeAfter }) => ({ name, finalAfter, closeAfter })),
+          stages: stages.map(({ name, startupGroup, finalAfter, closeAfter }) => ({
+            name,
+            startupGroup,
+            finalAfter,
+            closeAfter,
+          })),
           resourceCount: plan.resources.filter((row) => row.mode === 'managed' && row.actions.includes('create'))
             .length,
         });

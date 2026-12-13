@@ -4530,6 +4530,7 @@ function createInstalledCaptureCoordinator(context, options) {
             supplied.map((stage) =>
               Object.freeze({
                 name: stage.name,
+                startupGroup: stage.startupGroup,
                 finalAfter: Object.freeze([...(stage.finalAfter ?? [])]),
                 closeAfter: Object.freeze([...(stage.closeAfter ?? [])]),
                 worker: Object.freeze({
@@ -4602,12 +4603,24 @@ function createInstalledCaptureCoordinator(context, options) {
       actor = admission;
       before = callback;
       try {
+        const batches = [];
         for (const stage of stageSet()) {
+          const previous = batches.at(-1);
+          if (stage.startupGroup && previous?.[0].startupGroup === stage.startupGroup) previous.push(stage);
+          else batches.push([stage]);
+        }
+        const start = async (stage) => {
           await record('starting', stage.name);
           await checkCallback(callback, 'before');
           await stage.worker.start(admission, callback);
           await checkCallback(callback, 'before');
           await record('started', stage.name);
+        };
+        for (const batch of batches) {
+          const outcomes = await Promise.allSettled(batch.map(start));
+          const failures = outcomes.flatMap((outcome) => (outcome.status === 'rejected' ? [outcome.reason] : []));
+          if (failures.length === 1) throw failures[0];
+          aggregate(failures, 'Original collector startup group incomplete');
         }
       } catch (error) {
         operationFailure ??= error;
@@ -6873,8 +6886,8 @@ function createInstalledGcpCaptureFactory2() {
         };
         const stages = [
           { name: 'inventory', worker: inventory, closeAfter: ['vm', 'guest', 'trace', 'bootstrap'] },
-          { name: 'bootstrap', worker: bootstrap, closeAfter: ['guest', 'access'] },
-          { name: 'provider', worker: providerWorker, closeAfter: ['correspondence'] },
+          { name: 'bootstrap', worker: bootstrap, startupGroup: 'readers', closeAfter: ['guest', 'access'] },
+          { name: 'provider', worker: providerWorker, startupGroup: 'readers', closeAfter: ['correspondence'] },
           { name: 'vm', worker: vmWorker, finalAfter: ['trace'], closeAfter: ['guest', 'access'] },
           { name: 'trace', worker: trace, closeAfter: ['correspondence', 'vm', 'guest'] },
           { name: 'correspondence', worker: correspondenceWorker, finalAfter: ['trace', 'provider', 'vm'] },
@@ -6883,7 +6896,12 @@ function createInstalledGcpCaptureFactory2() {
         ];
         await persist({
           phase: 'assembled',
-          stages: stages.map(({ name, finalAfter, closeAfter }) => ({ name, finalAfter, closeAfter })),
+          stages: stages.map(({ name, startupGroup, finalAfter, closeAfter }) => ({
+            name,
+            startupGroup,
+            finalAfter,
+            closeAfter,
+          })),
           resourceCount: plan.resources.filter((row) => row.mode === 'managed' && row.actions.includes('create'))
             .length,
         });
