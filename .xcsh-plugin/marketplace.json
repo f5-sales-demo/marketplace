@@ -491,7 +491,7 @@
     {
       "name": "salesforce",
       "description": "Salesforce pipeline intelligence with shared lifecycle setup, account discovery, context, and reporting tools",
-      "version": "3.2.2",
+      "version": "3.2.3",
       "author": {
         "name": "f5-sales-demo"
       },

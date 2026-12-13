@@ -15,6 +15,8 @@ and this project adheres to
 
 ## [Unreleased]
 
+- **`salesforce`** v3.2.3 stabilizes the progress renderer test under variable timer delivery (#1559).
+
 - **`aws`** bumped to v2.3.6
 
 - **`docs-tools`** v1.3.2 declares readiness through discovery of its shipped content. (#2007)
