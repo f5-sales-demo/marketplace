@@ -244,6 +244,15 @@ async function withCliProbe(
   const quote = (value: string) => "'" + value.replaceAll("'", "'\\''") + "'";
   try {
     writeFileSync(join(directory, 'which'), '#!/bin/sh\ncommand -v "$1"\n', { mode: 0o755 });
+    if (provider.plugin === 'azure' && steps.length) {
+      steps = [
+        ...steps,
+        {
+          args: ['extension', 'show', '--name', 'resource-graph', '--output', 'json'],
+          stdout: '{"name":"resource-graph","version":"1"}',
+        },
+      ];
+    }
     const branches = steps.map((step, index) => {
       const exactArgs = step.args.map((arg, i) => '[ "$' + (i + 1) + '" = ' + quote(arg) + ' ]').join(' && ');
       const delay = step.waitForTermination ? 'exec /bin/sleep 5' : '/bin/sleep ' + (step.delay ?? 0);
