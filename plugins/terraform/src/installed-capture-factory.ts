@@ -621,21 +621,32 @@ export function createInstalledGcpCaptureFactory() {
               admission: callback.execution,
               reserve: callback.reserve,
             });
-            if (observerIdentity) {
-              const finalImageReader = await openInstalledGcpObserverImageReader(context, callback);
-              await bindOriginalGcpObserverFinalImage(observerIdentity, callback, finalImageReader);
-            } else if (!trace.coverage().failed) {
-              const transcript = await trace.readTranscript(callback);
-              const observerTarget = transcript.targets.find((target) => target.name === observerNode);
-              if (!observerTarget) throw new Error('Original observer trace target unavailable');
+            let finalTrace: ReturnType<typeof trace.readTranscript> | undefined;
+            const finalInsert = async (name: string) => {
+              finalTrace ??= trace.readTranscript(callback);
+              const transcript = await finalTrace;
+              const target = transcript.targets.find((row) => row.name === name);
+              if (
+                !target ||
+                transcript.responses.length !== transcript.targets.length ||
+                transcript.bodies.length !== transcript.targets.length
+              )
+                throw new Error('Original complete final insert transcript required');
               const responses = transcript.responses.filter(
                 (entry) =>
                   transcript.bodies.some(
                     (body) =>
                       body.rpcRequestId === entry.rpcRequestId && body.requestBodySha256 === entry.requestBodySha256,
-                  ) && decodeEvidenceObject(Buffer.from(entry.requestBody)).name === observerTarget.name,
+                  ) && decodeEvidenceObject(Buffer.from(entry.requestBody)).name === target.name,
               );
-              if (responses.length !== 1) throw new Error('Original final observer response unavailable or ambiguous');
+              if (responses.length !== 1) throw new Error('Original final insert response unavailable or ambiguous');
+              return { originalPlan: transcript.originalPlan, response: responses[0] };
+            };
+            if (observerIdentity) {
+              const finalImageReader = await openInstalledGcpObserverImageReader(context, callback);
+              await bindOriginalGcpObserverFinalImage(observerIdentity, callback, finalImageReader);
+            } else if (!trace.coverage().failed) {
+              const { response } = await finalInsert(observerNode);
               const finalImageReader = await openInstalledGcpObserverImageReader(context, callback);
               const finalImage = await captureOriginalGcpObserverImage(finalImageReader);
               if (finalImage.creationTimestamp !== image.creationTimestamp)
@@ -643,13 +654,23 @@ export function createInstalledGcpCaptureFactory() {
               observerIdentity = await collectOriginalGcpObserverInsertIdentity({
                 callback,
                 baseline: await inventory.readBaseline(callback),
-                response: responses[0],
+                response,
                 binding,
                 imageReader: finalImageReader,
                 image: finalImage,
               });
             }
-            const report = await vm.finalCapture(callback, finalCloud, observerIdentity);
+            const report = await vm.finalCapture(callback, finalCloud, observerIdentity, async (name) => {
+              if (trace.coverage().failed) return undefined;
+              const node = nodes.find((row) => row.nodeName === name);
+              if (!node) throw new Error('Original final CE insert target unavailable');
+              const source = await finalInsert(name);
+              const identity = await collectOriginalEarlyGcpInsertIdentity({ ...source, binding });
+              if (node.identity && fingerprint(node.identity) !== fingerprint(identity))
+                throw new Error('Original before and final CE insert identities differ');
+              node.identity ??= identity;
+              return node.identity;
+            });
             await persist({ phase: 'final-vm', report });
             if (!report.vmCoverageComplete || report.failures.length)
               throw new Error('Original factory final VM coverage incomplete');

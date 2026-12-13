@@ -325,6 +325,32 @@ export async function openInstalledVmCapture(input: InstalledVmCaptureInput) {
       await Bun.sleep(Math.min(1000, remaining));
     }
   };
+  const admitCe = async (
+    identity: OriginalEarlyGcpInsertIdentity,
+    admissionPhase: 'before' | 'after',
+    expectedName?: string,
+  ) => {
+    const value = await readOriginalEarlyGcpInsertIdentity(identity);
+    const slot = slotFor(value.nodeName);
+    if (
+      (expectedName !== undefined && value.nodeName !== expectedName) ||
+      slot.role !== 'ce' ||
+      slot.identity ||
+      value.zone !== slot.zone ||
+      value.address !== slot.address ||
+      value.project !== inventory.owner.account ||
+      value.planSha256 !== inventory.planSha256 ||
+      value.directory !== context.executionDirectory ||
+      ['pid', 'group', 'start', 'boot'].some(
+        (key) =>
+          value.executor[key as keyof typeof value.executor] !==
+          before.execution.identity[key as keyof typeof before.execution.identity],
+      )
+    )
+      throw new Error('Original CE insert target, actor or single-use identity differs');
+    slot.identity = identity;
+    await retain('insert', { name: slot.name, role: slot.role, identity: value, admissionPhase });
+  };
   await retain('opened', { resources: inventory.resources, targets: [...slots.values()] });
   return Object.freeze({
     directory,
@@ -342,27 +368,7 @@ export async function openInstalledVmCapture(input: InstalledVmCaptureInput) {
       });
     },
     admitCe(identity: OriginalEarlyGcpInsertIdentity) {
-      return perform(async () => {
-        const value = await readOriginalEarlyGcpInsertIdentity(identity);
-        const slot = slotFor(value.nodeName);
-        if (
-          slot.role !== 'ce' ||
-          slot.identity ||
-          value.zone !== slot.zone ||
-          value.address !== slot.address ||
-          value.project !== inventory.owner.account ||
-          value.planSha256 !== inventory.planSha256 ||
-          value.directory !== context.executionDirectory ||
-          ['pid', 'group', 'start', 'boot'].some(
-            (key) =>
-              value.executor[key as keyof typeof value.executor] !==
-              before.execution.identity[key as keyof typeof before.execution.identity],
-          )
-        )
-          throw new Error('Original CE insert target, actor or single-use identity differs');
-        slot.identity = identity;
-        await retain('insert', { name: slot.name, role: slot.role, identity: value });
-      });
+      return perform(() => admitCe(identity, 'before'));
     },
     admitObserver(identity: OriginalGcpObserverInsertIdentity) {
       return perform(() => admitObserver(identity, before));
@@ -462,6 +468,7 @@ export async function openInstalledVmCapture(input: InstalledVmCaptureInput) {
       callback: OriginalApplyCallbackContext,
       selected: Reader,
       observerIdentity?: OriginalGcpObserverInsertIdentity,
+      recoverCeIdentity?: (name: string) => Promise<OriginalEarlyGcpInsertIdentity | undefined>,
     ) {
       if (phase !== 'before') throw new Error('Original VM final capture already started or operation unresolved');
       if (callback.phase !== 'after' || !callback.reserve) throw new Error('Original reserved after callback required');
@@ -503,6 +510,11 @@ export async function openInstalledVmCapture(input: InstalledVmCaptureInput) {
         [...slots.values()].map(async (slot) => {
           try {
             await guard(callback, selected);
+            if (slot.role === 'ce' && !slot.identity && !refused && recoverCeIdentity) {
+              const identity = await recoverCeIdentity(slot.name);
+              await guard(callback, selected);
+              if (identity) await admitCe(identity, 'after', slot.name);
+            }
             if (!slot.identity || (!slot.vm && refused)) {
               const observed = await selected.instance(slot.zone, slot.name);
               await retain('final-unattributed', {

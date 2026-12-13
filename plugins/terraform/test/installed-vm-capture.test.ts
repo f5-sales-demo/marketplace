@@ -419,6 +419,36 @@ test('independent final VM targets progress while another original target read i
   );
 }, 60000);
 
+test.each([false, true])(
+  'final capture can admit an unconsumed original CE insert (copied: %s)',
+  async (copied) => {
+    let stage: Awaited<ReturnType<typeof openInstalledVmCapture>> | undefined;
+    await withEarlyVmFixture(
+      async (input) => {
+        stage = await openInstalledVmCapture(input);
+        expect(stage.coverage().ready).toBe(0);
+      },
+      async (input) => {
+        if (!stage) throw new Error('Original collector required');
+        const name = input.identity.nodeName;
+        // The original insert exists, but the before callback ended before the collector admitted it.
+        const report = await stage.finalCapture(input.callback, input.reader, undefined, async (target: string) =>
+          target === name ? (copied ? { ...input.identity } : input.identity) : undefined,
+        );
+        expect(report.capturedNames).toEqual(copied ? [] : [name]);
+        expect(report.failures).toEqual(copied ? [name] : []);
+        if (!copied)
+          expect((await stage.readSerialPacket(name, input.callback)).source.instanceId).toBe(
+            input.state.vm.id as string,
+          );
+      },
+      undefined,
+      true,
+    );
+  },
+  60000,
+);
+
 test('a refused before source cannot obtain a first final VM sample after restoration', async () => {
   let stage: Awaited<ReturnType<typeof openInstalledVmCapture>> | undefined;
   await withEarlyVmFixture(

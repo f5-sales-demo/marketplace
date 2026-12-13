@@ -5649,6 +5649,24 @@ async function openInstalledVmCapture2(input) {
       await Bun.sleep(Math.min(1000, remaining));
     }
   };
+  const admitCe = async (identity, admissionPhase, expectedName) => {
+    const value = await readOriginalEarlyGcpInsertIdentity2(identity);
+    const slot = slotFor(value.nodeName);
+    if (
+      (expectedName !== undefined && value.nodeName !== expectedName) ||
+      slot.role !== 'ce' ||
+      slot.identity ||
+      value.zone !== slot.zone ||
+      value.address !== slot.address ||
+      value.project !== inventory.owner.account ||
+      value.planSha256 !== inventory.planSha256 ||
+      value.directory !== context.executionDirectory ||
+      ['pid', 'group', 'start', 'boot'].some((key) => value.executor[key] !== before.execution.identity[key])
+    )
+      throw new Error('Original CE insert target, actor or single-use identity differs');
+    slot.identity = identity;
+    await retain('insert', { name: slot.name, role: slot.role, identity: value, admissionPhase });
+  };
   await retain('opened', { resources: inventory.resources, targets: [...slots.values()] });
   return Object.freeze({
     directory,
@@ -5666,23 +5684,7 @@ async function openInstalledVmCapture2(input) {
       });
     },
     admitCe(identity) {
-      return perform(async () => {
-        const value = await readOriginalEarlyGcpInsertIdentity2(identity);
-        const slot = slotFor(value.nodeName);
-        if (
-          slot.role !== 'ce' ||
-          slot.identity ||
-          value.zone !== slot.zone ||
-          value.address !== slot.address ||
-          value.project !== inventory.owner.account ||
-          value.planSha256 !== inventory.planSha256 ||
-          value.directory !== context.executionDirectory ||
-          ['pid', 'group', 'start', 'boot'].some((key) => value.executor[key] !== before.execution.identity[key])
-        )
-          throw new Error('Original CE insert target, actor or single-use identity differs');
-        slot.identity = identity;
-        await retain('insert', { name: slot.name, role: slot.role, identity: value });
-      });
+      return perform(() => admitCe(identity, 'before'));
     },
     admitObserver(identity) {
       return perform(() => admitObserver(identity, before));
@@ -5775,7 +5777,7 @@ async function openInstalledVmCapture2(input) {
       await guard(callback, selected);
       inspectFinalReaderReserve(callback.reserve);
     },
-    async finalCapture(callback, selected, observerIdentity) {
+    async finalCapture(callback, selected, observerIdentity, recoverCeIdentity) {
       if (phase !== 'before') throw new Error('Original VM final capture already started or operation unresolved');
       if (callback.phase !== 'after' || !callback.reserve) throw new Error('Original reserved after callback required');
       await guard(callback, selected);
@@ -5813,6 +5815,11 @@ async function openInstalledVmCapture2(input) {
         [...slots.values()].map(async (slot) => {
           try {
             await guard(callback, selected);
+            if (slot.role === 'ce' && !slot.identity && !refused && recoverCeIdentity) {
+              const identity = await recoverCeIdentity(slot.name);
+              await guard(callback, selected);
+              if (identity) await admitCe(identity, 'after', slot.name);
+            }
             if (!slot.identity || (!slot.vm && refused)) {
               const observed = await selected.instance(slot.zone, slot.name);
               await retain('final-unattributed', {
@@ -5926,7 +5933,7 @@ function serializeInstalledVmCapture(stage) {
     reconcile: (...args) => enqueue(() => stage.reconcile(...args)),
     captureSerial: (...args) => enqueue(() => stage.captureSerial(...args)),
     readSerialPacket: (...args) => enqueue(() => stage.readSerialPacket(...args), args[1].phase === 'after'),
-    async finalCapture(callback, reader, observerIdentity) {
+    async finalCapture(callback, reader, observerIdentity, recoverCeIdentity) {
       await stage.assertFinalAdmission(callback, reader);
       if (sealed) return Promise.reject(new Error('Original VM queue final capture already claimed'));
       const reserve = callback.reserve;
@@ -5939,7 +5946,7 @@ function serializeInstalledVmCapture(stage) {
           throw new Error('Original VM queue final reserve required');
         await drainInstalledVmCaptureQueue(pending, inspectFinalReaderReserve(reserve).finalDeadlineMs);
         await assertOriginalApplyCallback(callback);
-        return stage.finalCapture(callback, reader, observerIdentity);
+        return stage.finalCapture(callback, reader, observerIdentity, recoverCeIdentity);
       })();
       tail = final.then(
         () => {
@@ -6519,21 +6526,32 @@ function createInstalledGcpCaptureFactory2() {
               admission: callback.execution,
               reserve: callback.reserve,
             });
-            if (observerIdentity) {
-              const finalImageReader = await openInstalledGcpObserverImageReader2(context, callback);
-              await bindOriginalGcpObserverFinalImage2(observerIdentity, callback, finalImageReader);
-            } else if (!trace.coverage().failed) {
-              const transcript = await trace.readTranscript(callback);
-              const observerTarget = transcript.targets.find((target) => target.name === observerNode);
-              if (!observerTarget) throw new Error('Original observer trace target unavailable');
+            let finalTrace;
+            const finalInsert = async (name) => {
+              finalTrace ??= trace.readTranscript(callback);
+              const transcript = await finalTrace;
+              const target = transcript.targets.find((row) => row.name === name);
+              if (
+                !target ||
+                transcript.responses.length !== transcript.targets.length ||
+                transcript.bodies.length !== transcript.targets.length
+              )
+                throw new Error('Original complete final insert transcript required');
               const responses = transcript.responses.filter(
                 (entry) =>
                   transcript.bodies.some(
                     (body) =>
                       body.rpcRequestId === entry.rpcRequestId && body.requestBodySha256 === entry.requestBodySha256,
-                  ) && decodeEvidenceObject(Buffer.from(entry.requestBody)).name === observerTarget.name,
+                  ) && decodeEvidenceObject(Buffer.from(entry.requestBody)).name === target.name,
               );
-              if (responses.length !== 1) throw new Error('Original final observer response unavailable or ambiguous');
+              if (responses.length !== 1) throw new Error('Original final insert response unavailable or ambiguous');
+              return { originalPlan: transcript.originalPlan, response: responses[0] };
+            };
+            if (observerIdentity) {
+              const finalImageReader = await openInstalledGcpObserverImageReader2(context, callback);
+              await bindOriginalGcpObserverFinalImage2(observerIdentity, callback, finalImageReader);
+            } else if (!trace.coverage().failed) {
+              const { response } = await finalInsert(observerNode);
               const finalImageReader = await openInstalledGcpObserverImageReader2(context, callback);
               const finalImage = await captureOriginalGcpObserverImage2(finalImageReader);
               if (finalImage.creationTimestamp !== image.creationTimestamp)
@@ -6541,13 +6559,23 @@ function createInstalledGcpCaptureFactory2() {
               observerIdentity = await collectOriginalGcpObserverInsertIdentity2({
                 callback,
                 baseline: await inventory.readBaseline(callback),
-                response: responses[0],
+                response,
                 binding,
                 imageReader: finalImageReader,
                 image: finalImage,
               });
             }
-            const report = await vm.finalCapture(callback, finalCloud, observerIdentity);
+            const report = await vm.finalCapture(callback, finalCloud, observerIdentity, async (name) => {
+              if (trace.coverage().failed) return;
+              const node = nodes.find((row) => row.nodeName === name);
+              if (!node) throw new Error('Original final CE insert target unavailable');
+              const source = await finalInsert(name);
+              const identity = await collectOriginalEarlyGcpInsertIdentity2({ ...source, binding });
+              if (node.identity && fingerprint(node.identity) !== fingerprint(identity))
+                throw new Error('Original before and final CE insert identities differ');
+              node.identity ??= identity;
+              return node.identity;
+            });
             await persist({ phase: 'final-vm', report });
             if (!report.vmCoverageComplete || report.failures.length)
               throw new Error('Original factory final VM coverage incomplete');
