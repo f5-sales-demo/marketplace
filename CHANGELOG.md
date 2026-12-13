@@ -15,6 +15,33 @@ and this project adheres to
 
 ## [Unreleased]
 
+- **`aws`** bumped to v2.3.6
+
+- **`docs-tools`** v1.3.2 declares readiness through discovery of its shipped content. (#2007)
+- **`sales-engineer`** v1.2.4 declares readiness through discovery of its shipped content. (#2007)
+- **`docs-pipeline`** v1.2.2 declares readiness through discovery of its shipped content. (#2007)
+- **`brand`** v1.2.2 declares readiness through discovery of its shipped content. (#2007)
+- **`meddpicc`** v7.8.5 declares readiness through discovery of its shipped content. (#2007)
+- **`platform`** v6.2.3 requires a successful authenticated namespace list before reporting Ready and declares the context wizard. (#2007)
+- **`osint-framework`** v1.2.2 declares readiness through discovery of its shipped content. (#2007)
+- **`firecrawl`** v1.4.3 reports service outages as retryable and preserves authentication, rate limit, and response failures. (#2007)
+- **`salesforce`** v3.2.2 describes reviewed CLI installation, org sign-in, and separate private configuration. (#2007)
+- **`cloudstatus`** v1.9.3 declares immediate installation and checks service connectivity when a status command runs. (#2007)
+- **`azure`** v4.6.5 declares account and Resource Graph readiness, supported hosts, and device sign-in requirements. (#2007)
+- **`aws`** v2.3.5 declares supported hosts, readiness checks, and prerequisites for the plugin manager. (#2007)
+- **`kvm`** v3.2.3 declares supported hosts, readiness checks, and prerequisites for the plugin manager. (#2007)
+- **`gcloud`** v1.6.4 declares supported hosts, readiness checks, and prerequisites for the plugin manager. (#2007)
+- **`gitlab`** v1.5.5 declares supported hosts, readiness checks, and prerequisites for the plugin manager. (#2007)
+- **`github`** v3.3.3 declares the GitHub account as the primary readiness integration, with email discovery tracked independently. (#2007)
+- **`herdr`** v1.3.5 declares supported hosts, readiness checks, and prerequisites for the plugin manager. (#2007)
+- **`asm-migration`** v2.3.4 declares supported hosts, readiness checks, and prerequisites for the plugin manager. (#2007)
+- **`terraform`** v2.3.2 declares supported hosts, readiness checks, and prerequisites for the plugin manager. (#2007)
+- **`ansible`** v0.1.1 declares immediate installation and checks controller prerequisites on first use. (#2007)
+- **`xorg`** v1.3.2 declares supported hosts, readiness checks, and prerequisites for the plugin manager. (#2007)
+- **`zoom`** v1.3.3 declares supported hosts, readiness checks, and prerequisites for the plugin manager. (#2007)
+- **`ghostty`** v1.2.3 declares setup effects and installs the stable Snap with its required classic confinement when other packages are unavailable. (#2007)
+- **`artex`** v0.5.13 declares supported hosts, readiness checks, and prerequisites for the plugin manager. (#2007)
+
 - **`artex`** bumped to v0.5.12
 
 - **`aws`** bumped to v2.3.5
@@ -22,6 +49,8 @@ and this project adheres to
 - **`gcloud`** v1.7.189 includes the asynchronous startup probes in the packaged Customer Edge runtime (#1993, #1559).
 
 - **`gcloud`** v1.7.190 and **`platform`** v6.3.113 include rebuilt runtimes for the original VM handoff fix (#1559).
+
+- **`gcloud`** v1.7.191, **`platform`** v6.3.114, and **`terraform`** v2.4.342 reconcile their packaged Customer Edge runtimes with the catalog readiness declarations (#1559).
 
 - **`terraform`** v2.4.341 reduces time between live provider FIFO samples while preserving input checks before and after acquisition (#1559).
 

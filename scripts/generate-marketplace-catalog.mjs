@@ -1,6 +1,5 @@
 #!/usr/bin/env node
 
-import { spawnSync } from 'node:child_process';
 import { access, readdir, readFile, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 
@@ -45,6 +44,52 @@ for (const directory of directories) {
   if (lifecycle.mode === 'content' && (lifecycle.integrations.length || lifecycle.setupRequired)) {
     throw new Error(`${directory}: content plugins cannot declare integrations or setup`);
   }
+  const readiness = lifecycle.readiness;
+  const supports = (values) =>
+    Array.isArray(values) && values.every((value) => typeof value === 'string' && value.trim());
+  if (
+    !readiness ||
+    typeof readiness.check !== 'string' ||
+    !readiness.check.trim() ||
+    (lifecycle.setupRequired
+      ? readiness.kind !== 'integration' ||
+        !lifecycle.integrations.includes(readiness.id) ||
+        !['setup', 'verify'].includes(readiness.action)
+      : readiness.kind !== 'installation')
+  ) {
+    throw new Error(`${directory}: declare how the installed plugin reaches Ready`);
+  }
+  for (const field of ['hosts', 'platforms', 'setupInput', 'setupNotes', 'persistentChanges']) {
+    if (!supports(lifecycle[field])) throw new Error(`${directory}: invalid lifecycle.${field}`);
+  }
+  if (
+    !lifecycle.hosts.length ||
+    !lifecycle.platforms.length ||
+    lifecycle.platforms.some((platform) => !['darwin', 'linux', 'win32'].includes(platform))
+  ) {
+    throw new Error(`${directory}: declare supported hosts and platforms`);
+  }
+  if (
+    (lifecycle.setupEffects?.length || lifecycle.guidedSetup) &&
+    (readiness.kind !== 'integration' || readiness.action !== 'setup')
+  ) {
+    throw new Error(`${directory}: setup effects require actionable integration readiness`);
+  }
+  if (readiness.action === 'setup' && !lifecycle.setupEffects?.length && !lifecycle.setupNotes.length) {
+    throw new Error(`${directory}: describe the runtime-reviewed setup effects`);
+  }
+  for (const effect of lifecycle.setupEffects ?? []) {
+    if (
+      !['install', 'login'].includes(effect.kind) ||
+      !supports(effect.argv) ||
+      !effect.argv.length ||
+      !effect.description?.trim() ||
+      !effect.persists?.trim() ||
+      (effect.platform && !lifecycle.platforms.includes(effect.platform))
+    ) {
+      throw new Error(`${directory}: invalid setup effect`);
+    }
+  }
   plugins.push({ order: marketplace.order, entry: { ...identity, ...marketplace.catalog, lifecycle } });
 }
 
@@ -58,15 +103,5 @@ if (check) {
     throw new Error('marketplace catalog is not generated from plugin manifests');
   }
 } else {
-  const formatted = spawnSync('biome', ['format', '--stdin-file-path', catalogPath], {
-    cwd: root,
-    input: output,
-    encoding: 'utf8',
-    maxBuffer: 8 * 1024 * 1024,
-  });
-  if (formatted.error || formatted.status !== 0)
-    throw new Error('Marketplace catalog formatter failed', { cause: formatted.error });
-  if (JSON.stringify(JSON.parse(formatted.stdout)) !== JSON.stringify(generated))
-    throw new Error('Marketplace catalog formatter changed generated content');
-  await writeFile(catalogPath, formatted.stdout);
+  await writeFile(catalogPath, output);
 }

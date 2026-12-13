@@ -1,7 +1,7 @@
 {
   "name": "gitlab",
   "description": "GitLab CLI integration with shared lifecycle readiness, profile discovery, and issue management tools",
-  "version": "1.5.4",
+  "version": "1.5.5",
   "author": {
     "name": "f5-sales-demo",
     "url": "https://github.com/f5-sales-demo"
@@ -31,7 +31,48 @@
     "requirements": ["GitLab CLI", "An authenticated GitLab account"],
     "setupRequired": true,
     "collectedData": ["accounts"],
-    "pluginDependencies": []
+    "pluginDependencies": [],
+    "readiness": {
+      "kind": "integration",
+      "id": "gitlab",
+      "action": "setup",
+      "check": "Read the GitLab account from glab api user"
+    },
+    "hosts": ["Linux", "macOS", "Windows"],
+    "platforms": ["linux", "darwin", "win32"],
+    "setupInput": ["GitLab.com account and browser sign-in"],
+    "persistentChanges": [],
+    "setupNotes": ["Linux package installation requires sudo and an apt repository carrying the CLI."],
+    "setupEffects": [
+      {
+        "description": "Install GitLab CLI",
+        "kind": "install",
+        "argv": ["brew", "install", "glab"],
+        "persists": "GitLab CLI",
+        "platform": "darwin"
+      },
+      {
+        "description": "Install GitLab CLI",
+        "kind": "install",
+        "argv": ["sudo", "apt-get", "install", "--yes", "glab"],
+        "persists": "GitLab CLI",
+        "platform": "linux"
+      },
+      {
+        "description": "Install GitLab CLI",
+        "kind": "install",
+        "argv": ["winget", "install", "--exact", "--id", "GitLab.glab"],
+        "persists": "GitLab CLI",
+        "platform": "win32"
+      },
+      {
+        "description": "Sign in to gitlab",
+        "kind": "login",
+        "argv": ["glab", "auth", "login", "--hostname", "gitlab.com", "--git-protocol", "https", "--web"],
+        "persists": "GitLab CLI authentication",
+        "stdin": "inherit"
+      }
+    ]
   },
   "minimumRuntimeVersion": "23.5.1"
 }

@@ -88,18 +88,49 @@ const factory: ExtensionFactory = async (pi) => {
       verification: [],
       guidedAction: { kind: 'context_wizard' },
     },
-    async probe() {
-      const environment = activeContextEnvironment(pi, sessionSettings);
-      const url = environment.XCSH_API_URL;
-      const token = environment.XCSH_API_TOKEN;
-      const tenant = environment.XCSH_TENANT;
+    async probe(signal?: AbortSignal) {
+      const {
+        XCSH_API_URL: url,
+        XCSH_API_TOKEN: token,
+        XCSH_TENANT: tenant,
+      } = activeContextEnvironment(pi, sessionSettings);
       if (!url || !token || !tenant) return { state: 'setup_required', reason: 'not_authenticated' };
+      let endpoint: URL;
       try {
-        new URL(url);
-        return { state: 'ready', value: { tenantConfigured: true } };
+        const base = new URL(url);
+        const local = base.protocol === 'http:' && ['localhost', '127.0.0.1', '[::1]'].includes(base.hostname);
+        if ((base.protocol !== 'https:' && !local) || base.username || base.password || base.search || base.hash)
+          return { state: 'setup_required', reason: 'invalid_configuration' };
+        endpoint = new URL('/api/web/namespaces', base);
       } catch {
-        return { state: 'error', reason: 'invalid_response' };
+        return { state: 'setup_required', reason: 'invalid_configuration' };
       }
+      const timeout = AbortSignal.timeout(10_000);
+      let response: Response;
+      try {
+        response = await fetch(endpoint, {
+          headers: { Accept: 'application/json', Authorization: `APIToken ${token}` },
+          redirect: 'manual',
+          signal: signal ? AbortSignal.any([timeout, signal]) : timeout,
+        });
+      } catch {
+        signal?.throwIfAborted();
+        return { state: 'unavailable', reason: 'network' };
+      }
+      if (response.status === 401) return { state: 'setup_required', reason: 'expired' };
+      if (response.status === 403) return { state: 'unavailable', reason: 'permission_denied' };
+      if (response.status === 429) return { state: 'rate_limited', reason: 'rate_limited' };
+      if (response.status >= 500) return { state: 'unavailable', reason: 'network' };
+      if (!response.ok) return { state: 'error', reason: 'invalid_response' };
+      try {
+        const body: unknown = await response.json();
+        if (body && typeof body === 'object' && 'items' in body && Array.isArray(body.items))
+          return { state: 'ready', value: { tenantConfigured: true } };
+      } catch {
+        signal?.throwIfAborted();
+        if (timeout.aborted) return { state: 'unavailable', reason: 'network' };
+      }
+      return { state: 'error', reason: 'invalid_response' };
     },
   });
   if (typeof pi.registerTool !== 'function') return;

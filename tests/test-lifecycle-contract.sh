@@ -14,6 +14,7 @@ const catalog = JSON.parse(await readFile(join(root, '.xcsh-plugin', 'marketplac
 if (catalog.plugins.some((plugin) => Object.hasOwn(plugin, 'prerequisites'))) {
   throw new Error('marketplace catalog contains legacy executable prerequisites');
 }
+if (catalog.plugins.length !== 24) throw new Error('expected 24 first-party catalog entries');
 const expected = new Set([
   'artex', 'asm-migration', 'aws', 'azure', 'cloudstatus', 'firecrawl', 'gcloud', 'github',
   'gitlab', 'kvm', 'platform', 'salesforce', 'terraform', 'herdr',
@@ -63,6 +64,17 @@ for (const declared of catalog.plugins) {
     .map((match) => match[1]);
   if (JSON.stringify([...registered].sort()) !== JSON.stringify([...ids].sort())) {
     throw new Error(`${entry.name}: manifest integrations ${ids} do not match runtime registrations ${registered}`);
+  }
+  if (lifecycle.readiness.kind === 'integration' && !registered.includes(lifecycle.readiness.id)) {
+    throw new Error(`${entry.name}: readiness owner must be registered by the installed plugin`);
+  }
+  if (entry.name === 'github' && lifecycle.readiness.id !== 'github') {
+    throw new Error('GitHub account readiness must be independent of the auxiliary email integration');
+  }
+  for (const effect of lifecycle.setupEffects ?? []) {
+    for (const arg of effect.argv.filter((value) => value.startsWith('<plugin>/'))) {
+      await access(join(pluginsRoot, entry.name, arg.slice('<plugin>/'.length)));
+    }
   }
   if (/registerServiceStatus|registerCommand\(['"][^'"]+:setup/.test(source)) {
     throw new Error(`${entry.name}: legacy status or provider setup registration remains`);

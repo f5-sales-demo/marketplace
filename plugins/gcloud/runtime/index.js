@@ -25275,6 +25275,58 @@ function withErrorType(tool) {
 var factory = async (pi) => {
   const presentTool2 = (tool) => presentTool(tool, pi.presentation);
   pi.setLabel('GCloud');
+  async function probe(signal) {
+    signal?.throwIfAborted();
+    const executable = Bun.which('gcloud', { PATH: process.env.PATH });
+    if (!executable) return { state: 'setup_required', reason: 'cli_missing' };
+    const deadline = AbortSignal.timeout(30000);
+    const probeSignal = signal ? AbortSignal.any([signal, deadline]) : deadline;
+    const auth = await pi.exec(executable, ['auth', 'list', '--filter=status:ACTIVE', '--format=json'], {
+      signal: probeSignal,
+    });
+    signal?.throwIfAborted();
+    if (deadline.aborted) return { state: 'unavailable', reason: 'network' };
+    if (auth.code !== 0) {
+      const rawError = auth.stderr;
+      if (/rate limit|too many requests|resource_exhausted|429/i.test(rawError))
+        return { state: 'rate_limited', reason: 'rate_limited', retryAfterMs: retryAfterMsFromHeaders(rawError) };
+      return { state: 'setup_required', reason: 'not_authenticated' };
+    }
+    try {
+      const accounts = JSON.parse(auth.stdout);
+      const account = accounts[0]?.account;
+      if (!account) return { state: 'setup_required', reason: 'not_authenticated' };
+      const configResult = await pi.exec(executable, ['config', 'list', '--format=json'], { signal: probeSignal });
+      signal?.throwIfAborted();
+      if (deadline.aborted) return { state: 'unavailable', reason: 'network' };
+      if (configResult.code !== 0) {
+        const rawError = configResult.stderr;
+        if (/rate limit|too many requests|resource_exhausted|429/i.test(rawError))
+          return { state: 'rate_limited', reason: 'rate_limited', retryAfterMs: retryAfterMsFromHeaders(rawError) };
+        return { state: 'degraded', reason: 'invalid_response' };
+      }
+      const config = JSON.parse(configResult.stdout);
+      return {
+        state: 'ready',
+        value: {
+          account,
+          project: config.core?.project,
+          region: config.compute?.region,
+          zone: config.compute?.zone,
+        },
+      };
+    } catch {
+      signal?.throwIfAborted();
+      if (deadline.aborted) return { state: 'unavailable', reason: 'network' };
+      return { state: 'error', reason: 'invalid_response' };
+    }
+  }
+  const authenticationIsReady = async (signal) => {
+    const status = await probe(signal);
+    if (status.state === 'ready') return true;
+    if (status.state !== 'setup_required') throw new Error('Authentication could not be checked. Retry readiness.');
+    return false;
+  };
   const integration = pi.integrations.register({
     id: 'gcloud',
     name: 'Google Cloud',
@@ -25289,58 +25341,14 @@ var factory = async (pi) => {
         {
           kind: 'install',
           argv: gcloudInstallArgv(),
+          isSatisfied: async () => Boolean(Bun.which('gcloud', { PATH: process.env.PATH })),
           timeoutMs: 300000,
         },
-        { kind: 'login', argv: ['gcloud', 'auth', 'login'], timeoutMs: 300000 },
+        { kind: 'login', argv: ['gcloud', 'auth', 'login'], isSatisfied: authenticationIsReady, timeoutMs: 300000 },
       ],
       verification: [{ argv: ['gcloud', 'auth', 'list', '--filter=status:ACTIVE', '--format=json'], timeoutMs: 30000 }],
     },
-    async probe(signal) {
-      signal?.throwIfAborted();
-      const executable = Bun.which('gcloud', { PATH: process.env.PATH });
-      if (!executable) return { state: 'setup_required', reason: 'cli_missing' };
-      const deadline = AbortSignal.timeout(30000);
-      const probeSignal = signal ? AbortSignal.any([signal, deadline]) : deadline;
-      const auth = await pi.exec(executable, ['auth', 'list', '--filter=status:ACTIVE', '--format=json'], {
-        signal: probeSignal,
-      });
-      signal?.throwIfAborted();
-      if (deadline.aborted) return { state: 'unavailable', reason: 'network' };
-      if (auth.code !== 0) {
-        const rawError = auth.stderr;
-        if (/rate limit|too many requests|resource_exhausted|429/i.test(rawError))
-          return { state: 'rate_limited', reason: 'rate_limited', retryAfterMs: retryAfterMsFromHeaders(rawError) };
-        return { state: 'setup_required', reason: 'not_authenticated' };
-      }
-      try {
-        const accounts = JSON.parse(auth.stdout);
-        const account = accounts[0]?.account;
-        if (!account) return { state: 'setup_required', reason: 'not_authenticated' };
-        const configResult = await pi.exec(executable, ['config', 'list', '--format=json'], { signal: probeSignal });
-        signal?.throwIfAborted();
-        if (deadline.aborted) return { state: 'unavailable', reason: 'network' };
-        if (configResult.code !== 0) {
-          const rawError = configResult.stderr;
-          if (/rate limit|too many requests|resource_exhausted|429/i.test(rawError))
-            return { state: 'rate_limited', reason: 'rate_limited', retryAfterMs: retryAfterMsFromHeaders(rawError) };
-          return { state: 'degraded', reason: 'invalid_response' };
-        }
-        const config = JSON.parse(configResult.stdout);
-        return {
-          state: 'ready',
-          value: {
-            account,
-            project: config.core?.project,
-            region: config.compute?.region,
-            zone: config.compute?.zone,
-          },
-        };
-      } catch {
-        signal?.throwIfAborted();
-        if (deadline.aborted) return { state: 'unavailable', reason: 'network' };
-        return { state: 'error', reason: 'invalid_response' };
-      }
-    },
+    probe,
     profile(value) {
       const principalType = value.account.endsWith('.gserviceaccount.com') ? 'service' : 'user';
       return {

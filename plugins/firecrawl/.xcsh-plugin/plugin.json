@@ -1,7 +1,7 @@
 {
   "name": "firecrawl",
   "description": "Local self-hosted firecrawl web scraping — scrape, crawl, and map websites via the local firecrawl API on port 3002. No API keys, no subscriptions, fully open-source.",
-  "version": "1.4.2",
+  "version": "1.4.3",
   "homepage": "https://github.com/f5-sales-demo/marketplace/tree/main/plugins/firecrawl",
   "license": "Apache-2.0",
   "author": {
@@ -28,7 +28,21 @@
     "requirements": ["A reachable local Firecrawl service"],
     "setupRequired": true,
     "collectedData": [],
-    "pluginDependencies": []
+    "pluginDependencies": [],
+    "readiness": {
+      "kind": "integration",
+      "id": "firecrawl",
+      "action": "verify",
+      "check": "Read the Firecrawl health endpoint"
+    },
+    "hosts": ["Linux", "macOS", "Windows"],
+    "platforms": ["linux", "darwin", "win32"],
+    "setupInput": [],
+    "persistentChanges": [],
+    "setupNotes": [
+      "Start the Firecrawl service separately and set FIRECRAWL_API_URL for a non-default endpoint.",
+      "Read-only command: python3 <plugin>/scripts/firecrawl_status.py --check"
+    ]
   },
   "minimumRuntimeVersion": "23.5.1"
 }

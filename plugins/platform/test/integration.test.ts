@@ -62,10 +62,18 @@ test('native capability execution reads the active context from its session, not
 });
 
 test('platform readiness reads the active xcsh context contract', async () => {
+  delete process.env.XCSH_API_URL;
+  delete process.env.XCSH_API_TOKEN;
+  delete process.env.XCSH_TENANT;
+  globalThis.fetch = (async (input, options) => {
+    expect(String(input)).toBe('https://tenant.example.test/api/web/namespaces');
+    expect(new Headers(options?.headers).get('authorization')).toBe('APIToken fixture-token');
+    return Response.json({ items: [] });
+  }) as typeof fetch;
   let integration: { probe(): Promise<{ state: string; value?: { tenantConfigured: boolean } }> } | undefined;
   const environment = {
     XCSH_API_URL: 'https://tenant.example.test',
-    XCSH_API_TOKEN: 'secret',
+    XCSH_API_TOKEN: 'fixture-token',
     XCSH_TENANT: 'tenant',
   };
   const Type = new Proxy({}, { get: () => () => ({}) });
@@ -89,6 +97,12 @@ test('platform observes active context switches and explicit environment precede
   delete process.env.XCSH_API_URL;
   delete process.env.XCSH_API_TOKEN;
   delete process.env.XCSH_TENANT;
+  const requests: string[] = [];
+  globalThis.fetch = (async (input, options) => {
+    requests.push(String(input));
+    expect(new Headers(options?.headers).get('authorization')).toBe('APIToken fixture');
+    return Response.json({ items: [] });
+  }) as typeof fetch;
   let active: Record<string, string> = {};
   let probe: (() => Promise<{ state: string }>) | undefined;
   await platformExtension({
@@ -114,6 +128,7 @@ test('platform observes active context switches and explicit environment precede
   process.env.XCSH_TENANT = 'explicit';
   active = { XCSH_API_URL: 'not-a-url', XCSH_API_TOKEN: 'ignored', XCSH_TENANT: 'ignored' };
   expect((await probe?.())?.state).toBe('ready');
+  expect(requests).toEqual(['https://context-one.test/api/web/namespaces', 'https://explicit.test/api/web/namespaces']);
 });
 
 test('shared CE service registration remains available without tools and uses current session context', async () => {

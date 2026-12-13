@@ -1,7 +1,7 @@
 {
   "name": "kvm",
   "description": "Dual-NIC KVM Secure Mesh Site v2 with isolated SLO, home-LAN SLI, inside VIP, and rollback-protected host preparation",
-  "version": "3.2.2",
+  "version": "3.2.3",
   "homepage": "https://github.com/f5-sales-demo/marketplace/tree/main/plugins/kvm",
   "license": "Apache-2.0",
   "author": {
@@ -35,7 +35,30 @@
     "setupRequired": true,
     "setupAuthorization": "install",
     "collectedData": [],
-    "pluginDependencies": ["platform"]
+    "pluginDependencies": ["platform"],
+    "readiness": {
+      "kind": "integration",
+      "id": "kvm",
+      "action": "setup",
+      "check": "Read KVM controller setup status"
+    },
+    "hosts": ["Linux x86-64 with KVM and libvirt"],
+    "platforms": ["linux"],
+    "setupInput": ["An active F5 Distributed Cloud context and interactive sudo if needed"],
+    "persistentChanges": [],
+    "setupNotes": [],
+    "setupEffects": [
+      {
+        "description": "Apply kvm host setup",
+        "kind": "install",
+        "argv": ["<plugin>/scripts/kvm-smsv2ctl", "--json", "setup", "apply"],
+        "persists": "KVM and libvirt packages, service configuration and group membership",
+        "platform": "linux",
+        "environment": ["XCSH_API_URL", "XCSH_API_TOKEN", "XCSH_NAMESPACE"],
+        "stdin": "inherit"
+      }
+    ],
+    "setupEnvironment": ["XCSH_API_URL", "XCSH_API_TOKEN", "XCSH_NAMESPACE"]
   },
   "minimumRuntimeVersion": "23.5.1"
 }
