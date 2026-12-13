@@ -756,7 +756,9 @@ export async function signalFreeGcpKeyScanExecutor(
     )
       throw new Error('Original final key-scan parent reserve differs');
   }
-  const execute = originalExecutor({ ...policy, assertFinalOutputIdentity: undefined }, reserve);
+  // The full command checks bracket output capture. Keep the same input
+  // identities and watches active for each output chunk and completion read.
+  const execute = originalExecutor({ ...policy, assertFinalOutputIdentity: policy.assertOriginalIdentity }, reserve);
   return originalGuardedCommandExecutor(input, reserve, async (invocation) => {
     await readOriginalGcpKeyScanCommand(command);
     if (

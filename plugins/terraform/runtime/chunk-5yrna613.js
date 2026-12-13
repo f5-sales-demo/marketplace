@@ -3971,7 +3971,7 @@ function createInstalledApplyController(original, worker, hooks) {
         await original.assertInputs();
         if (!closureInputs) throw new Error('Original acknowledged output input leases required');
         await closureInputs.assertOriginal();
-        const { assertRecordedProcessGroupAbsent } = await import('./chunk-54br4ekg.js');
+        const { assertRecordedProcessGroupAbsent } = await import('./chunk-fx7s08e0.js');
         await assertRecordedProcessGroupAbsent(execution.identity);
         await original.assertInputs();
         await closureInputs.assertOriginal();
@@ -19628,7 +19628,7 @@ async function signalFreeGcpKeyScanExecutor(input, command) {
     )
       throw new Error('Original final key-scan parent reserve differs');
   }
-  const execute = originalExecutor({ ...policy, assertFinalOutputIdentity: undefined }, reserve);
+  const execute = originalExecutor({ ...policy, assertFinalOutputIdentity: policy.assertOriginalIdentity }, reserve);
   return originalGuardedCommandExecutor(input, reserve, async (invocation) => {
     await readOriginalGcpKeyScanCommand(command);
     if (

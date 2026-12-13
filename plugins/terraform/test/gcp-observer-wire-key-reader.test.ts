@@ -282,6 +282,7 @@ test('native final key scanning consumes the actual parent reserve without relax
     async (callback) => {
       if (!original || !identity || !callback.reserve) throw new Error('Original observer final fixture required');
       const source = original;
+      let vmReads = 0;
       const reader = await openInstalledGcpCloudSerialReader(
         callback.original,
         undefined,
@@ -294,6 +295,7 @@ test('native final key scanning consumes the actual parent reserve without relax
             return Response.json({ projectId: 'example-project', lifecycleState: 'ACTIVE' });
           if (path.includes('/operations/')) return Response.json(source.operation);
           if (path.includes('/disks/')) return Response.json(source.disk);
+          if (path.includes('/instances/')) vmReads++;
           return Response.json(source.vm);
         }) as typeof fetch,
         { admission: callback.execution, reserve: callback.reserve },
@@ -305,6 +307,7 @@ test('native final key scanning consumes the actual parent reserve without relax
         const executable = (await readOriginalGcpSshClientProfile(profile)).files['ssh-keyscan'];
         let output: OriginalExecutionOutput | undefined;
         let capture: executor.FinalExecutionCapture | undefined;
+        let outputReads: { before: number; after: number } | undefined;
         const policy: executor.SignalFreeExecutionPolicy = {
           python: callback.original.inputs.python,
           executable,
@@ -317,8 +320,10 @@ test('native final key scanning consumes the actual parent reserve without relax
           finalCapture: async (value) => {
             capture = value;
             if (!output) throw new Error('Original key-scan output required');
+            const before = vmReads;
             for (const channel of ['stdout', 'stderr'] as const) while (await output.read(channel)) {}
             readOriginalExecutionCompletion(output, await output.finish());
+            outputReads = { before, after: vmReads };
           },
         };
         expect(() =>
@@ -333,6 +338,10 @@ test('native final key scanning consumes the actual parent reserve without relax
           env: { LC_ALL: 'C' },
         });
         expect(result.code).toBe(0); // /usr/bin/true fixture output is deliberately not a host key.
+        if (!outputReads) throw new Error('Original output observations required');
+        expect(outputReads.before).toBeGreaterThan(0);
+        expect(outputReads.after - outputReads.before).toBe(0);
+        expect(vmReads).toBeGreaterThan(outputReads.after);
         expect(capture?.finalStartedMs).toBe(callback.reserve.finalStartedMs);
         expect(capture?.finalDeadlineMs).toBe(callback.reserve.finalDeadlineMs);
         expect(capture?.originalDeadlineMs).toBe(callback.original.budget.deadline);
