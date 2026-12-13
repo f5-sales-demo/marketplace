@@ -294,7 +294,8 @@ async function sealOriginalTrustMaterial<K extends TrustFamily>(
     kind:
       family === 'ce' ? 'original-gcp-ce-trust-material-reference' : 'original-gcp-observer-trust-material-reference',
   }) as MaterialReference<K>;
+  // The original material has just been collected and verified. Consumers
+  // still collect a fresh view through the original issuer on every read.
   origins.set(reference, { read, callback, family });
-  await read();
   return reference;
 }

@@ -23,6 +23,8 @@ and this project adheres to
 
 - **`gcloud`** v1.7.190 and **`platform`** v6.3.113 include rebuilt runtimes for the original VM handoff fix (#1559).
 
+- **`terraform`** v2.4.331 removes repeated provider request and observer host-trust checks while retaining current identity verification (#1559).
+
 - **`terraform`** v2.4.330 admits authenticated CE insertion responses during final VM capture after the before callback ends (#1559).
 
 - **`terraform`** v2.4.329 preserves the original VM handoff when before capture ends and records observer host-trust timings (#1559).

@@ -17,6 +17,29 @@ from tests.test_gcp_provider_stderr_pipe import original
 __all__ = ["original"]
 
 
+def test_provider_checks_the_bound_request_after_local_metadata_only_once(
+    original, monkeypatch
+):
+    """Check the live request after all local metadata inspection."""
+    monitor, _, _, _ = original
+    events = []
+    directory_identity = monitor.directory_identity
+
+    def read_directory(*args, **kwargs):
+        events.append("directory")
+        return directory_identity(*args, **kwargs)
+
+    def verify():
+        events.append("request")
+
+    monkeypatch.setattr(monitor, "directory_identity", read_directory)
+    monkeypatch.setattr(monitor, "assert_inputs", verify)
+    monitor.check_inputs()
+    assert events[0] == "directory"
+    assert events[-1] == "request"
+    assert events.count("request") == 1
+
+
 def test_window_timestamps_live_acquisition_before_a_provider_is_reaped(
     original, monkeypatch
 ):

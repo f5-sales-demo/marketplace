@@ -360,7 +360,7 @@ async function openOriginalHostTrustReader<K extends TrustFamily>(
       const read = async () => {
         if (retired) throw new Error('Original observer host trust retired');
         try {
-          await assertMaterial();
+          await assertInputs();
           for (const binding of Object.values(retained))
             assertSameOriginalInput(
               binding,

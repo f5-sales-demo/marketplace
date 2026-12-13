@@ -152,6 +152,43 @@ test(
   completeTrustFixtureTimeout,
 );
 
+test(
+  'observer trust issuance and each issued read verify one current material view',
+  async () => {
+    await withMaterialInputs(async ({ vm, serial, keys, input }) => {
+      let vmReads = 0;
+      input.cloudHook.run = (path) => {
+        if (path.endsWith(`/instances/${input.vm.name}`)) vmReads++;
+      };
+      const original = await material.compileOriginalGcpObserverTrustMaterial(vm, serial, keys, input.callback);
+      const compileReads = vmReads;
+      vmReads = 0;
+      await material.readOriginalGcpObserverTrustMaterial(original);
+      const materialReads = vmReads;
+      expect(materialReads).toBeGreaterThan(0);
+      expect(compileReads).toBe(materialReads);
+
+      const reader = await trust.openGcpObserverHostTrustReader(original, input.callback);
+      try {
+        const reference = await reader.verify();
+        vmReads = 0;
+        expect((await trust.readOriginalGcpObserverHostTrust(reference)).fingerprint).toBe(fingerprint);
+        expect(vmReads).toBe(materialReads);
+        const originalId = input.vm.id;
+        input.vm.id = (BigInt(String(originalId)) - 1n).toString();
+        await expect(trust.readOriginalGcpObserverHostTrust(reference)).rejects.toThrow(
+          'Original VM identity changed during cloud capture',
+        );
+        input.vm.id = originalId;
+        await expect(trust.readOriginalGcpObserverHostTrust(reference)).rejects.toThrow('retired');
+      } finally {
+        await reader.close();
+      }
+    });
+  },
+  completeTrustFixtureTimeout,
+);
+
 test('the real consumer refuses original serial bytes whose host fingerprint differs from the wire source', async () => {
   await withMaterialInputs(async ({ vm, keys, input }) => {
     input.serialHook.contents = serialText.replace(

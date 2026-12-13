@@ -221,8 +221,7 @@ class OriginalProviderCandidates:
         return (value.st_dev, value.st_ino, value.st_uid, value.st_mode)
 
     def check_inputs(self) -> None:
-        """Recheck original source inputs and evidence directories."""
-        self.assert_inputs()
+        """Check local metadata, then verify the bound request and its sources."""
         if self.directory_identity(self.root) != self.root_identity:
             _reject("Original provider evidence directory changed")
         for path, expected in self.files.items():

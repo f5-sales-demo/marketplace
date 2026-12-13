@@ -91,9 +91,15 @@ def canonical(path: str) -> Path:
     return value
 
 
-def read_owned(path: Path, maximum: int, *, private: bool = False) -> bytes:
+def read_owned(
+    path: Path,
+    maximum: int,
+    before: os.stat_result | None = None,
+    *,
+    private: bool = False,
+) -> bytes:
     """Read immutable owned bytes through one original no-follow descriptor."""
-    before = path.lstat()
+    before = path.lstat() if before is None else before
     if (
         not stat.S_ISREG(before.st_mode)
         or before.st_uid != os.getuid()
@@ -161,12 +167,9 @@ def bind_provider_input_verifier(
 
     def verify() -> None:
         before = directory_snapshot()
-        if (
-            before[request_path.parent] != original_request_parent
-            or identity(request_path.lstat()) != request_identity
-            or hashlib.sha256(read_owned(request_path, LIMIT, private=True)).hexdigest()
-            != request_sha256
-        ):
+        original_request = request_path.lstat()
+        same_request = identity(original_request) == request_identity
+        if not same_request or before[request_path.parent] != original_request_parent:
             reject("Original provider request changed")
         for path, expected, expected_parent, digest in sources:
             current = _file_signature(path.lstat())
@@ -188,8 +191,10 @@ def bind_provider_input_verifier(
                 verified_bytes.add(path)
             if _file_signature(path.lstat()) != current:
                 reject("Original admitted provider input changed during verification")
+        # Match the request bytes and pathname to the snapshot before dependency checks.
+        request = read_owned(request_path, LIMIT, original_request, private=True)
         if (
-            identity(request_path.lstat()) != request_identity
+            hashlib.sha256(request).hexdigest() != request_sha256
             or directory_snapshot() != before
         ):
             reject("Original provider request or ancestor changed during verification")
@@ -892,12 +897,9 @@ def main() -> None:
     ):
         reject("Fixed provider reader arguments required")
     request_path = canonical(sys.argv[2])
-    request_identity = identity(request_path.lstat())
-    raw = read_owned(request_path, LIMIT, private=True)
-    if (
-        hashlib.sha256(raw).hexdigest() != sys.argv[4]
-        or identity(request_path.lstat()) != request_identity
-    ):
+    request_stat = request_path.lstat()
+    raw = read_owned(request_path, LIMIT, request_stat, private=True)
+    if hashlib.sha256(raw).hexdigest() != sys.argv[4]:
         reject("Original provider request bytes changed")
     request = json.loads(raw)
     root = request_path.parent
@@ -910,7 +912,7 @@ def main() -> None:
     verify = bind_provider_input_verifier(
         request_path,
         sys.argv[4],
-        request_identity,
+        identity(request_stat),
         request["inputs"].values(),
         verify_every_byte=profile == "cohort",
     )

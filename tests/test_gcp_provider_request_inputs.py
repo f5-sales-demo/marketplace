@@ -2,6 +2,7 @@
 
 import hashlib
 import os
+from pathlib import Path
 
 import pytest
 
@@ -104,3 +105,31 @@ def test_warm_input_guard_compares_live_source_stats_without_string_conversion(
     source.write_bytes(b"changed source bytes\n")
     with pytest.raises(ValueError, match="Original admitted provider input"):
         verify()
+
+
+def test_warm_provider_guard_shares_the_request_stat_with_its_byte_check(
+    tmp_path, monkeypatch
+):
+    """Repeated source verification hashes the request using its first stat."""
+    request = tmp_path / "request.private.json"
+    request.write_bytes(b"{}")
+    request.chmod(0o400)
+    verify = reader.bind_provider_input_verifier(
+        request,
+        hashlib.sha256(request.read_bytes()).hexdigest(),
+        reader.identity(request.lstat()),
+        [],
+        verify_every_byte=False,
+    )
+    verify()
+    original = Path.lstat
+    reads = []
+
+    def count(path):
+        if path == request:
+            reads.append(path)
+        return original(path)
+
+    monkeypatch.setattr(Path, "lstat", count)
+    verify()
+    assert len(reads) == 2
