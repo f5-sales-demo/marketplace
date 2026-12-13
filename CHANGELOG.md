@@ -15,6 +15,8 @@ and this project adheres to
 
 ## [Unreleased]
 
+- **`artex`** v0.5.14 accepts a source directory or archive path in the setup terminal, validates it, and stages it atomically while preserving existing service data. (#2013)
+
 - **`zoom`** v1.3.7 resolves Ubuntu package dependencies and verifies newly created Herdr camera sessions. (#2011)
 
 - **`zoom`** v1.3.5 accepts newer Xorg and Herdr releases during setup. (#2009)

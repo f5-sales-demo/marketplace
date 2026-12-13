@@ -27,7 +27,7 @@ const PROVIDER_TIMEOUT_MS = 5 * 60_000;
 
 export interface PlanInput {
   scriptPath: string;
-  source: SourceCandidate;
+  source?: SourceCandidate;
   detection: HostDetection;
   home: string;
   provider: ProviderConfig;
@@ -42,7 +42,9 @@ export function composeCommand(detection: HostDetection): string {
 
 export function setupNotes(input: PlanInput): string[] {
   const notes = [
-    `Source: ${input.source.kind} ${input.source.path}${input.sourceSha256 ? ` (sha256 ${input.sourceSha256})` : ''}`,
+    input.source
+      ? `Source: ${input.source.kind} ${input.source.path}${input.sourceSha256 ? ` (sha256 ${input.sourceSha256})` : ''}`
+      : 'Source: enter one ARTEX directory or archive path in the setup terminal',
     `Service directory: ${input.home}/service · credential: ${input.home}/credentials.json (0600)`,
     `Engine: ${input.detection.engineVersion ?? input.detection.engine ?? 'none'}${
       input.detection.rootless === false ? ' (not rootless)' : ''
@@ -76,7 +78,7 @@ export function buildSetupPlan(input: PlanInput): IntegrationSetupPlan {
     steps.push(step('install', input.detection.composeInstall, 15 * 60_000, []));
   }
   steps.push(
-    step('install', ['bash', input.scriptPath, 'stage'], STAGE_TIMEOUT_MS, env),
+    step('install', ['bash', input.scriptPath, 'stage'], STAGE_TIMEOUT_MS, env, 'inherit'),
     step('install', ['bash', input.scriptPath, 'prepare'], PREPARE_TIMEOUT_MS, [...env, 'ARTEX_BIND_ADDR']),
     step('login', ['bash', input.scriptPath, 'init'], AUTH_TIMEOUT_MS, ['ARTEX_HOME', 'ARTEX_COMPOSE'], 'inherit'),
     step('install', ['bash', input.scriptPath, 'provider'], PROVIDER_TIMEOUT_MS, [
@@ -112,11 +114,17 @@ export function defaultSetupPlan(scriptPath: string): IntegrationSetupPlan {
     requiredEnvironment: [],
     profileFields: [],
     notes: [
-      'Run /plugin setup artex to review the discovered source, engine and Compose provider.',
-      'Without discovery the plan uses the installed engine and the source named by ARTEX_SOURCE.',
+      'Run /plugin setup artex to review the engine and Compose provider.',
+      'Enter an ARTEX directory or archive path in the setup terminal, or set ARTEX_SOURCE for scripted setup.',
     ],
     steps: [
-      step('install', ['bash', scriptPath, 'stage'], STAGE_TIMEOUT_MS, ['ARTEX_SOURCE', 'ARTEX_SOURCE_SHA256']),
+      step(
+        'install',
+        ['bash', scriptPath, 'stage'],
+        STAGE_TIMEOUT_MS,
+        ['ARTEX_HOME', 'ARTEX_SOURCE', 'ARTEX_SOURCE_SHA256'],
+        'inherit',
+      ),
       step('install', ['bash', scriptPath, 'prepare'], PREPARE_TIMEOUT_MS, [
         'ARTEX_HOME',
         'ARTEX_COMPOSE',

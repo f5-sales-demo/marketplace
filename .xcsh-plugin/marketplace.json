@@ -1908,7 +1908,7 @@
     {
       "name": "artex",
       "description": "Deterministic F5 Distributed Cloud security verification with curated ARTEX attack traffic and recorded evidence.",
-      "version": "0.5.13",
+      "version": "0.5.14",
       "author": {
         "name": "f5-sales-demo"
       },
@@ -1928,7 +1928,7 @@
       ],
       "xcsh": {
         "name": "ARTEX",
-        "version": "0.5.13"
+        "version": "0.5.14"
       },
       "minimumRuntimeVersion": "23.5.1",
       "source": "./plugins/artex",
@@ -1948,7 +1948,9 @@
           "artex"
         ],
         "requirements": [
-          "A running ARTEX instance reachable from this host"
+          "An ARTEX source directory or supported archive",
+          "Rootless Podman or Docker with Compose",
+          "An Abliteration credential stored in xcsh"
         ],
         "setupRequired": true,
         "collectedData": [],
@@ -1970,13 +1972,13 @@
           "win32"
         ],
         "setupInput": [
-          "An existing authorized ARTEX instance and its setup configuration"
+          "An ARTEX source directory or supported archive path"
         ],
         "persistentChanges": [
           "ARTEX installation, local service and configuration"
         ],
         "setupNotes": [
-          "The locally discovered setup plan requires review before any host changes."
+          "Review setup, then enter one source path in the setup terminal. Uninstall retains the service and its data."
         ]
       }
     }

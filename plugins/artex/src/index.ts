@@ -1,4 +1,3 @@
-import { join } from 'node:path';
 import type { PresentationAPI } from '@f5-sales-demo/xcsh/presentation';
 import { ALL_SUITES, PAYLOADS, SUITE_KEYS, type SuiteKey, selectedSuites } from './catalog/v2';
 import { ArtexClient, ArtexError, resolveCredentials } from './client';
@@ -26,7 +25,7 @@ import {
   renderStages,
   resolveEndpoints,
 } from './setup/readiness';
-import { digestOf, discoverSources, SetupError } from './setup/source';
+import { archiveKind, SetupError } from './setup/source';
 
 interface TypeFactory {
   Object(properties: Record<string, unknown>): unknown;
@@ -195,12 +194,6 @@ async function hostDetection(): Promise<HostDetection> {
   return value;
 }
 
-function designatedInboxes(home: string, environment: Environment): string[] {
-  const configured = environment.ARTEX_INBOX?.trim();
-  if (configured) return [configured];
-  return [join(home, 'inbox')];
-}
-
 function providerSettings(environment: Environment): ProviderConfig {
   return {
     provider: environment.ARTEX_LLM_PROVIDER?.trim() || 'openai',
@@ -300,25 +293,17 @@ const factory = async (pi: ExtensionApi) => {
       unpublish();
       const environment = resolveEnvironment(pi);
       const home = artexHome(environment);
-      const discovery = await discoverSources({
-        cwd: process.cwd(),
-        ...(environment.ARTEX_SOURCE ? { explicit: environment.ARTEX_SOURCE } : {}),
-        inboxes: designatedInboxes(home, environment),
-      });
-      const source = discovery.candidate;
-      if (!source) {
-        throw new SetupError(
-          `No ARTEX source was found in ${discovery.searched.join(', ')}. Stage the source directory or archive there, or set ARTEX_SOURCE to one.`,
-        );
-      }
+      const sourcePath = environment.ARTEX_SOURCE;
+      const source = sourcePath
+        ? { kind: archiveKind(sourcePath) ?? ('directory' as const), path: sourcePath }
+        : undefined;
       const detection = await hostDetection();
       const provider = providerSettings(environment);
       const key = await abliterationKey(pi, environment);
-      const sourceSha256 =
-        environment.ARTEX_SOURCE_SHA256 ?? (source.kind === 'archive' ? await digestOf(source.path) : undefined);
+      const sourceSha256 = environment.ARTEX_SOURCE_SHA256;
       // The plan carries environment names only; values reach the steps from here.
       publish('ARTEX_HOME', home);
-      publish('ARTEX_SOURCE', source.path);
+      if (sourcePath) publish('ARTEX_SOURCE', sourcePath);
       publish('ARTEX_ENGINE', detection.engine ?? 'podman');
       publish('ARTEX_COMPOSE', composeCommand(detection));
       publish('ARTEX_LLM_PROVIDER', provider.provider);

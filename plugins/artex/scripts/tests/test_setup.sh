@@ -160,7 +160,7 @@ test_setup_rejects_traversal() {
   home=$(mktemp -d)
   archive="$home/bad.tar.gz"
   make_unsafe_archive "$archive" traversal
-  stage_fails "$archive" "escapes the root" || return 1
+  stage_fails "$archive" "unsafe archive member" || return 1
   rm -rf "$home"
 }
 
@@ -169,7 +169,7 @@ test_setup_rejects_absolute_members() {
   home=$(mktemp -d)
   archive="$home/bad.tar.gz"
   make_unsafe_archive "$archive" absolute
-  stage_fails "$archive" "escapes the root" || return 1
+  stage_fails "$archive" "unsafe archive member" || return 1
   rm -rf "$home"
 }
 
@@ -178,7 +178,7 @@ test_setup_rejects_escaping_links() {
   home=$(mktemp -d)
   archive="$home/bad.tar.gz"
   make_unsafe_archive "$archive" symlink
-  stage_fails "$archive" "link escapes the root" || return 1
+  stage_fails "$archive" "unsafe archive member type" || return 1
   rm -rf "$home"
 }
 
@@ -231,7 +231,7 @@ test_setup_requires_a_source() {
   local home output
   home=$(mktemp -d)
   output=$(ARTEX_HOME="$home" bash "$(setup_script)" stage 2>&1) || true
-  printf '%s' "$output" | grep -q 'ARTEX_SOURCE is not set' || {
+  printf '%s' "$output" | grep -q 'source path was not provided' || {
     echo "a missing source was accepted: $output"
     rm -rf "$home"
     return 1
@@ -242,4 +242,8 @@ test_setup_requires_a_source() {
 test_setup_script_is_executable_and_syntax_clean() {
   bash -n "$(setup_script)" || return 1
   python3 -c 'import ast,sys; ast.parse(open(sys.argv[1]).read())' "$PLUGIN_ROOT/scripts/artex_control.py" || return 1
+}
+
+test_setup_source_prompt_and_atomic_stage() {
+  python3 "$PLUGIN_ROOT/scripts/tests/test_stage.py"
 }
