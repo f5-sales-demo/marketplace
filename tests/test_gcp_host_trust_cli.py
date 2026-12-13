@@ -11,6 +11,7 @@ import unittest
 from contextlib import ExitStack
 from pathlib import Path
 from typing import Any
+from unittest.mock import patch
 
 import pytest
 
@@ -181,19 +182,20 @@ class HostTrustRequestTests(unittest.TestCase):
 
     def test_final_window_preserves_the_expired_original_budget(self):
         """The original final window does not renew the expired operation."""
-        now = time.monotonic_ns() // 1000000
+        now = 8000000
         self.request["budget"] = {
             "originalStartMs": now - 7200100,
             "originalDeadlineMs": now - 100,
             "finalStartedMs": now - 50,
             "finalDeadlineMs": now - 50 + 300000,
         }
-        value = self.invoke()
-        assert value["originalDeadlineMs"] == now - 100
-        assert value["finalDeadlineMs"] == now - 50 + 300000
-        self.request["budget"]["finalDeadlineMs"] += 1
-        with pytest.raises(ValueError, match="final window differs"):
-            self.invoke()
+        with patch.object(candidate.time, "monotonic_ns", return_value=now * 1000000):
+            value = self.invoke()
+            assert value["originalDeadlineMs"] == now - 100
+            assert value["finalDeadlineMs"] == now - 50 + 300000
+            self.request["budget"]["finalDeadlineMs"] += 1
+            with pytest.raises(ValueError, match="final window differs"):
+                self.invoke()
 
     def test_linked_inputs_and_wrong_private_modes_refuse(self):
         """Additional links and writable files cannot become original inputs."""

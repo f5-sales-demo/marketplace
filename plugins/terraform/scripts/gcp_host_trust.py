@@ -330,14 +330,16 @@ def _generation_frame(
     raise ValueError(msg)
 
 
-def _split_noble_mirror(rows: list[str], start: int, hostname: str) -> int:
-    """Reattach one journal prefix displaced by the complete final host-key printout."""
+def _split_noble_mirror(
+    rows: list[str], start: int, hostname: str, *, reattach: bool = True
+) -> int:
+    """Validate the final host-key printout and locate the next serial row."""
     keys_start = start + len(ALGORITHMS) + 4
     keys_end = keys_start + len(ALGORITHMS) + 1
     prefix, priority, separator = rows[start].partition("<14>")
     header = SYSLOG_HEADER.fullmatch(priority + separator)
     message = "Incomplete or changed host-key sections in mirrored generation"
-    if keys_end + GENERATION_ROWS >= len(rows):
+    if keys_end + (GENERATION_ROWS if reattach else 1) >= len(rows):
         raise ValueError(message)
     if (
         header is None
@@ -355,8 +357,10 @@ def _split_noble_mirror(rows: list[str], start: int, hostname: str) -> int:
         _, fingerprint = key_fields(f"{hostname} {fields[0]} {fields[1]}", hostname)
         if reported.pop(ALGORITHMS[fields[0]], None) != fingerprint:
             raise ValueError(message)
-    rows[keys_end + 1] = prefix + rows[keys_end + 1]
-    return keys_end + 1
+    following = keys_end + 1
+    if reattach:
+        rows[following] = prefix + rows[following]
+    return following
 
 
 def _noble_boot_journal_row(
@@ -383,6 +387,25 @@ def _noble_boot_journal_row(
             if row is not None:
                 return row, index + 2
     return None, index + 1
+
+
+def _noble_mirror_journal_row(
+    rows: list[str], index: int, hostname: str
+) -> tuple[re.Match[str] | None, int]:
+    """Read a journal row across a verified host-key printout in a kernel message."""
+    prefix, separator, _ = rows[index].partition("<14>")
+    if (
+        separator
+        and (kernel := NOBLE_BOOT_JOURNAL_ENVELOPE.fullmatch(prefix))
+        and kernel["pid"] is None
+        and kernel["hostname"] == hostname
+    ):
+        following = _split_noble_mirror(rows, index, hostname, reattach=False)
+        suffix = rows[following]
+        if NOBLE_BOOT_JOURNAL_ENVELOPE.fullmatch(suffix):
+            return kernel, following
+        return NOBLE_BOOT_JOURNAL_ENVELOPE.fullmatch(prefix + suffix), following + 1
+    return _noble_boot_journal_row(rows, index)
 
 
 def _checked_mirror_timestamp(
@@ -458,7 +481,7 @@ def _split_journal_mirror_indices(
             repeats_left -= 1
             continue
         while index < end:
-            row, following = _noble_boot_journal_row(rows, index)
+            row, following = _noble_mirror_journal_row(rows, index, hostname)
             if following > end:
                 msg = "Incomplete bounded mirrored cloud-init generation evidence"
                 raise ValueError(msg)

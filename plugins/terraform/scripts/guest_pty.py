@@ -132,7 +132,7 @@ def sdk_actor_start_matches(sdk: psutil.Process, start: str) -> bool:
 
 
 def terminal_actor_snapshot(
-    pid: int, raw: object, *, allow_exiting: bool = False
+    pid: int, raw: object, *, issued_descriptor_denial: bool = False
 ) -> Mapping[str, object] | None:
     """Read the owner of an observer's retained terminal kernel snapshot."""
     if not isinstance(raw, str):
@@ -141,13 +141,17 @@ def terminal_actor_snapshot(
     if len(fields) < PROC_STAT_MIN_FIELDS:
         return None
     # PF_EXITING is set before task state reaches Z or X in Linux sched.h.
-    exiting = allow_exiting and fields[6].isdecimal() and bool(int(fields[6]) & 4)
+    exiting = (
+        issued_descriptor_denial and fields[6].isdecimal() and bool(int(fields[6]) & 4)
+    )
     if fields[0] not in ("Z", "X") and not exiting:
         return None
     try:
         uid = (Path("/proc") / str(pid)).stat().st_uid
     except (FileNotFoundError, ProcessLookupError):
-        return None
+        if not issued_descriptor_denial:
+            return None
+        uid = None
     snapshot = {"pid": pid, "uid": uid, "state": fields[0], "kernelStat": raw}
     return {**snapshot, "exiting": True} if exiting else snapshot
 
@@ -284,13 +288,14 @@ def pinned(path: str | Path, expected: str) -> tuple[int, int, int, int, int]:
     if digest(path.read_bytes()) != expected:
         _source_error("Reviewed executable differs")
     after = path.lstat()
-    if (
+    identity = (
         before.st_dev,
         before.st_ino,
         before.st_mtime_ns,
         before.st_ctime_ns,
         before.st_mode,
-    ) != (
+    )
+    if identity != (
         after.st_dev,
         after.st_ino,
         after.st_mtime_ns,
@@ -299,13 +304,7 @@ def pinned(path: str | Path, expected: str) -> tuple[int, int, int, int, int]:
     ):
         msg = "Executable changed while inspecting"
         _source_error(msg)
-    return (
-        before.st_dev,
-        before.st_ino,
-        before.st_mtime_ns,
-        before.st_ctime_ns,
-        before.st_mode,
-    )
+    return identity
 
 
 def _csi_end(raw: bytes, index: int) -> int | None:

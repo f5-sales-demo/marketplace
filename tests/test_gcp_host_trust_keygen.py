@@ -287,6 +287,8 @@ class KeyGenerationTrustTests(unittest.TestCase):
 
         with self.subTest(case="journal prefix split by final host keys"):
             self._assert_exact_split_journal_mirror()
+        with self.subTest(case="Noble .3 kernel row split by final host keys"):
+            self._assert_exact_split_journal_mirror(kernel_gap=True)
         with self.subTest(case="Noble .3 split rows and kernel gap"):
             self._assert_noble_split_journal_mirror()
         with self.subTest(case="Noble .3 repeat summary for blank randomart rows"):
@@ -366,16 +368,9 @@ class KeyGenerationTrustTests(unittest.TestCase):
         with pytest.raises(ValueError, match="generation"):
             self._verify(original + foreign, key=key)
 
-    def _assert_exact_split_journal_mirror(self):
-        """Keep a displaced journal payload only with the original complete evidence."""
-        original = self._serial(version="26.2-0ubuntu1~24.04.2")
-        rows = original.splitlines()
-        payloads = [line.split(b": ", 1)[1] for line in rows[1:]]
-        host = self.expected["nodeName"].encode()
-        prefix = b"2026-10-26T12:00:01.000000+00:00 " + host + b" "
-        producer = b"cloud-init[1198]: "
+    def _final_host_key_printout(self, host):
         console = b"<14>Oct 26 12:00:02 cloud-init: "
-        separator = b"#" * 61
+        separator = console + b"#" * 61
         key_types = (b"ecdsa-sha2-nistp256", b"ssh-ed25519", b"ssh-rsa")
 
         def wire_fields(*fields):
@@ -408,19 +403,33 @@ class KeyGenerationTrustTests(unittest.TestCase):
             b" ".join((algorithm, key, b"root@" + host))
             for algorithm, key in zip(key_types, keys, strict=True)
         ]
+        return [
+            separator,
+            console + candidate.BEGIN.encode(),
+            *fingerprints,
+            console + candidate.END.encode(),
+            separator,
+            b"-----BEGIN SSH HOST KEY KEYS-----",
+            *final_keys,
+            b"-----END SSH HOST KEY KEYS-----",
+        ], final_keys
+
+    def _assert_exact_split_journal_mirror(self, *, kernel_gap=False):
+        """Keep a displaced journal payload only with the original complete evidence."""
+        version = "26.2-0ubuntu1~24.04.3" if kernel_gap else "26.2-0ubuntu1~24.04.2"
+        original = self._serial(version=version)
+        rows = original.splitlines()
+        payloads = [line.split(b": ", 1)[1] for line in rows[1:]]
+        host = self.expected["nodeName"].encode()
+        prefix = b"2026-10-26T12:00:01.000000+00:00 " + host + b" "
+        producer = b"cloud-init[1198]: "
+        printout, final_keys = self._final_host_key_printout(host)
+        interrupted = prefix + (b"kernel: Original boot " if kernel_gap else b"")
+        continuation = [producer + payloads[1]]
+        if kernel_gap:
+            continuation = [b"device ready", prefix + continuation[0]]
         interleaved = b"\r\n".join(
-            [
-                prefix + console + separator,
-                console + candidate.BEGIN.encode(),
-                *fingerprints,
-                console + candidate.END.encode(),
-                console + separator,
-                b"-----BEGIN SSH HOST KEY KEYS-----",
-                *final_keys,
-                b"-----END SSH HOST KEY KEYS-----",
-                producer + payloads[1],
-                b"",
-            ]
+            [interrupted + printout[0], *printout[1:], *continuation, b""]
         )
         socket_rows = (
             b"[\x1b[0;32m  OK  \x1b[0m] Listening on ssh.socket - OpenBSD Secure Shell server socket.\r\r\n",
@@ -436,7 +445,11 @@ class KeyGenerationTrustTests(unittest.TestCase):
             + b"".join(prefix + producer + row + b"\r\n" for row in payloads[2:])
         )
         assert self._verify(original + mirror) == self.fingerprint
+        if kernel_gap:
+            adjacent = mirror.replace(b"device ready\r\n", b"", 1)
+            assert self._verify(original + adjacent) == self.fingerprint
 
+        checked_stamp = prefix + producer if kernel_gap else prefix
         for index, changed in enumerate(
             (
                 interleaved.replace(host, b"foreign-observer", 1),
@@ -445,7 +458,10 @@ class KeyGenerationTrustTests(unittest.TestCase):
                 interleaved.replace(
                     b"-----END SSH HOST KEY KEYS-----", b"missing footer"
                 ),
-                interleaved.replace(b"12:00:01.000000", b"12:00:02.000000"),
+                interleaved.replace(
+                    checked_stamp,
+                    checked_stamp.replace(b"12:00:01.000000", b"12:00:02.000000"),
+                ),
             )
         ):
             with (

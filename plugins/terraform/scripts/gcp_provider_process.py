@@ -594,7 +594,7 @@ class OriginalProviderCandidates:
         ending = corroborate_terminal_actor(
             pid, candidate.parent, candidate.group, fields, raw
         )
-        if ending is None:
+        if ending is None or (snapshot["uid"] is None and ending[1] != "reaped"):
             return None
         after, terminal_status = ending
         self.check_inputs()
@@ -619,7 +619,7 @@ class OriginalProviderCandidates:
         boot_path = Path("/proc/sys/kernel/random/boot_id")
         return not (
             snapshot.get("pid") != pid
-            or snapshot.get("uid") != os.getuid()
+            or snapshot.get("uid", -1) not in (None, os.getuid())
             or (
                 snapshot.get("state") not in ("Z", "X")
                 and snapshot.get("exiting") is not True
@@ -650,7 +650,7 @@ class OriginalProviderCandidates:
             denied = error.snapshot
             snapshot = (
                 terminal_actor_snapshot(
-                    pid, denied["actorStatAfterFailure"], allow_exiting=True
+                    pid, denied["actorStatAfterFailure"], issued_descriptor_denial=True
                 )
                 if (denied["pid"], denied["descriptor"], denied["errno"])
                 == (pid, PROVIDER_STDERR_FD, errno.EACCES)

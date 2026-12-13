@@ -454,6 +454,7 @@ def test_stderr_executable_disappears_during_original_revalidation(
     "denial",
     [
         "terminal-provider",
+        "reaped-provider",
         "exiting-provider",
         "exiting-unconfirmed",
         "live-provider",
@@ -481,7 +482,12 @@ def test_established_stderr_denial_requires_original_provider_exit(
         else:
             matches = (actor, descriptor) == (pid, 2) and writer_reads == 2
         if matches:
-            if denial in ("terminal-provider", "exiting-provider", "parent"):
+            if denial in (
+                "terminal-provider",
+                "exiting-provider",
+                "reaped-provider",
+                "parent",
+            ):
                 command("zombie")
             denied = True
             message = os.strerror(errno.EACCES)
@@ -498,6 +504,8 @@ def test_established_stderr_denial_requires_original_provider_exit(
                 fields[0], fields[6] = "R", str(int(fields[6]) | 4)
                 snapshot["actorStatAfterFailure"] = head + ") " + " ".join(fields)
                 failure.snapshot = MappingProxyType(snapshot)
+            if denial == "reaped-provider":
+                assert command("replace")["child"] != pid
             raise failure from error
         return inspect(actor, descriptor)
 
@@ -522,9 +530,10 @@ def test_established_stderr_denial_requires_original_provider_exit(
     (ending,) = [r for r in endings if r["outcome"] == "terminal-after-issuance"]
     assert ending["descriptorAccessFailure"]["errno"] == errno.EACCES
     assert ending["descriptorAccessFailure"]["stateAtDenial"] == "unknown"
-    assert (
-        ending["terminalEvidence"]["independentSdkStatus"] == pty.psutil.STATUS_ZOMBIE
+    expected_status = (
+        "reaped" if denial == "reaped-provider" else pty.psutil.STATUS_ZOMBIE
     )
+    assert ending["terminalEvidence"]["independentSdkStatus"] == expected_status
     assert not ending["samplingComplete"]
     assert not ending["applyPhaseQualified"]
 

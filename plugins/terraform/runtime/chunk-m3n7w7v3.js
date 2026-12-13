@@ -11,14 +11,14 @@ var gcp_capture_source_pins_default = {
   kind: 'gcp-original-capture-sources',
   files: {
     '__init__.py': 'e15c038a408c0c4c10311bdec72a98327f2fb24b1d132132691fa2e69fd26fcb',
-    'guest_pty.py': '568e149d59bc8c418ff14f77578a99796c107e8266bf3b966dc0bc43cb7ea4bf',
+    'guest_pty.py': 'e1abcb675a08b1bb90e65c9bac7132b4fd431ac4a9ecd1cb51c261aa48a35c51',
     'gcp_guest_session.py': 'ca4d621aa9e4e0527351078206bab7ce8d2d29fe08491139cead6e89bed1e264',
-    'gcp_host_trust.py': '1a9e78c392318a864662eda4abbf1be8a6f826f7d5fab097921d40db213c9ad3',
+    'gcp_host_trust.py': 'add09195a9ae2b27e69708141c02ab978a71ab5758354eb01f9b68cca6955e54',
     'guest_control.py': '6fee424ef312d2c42b5b5c594993d8ab3db9f75d1268a6173ff348fa5220de7d',
     'guest_worker.py': 'b333a4288e3ce0522864099e5956b4647a3b11e7002eae3cb6bac842eb2dce3f',
     'guest_final_budget.py': 'cdc8265b79abf561cae68b345557733a72f7b7d10c5527c22800daf93be066c9',
     'guest_entrypoint.py': '2f87c6ca08ffd3709d7facd891c05c6747fb87e7ca6ceb4f301bc305468b5a5a',
-    'gcp_provider_process.py': 'd2a71423d5986f05ced27ed9c9d968b11df8ada63647db606b58e28f97fa13ec',
+    'gcp_provider_process.py': '84d817c053e31675668f1d4219b3b4433b5e3fa8774a26eaf5b210b8c6c4fa7c',
     'gcp_provider_reader.py': '1667046374637cad117c156bd27e53e9e7321d3b3d1837b7d020529aaba75bb7',
     'xcsh_creation_observer.py': 'ebe3a37df02490aa754212b527aefaf6ef64808072ecaf60813219626d363672',
     'xcsh_creation_reader.py': '6002507e68f9f57872ce32ee61b4521072721d7ab069c8688a05d61060c852f7',
@@ -3971,7 +3971,7 @@ function createInstalledApplyController(original, worker, hooks) {
         await original.assertInputs();
         if (!closureInputs) throw new Error('Original acknowledged output input leases required');
         await closureInputs.assertOriginal();
-        const { assertRecordedProcessGroupAbsent } = await import('./chunk-k0egjbrs.js');
+        const { assertRecordedProcessGroupAbsent } = await import('./chunk-54br4ekg.js');
         await assertRecordedProcessGroupAbsent(execution.identity);
         await original.assertInputs();
         await closureInputs.assertOriginal();

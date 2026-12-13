@@ -23,6 +23,8 @@ and this project adheres to
 
 - **`gcloud`** v1.7.190 and **`platform`** v6.3.113 include rebuilt runtimes for the original VM handoff fix (#1559).
 
+- **`terraform`** v2.4.336 verifies the complete observer host-key printout across a kernel journal interruption and corroborates an issued provider descriptor denial when the original actor has been reaped (#1559).
+
 - **`terraform`** v2.4.335 verifies Ubuntu cloud-init journal summaries for repeated blank randomart rows against the original host-key generation output (#1559).
 
 - **`terraform`** v2.4.334 corroborates a provider exit when its executable disappears during the first joint FIFO inspection (#1559).
