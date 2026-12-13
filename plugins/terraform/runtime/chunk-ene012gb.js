@@ -11,14 +11,14 @@ var gcp_capture_source_pins_default = {
   kind: 'gcp-original-capture-sources',
   files: {
     '__init__.py': 'e15c038a408c0c4c10311bdec72a98327f2fb24b1d132132691fa2e69fd26fcb',
-    'guest_pty.py': '2471e803e4738ed8155b9301e9327c7d984bd982b62658937a2138e2a49d614e',
+    'guest_pty.py': '568e149d59bc8c418ff14f77578a99796c107e8266bf3b966dc0bc43cb7ea4bf',
     'gcp_guest_session.py': 'ca4d621aa9e4e0527351078206bab7ce8d2d29fe08491139cead6e89bed1e264',
     'gcp_host_trust.py': '4c87997e64135786c6361e536264a80271259c21d6937f99d46ee762ab3ec531',
     'guest_control.py': '6fee424ef312d2c42b5b5c594993d8ab3db9f75d1268a6173ff348fa5220de7d',
     'guest_worker.py': 'b333a4288e3ce0522864099e5956b4647a3b11e7002eae3cb6bac842eb2dce3f',
     'guest_final_budget.py': 'cdc8265b79abf561cae68b345557733a72f7b7d10c5527c22800daf93be066c9',
     'guest_entrypoint.py': '2f87c6ca08ffd3709d7facd891c05c6747fb87e7ca6ceb4f301bc305468b5a5a',
-    'gcp_provider_process.py': '33d8bfac3542aff38a6329f844934f9b24f7dc602d27b23281ef757f2f7a5c1d',
+    'gcp_provider_process.py': 'ff9d1e9c9841299211d23ae12ff0080bcaeb2c24d3107f7529fa9debff8b790c',
     'gcp_provider_reader.py': '1667046374637cad117c156bd27e53e9e7321d3b3d1837b7d020529aaba75bb7',
     'xcsh_creation_observer.py': 'ebe3a37df02490aa754212b527aefaf6ef64808072ecaf60813219626d363672',
     'xcsh_creation_reader.py': '6002507e68f9f57872ce32ee61b4521072721d7ab069c8688a05d61060c852f7',
@@ -700,7 +700,7 @@ async function requireGroupClosed(path, owner) {
 async function requirePhysicalGroupClosed(path, owner) {
   const original = await readGroupLifetime(path, owner);
   if (!original) return;
-  await assertRecordedProcessGroupAbsent({
+  await assertRecordedProcessGroupAbsent2({
     pid: original.row.pid,
     group: original.row.group,
     start: original.row.processStartTicks,
@@ -717,7 +717,7 @@ async function requirePhysicalGroupClosed(path, owner) {
   )
     throw new Error('Original executor lifetime changed during closure inspection');
 }
-async function assertRecordedProcessGroupsAbsent(identities) {
+async function assertRecordedProcessGroupsAbsent2(identities) {
   const original = identities.map((identity) => ({ ...identity }));
   for (const identity of original) {
     if (
@@ -737,16 +737,16 @@ async function assertRecordedProcessGroupsAbsent(identities) {
   const groups = original.filter((identity) => identity.boot === boot).map((identity) => identity.group);
   if (groups.length) await assertAbsentProcessGroups(groups, () => readdir('/proc'), processGroup);
 }
-function assertRecordedProcessGroupAbsent(identity) {
-  return assertRecordedProcessGroupsAbsent([identity]);
+function assertRecordedProcessGroupAbsent2(identity) {
+  return assertRecordedProcessGroupsAbsent2([identity]);
 }
-async function assertExecutorProcessGroupAbsent(path) {
+async function assertExecutorProcessGroupAbsent2(path) {
   const owner = await readClaim(path);
   if (owner.schemaVersion !== 2 || owner.group !== owner.pid)
     throw new Error('Original tracked executor lifetime required for independent cleanup');
   await requirePhysicalGroupClosed(path, owner);
 }
-async function assertExecutorGroupClosed(path) {
+async function assertExecutorGroupClosed2(path) {
   await requireGroupClosed(path, await readClaim(path));
 }
 var tokenPattern = /^[a-f0-9-]{36}$/;
@@ -850,7 +850,7 @@ async function readClaim(path) {
     throw error;
   }
 }
-async function acquireProcessLock(path, ownerPid = process.pid, options = {}) {
+async function acquireProcessLock2(path, ownerPid = process.pid, options = {}) {
   if (!path.startsWith('/') || !/^\.[a-z][a-z0-9-]*-lock$/.test(basename(path)))
     throw new Error('Invalid operation lock path');
   const currentBootId = await bootId();
@@ -2469,7 +2469,7 @@ async function openCompletedCleanupSource(directory, terraformVersion) {
   )
     throw new Error('Original empty completed cleanup state required');
   const assertOriginal = async () => {
-    await assertExecutorProcessGroupAbsent(lock);
+    await assertExecutorProcessGroupAbsent2(lock);
     await Promise.all(
       inputs.map(async ({ binding }) => {
         const current = await owned(binding.path, 16 * 1024 * 1024);
@@ -3969,18 +3969,12 @@ function createInstalledApplyController(original, worker, hooks) {
           throw new Error('Original acknowledged group closure required');
         await acknowledgement;
         await original.assertInputs();
-        const source = readOriginalExecutionCompletion(execution.output, claimed);
         if (!closureInputs) throw new Error('Original acknowledged output input leases required');
         await closureInputs.assertOriginal();
-        if (
-          !groupClosed ||
-          source.directory !== original.executionDirectory ||
-          !sameIdentity(source.identity, execution.identity) ||
-          source.completion.originalGroupClosed !== true
-        )
-          throw new Error('Original group closure proof identity or complete prefix differs');
+        const { assertRecordedProcessGroupAbsent } = await import('./chunk-1s7cs81p.js');
+        await assertRecordedProcessGroupAbsent(execution.identity);
         await original.assertInputs();
-        readOriginalExecutionCompletion(execution.output, claimed);
+        await closureInputs.assertOriginal();
       });
       const acknowledge = async (candidate) => {
         await verifyClosure(candidate);
@@ -8824,7 +8818,7 @@ async function inspectEvidence(witness) {
 async function inspect(witness) {
   const monitor = await inspectEvidence(witness);
   try {
-    await assertRecordedProcessGroupAbsent(witness.identity);
+    await assertRecordedProcessGroupAbsent2(witness.identity);
     await monitor.assertOriginal();
   } finally {
     monitor.close();
@@ -8921,7 +8915,7 @@ async function assertOriginalUnspawnedSource(input, owner) {
           !/^[a-f0-9-]{36}$/.test(final.identity.boot)
         )
           throw new Error('Original unspawned final reserve or parent differs');
-        await assertRecordedProcessGroupAbsent({
+        await assertRecordedProcessGroupAbsent2({
           pid: final.identity.pid,
           group: final.identity.group,
           boot: final.identity.boot,
@@ -9056,7 +9050,7 @@ async function assertSourceCoverage(sources, required, owner) {
     const monitors = [];
     try {
       for (const witness of batch) monitors.push(await inspectEvidence(witness));
-      await assertRecordedProcessGroupsAbsent(batch.map((witness) => witness.identity));
+      await assertRecordedProcessGroupsAbsent2(batch.map((witness) => witness.identity));
       for (const monitor of monitors) await monitor.assertOriginal();
     } finally {
       for (const monitor of monitors) monitor.close();
@@ -18214,7 +18208,7 @@ async function checkoutOriginalGcpPreapplyBootstrap2(evidence, store, context) {
     assertBudget();
   };
   await verify();
-  const release = await acquireProcessLock(join32(directory, '.gcp-original-bootstrap-lock'));
+  const release = await acquireProcessLock2(join32(directory, '.gcp-original-bootstrap-lock'));
   try {
     await verify();
     const name = `gcp-preapply-bootstrap-${bootstrap.nodeName}.json`;
@@ -18760,7 +18754,7 @@ async function publishOriginalGcpBootstrapGrant2(input, options = {}) {
   if (current.grantClaims.has(nonce))
     throw new Error('Original bootstrap grant already claimed; reconcile without replay');
   current.grantClaims.add(nonce);
-  const release = await acquireProcessLock(join34(directory, '.gcp-original-bootstrap-grant-lock'));
+  const release = await acquireProcessLock2(join34(directory, '.gcp-original-bootstrap-grant-lock'));
   try {
     await guard();
     const name = `gcp-original-bootstrap-grant-${evidence.bootstrap.nodeName}.json`;
@@ -20064,7 +20058,7 @@ function originalExecutor(input, reserve, lockName = '.terraform-executor-lock')
             boot: evidence.boot,
           });
           await recordStartupPhase('bootstrap-ready');
-          release = await acquireProcessLock(lock, child.pid, { trackProcessGroup: true });
+          release = await acquireProcessLock2(lock, child.pid, { trackProcessGroup: true });
           await recordStartupPhase('process-lock-admitted');
           await check();
           if (now() >= startupDeadline) fail('startup');
@@ -20108,7 +20102,7 @@ function originalExecutor(input, reserve, lockName = '.terraform-executor-lock')
                   originalGroupClosed: async () => {
                     if (actualExitCode === null) return false;
                     try {
-                      await assertExecutorGroupClosed(lock);
+                      await assertExecutorGroupClosed2(lock);
                       return true;
                     } catch (error) {
                       if (error instanceof Error && error.message === 'Original executor process group remains live')
@@ -20222,7 +20216,7 @@ function originalExecutor(input, reserve, lockName = '.terraform-executor-lock')
       await check();
       if (release && actualExitCode !== null) {
         try {
-          await assertExecutorGroupClosed(lock);
+          await assertExecutorGroupClosed2(lock);
           groupClosed = true;
         } catch (error) {
           if (!(error instanceof Error) || error.message !== 'Original executor process group remains live')
@@ -20299,7 +20293,7 @@ function originalExecutor(input, reserve, lockName = '.terraform-executor-lock')
           await childDone;
           if (release) {
             try {
-              await assertExecutorGroupClosed(lock);
+              await assertExecutorGroupClosed2(lock);
               groupClosed = true;
             } catch (error) {
               if (!(error instanceof Error) || error.message !== 'Original executor process group remains live') {
@@ -21412,7 +21406,7 @@ async function recoverUnsubmittedGcpCreateSource(input) {
       await store.verify();
       if (fingerprint(store.owner) !== fingerprint(owner)) throw new Error('Original no-submission owner changed');
       await assertAbsent(directory, parent, false);
-      for (const group of groups) await assertExecutorProcessGroupAbsent(group.directory);
+      for (const group of groups) await assertExecutorProcessGroupAbsent2(group.directory);
       await assertOriginalReaderGroupInputs2({ inputs: readers, owner, requiredSources: required });
       await store.readImmutableBytes(reference);
       await assertAbsent(directory, parent, false);
@@ -22227,7 +22221,7 @@ function terraformExecutor(
     };
     const releaseExecutor = await startTerraformGate(
       child,
-      () => acquireProcessLock(join40(cwd, '.terraform-executor-lock'), child.pid),
+      () => acquireProcessLock2(join40(cwd, '.terraform-executor-lock'), child.pid),
       limits.startupTimeoutMs ?? 15000,
       limits.killAfterMs,
       transition,
@@ -22476,7 +22470,7 @@ async function readCaptureCleanupAttemptResourceFields2(input, signal) {
   const assertClosed = async () => {
     signal?.throwIfAborted();
     await monitor.assertOriginal();
-    await assertExecutorProcessGroupAbsent(join40(directory, '.terraform-executor-lock'));
+    await assertExecutorProcessGroupAbsent2(join40(directory, '.terraform-executor-lock'));
     await closure();
     await monitor.assertOriginal();
     signal?.throwIfAborted();
@@ -23008,7 +23002,7 @@ class TerraformRunner {
     const monitor = await monitorOriginalInputs2(inputs);
     try {
       await monitor.assertOriginal();
-      await assertExecutorProcessGroupAbsent(join40(directory, '.terraform-executor-lock'));
+      await assertExecutorProcessGroupAbsent2(join40(directory, '.terraform-executor-lock'));
       await scope.assertIndependentClosure();
       const raw = (name) => {
         const value = snapshots.get(name);
@@ -23049,7 +23043,7 @@ class TerraformRunner {
       )
         throw new Error('Original stable empty state and recorded empty destroy plan required');
       await scope.assertIndependentClosure();
-      await assertExecutorProcessGroupAbsent(join40(directory, '.terraform-executor-lock'));
+      await assertExecutorProcessGroupAbsent2(join40(directory, '.terraform-executor-lock'));
       await monitor.assertOriginal();
       return Object.freeze({
         schemaVersion: 1,
@@ -23123,11 +23117,11 @@ class TerraformRunner {
     const lock = join40(this.#directory, '.runner-lock');
     let release;
     try {
-      release = await acquireProcessLock(lock);
+      release = await acquireProcessLock2(lock);
       if (this.#unsubmitted) await this.#unsubmitted.assertOriginal();
       else if (this.#cleanup) await this.#verifyCaptureCleanup();
       else {
-        const executorStopped = await acquireProcessLock(join40(this.#directory, '.terraform-executor-lock'));
+        const executorStopped = await acquireProcessLock2(join40(this.#directory, '.terraform-executor-lock'));
         await executorStopped();
       }
       return await operation();
@@ -23155,7 +23149,7 @@ class TerraformRunner {
     for (const [name, expected] of Object.entries(scope.retainedLockSha256))
       if (digest2(await privateRead(join40(lock, name))) !== expected)
         throw new Error('Original failed cleanup lock changed');
-    await assertExecutorProcessGroupAbsent(lock);
+    await assertExecutorProcessGroupAbsent2(lock);
     await scope.assertIndependentClosure();
     const raw = await privateRead(join40(directory, 'terraform.tfstate'));
     const state = decode3(raw.toString());
@@ -23230,7 +23224,7 @@ class TerraformRunner {
         canonical5([...scope.resources].sort((a, b) => a.address.localeCompare(b.address)))
     )
       throw new Error('Original reviewed cleanup state or owned resources changed');
-    await assertExecutorProcessGroupAbsent(lock);
+    await assertExecutorProcessGroupAbsent2(lock);
     await scope.assertIndependentClosure();
   }
   async readStateIdentity() {
@@ -25389,7 +25383,7 @@ async function recoverOriginalGcpReaderGroups(input) {
       await store.verify();
       if (fingerprint(store.owner) !== fingerprint(owner)) throw new Error('Original reader recovery owner changed');
       await store.readImmutableBytes(reference);
-      for (const group of groups) await assertExecutorProcessGroupAbsent(group.directory);
+      for (const group of groups) await assertExecutorProcessGroupAbsent2(group.directory);
       const parent = join44(directory, '.terraform-executor-lock');
       let exists = true;
       try {
@@ -25398,7 +25392,7 @@ async function recoverOriginalGcpReaderGroups(input) {
         if (error.code === 'ENOENT') exists = false;
         else throw error;
       }
-      if (exists) await assertExecutorProcessGroupAbsent(parent);
+      if (exists) await assertExecutorProcessGroupAbsent2(parent);
       await assertOriginalReaderGroupInputs2({ inputs: readers, owner, requiredSources: required });
       await monitor.assertOriginal();
       await store.verify();
@@ -25785,7 +25779,7 @@ async function closeInstalledOriginalRuntimeSources(input) {
       monitors.push(monitor);
       await monitor.assertOriginal();
       try {
-        await assertExecutorProcessGroupAbsent(group.directory);
+        await assertExecutorProcessGroupAbsent2(group.directory);
       } catch (error) {
         if (!(error instanceof Error) || error.message !== 'Original executor process group remains live') throw error;
         failures.push(error);
@@ -26912,7 +26906,7 @@ function createInstalledRuntimeResolver(environment = process.env, options = {})
           if (error.code === 'ENOENT') exists = false;
           else throw error;
         }
-        if (exists) await assertExecutorProcessGroupAbsent(parent);
+        if (exists) await assertExecutorProcessGroupAbsent2(parent);
         for (const group of groups) {
           if (
             Object.keys(group.inputs).sort().join(',') !== 'claim,lifetime' ||
@@ -26923,7 +26917,7 @@ function createInstalledRuntimeResolver(environment = process.env, options = {})
           const original = await monitorOriginalInputs2(group.inputs);
           try {
             await original.assertOriginal();
-            await assertExecutorProcessGroupAbsent(group.directory);
+            await assertExecutorProcessGroupAbsent2(group.directory);
             await original.assertOriginal();
           } finally {
             original.close();
@@ -27231,6 +27225,9 @@ async function publishSignedBootstrapGrant(context, original, nonce, raw, guard,
 
 export {
   acknowledgeOriginalApplyGroupClosure2,
+  acquireProcessLock2,
+  assertExecutorGroupClosed2,
+  assertExecutorProcessGroupAbsent2,
   assertFinalReaderReserve,
   assertGcpTerraformRequestReason,
   assertInstalledRuntime2,
@@ -27263,6 +27260,8 @@ export {
   assertPreparedCreationScopeClosureInputs,
   assertPreparedCreationScopeContext,
   assertPreparedCreationScopeInputs,
+  assertRecordedProcessGroupAbsent2,
+  assertRecordedProcessGroupsAbsent2,
   assertSameOriginalInput,
   bindOriginalAccessReaderCollection,
   bindOriginalGcpCampaignAccess,

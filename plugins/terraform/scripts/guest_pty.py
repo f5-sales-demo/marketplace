@@ -131,18 +131,25 @@ def sdk_actor_start_matches(sdk: psutil.Process, start: str) -> bool:
     return math.isfinite(birth) and abs(birth - expected) <= 1 / ticks
 
 
-def terminal_actor_snapshot(pid: int, raw: object) -> Mapping[str, object] | None:
+def terminal_actor_snapshot(
+    pid: int, raw: object, *, allow_exiting: bool = False
+) -> Mapping[str, object] | None:
     """Read the owner of an observer's retained terminal kernel snapshot."""
     if not isinstance(raw, str):
         return None
     fields = raw[raw.rfind(")") + 2 :].split()
-    if not fields or fields[0] not in ("Z", "X"):
+    if len(fields) < PROC_STAT_MIN_FIELDS:
+        return None
+    # PF_EXITING is set before task state reaches Z or X in Linux sched.h.
+    exiting = allow_exiting and fields[6].isdecimal() and bool(int(fields[6]) & 4)
+    if fields[0] not in ("Z", "X") and not exiting:
         return None
     try:
         uid = (Path("/proc") / str(pid)).stat().st_uid
     except (FileNotFoundError, ProcessLookupError):
         return None
-    return {"pid": pid, "uid": uid, "state": fields[0], "kernelStat": raw}
+    snapshot = {"pid": pid, "uid": uid, "state": fields[0], "kernelStat": raw}
+    return {**snapshot, "exiting": True} if exiting else snapshot
 
 
 @contextmanager
@@ -214,8 +221,7 @@ def process_identity(pid: int) -> ActorIdentity:
     folder = Path("/proc") / str(pid)
     uid = folder.stat().st_uid
     if uid != os.getuid():
-        msg = "Original actor owner changed"
-        _source_error(msg)
+        _source_error("Original actor owner changed")
     raw = (folder / "stat").read_text()
     fields = raw[raw.rfind(")") + 2 :].split()
     if len(fields) < PROC_STAT_MIN_FIELDS or fields[0] not in ("R", "S", "D", "I"):
@@ -226,11 +232,9 @@ def process_identity(pid: int) -> ActorIdentity:
         or sdk.uids().real != os.getuid()
         or not sdk_actor_start_matches(sdk, fields[19])
     ):
-        msg = "Independent SDK actor identity differs"
-        _source_error(msg)
+        _source_error("Independent SDK actor identity differs")
     if os.getpgid(pid) != int(fields[2]):
-        msg = "Independent group identity differs"
-        _source_error(msg)
+        _source_error("Independent group identity differs")
     return {
         "pid": pid,
         "group": int(fields[2]),
@@ -242,8 +246,7 @@ def process_identity(pid: int) -> ActorIdentity:
 def group_absent(original: ActorIdentity) -> bool:
     """Independently inspect every remaining original group member."""
     if Path("/proc/sys/kernel/random/boot_id").read_text().strip() != original["boot"]:
-        msg = "Original actor boot changed"
-        _source_error(msg)
+        _source_error("Original actor boot changed")
     for folder in Path("/proc").iterdir():
         if not folder.name.isdecimal():
             continue
@@ -258,8 +261,7 @@ def group_absent(original: ActorIdentity) -> bool:
                 or sdk.uids().real != os.getuid()
                 or os.getpgid(sdk.pid) != original["group"]
             ):
-                msg = "Original group attribution differs"
-                _source_error(msg)
+                _source_error("Original group attribution differs")
         except (FileNotFoundError, ProcessLookupError, psutil.NoSuchProcess):
             continue
         else:
@@ -278,11 +280,9 @@ def pinned(path: str | Path, expected: str) -> tuple[int, int, int, int, int]:
         or before.st_nlink != 1
         or before.st_mode & 0o022
     ):
-        msg = "Owned canonical executable required"
-        _source_error(msg)
+        _source_error("Owned canonical executable required")
     if digest(path.read_bytes()) != expected:
-        msg = "Reviewed executable differs"
-        _source_error(msg)
+        _source_error("Reviewed executable differs")
     after = path.lstat()
     if (
         before.st_dev,

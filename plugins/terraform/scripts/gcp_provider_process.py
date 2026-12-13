@@ -618,16 +618,18 @@ class OriginalProviderCandidates:
         fields: list[str],
     ) -> bool:
         """Match the exact issued actor, parent and boot without granting live identity."""
+        boot_path = Path("/proc/sys/kernel/random/boot_id")
         return not (
             snapshot.get("pid") != pid
             or snapshot.get("uid") != os.getuid()
-            or snapshot.get("state") not in ("Z", "X")
+            or (
+                snapshot.get("state") not in ("Z", "X")
+                and snapshot.get("exiting") is not True
+            )
             or (len(fields) < PROC_STAT_MIN_FIELDS)
             or (raw.split(" ", 1)[0] != str(pid))
             or (fields[0] != snapshot["state"])
-            or (fields[1] != discovered[1])
-            or (fields[2] != discovered[2])
-            or (fields[19] != discovered[19])
+            or any(fields[index] != discovered[index] for index in (1, 2, 19))
             or (int(fields[1]) != candidate.parent)
             or (int(fields[2]) != candidate.group)
             or (fields[19] != candidate.start)
@@ -635,10 +637,7 @@ class OriginalProviderCandidates:
             or (candidate.group != self.parent["group"])
             or (candidate.boot != self.parent["boot"])
             or (candidate.executable_sha256 != self.provider_sha256)
-            or (
-                Path("/proc/sys/kernel/random/boot_id").read_text().strip()
-                != candidate.boot
-            )
+            or boot_path.read_text().strip() != candidate.boot
         )
 
     def _retain_terminal_issued_provider(
@@ -652,7 +651,9 @@ class OriginalProviderCandidates:
         if isinstance(error, ProviderDescriptorAccessDeniedError):
             denied = error.snapshot
             snapshot = (
-                terminal_actor_snapshot(pid, denied["actorStatAfterFailure"])
+                terminal_actor_snapshot(
+                    pid, denied["actorStatAfterFailure"], allow_exiting=True
+                )
                 if (denied["pid"], denied["descriptor"], denied["errno"])
                 == (pid, PROVIDER_STDERR_FD, errno.EACCES)
                 else None

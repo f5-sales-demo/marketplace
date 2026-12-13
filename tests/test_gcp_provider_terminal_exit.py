@@ -448,7 +448,16 @@ def test_stderr_executable_disappears_during_original_revalidation(
     assert not ending["samplingComplete"]
 
 
-@pytest.mark.parametrize("denial", ["terminal-provider", "live-provider", "parent"])
+@pytest.mark.parametrize(
+    "denial",
+    [
+        "terminal-provider",
+        "exiting-provider",
+        "exiting-unconfirmed",
+        "live-provider",
+        "parent",
+    ],
+)
 def test_established_stderr_denial_requires_original_provider_exit(
     original, monkeypatch, denial
 ):
@@ -470,20 +479,28 @@ def test_established_stderr_denial_requires_original_provider_exit(
         else:
             matches = (actor, descriptor) == (pid, 2) and writer_reads == 2
         if matches:
-            if denial != "live-provider":
+            if denial in ("terminal-provider", "exiting-provider", "parent"):
                 command("zombie")
             denied = True
             message = os.strerror(errno.EACCES)
             error = PermissionError(
                 errno.EACCES, message, f"/proc/{actor}/fd/{descriptor}"
             )
-            raise module.ProviderDescriptorAccessDeniedError(
+            failure = module.ProviderDescriptorAccessDeniedError(
                 actor, descriptor, error, pty.now_ms()
-            ) from error
+            )
+            if denial.startswith("exiting-"):
+                snapshot = dict(failure.snapshot)
+                head, fields = snapshot["actorStatAfterFailure"].rsplit(") ", 1)
+                fields = fields.split()
+                fields[0], fields[6] = "R", str(int(fields[6]) | 4)
+                snapshot["actorStatAfterFailure"] = head + ") " + " ".join(fields)
+                failure.snapshot = snapshot
+            raise failure from error
         return inspect(actor, descriptor)
 
     monkeypatch.setattr(monitor, "descriptor", deny_descriptor)
-    if denial != "terminal-provider":
+    if denial in ("exiting-unconfirmed", "live-provider", "parent"):
         with pytest.raises(module.ProviderDescriptorAccessDeniedError):
             monitor.acquire_stderr(eligible, established={pid: witness})
         assert denied

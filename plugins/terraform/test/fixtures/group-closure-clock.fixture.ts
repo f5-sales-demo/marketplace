@@ -4,6 +4,7 @@ const { linuxMonotonicMs: originalClock } = await import('../../src/linux-clock'
 let offset = 0;
 mock.module('../../src/linux-clock', () => ({ linuxMonotonicMs: () => originalClock() + offset }));
 const controller = await import('../../src/installed-apply-controller');
+const { readOriginalExecutionCompletion } = await import('../../src/original-output-stream');
 const { inspectFinalReaderReserve } = await import('../../src/reader-final-reserve');
 const path = new URL(
   '../test/fixtures/apply-group-closure.fixture.ts',
@@ -37,7 +38,11 @@ test('already acknowledged closure remains inspectable after capture expiry with
       await controller.acknowledgeOriginalApplyGroupClosure(input.final, input.completion);
       offset = snapshot.finalDeadlineMs - originalClock() + 1;
       await expect(controller.assertOriginalApplyCallback(input.final)).rejects.toThrow();
+      await expect(input.final.execution.output.read('stdout')).rejects.toThrow('Original output capture');
       await controller.assertOriginalApplyGroupClosed(input.final);
+      expect(() => readOriginalExecutionCompletion(input.final.execution.output, input.completion)).toThrow(
+        'Original completion source is refused',
+      );
       verified = true;
       expect(inspectFinalReaderReserve(input.final.reserve)).toEqual(snapshot);
       expect(input.finished.originalGroupClosed).toBe(false);

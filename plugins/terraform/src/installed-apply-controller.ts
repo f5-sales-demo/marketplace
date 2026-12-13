@@ -238,18 +238,14 @@ export function createInstalledApplyController(
           throw new Error('Original acknowledged group closure required');
         await acknowledgement;
         await original.assertInputs();
-        const source = readOriginalExecutionCompletion(execution.output, claimed);
         if (!closureInputs) throw new Error('Original acknowledged output input leases required');
+        // The acknowledged prefix has its own file leases. Capture can retire
+        // at its deadline while these files and the original group stay closed.
         await closureInputs.assertOriginal();
-        if (
-          !groupClosed ||
-          source.directory !== original.executionDirectory ||
-          !sameIdentity(source.identity, execution.identity) ||
-          source.completion.originalGroupClosed !== true
-        )
-          throw new Error('Original group closure proof identity or complete prefix differs');
+        const { assertRecordedProcessGroupAbsent } = await import('../../platform/src/ce/process-lock');
+        await assertRecordedProcessGroupAbsent(execution.identity);
         await original.assertInputs();
-        readOriginalExecutionCompletion(execution.output, claimed);
+        await closureInputs.assertOriginal();
       });
       const acknowledge = async (candidate: unknown) => {
         await verifyClosure(candidate);
