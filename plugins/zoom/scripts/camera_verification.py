@@ -120,18 +120,23 @@ class CameraVerification:
             if pid
             else None
         )
+        if args_result is None or args_result.returncode:
+            return False
         try:
-            ghostty_args = shlex.split(args_result.stdout if args_result else "")
+            ghostty_args = shlex.split(args_result.stdout)
+            command = ghostty_args[ghostty_args.index("-e") + 1 :]
         except ValueError:
-            ghostty_args = []
+            return False
         profile_matches = all(
             arg in ghostty_args
             for arg in (
                 "--font-size=9",
                 "--gtk-single-instance=false",
                 f"--config-file={controller.profile}",
-                "attach",
-                "client-side-defense",
             )
         )
-        return window_matches and profile_matches
+        herdr_commands = (
+            [controller.herdr, "--session", "client-side-defense"],
+            [controller.herdr, "session", "attach", "client-side-defense"],
+        )
+        return window_matches and profile_matches and command in herdr_commands

@@ -696,6 +696,64 @@ class ZoomSetupTests(unittest.TestCase):
             self.assertEqual(controller.xorgctl, str(launcher.resolve()))
 
 
+class ZoomColdSetupTests(unittest.TestCase):
+    def test_installs_verified_package_with_apt_dependency_resolution(self):
+        for installed, action in (
+            ("", "install"),
+            (zoom_setup.ZOOM_VERSION, "reinstall"),
+        ):
+            with (
+                self.subTest(action=action),
+                tempfile.TemporaryDirectory() as directory,
+                patch.object(
+                    zoom_setup, "sha256_file", return_value=zoom_setup.ZOOM_SHA256
+                ) as digest,
+            ):
+                runner = FakeRunner()
+                runner.package = installed
+                execute = runner.run
+
+                def run(
+                    argv, *, check=True, execute=execute, runner=runner, digest=digest
+                ):
+                    result = execute(argv, check=check)
+                    if "apt-get" in argv:
+                        self.assertTrue(digest.called)
+                        runner.package = zoom_setup.ZOOM_VERSION
+                    return result
+
+                runner.run = run
+                controller = zoom_setup.Controller(runner, pathlib.Path(directory))
+                self.assertEqual(controller.ensure_zoom_package(), action)
+                package = next(call[-1] for call in runner.calls if call[0] == "curl")
+                install = [
+                    "sudo",
+                    "-n",
+                    "env",
+                    "DEBIAN_FRONTEND=noninteractive",
+                    "apt-get",
+                    "-y",
+                    "--no-remove",
+                    "install",
+                ]
+                if action == "reinstall":
+                    install.append("--reinstall")
+                self.assertIn([*install, package], runner.calls)
+                self.assertFalse(pathlib.Path(package).exists())
+
+    def test_new_herdr_session_window_is_ready_and_reusable(self):
+        with tempfile.TemporaryDirectory() as directory:
+            runner = FakeRunner()
+            runner.existing_herdr = False
+            controller = zoom_setup.Controller(runner, pathlib.Path(directory))
+            self.assertEqual(controller.ensure_herdr_window(), (True, 444))
+            self.assertTrue(controller.window_matches(444))
+
+            runner.existing_herdr = True
+            self.assertEqual(controller.ensure_herdr_window(), (False, 444))
+            self.assertEqual(sum("launch" in call for call in runner.calls), 1)
+
+
 class ZoomPlatformTests(unittest.TestCase):
     def test_platform_guard_rejects_unsupported_hosts(self):
         for system, machine in (("Darwin", "arm64"), ("Linux", "aarch64")):
