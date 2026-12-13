@@ -161,6 +161,56 @@ test('factory VM queue drains retired before work before independent final valid
   );
 }, 60000);
 
+test('final CE serial validation proceeds while the observer serial packet is pending', async () => {
+  const { serializeInstalledVmCapture } = await import('../src/installed-vm-operation-queue');
+  let stage: ReturnType<typeof serializeInstalledVmCapture> | undefined;
+  const observerEntered = Promise.withResolvers<void>();
+  const releaseObserver = Promise.withResolvers<void>();
+  await withEarlyVmFixture(
+    async (input) => {
+      const original = await openInstalledVmCapture(input);
+      stage = serializeInstalledVmCapture({
+        ...original,
+        async readSerialPacket(name, callback) {
+          if (name === 'pending-observer') {
+            observerEntered.resolve();
+            await releaseObserver.promise;
+          }
+          return original.readSerialPacket(name, callback);
+        },
+      });
+      await stage.admitCe(input.identity);
+    },
+    async (input) => {
+      if (!stage) throw new Error('Original queued VM stage required');
+      const report = await stage.finalCapture(input.callback, input.reader);
+      expect(report.capturedNames).toContain(input.identity.nodeName);
+      const observer = stage.readSerialPacket('pending-observer', input.callback).catch((error: unknown) => error);
+      await observerEntered.promise;
+      const ceEntered = Promise.withResolvers<void>();
+      input.state.beforeVmRead = async () => ceEntered.resolve();
+      const node = stage.readSerialPacket(input.identity.nodeName, input.callback);
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      try {
+        const outcome = await Promise.race([
+          ceEntered.promise.then(() => 'CE source reached'),
+          new Promise<string>((resolve) => {
+            timer = setTimeout(() => resolve('CE waited behind the observer'), 1000);
+          }),
+        ]);
+        expect(outcome).toBe('CE source reached');
+        expect((await node).vm.kind).toBe('original-final-gcp-vm-evidence');
+      } finally {
+        if (timer !== undefined) clearTimeout(timer);
+        releaseObserver.resolve();
+        await Promise.allSettled([observer, node]);
+      }
+    },
+    undefined,
+    true,
+  );
+}, 60000);
+
 test('VM queue drain refuses an unresolved operation at its monotonic deadline and rejects expired timing', async () => {
   const module = await import('../src/installed-vm-operation-queue');
   const drain = (

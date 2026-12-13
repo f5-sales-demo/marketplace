@@ -5926,8 +5926,8 @@ function serializeInstalledVmCapture(stage) {
   let tail = Promise.resolve();
   let sealed = false;
   let final;
-  const enqueue = (operation, after = false) => {
-    if (sealed && !after) return Promise.reject(new Error('Original VM queue before lifetime retired'));
+  const enqueue = (operation) => {
+    if (sealed) return Promise.reject(new Error('Original VM queue before lifetime retired'));
     const pending = tail.then(operation);
     tail = pending.then(
       () => {
@@ -5945,7 +5945,10 @@ function serializeInstalledVmCapture(stage) {
     admitObserver: (...args) => enqueue(() => stage.admitObserver(...args)),
     reconcile: (...args) => enqueue(() => stage.reconcile(...args)),
     captureSerial: (...args) => enqueue(() => stage.captureSerial(...args)),
-    readSerialPacket: (...args) => enqueue(() => stage.readSerialPacket(...args), args[1].phase === 'after'),
+    readSerialPacket: (...args) => {
+      const read = () => stage.readSerialPacket(...args);
+      return args[1].phase === 'after' ? tail.then(read) : enqueue(read);
+    },
     async finalCapture(callback, reader, observerIdentity, recoverCeIdentity) {
       await stage.assertFinalAdmission(callback, reader);
       if (sealed) return Promise.reject(new Error('Original VM queue final capture already claimed'));
@@ -6692,12 +6695,25 @@ function createInstalledGcpCaptureFactory2() {
               beforeObservationLifetimeEndRetained: !!observationBeforeEnd,
               beforeGuestFailures: nodes.filter((node) => node.failure).length,
             });
-            if (
-              results.some((result) => result.status === 'rejected') ||
-              observationFailure ||
-              nodes.some((node) => node.failure)
-            )
-              throw new Error('Original factory guest capture incomplete; before failure retained');
+            const failures = results.flatMap((result, index) =>
+              result.status === 'rejected'
+                ? [
+                    new Error(`Original final guest capture refused for ${nodes[index].nodeName}`, {
+                      cause: result.reason,
+                    }),
+                  ]
+                : [],
+            );
+            if (observationFailure)
+              failures.push(new Error('Original before guest observation refused', { cause: observationFailure }));
+            for (const node of nodes) {
+              if (node.failure)
+                failures.push(
+                  new Error(`Original before guest capture refused for ${node.nodeName}`, { cause: node.failure }),
+                );
+            }
+            if (failures.length)
+              throw new AggregateError(failures, 'Original factory guest capture incomplete; before failure retained');
           },
           async closeAfterExecutorExit() {
             const failures = [];

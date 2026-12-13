@@ -32,8 +32,8 @@ export function serializeInstalledVmCapture(stage: Stage): Stage {
   let tail: Promise<void> = Promise.resolve();
   let sealed = false;
   let final: ReturnType<Stage['finalCapture']> | undefined;
-  const enqueue = <T>(operation: () => Promise<T>, after = false): Promise<T> => {
-    if (sealed && !after) return Promise.reject(new Error('Original VM queue before lifetime retired'));
+  const enqueue = <T>(operation: () => Promise<T>): Promise<T> => {
+    if (sealed) return Promise.reject(new Error('Original VM queue before lifetime retired'));
     const pending = tail.then(operation);
     tail = pending.then(
       () => undefined,
@@ -47,8 +47,12 @@ export function serializeInstalledVmCapture(stage: Stage): Stage {
     admitObserver: (...args: Parameters<Stage['admitObserver']>) => enqueue(() => stage.admitObserver(...args)),
     reconcile: (...args: Parameters<Stage['reconcile']>) => enqueue(() => stage.reconcile(...args)),
     captureSerial: (...args: Parameters<Stage['captureSerial']>) => enqueue(() => stage.captureSerial(...args)),
-    readSerialPacket: (...args: Parameters<Stage['readSerialPacket']>) =>
-      enqueue(() => stage.readSerialPacket(...args), args[1].phase === 'after'),
+    readSerialPacket: (...args: Parameters<Stage['readSerialPacket']>) => {
+      const read = () => stage.readSerialPacket(...args);
+      // Once the capture transition settles, final packets have separate slots.
+      // Await the transition without making a CE wait for another slot's serial.
+      return args[1].phase === 'after' ? tail.then(read) : enqueue(read);
+    },
     async finalCapture(callback, reader, observerIdentity, recoverCeIdentity) {
       await stage.assertFinalAdmission(callback, reader);
       if (sealed) return Promise.reject(new Error('Original VM queue final capture already claimed'));

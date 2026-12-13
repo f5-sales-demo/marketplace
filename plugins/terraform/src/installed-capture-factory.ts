@@ -774,12 +774,25 @@ export function createInstalledGcpCaptureFactory() {
               beforeObservationLifetimeEndRetained: !!observationBeforeEnd,
               beforeGuestFailures: nodes.filter((node) => node.failure).length,
             });
-            if (
-              results.some((result) => result.status === 'rejected') ||
-              observationFailure ||
-              nodes.some((node) => node.failure)
-            )
-              throw new Error('Original factory guest capture incomplete; before failure retained');
+            const failures = results.flatMap((result, index) =>
+              result.status === 'rejected'
+                ? [
+                    new Error(`Original final guest capture refused for ${nodes[index].nodeName}`, {
+                      cause: result.reason,
+                    }),
+                  ]
+                : [],
+            );
+            if (observationFailure)
+              failures.push(new Error('Original before guest observation refused', { cause: observationFailure }));
+            for (const node of nodes) {
+              if (node.failure)
+                failures.push(
+                  new Error(`Original before guest capture refused for ${node.nodeName}`, { cause: node.failure }),
+                );
+            }
+            if (failures.length)
+              throw new AggregateError(failures, 'Original factory guest capture incomplete; before failure retained');
           },
           async closeAfterExecutorExit() {
             const failures: unknown[] = [];
