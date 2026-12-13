@@ -21,6 +21,16 @@ import {
 } from './xcsh-creation-body';
 
 type Json = Record<string, unknown>;
+// Registration can add these observational labels to the original Site GET.
+const siteRegistrationLabels = [
+  'domain',
+  'host-os-version',
+  'hw-model',
+  'hw-serial-number',
+  'hw-vendor',
+  'hw-version',
+  'ves.io/siteType',
+];
 const object = (value: unknown): Json => {
   if (!value || typeof value !== 'object' || Array.isArray(value))
     throw new Error('Original preapply bootstrap object required');
@@ -98,20 +108,26 @@ export async function collectOriginalGcpPreapplyBootstrap(input: {
     token.target.type_name !== 'xcsh_token' ||
     site.target.name !== binding.siteName ||
     token.target.name !== binding.tokenName ||
+    site.capturePhase !== token.capturePhase ||
     site.planSha256 !== token.planSha256 ||
     site.readerRequestSha256 !== token.readerRequestSha256
   )
     throw new Error('Original joint Site and Token creation scope required');
   const labels = (value: Json, node?: string) => {
     const declared = object(object(value.metadata).labels);
+    const finalSite = node === undefined && site.capturePhase === 'after';
     const expected = {
       'xcsh-deployment': binding.deploymentName,
       'xcsh-engine': 'terraform',
       ...(node === undefined ? { 'ves.io/provider': 'ves-io-GOOGLE' } : { 'xcsh-node': node }),
     };
     if (
-      Object.keys(declared).sort().join(',') !== Object.keys(expected).sort().join(',') ||
-      Object.entries(expected).some(([key, value]) => declared[key] !== value)
+      Object.entries(expected).some(([key, value]) => declared[key] !== value) ||
+      Object.entries(declared).some(
+        ([key, value]) =>
+          !Object.hasOwn(expected, key) &&
+          !(finalSite && siteRegistrationLabels.includes(key) && typeof value === 'string'),
+      )
     )
       throw new Error('Original preapply bootstrap owned labels differ');
   };

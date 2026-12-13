@@ -17899,6 +17899,15 @@ async function readOriginalXcshCreationBodyProviderProfile2(evidence) {
 }
 
 // plugins/terraform/src/gcp-preapply-bootstrap.ts
+var siteRegistrationLabels = [
+  'domain',
+  'host-os-version',
+  'hw-model',
+  'hw-serial-number',
+  'hw-vendor',
+  'hw-version',
+  'ves.io/siteType',
+];
 var object13 = (value) => {
   if (!value || typeof value !== 'object' || Array.isArray(value))
     throw new Error('Original preapply bootstrap object required');
@@ -17929,20 +17938,26 @@ async function collectOriginalGcpPreapplyBootstrap2(input) {
     token.target.type_name !== 'xcsh_token' ||
     site.target.name !== binding.siteName ||
     token.target.name !== binding.tokenName ||
+    site.capturePhase !== token.capturePhase ||
     site.planSha256 !== token.planSha256 ||
     site.readerRequestSha256 !== token.readerRequestSha256
   )
     throw new Error('Original joint Site and Token creation scope required');
   const labels = (value, node) => {
     const declared = object13(object13(value.metadata).labels);
+    const finalSite = node === undefined && site.capturePhase === 'after';
     const expected = {
       'xcsh-deployment': binding.deploymentName,
       'xcsh-engine': 'terraform',
       ...(node === undefined ? { 'ves.io/provider': 'ves-io-GOOGLE' } : { 'xcsh-node': node }),
     };
     if (
-      Object.keys(declared).sort().join(',') !== Object.keys(expected).sort().join(',') ||
-      Object.entries(expected).some(([key, value]) => declared[key] !== value)
+      Object.entries(expected).some(([key, value]) => declared[key] !== value) ||
+      Object.entries(declared).some(
+        ([key, value]) =>
+          !Object.hasOwn(expected, key) &&
+          !(finalSite && siteRegistrationLabels.includes(key) && typeof value === 'string'),
+      )
     )
       throw new Error('Original preapply bootstrap owned labels differ');
   };

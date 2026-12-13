@@ -23,6 +23,10 @@ for (const mode of [
   'changed-token',
   'copied-callback',
   'changed-site-body',
+  'registered-site-labels',
+  'foreign-site-label',
+  'changed-owned-site-label',
+  'extra-token-label',
   'expired-before-read',
 ] as const)
   test(
@@ -85,6 +89,32 @@ for (const mode of [
             }
             if (mode === 'changed-token') source.token.spec.content = jwt.replace(/.$/, jwt.endsWith('A') ? 'B' : 'A');
             if (mode === 'changed-site-body') Object.assign(source.site, { status: { state: 'ONLINE' } });
+            if (mode === 'registered-site-labels') {
+              Object.assign(source.site.metadata.labels, {
+                domain: 'example.invalid',
+                'host-os-version': '1.0.0',
+                'hw-model': 'fixture',
+                'hw-serial-number': 'fixture-serial',
+                'hw-vendor': 'fixture',
+                'hw-version': '1',
+                'ves.io/siteType': 'fixture',
+              });
+            }
+            if (mode === 'foreign-site-label') {
+              Object.assign(source.site.metadata.labels, { foreign: 'not-owned' });
+            }
+            if (mode === 'changed-owned-site-label') {
+              Object.assign(source.site.metadata.labels, { 'xcsh-engine': 'native' });
+            }
+            if (mode === 'extra-token-label') {
+              Object.assign(source.token.metadata.labels, { 'ves.io/siteType': 'fixture' });
+            }
+            if (mode === 'foreign-site-label' || mode === 'changed-owned-site-label' || mode === 'extra-token-label') {
+              await expect(source.refreshFinal(input.callback)).rejects.toThrow(
+                'Original preapply bootstrap owned labels differ',
+              );
+              return;
+            }
             if (mode === 'fresh') {
               const request = source.finalSiteInput(input.callback);
               await expect(
