@@ -13,18 +13,19 @@ suite are comparable, and ARTEX's recording proxy keeps every exchange.
 
 ## Requirements
 
-- A source directory or archive of [ARTEX](../artex), staged where setup can find
-  it: the working directory, or `ARTEX_INBOX` (default `~/.xcsh/artex/inbox`).
+- A source directory or archive of [ARTEX](../artex). Enter its path in the
+  setup terminal. Absolute, `~/`, and working-directory-relative paths work,
+  including paths with spaces.
 - A container engine with a Compose provider: rootless Podman (preferred) or
   Docker. Compose is `podman compose`, `podman-compose`, `docker compose` or
   `docker-compose`; the plan offers `brew install docker-compose`, the
   Debian/Ubuntu `docker-compose-v2` package or the Fedora `docker-compose`
   package only when none is present.
 - `bash`, `python3` (3.8 or later), `curl` and `tar` on `PATH`. No GNU-only tool
-  is required: digests use Python's `hashlib`, `ZIP` archives use
-  `python3 -m zipfile`, so macOS and Linux both work without coreutils.
-- The native `abliteration` provider configured in xcsh: setup resolves its key
-  through the xcsh credential store, so no key is exported or written by hand.
+  is required: archive hashing and extraction use Python's standard library.
+- An Abliteration project API key. Fresh interactive setup asks for it in the
+  terminal and displays a fixed `XXXXXXXX` mask. Press Enter to reuse an
+  existing xcsh credential instead.
 
 `/plugin setup artex` builds and starts ARTEX, initialises its admin password,
 stores that password at `~/.xcsh/artex/credentials.json` (0600), and configures
@@ -34,28 +35,34 @@ session then reports readiness with no exported `ARTEX_*` variable.
 ### Setup
 
 Setup stages the source, writes `.env`, builds, starts, initialises and proves
-five readiness stages. The reviewed plan shows the source and its digest, the
-engine, the Compose provider and the provider configuration before anything runs.
+five readiness stages. The reviewed plan shows the engine, Compose provider and
+provider configuration. The setup terminal asks for one source path. Press Enter
+on a valid path to begin staging; an invalid path displays a specific error and
+keeps the prompt open. After the service starts, the model key prompt masks
+input and stores a successfully tested key in xcsh's credential store.
+Esc or Ctrl+C cancels a prompt. Compose and provider
+failures show a concise category while private details stay in the plugin's
+state directory.
 
-- **Source discovery.** `ARTEX_SOURCE` (process environment or the active
-  context's `bash.environment`) overrides discovery. Otherwise the working
-  directory, then `ARTEX_INBOX` (default `~/.xcsh/artex/inbox`), are searched.
-  More than one valid candidate is an error that names each one, never a silent
-  pick.
-- **Safe staging.** The recorded SHA-256 is verified when supplied; members are
-  inspected before extraction; absolute paths, `..` components, escaping links,
-  more than 20 000 members or more than 2 GiB of expansion are refused.
-  Extraction lands only in `ARTEX_HOME/service` (default `~/.xcsh/artex`).
-- **Idempotent.** Re-running setup keeps the staged service, its `.env` and its
-  data, and does not reset the admin password.
+- **Scripted setup.** `ARTEX_SOURCE` (process environment or the active
+  context's `bash.environment`) stages that path without prompting. The model
+  key then comes from xcsh's credential store or an existing environment value.
+- **Safe staging.** Archives are hashed before extraction; `ARTEX_SOURCE_SHA256`
+  is enforced when supplied. Members are inspected before extraction; absolute
+  paths, `..` components, links, special files, more than 20 000 members or
+  more than 2 GiB of expansion are refused. A complete stage is published
+  atomically at `ARTEX_HOME/service` (default `~/.xcsh/artex`).
+- **Idempotent.** Re-running setup skips the path prompt and keeps the staged
+  service, its `.env`, data, and stored credentials. Uninstall removes the
+  plugin registration and retains the service and its data.
 - **Installs only what is missing.** A missing Compose provider adds the
   platform's install step to the reviewed plan (`brew install docker-compose` on
   macOS, `docker-compose-v2` on Debian/Ubuntu, `docker-compose` on Fedora); an
   existing provider is left alone.
 
-Discovery and the reviewed configuration require xcsh 26.0.0 or later. On an
-older runtime the plugin keeps a static plan that stages `ARTEX_SOURCE`, and
-`artex_status` still reports every stage.
+The reviewed configuration requires xcsh 26.0.0 or later. On an older runtime
+the plugin keeps a static plan with the same source prompt, and `artex_status`
+still reports every stage.
 
 ### Readiness stages
 
@@ -88,9 +95,8 @@ A configured key alone is not readiness: the provider stage runs ARTEX's own
 | `ARTEX_PASSWORD`      | optional\* | ARTEX admin password; overrides the stored credential             |
 | `ARTEX_TOKEN`         | optional\* | A JWT to use instead of logging in                                |
 | `ARTEX_HOME`          | optional   | Owned directory for the service, state and stored credential      |
-| `ARTEX_SOURCE`        | optional   | Directory or archive to stage; overrides discovery                |
+| `ARTEX_SOURCE`        | optional   | Directory or archive for scripted setup (skips prompt)            |
 | `ARTEX_SOURCE_SHA256` | optional   | Expected archive digest; a mismatch stops staging                 |
-| `ARTEX_INBOX`         | optional   | Extra discovery directory; defaults to `ARTEX_HOME/inbox`         |
 | `ARTEX_PROXY`         | optional   | Recording proxy URL; defaults to `http://127.0.0.1:8788`          |
 | `ARTEX_LLM_PROVIDER`  | optional   | Transport for the provider step; defaults to `openai`             |
 | `ARTEX_LLM_MODEL`     | optional   | Model; defaults to `abliterated-model-large-v2`                   |
