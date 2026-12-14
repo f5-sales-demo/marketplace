@@ -24,7 +24,8 @@
     "commands": [
       "commands/verify.md",
       "commands/remediate.md",
-      "commands/pentest.md"
+      "commands/pentest.md",
+      "commands/campaign.md"
     ]
   }
 }

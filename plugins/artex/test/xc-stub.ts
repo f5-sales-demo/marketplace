@@ -122,8 +122,18 @@ export function createXcStub(options: StubOptions): { fetchImpl: FetchLike; stat
         });
         return json({ metadata: { name, namespace, version: 'v1-26-12-12' } });
       }
-      if (method === 'GET') return json({ items: [] });
-      if (method === 'DELETE') return json({ deleted_objects: [name] });
+      if (method === 'GET' && name) {
+        const found = state.objects.get(key('swagger_objects', name));
+        return found ? json(found) : json({ message: 'not found' }, 404);
+      }
+      if (method === 'GET') {
+        const wanted = url.searchParams.get('name');
+        return json({ items: wanted && state.objects.has(key('swagger_objects', wanted)) ? [{ name: wanted }] : [] });
+      }
+      if (method === 'DELETE') {
+        if (name) state.objects.delete(key('swagger_objects', name));
+        return json({ deleted_objects: [name] });
+      }
     }
 
     // Load balancers

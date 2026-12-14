@@ -220,6 +220,8 @@ export interface TelemetryResult {
   codes: Record<string, number>;
   reasons: Record<string, number>;
   undecoded: number;
+  /** The window could not be split further while the API still truncated it. */
+  incomplete?: boolean;
   suspicious?: SuspiciousUserSummary;
   /** Second attribution signal, used when a response detail names no layer. */
   events?: SecurityEventsSummary;
@@ -286,13 +288,50 @@ export async function collectTelemetry(options: TelemetryOptions): Promise<Telem
     return JSON.parse(text || '{}') as Record<string, unknown>;
   };
 
-  let access: Record<string, unknown>;
+  // XC's log endpoint has no documented offset cursor. Split saturated windows
+  // until each page fits. Preserve a flag if the ten-second API floor prevents
+  // an exact read, rather than presenting the first 500 rows as complete.
+  const queryAll = async (
+    path: string,
+    field: 'logs' | 'events',
+  ): Promise<{ rows: unknown[]; incomplete: boolean; totalHits?: string }> => {
+    const seen = new Set<string>();
+    const rows: unknown[] = [];
+    let incomplete = false;
+    let totalHits: string | undefined;
+    const visit = async (start: number, end: number, depth: number): Promise<void> => {
+      const slice = { start: new Date(start).toISOString(), end: new Date(end).toISOString() };
+      const result = await query(path, buildLogRequest(slice, TELEMETRY_LIMIT, options.vhName));
+      const page = Array.isArray(result[field]) ? (result[field] as unknown[]) : [];
+      if (depth === 0 && typeof result.total_hits === 'string') totalHits = result.total_hits;
+      const hits = Number(result.total_hits);
+      const saturated = page.length >= TELEMETRY_LIMIT || (Number.isFinite(hits) && hits > page.length);
+      const midpoint = Math.floor((start + end) / 2);
+      if (saturated && end - start >= 2 * MIN_TELEMETRY_WINDOW_MS && depth < 16) {
+        await visit(start, midpoint, depth + 1);
+        await visit(midpoint, end, depth + 1);
+        return;
+      }
+      if (saturated) incomplete = true;
+      for (const row of page) {
+        const key = JSON.stringify(row);
+        if (!seen.has(key)) {
+          seen.add(key);
+          rows.push(row);
+        }
+      }
+    };
+    await visit(Date.parse(window.start), Date.parse(window.end), 0);
+    return { rows, incomplete, ...(totalHits ? { totalHits } : {}) };
+  };
+
+  let access: Awaited<ReturnType<typeof queryAll>>;
   try {
-    access = await query('access_logs', buildLogRequest(window, TELEMETRY_LIMIT, options.vhName));
+    access = await queryAll('access_logs', 'logs');
   } catch (error) {
     return { ...base, reason: `access-log query failed: ${(error as Error).message}` };
   }
-  const scannedLogs = Array.isArray(access.logs) ? access.logs : [];
+  const scannedLogs = access.rows;
   const logs = options.vhName ? scannedLogs : scannedLogs.filter((log) => recordMatchesHost(log, host));
   const result: TelemetryResult = {
     available: true,
@@ -303,22 +342,20 @@ export async function collectTelemetry(options: TelemetryOptions): Promise<Telem
     codes: responseCodeHistogram(logs),
     reasons: responseReasonHistogram(logs),
     undecoded: undecodedCount(logs),
-    ...(typeof access.total_hits === 'string' ? { totalHits: access.total_hits } : {}),
+    ...(access.totalHits ? { totalHits: access.totalHits } : {}),
+    ...(access.incomplete ? { incomplete: true } : {}),
   };
 
   /** Suspicious-user logs: the malicious-user suite's own cross-check. */
   const collectSuspicious = async (): Promise<void> => {
     try {
-      const suspicious = await query(
-        'app_security/suspicious_user_logs',
-        buildLogRequest(window, TELEMETRY_LIMIT, options.vhName),
-      );
-      const rows = Array.isArray(suspicious.logs) ? suspicious.logs : [];
+      const suspicious = await queryAll('app_security/suspicious_user_logs', 'logs');
+      const rows = suspicious.rows;
       const matching = options.vhName ? rows : rows.filter((log) => recordMatchesHost(log, host));
       result.suspicious = {
         available: true,
         sampled: matching.length,
-        ...(typeof suspicious.total_hits === 'string' ? { totalHits: suspicious.total_hits } : {}),
+        ...(suspicious.totalHits ? { totalHits: suspicious.totalHits } : {}),
       };
     } catch (error) {
       result.suspicious = {
@@ -335,13 +372,13 @@ export async function collectTelemetry(options: TelemetryOptions): Promise<Telem
    */
   const collectEvents = async (): Promise<void> => {
     try {
-      const response = await query('app_security/events', buildLogRequest(window, TELEMETRY_LIMIT, options.vhName));
-      const records = Array.isArray(response.events) ? response.events : [];
+      const response = await queryAll('app_security/events', 'events');
+      const records = response.rows;
       result.events = {
         available: true,
         scanned: records.length,
         types: eventTypeHistogram(records),
-        ...(typeof response.total_hits === 'string' ? { totalHits: response.total_hits } : {}),
+        ...(response.totalHits ? { totalHits: response.totalHits } : {}),
       };
     } catch (error) {
       result.events = {

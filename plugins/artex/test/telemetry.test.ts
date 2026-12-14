@@ -175,3 +175,32 @@ test('a failed suspicious-user query does not discard the access-log result', as
   expect(result.suspicious?.available).toBe(false);
   expect(result.suspicious?.reason).toContain('unavailable');
 });
+
+test('a saturated XC log window splits until all access and security rows are collected', async () => {
+  const calls: string[] = [];
+  const result = await collectTelemetry({
+    environment: { XCSH_API_URL: 'https://tenant.example.com', XCSH_API_TOKEN: 'token', XCSH_NAMESPACE: 'ns' },
+    host: 'example.com',
+    window,
+    events: true,
+    fetchImpl: async (url, init) => {
+      const body = JSON.parse(String(init?.body)) as { start_time: string; end_time: string };
+      const full = Date.parse(body.end_time) - Date.parse(body.start_time) > 300_000;
+      calls.push(url);
+      const count = full ? 500 : 300;
+      const field = url.endsWith('/events') ? 'events' : 'logs';
+      const rows = Array.from({ length: count }, (_, id) => ({
+        id: `${body.start_time}-${id}`,
+        domain: 'example.com',
+        rsp_code: 403,
+        sec_event_type: 'waf_sec_event',
+      }));
+      return new Response(JSON.stringify({ [field]: rows, total_hits: String(full ? 600 : 300) }));
+    },
+  });
+  expect(calls.filter((url) => url.endsWith('/access_logs'))).toHaveLength(3);
+  expect(calls.filter((url) => url.endsWith('/events'))).toHaveLength(3);
+  expect(result.scanned).toBe(600);
+  expect(result.events?.scanned).toBe(600);
+  expect(result.incomplete).toBeUndefined();
+});

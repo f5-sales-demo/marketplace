@@ -121,6 +121,45 @@ for XC credentials the context wins over the environment.
 | `artex_remediate`      | Verify, apply the matching XC template to each failing suite, re-verify, and keep a receipt   |
 | `artex_attack`         | Autonomous ARTEX assessment task; only on an explicit human request                           |
 | `artex_results`        | Task status, outcome, and findings, labelled `evidence: autonomous`                           |
+| `artex_campaign_start` | Start a guided or explicitly autonomous task bound to one HTTPS host and XC load balancer      |
+| `artex_campaign_observe` | Poll ARTEX and XC every five seconds, including traffic, findings, approvals and coverage    |
+| `artex_campaign_propose` | Preview a WAF/API change; API requires authoritative prefix-mapped contracts                 |
+| `artex_campaign_apply` | Apply a reviewed proposal with drift checks, ordinary endpoint checks, retest and rollback    |
+| `artex_campaign_next_round` | Start the next bounded task on the same host, at most three rounds                    |
+| `artex_campaign_stop` | Pause the current task and close the campaign                                                  |
+| `artex_campaign_rollback` | Restore a campaign write only while XC still matches the receipt                        |
+
+## Bounded campaigns
+
+Use `/campaign` for a multi-round **test → observe → propose → apply → retest**
+walkthrough. Guided mode is the default; an operator must command each XC write
+and new round. Explicit autonomous mode requires verified pricing for the exact
+model. Each ARTEX task is bound to the host with `target_gate: true` and a task
+level exact-domain allow rule. The task limit is 30 minutes. The controller
+uses ARTEX's quiet noise profile and counts captured traffic from each round's
+start, including verification and retries. It polls every five seconds and
+pauses at 700 observed requests to leave room below 1,000. This is an observed
+stop threshold; in-flight requests can overshoot it. Missing capture or
+unpriced model usage pauses the task and marks coverage partial. The model
+spend threshold is an estimated $25 across the campaign's tasks.
+
+Campaign XC writes are limited to WAF and API. A blocking WAF is not rewritten
+from an autonomous finding alone. API enforcement needs a real OpenAPI
+contract. The current UAT target exposes httpbin Swagger 2.0 at
+`/httpbin/spec.json` and VAmPI OpenAPI 3.0 at `/vampi/openapi.json`; their
+paths are mapped under `/httpbin` and `/vampi`. Other discovered APIs without
+contracts remain coverage gaps. A proposal records the prior XC object and
+the exact candidate diff in private state before a write. Apply checks the
+load balancer identity and configuration drift, confirms stored objects,
+checks ordinary endpoints and runs repeatable verification. A regression
+triggers restoration only while the current objects still match the campaign
+writes. Concurrent drift is surfaced for review.
+
+State is under `~/.xcsh/state/artex/campaigns` with private permissions. Keep it
+through change review and rollback, then remove it after acceptance. XC logs
+are correlated by target, load balancer and round window; ARTEX findings remain
+labelled autonomous evidence. A budget stop does not imply full endpoint
+coverage or an exhaustive security assessment.
 
 ## Suites
 
