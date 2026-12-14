@@ -21,6 +21,7 @@ function fixture() {
     { fetchImpl: xcStub.fetchImpl },
   );
   let trafficCount = 0;
+  let trafficTimestamp: string | undefined;
   let paused = 0;
   let taskId = 10;
   const created: Record<string, unknown>[] = [];
@@ -57,7 +58,7 @@ function fixture() {
             total: trafficCount,
             exchanges: Array.from({ length: trafficCount }, (_, index) => ({
               id: String(index),
-              ts: new Date().toISOString(),
+              ts: trafficTimestamp ?? new Date().toISOString(),
               host,
               method: 'GET',
               url: `${target}/health`,
@@ -98,7 +99,8 @@ function fixture() {
         suiteVerdicts: [{ suite: 'api', verdict: 'passed', basis: 'fixture' }],
       }) as unknown as RunResult,
   };
-  const controller = () => new CampaignController(artex, xc, {}, options);
+  const controller = (now?: () => Date) =>
+    new CampaignController(artex, xc, {}, { ...options, ...(now ? { now } : {}) });
   return {
     root,
     store,
@@ -110,6 +112,9 @@ function fixture() {
     },
     set trafficCount(value: number) {
       trafficCount = value;
+    },
+    set trafficTimestamp(value: string) {
+      trafficTimestamp = value;
     },
   };
 }
@@ -141,6 +146,19 @@ test('observed traffic pause records a partial round and stops ARTEX', async () 
     expect(observation.campaign.status).toBe('paused');
     expect(observation.campaign.rounds[0]?.partial).toContain('observed traffic reached');
     expect(f.paused).toBe(1);
+  } finally {
+    rmSync(f.root, { recursive: true, force: true });
+  }
+});
+
+test('traffic in the round start second is counted despite ARTEX second-resolution timestamps', async () => {
+  const f = fixture();
+  const now = () => new Date('2026-12-14T02:04:31.500Z');
+  try {
+    const campaign = await f.controller(now).start({ target, goal: 'Assess' });
+    f.trafficCount = 1;
+    f.trafficTimestamp = '2026-12-14T02:04:31Z';
+    expect((await f.controller(now).observe(campaign.id)).traffic.observed).toBe(1);
   } finally {
     rmSync(f.root, { recursive: true, force: true });
   }

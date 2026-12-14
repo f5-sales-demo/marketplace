@@ -268,6 +268,10 @@ export class ArtexClient {
     return this.requestJson('GET', `/api/traffic?${query.toString()}`);
   }
 
+  trafficExchange(id: string): Promise<{ req: string; resp: string }> {
+    return this.requestJson('GET', `/api/traffic/exchange?id=${encodeURIComponent(id)}`);
+  }
+
   /** Execute one HTTP request through the recording proxy. No model is involved. */
   async testHttp(exec: HttpExec): Promise<ToolObservation> {
     const response = await this.requestJson<{ output?: unknown; is_error?: unknown }>(

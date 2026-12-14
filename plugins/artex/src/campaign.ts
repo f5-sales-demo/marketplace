@@ -2,7 +2,12 @@ import { createHash, randomBytes } from 'node:crypto';
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
-import { type ContractSource, loadMappedContracts, type MappedContract } from './campaign-contracts';
+import {
+  type ContractSource,
+  fetchCapturedContract,
+  loadMappedContracts,
+  type MappedContract,
+} from './campaign-contracts';
 import { PAYLOADS } from './catalog/v2';
 import type { ArtexClient, FetchLike, TrafficExchange } from './client';
 import type { Environment } from './env';
@@ -180,14 +185,7 @@ export class CampaignController {
     options: CampaignOptions = {},
   ) {
     this.now = options.now ?? (() => new Date());
-    this.fetchImpl =
-      options.fetchImpl ??
-      (async (url) => {
-        const observed = await this.artex.testHttp({ method: 'GET', url, timeout_ms: 15_000 });
-        if (observed.failed || observed.status === undefined)
-          throw new Error(`contract fetch through ARTEX failed: ${url}`);
-        return new Response(observed.body, { status: observed.status });
-      });
+    this.fetchImpl = options.fetchImpl ?? ((url) => fetchCapturedContract(this.artex, url));
     this.store = options.store ?? new CampaignStore();
     this.telemetry = options.telemetry ?? collectTelemetry;
     this.verify = options.verify ?? runVerification;
@@ -328,7 +326,9 @@ export class CampaignController {
     const exchanges: TrafficExchange[] = [];
     let total = 0;
     let captureComplete = true;
-    const start = Date.parse(round.startedAt);
+    // ARTEX exposes exchange timestamps only to the second. Round the start
+    // down so immediate requests in its first second are counted conservatively.
+    const start = Math.floor(Date.parse(round.startedAt) / 1_000) * 1_000;
     for (let page = 0; page < 20; page += 1) {
       const batch = await this.artex.traffic('', 500, page);
       if (!batch.enabled) captureComplete = false;

@@ -151,7 +151,9 @@ from an autonomous finding alone. API enforcement needs a real OpenAPI
 contract. The current UAT target exposes httpbin Swagger 2.0 at
 `/httpbin/spec.json` and VAmPI OpenAPI 3.0 at `/vampi/openapi.json`; their
 paths are mapped under `/httpbin` and `/vampi`. Other discovered APIs without
-contracts remain coverage gaps. A proposal records the prior XC object and
+contracts remain coverage gaps. Contract GETs use ARTEX's recording proxy; the
+controller reopens the full captured response because the tool display clips
+large bodies. A proposal records the prior XC object and
 the exact candidate diff in private state before a write. Apply checks the
 load balancer identity and configuration drift, confirms stored objects,
 checks ordinary endpoints and runs repeatable verification. A regression
