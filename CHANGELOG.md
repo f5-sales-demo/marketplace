@@ -15,6 +15,8 @@ and this project adheres to
 
 ## [Unreleased]
 
+- **`terraform`** v2.4.345 verifies a late Noble cloud-init journal echo against the complete original SSH generation frame (#1559).
+
 - **`terraform`** v2.4.344 checks observer VM and disk ownership around each serial poll and verifies later reads of the retained packet (#1559).
 
 - **`terraform`** v2.4.343 checks admitted identities while reading observer ABI output, preserves full capture boundary checks, and reports the provider clock bounds used for an RPC coverage refusal (#1559).

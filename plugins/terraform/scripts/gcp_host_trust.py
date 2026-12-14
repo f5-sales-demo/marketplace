@@ -503,9 +503,73 @@ def _split_journal_mirror_indices(
     return removed
 
 
+def _late_journal_echo_indices(
+    rows: list[str],
+    echo: int,
+    hostname: str,
+    producer: str,
+    init_payload: str,
+    randomart: list[str],
+) -> set[int]:
+    """Match an init-only echo or one complete echoed randomart section."""
+    end = min(len(rows), echo + NOBLE_JOURNAL_INTERLEAVED_ROW_LIMIT)
+    starts = [
+        index
+        for index in range(echo + 1, end)
+        if (row := GENERATION_JOURNAL_ENVELOPE.fullmatch(rows[index])) is not None
+        and row["payload"] == randomart[0]
+    ]
+    if not starts:
+        _checked_mirror_timestamp(
+            GENERATION_JOURNAL_ENVELOPE.fullmatch(rows[echo]),
+            hostname,
+            producer,
+            init_payload,
+            None,
+        )
+        return {echo}
+    if len(starts) != 1:
+        msg = "Ambiguous mirrored cloud-init generation suffix"
+        raise ValueError(msg)
+    return _split_journal_mirror_indices(
+        rows, starts[0], [echo], hostname, producer, init_payload, randomart
+    )
+
+
+def _without_noble_late_init_echo(
+    rows: list[str], hostname: str, generation: int
+) -> list[str]:
+    """Check the complete original generation before consuming any journal echo."""
+    banners = [index for index, row in enumerate(rows) if INIT_BANNER_CLAIM.match(row)]
+    if (
+        len(banners) != GENERATION_MIRROR_PAIR
+        or not banners[0] < generation < banners[1]
+    ):
+        return rows
+    echo = banners[1]
+    if GENERATION_JOURNAL_ENVELOPE.fullmatch(rows[echo]) is None:
+        return rows
+    uptime, producer, payload = _generation_row(rows[banners[0]])
+    banner = INIT_BANNER.fullmatch(payload)
+    if banner is None or banner["version"] != NOBLE_SPLIT_JOURNAL_VERSION:
+        return rows
+    block, _, frame = _generation_frame(
+        rows, generation, producer, uptime, NOBLE_SPLIT_JOURNAL_VERSION
+    )
+    if max(frame) >= echo:
+        msg = "Overlapping original generation and mirrored cloud-init init evidence"
+        raise ValueError(msg)
+    removed = _late_journal_echo_indices(
+        rows, echo, hostname, producer, payload, block[5:]
+    )
+    return [row for index, row in enumerate(rows) if index not in removed]
+
+
 def _without_noble_generation_mirror(rows: list[str], hostname: str) -> list[str]:
     """Remove only a payload-identical journal copy of the original producer output."""
     starts = [index for index, row in enumerate(rows) if GENERATION_START in row]
+    if len(starts) == 1:
+        return _without_noble_late_init_echo(rows, hostname, starts[0])
     if len(starts) != GENERATION_MIRROR_PAIR:
         return rows
     original, mirror = starts

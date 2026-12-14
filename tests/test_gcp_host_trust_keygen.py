@@ -294,6 +294,27 @@ class KeyGenerationTrustTests(unittest.TestCase):
         with self.subTest(case="Noble .3 repeat summary for blank randomart rows"):
             self._assert_noble_repeat_summary()
 
+    def test_noble_late_init_echo_without_a_second_generation_frame(self):
+        original = self._serial(version="26.2-0ubuntu1~24.04.3")
+        payloads = [line.split(b": ", 1)[1] for line in original.splitlines()]
+        host = self.expected["nodeName"].encode()
+        journal = b"2026-10-26T12:00:01.100000+00:00 " + host + b" cloud-init[1198]: "
+        echo = journal + payloads[0] + b"\r\n"
+        suffix = b"".join(journal + row + b"\r\n" for row in payloads[6:])
+        assert self._verify(original + echo) == self.fingerprint
+        assert self._verify(original + echo + suffix) == self.fingerprint
+        for changed in (
+            echo.replace(host, b"foreign-observer"),
+            echo.replace(b"cloud-init[1198]", b"cloud-init[1199]"),
+            echo.replace(b"Up ", b"Up 1"),
+            echo + echo,
+            echo + suffix.replace(host, b"foreign-observer"),
+            echo + b"".join(suffix.splitlines(keepends=True)[:-1]),
+            echo + suffix + suffix,
+        ):
+            with pytest.raises(ValueError, match=r"generation|init producer"):
+                self._verify(original + changed)
+
     def _assert_noble_split_journal_mirror(self):
         original = self._serial(version="26.2-0ubuntu1~24.04.3")
         payloads = [line.split(b": ", 1)[1] for line in original.splitlines()]
