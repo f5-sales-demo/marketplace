@@ -326,7 +326,9 @@ export class CampaignController {
     const exchanges: TrafficExchange[] = [];
     let total = 0;
     let captureComplete = true;
-    const start = Date.parse(round.startedAt);
+    // ARTEX exposes exchange timestamps only to the second. Round the start
+    // down so immediate requests in its first second are counted conservatively.
+    const start = Math.floor(Date.parse(round.startedAt) / 1_000) * 1_000;
     for (let page = 0; page < 20; page += 1) {
       const batch = await this.artex.traffic('', 500, page);
       if (!batch.enabled) captureComplete = false;
