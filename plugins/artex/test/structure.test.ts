@@ -13,7 +13,13 @@ test('manifest versions and public names agree', () => {
     version: string;
     xcsh: { version: string; name: string };
     extensions: string[];
-    lifecycle: { mode: string; integrations: string[]; pluginDependencies: string[] };
+    lifecycle: {
+      mode: string;
+      integrations: string[];
+      pluginDependencies: string[];
+      setupAuthorization?: string;
+      setupInput?: string[];
+    };
   };
   const marketplace = (plugin as unknown as { marketplace: { order: number; catalog: { category: string } } })
     .marketplace;
@@ -25,6 +31,8 @@ test('manifest versions and public names agree', () => {
   expect(plugin.lifecycle.mode).toBe('integrated');
   expect(plugin.lifecycle.integrations).toEqual(['artex']);
   expect(plugin.lifecycle.pluginDependencies).toEqual([]);
+  expect(plugin.lifecycle.setupAuthorization).toBe('install');
+  expect(plugin.lifecycle.setupInput?.some((item) => /admin password/i.test(item))).toBe(true);
   expect(plugin.extensions).toEqual(['src/index.ts']);
   expect(packageJson.xcsh.extensions).toEqual(plugin.extensions);
   expect(marketplace.order).toBeGreaterThan(0);

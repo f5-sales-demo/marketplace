@@ -12,10 +12,13 @@ recollection of a request.
 
 ## Before verifying
 
-Run `/plugin setup artex` once. It discovers an ARTEX source (an explicit
+Use interactive `/plugin install artex@f5-sales-demo-marketplace` to review installation and continue
+through setup in the same flow. It discovers an ARTEX source (an explicit
 `ARTEX_SOURCE`, else the working directory or the designated inbox), reviews the
-plan, builds and starts the service, stores the admin credential privately, and
-configures the native Abliteration provider. It is idempotent: a second run keeps
+plan, builds and starts the service, offers a one-time generated admin password
+or a confirmed masked custom password, stores it privately, and
+configures the native Abliteration provider. `/plugin setup artex` resumes an
+interrupted setup; a second run keeps
 the service, its data and its password.
 
 Then read `artex_status`. It reports five stages — `dependency`, `service`,

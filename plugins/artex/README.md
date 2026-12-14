@@ -27,8 +27,10 @@ suite are comparable, and ARTEX's recording proxy keeps every exchange.
   terminal and displays a fixed `XXXXXXXX` mask. Press Enter to reuse an
   existing xcsh credential instead.
 
-`/plugin setup artex` builds and starts ARTEX, initialises its admin password,
-stores that password at `~/.xcsh/artex/credentials.json` (0600), and configures
+Interactive `/plugin install artex@f5-sales-demo-marketplace` reviews and
+continues into setup. It builds and starts ARTEX, offers a one-time generated
+admin password or accepts a confirmed masked custom password, stores it at
+`~/.xcsh/artex/credentials.json` (0600), and configures
 the OpenAI-compatible transport against the Abliteration endpoint. A fresh xcsh
 session then reports readiness with no exported `ARTEX_*` variable.
 
@@ -38,7 +40,9 @@ Setup stages the source, writes `.env`, builds, starts, initialises and proves
 five readiness stages. The reviewed plan shows the engine, Compose provider and
 provider configuration. The setup terminal asks for one source path. Press Enter
 on a valid path to begin staging; an invalid path displays a specific error and
-keeps the prompt open. After the service starts, the model key prompt masks
+keeps the prompt open. After the service starts, the admin password prompt
+offers one generated value; pressing Enter accepts it, while a custom value
+is masked and confirmed. The model key prompt then masks
 input and stores a successfully tested key in xcsh's credential store.
 Esc or Ctrl+C cancels a prompt. Compose and provider
 failures show a concise category while private details stay in the plugin's
@@ -47,6 +51,8 @@ state directory.
 - **Scripted setup.** `ARTEX_SOURCE` (process environment or the active
   context's `bash.environment`) stages that path without prompting. The model
   key then comes from xcsh's credential store or an existing environment value.
+  A noninteractive first run generates a private admin password automatically;
+  `ARTEX_ADMIN_PASSWORD` supplies an explicit one when needed.
 - **Safe staging.** Archives are hashed before extraction; `ARTEX_SOURCE_SHA256`
   is enforced when supplied. Members are inspected before extraction; absolute
   paths, `..` components, links, special files, more than 20 000 members or
