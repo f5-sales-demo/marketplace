@@ -160,7 +160,16 @@ export function createXcStub(options: StubOptions): { fetchImpl: FetchLike; stat
           system_metadata: { uid: 'uid-lb' },
         });
       if (method === 'PUT') {
-        state.lbSpec = (body?.spec ?? {}) as Record<string, unknown>;
+        const spec = (body?.spec ?? {}) as Record<string, unknown>;
+        const api = (spec.api_specification ?? {}) as Record<string, unknown>;
+        if (spec.api_specification) {
+          const target = (api.validation_all_spec_endpoints ?? {}) as Record<string, unknown>;
+          if (!target.fall_through_mode)
+            return json({ message: 'validation_all_spec_endpoints.fall_through_mode should be not nil' }, 400);
+          if (!target.validation_mode)
+            return json({ message: 'validation_all_spec_endpoints.validation_mode should be not nil' }, 400);
+        }
+        state.lbSpec = spec;
         return json({ metadata: body?.metadata, spec: state.lbSpec });
       }
     }

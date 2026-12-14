@@ -436,6 +436,29 @@ function ruleDdos(input: RuleInput): RuleApplication {
   return { suite: 'ddos_l7', spec, objects: [], status: 'applied' };
 }
 
+/** XC validation target shape shared by campaign and direct remediation. */
+export function apiSpecification(name: string, namespace: string): Record<string, unknown> {
+  return {
+    api_definition: { name, namespace },
+    validation_all_spec_endpoints: {
+      fall_through_mode: { fall_through_mode_allow: {} },
+      settings: { oversized_body_skip_validation: {} },
+      validation_mode: {
+        skip_response_validation: {},
+        validation_mode_active: {
+          enforcement_block: {},
+          request_validation_properties: [
+            'PROPERTY_QUERY_PARAMETERS',
+            'PROPERTY_PATH_PARAMETERS',
+            'PROPERTY_CONTENT_TYPE',
+            'PROPERTY_HTTP_BODY',
+          ],
+        },
+      },
+    },
+  };
+}
+
 async function applyApi(input: RuleInput): Promise<RuleApplication> {
   const { spec, xc, namespace } = input;
   const name = input.names.suite('api');
@@ -460,12 +483,7 @@ async function applyApi(input: RuleInput): Promise<RuleApplication> {
     description: 'ARTEX remediation: OpenAPI definition for the verified endpoints',
   });
   objects.push(definition.touched);
-  spec.api_specification = {
-    api_definition: { name, namespace },
-    validation_all_spec_endpoints: {
-      settings: { validation_mode: { validation_mode_active: { enforcement_block: {} } } },
-    },
-  };
+  spec.api_specification = apiSpecification(name, namespace);
   delete spec.disable_api_definition;
   return { suite: 'api', spec, objects, status: 'applied' };
 }
