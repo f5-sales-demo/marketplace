@@ -294,7 +294,10 @@ class KeyGenerationTrustTests(unittest.TestCase):
         with self.subTest(case="Noble .3 repeat summary for blank randomart rows"):
             self._assert_noble_repeat_summary()
 
-    def test_noble_late_init_echo_without_a_second_generation_frame(self):
+        with self.subTest(case="Noble .3 late init echo and randomart journal suffix"):
+            self._assert_noble_late_init_echo()
+
+    def _assert_noble_late_init_echo(self):
         original = self._serial(version="26.2-0ubuntu1~24.04.3")
         payloads = [line.split(b": ", 1)[1] for line in original.splitlines()]
         host = self.expected["nodeName"].encode()
