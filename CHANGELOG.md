@@ -15,6 +15,8 @@ and this project adheres to
 
 ## [Unreleased]
 
+- **`gcloud`** v1.7.194 and **`platform`** v6.3.116 package the updated native reader closure and executor (#1559).
+
 - **`terraform`** v2.4.354 retains native observer ABI closure after a submitted failure reaches the final deadline, keeps bootstrap closure verifiable after plan retirement, and avoids a repeated delivery check at ABI admission (#1559).
 
 - **`gcloud`** v1.7.193 verifies the publisher guide at its same-origin trailing-slash redirect (#1559).

@@ -2779,6 +2779,8 @@ var init_original_reader_group_closure = __esm(() => {
 // plugins/terraform/src/original-access-reader-source.ts
 var _issued3, _ports, _collections, _collectionOpenings;
 var init_original_access_reader_source = __esm(() => {
+  init_process_lock();
+  init_evidence_json();
   init_installed_apply_controller();
   init_installed_runtime();
   init_original_input_monitor();
@@ -3276,7 +3278,7 @@ var init_installed_gcp_invocation = __esm(() => {
   _ordinaryArgs = [...verificationArgs, ['output', '-json']];
 });
 // plugins/terraform/src/signal-free-executor.ts
-var _unspawnedExecutors, _expiredStartups;
+var _unspawnedExecutors, _lateNativeClosures;
 var init_signal_free_executor = __esm(() => {
   init_process_lock();
   init_closed_gcp_create_recovery();
@@ -3297,7 +3299,7 @@ var init_signal_free_executor = __esm(() => {
   init_gcp_observer_client_abi_renewal_command();
   init_gcp_ce_keyscan_command();
   _unspawnedExecutors = new WeakMap();
-  _expiredStartups = new WeakMap();
+  _lateNativeClosures = new WeakMap();
 });
 
 // plugins/terraform/src/installed-reader-input-retention.ts

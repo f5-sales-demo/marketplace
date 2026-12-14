@@ -5289,7 +5289,7 @@ async function inspectAccessOrigin(witness) {
   if (origin?.kind !== 'original-installed-gcp-access-reader-origin') return;
   const prefix = originalAccessReaderPrefix(origin.family, origin.role);
   const nativeDirectory = dirname5(witness.inputs.completion.path);
-  const expiredStartup = witness.inputs.capture?.path === join6(nativeDirectory, 'final.private.json');
+  const lateNative = witness.inputs.capture?.path === join6(nativeDirectory, 'final.private.json');
   if (
     origin.schemaVersion !== 1 ||
     origin.owner?.provider !== 'gcp' ||
@@ -5306,7 +5306,7 @@ async function inspectAccessOrigin(witness) {
     dirname5(witness.directory) !== origin.executionDirectory ||
     !basename3(witness.directory).startsWith(prefix) ||
     origin.request?.path !== join6(witness.directory, 'reader-source.private.json') ||
-    (expiredStartup
+    (lateNative
       ? origin.phase !== 'after' || origin.family !== 'observer' || origin.role !== 'abi'
       : witness.inputs.capture?.path !== join6(witness.directory, 'reader-final.private.json')) ||
     typeof origin.admissionRecorded !== 'boolean' ||
@@ -5355,17 +5355,10 @@ async function inspectAccessOrigin(witness) {
       typeof executable.path !== 'string'
     )
       throw new Error('Original access request ownership, parent or command differs');
-    if (expiredStartup) {
+    if (lateNative) {
       const completion = await read(witness.inputs.completion);
       const reserve = request.finalReserve;
       if (
-        capture.reason !== 'startup' ||
-        completion.reason !== 'startup' ||
-        capture.submitted !== false ||
-        completion.submitted !== false ||
-        witness.inputs.submission ||
-        capture.actualExitCode !== 73 ||
-        completion.actualExitCode !== 73 ||
         capture.originalGroupClosed !== true ||
         capture.signalsSent !== false ||
         !witness.producerReportedClosed ||
@@ -5378,15 +5371,41 @@ async function inspectAccessOrigin(witness) {
         reserve.finalStartedMs !== capture.finalStartedMs ||
         reserve.finalDeadlineMs !== capture.finalDeadlineMs ||
         JSON.stringify(capture.inheritedReaderReserve) !== JSON.stringify(reserve) ||
-        !Number.isSafeInteger(capture.finishedMs) ||
-        capture.finishedMs < capture.finalDeadlineMs
+        !Number.isSafeInteger(capture.finishedMs)
       )
-        throw new Error('Original expired ABI startup closure differs');
-      try {
-        await lstat6(join6(nativeDirectory, 'submission.private.json'));
-        throw new Error('Original expired ABI gate has a submission');
-      } catch (error) {
-        if (error.code !== 'ENOENT') throw error;
+        throw new Error('Original late ABI native closure differs');
+      if (capture.submitted === true) {
+        if (
+          !origin.admission ||
+          !witness.inputs.submission ||
+          completion.submitted !== true ||
+          capture.reason !== undefined ||
+          completion.reason !== undefined ||
+          !Number.isSafeInteger(capture.actualExitCode) ||
+          capture.actualExitCode <= 0 ||
+          completion.actualExitCode !== capture.actualExitCode ||
+          capture.finishedMs >= capture.finalDeadlineMs ||
+          completion.finishedMs < capture.finalDeadlineMs
+        )
+          throw new Error('Original late submitted ABI failure differs');
+      } else {
+        if (
+          capture.submitted !== false ||
+          completion.submitted !== false ||
+          witness.inputs.submission ||
+          capture.reason !== 'startup' ||
+          completion.reason !== 'startup' ||
+          capture.actualExitCode !== 73 ||
+          completion.actualExitCode !== 73 ||
+          capture.finishedMs < capture.finalDeadlineMs
+        )
+          throw new Error('Original expired ABI startup closure differs');
+        try {
+          await lstat6(join6(nativeDirectory, 'submission.private.json'));
+          throw new Error('Original expired ABI gate has a submission');
+        } catch (error) {
+          if (error.code !== 'ENOENT') throw error;
+        }
       }
     }
     if (origin.admission) {
@@ -5880,6 +5899,8 @@ var init_original_reader_group_closure = __esm(() => {
 // plugins/terraform/src/original-access-reader-source.ts
 var _issued2, _ports, _collections, _collectionOpenings;
 var init_original_access_reader_source = __esm(() => {
+  init_process_lock();
+  init_evidence_json();
   init_installed_apply_controller();
   init_installed_runtime();
   init_original_input_monitor();
@@ -6925,7 +6946,7 @@ function originalExecutor(input, reserve, lockName = '.terraform-executor-lock')
   if (![timeout, startup, maximum].every((value) => Number.isSafeInteger(value) && value > 0) || startup > 15000)
     throw new Error('Bounded original execution limits required');
   const unspawned = [];
-  const startups = [];
+  const closures = [];
   const execute = async ({ cwd, args: inputArgs, env: inputEnvironment, signal }) => {
     let generatedInputs;
     const assertOriginal = async () => {
@@ -7453,31 +7474,32 @@ function originalExecutor(input, reserve, lockName = '.terraform-executor-lock')
         finalErrors.push(error);
       }
       let captureTimer;
+      const finalWork = (async () => {
+        await captureStartup?.catch(() => {
+          return;
+        });
+        if (now() >= capture.finalDeadlineMs) throw new Error('Original final capture deadline exhausted');
+        const retainFinalCheck = async () => {
+          try {
+            await generatedInputs?.assertOriginal();
+            await policy.assertFinalInputs?.();
+          } catch (error) {
+            finalErrors.push(error);
+          }
+        };
+        await retainFinalCheck();
+        try {
+          finalCaptureActive = true;
+          finalCaptureInvoked = true;
+          await policy.finalCapture(Object.freeze({ ...capture, ...startupFields() }));
+        } finally {
+          finalCaptureActive = false;
+          await retainFinalCheck();
+        }
+      })();
       try {
         await Promise.race([
-          (async () => {
-            await captureStartup?.catch(() => {
-              return;
-            });
-            if (now() >= capture.finalDeadlineMs) throw new Error('Original final capture deadline exhausted');
-            const retainFinalCheck = async () => {
-              try {
-                await generatedInputs?.assertOriginal();
-                await policy.assertFinalInputs?.();
-              } catch (error) {
-                finalErrors.push(error);
-              }
-            };
-            await retainFinalCheck();
-            try {
-              finalCaptureActive = true;
-              finalCaptureInvoked = true;
-              await policy.finalCapture(Object.freeze({ ...capture, ...startupFields() }));
-            } finally {
-              finalCaptureActive = false;
-              await retainFinalCheck();
-            }
-          })(),
+          finalWork,
           new Promise((_resolve, reject) => {
             captureTimer = setTimeout(
               () => reject(new Error('Original final capture deadline exhausted')),
@@ -7510,12 +7532,13 @@ function originalExecutor(input, reserve, lockName = '.terraform-executor-lock')
         if (!groupClosed) await pause();
       }
       try {
+        const completedAt = now();
         await writeFile3(
           join7(root, 'completion.private.json'),
           JSON.stringify({
             ...capture,
             ...startupFields(),
-            finishedMs: now(),
+            finishedMs: completedAt,
             actualExitCode,
             originalGroupClosed: groupClosed,
             captureClosed,
@@ -7524,21 +7547,38 @@ function originalExecutor(input, reserve, lockName = '.terraform-executor-lock')
           }),
           { mode: 256, flag: 'wx' },
         );
+        const expiredStartup = !finalCaptureInvoked && !submitted && actualExitCode === 73 && reason === 'startup';
+        const failedSubmission =
+          submitted &&
+          capture.submitted &&
+          actualExitCode !== null &&
+          actualExitCode > 0 &&
+          capture.actualExitCode === actualExitCode &&
+          reason === undefined &&
+          !captureClosed;
         if (
           inherited &&
-          !finalCaptureInvoked &&
-          !submitted &&
           capture.identity &&
           capture.originalGroupClosed &&
-          actualExitCode === 73 &&
-          reason === 'startup' &&
-          capture.finishedMs >= inherited.finalDeadlineMs
+          completedAt >= inherited.finalDeadlineMs &&
+          ((expiredStartup && capture.finishedMs >= inherited.finalDeadlineMs) ||
+            (failedSubmission && capture.finishedMs < inherited.finalDeadlineMs))
         ) {
           const { binding } = await owned(finalPath, 1024 * 1024);
           if (binding.sha256 !== hash4(Buffer.from(finalBytes)))
             throw new Error('Original native final receipt changed');
-          startups.push(
-            Object.freeze({ capture: Object.freeze(capture), binding, startupSettled: () => startupSettled }),
+          closures.push(
+            Object.freeze({
+              capture: Object.freeze(capture),
+              binding,
+              async settle() {
+                if (failedSubmission)
+                  await finalWork.catch(() => {
+                    return;
+                  });
+                if (!startupSettled) throw new Error('Original startup callback has not settled');
+              },
+            }),
           );
         }
       } catch (error) {
@@ -7606,11 +7646,11 @@ function originalExecutor(input, reserve, lockName = '.terraform-executor-lock')
     }
   };
   unspawnedExecutors.set(execute, unspawned);
-  expiredStartups.set(execute, startups);
+  lateNativeClosures.set(execute, closures);
   return execute;
 }
 var unspawnedExecutors,
-  expiredStartups,
+  lateNativeClosures,
   hash4 = (value) => createHash11('sha256').update(value).digest('hex'),
   now,
   pause = () => Bun.sleep(25),
@@ -7713,7 +7753,7 @@ var init_signal_free_executor = __esm(() => {
   init_gcp_observer_client_abi_renewal_command();
   init_gcp_ce_keyscan_command();
   unspawnedExecutors = new WeakMap();
-  expiredStartups = new WeakMap();
+  lateNativeClosures = new WeakMap();
   now = linuxMonotonicMs;
 });
 
