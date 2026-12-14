@@ -15,6 +15,8 @@ and this project adheres to
 
 ## [Unreleased]
 
+- **`artex`** bumped to v0.7.5
+
 - **`gcloud`** v1.7.194 and **`platform`** v6.3.116 package the updated native reader closure and executor (#1559).
 
 - **`terraform`** v2.4.354 retains native observer ABI closure after a submitted failure reaches the final deadline, keeps bootstrap closure verifiable after plan retirement, and avoids a repeated delivery check at ABI admission (#1559).

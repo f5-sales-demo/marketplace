@@ -2,6 +2,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
+import { isDeepStrictEqual } from 'node:util';
 import {
   type ContractSource,
   fetchCapturedContract,
@@ -11,7 +12,7 @@ import {
 import { PAYLOADS } from './catalog/v2';
 import type { ArtexClient, FetchLike, TrafficExchange } from './client';
 import type { Environment } from './env';
-import { storeSwaggerObject } from './rules';
+import { apiSpecification, storeSwaggerObject } from './rules';
 import { parseTarget, runVerification } from './run';
 import { collectTelemetry, type TelemetryResult, telemetryWindow } from './telemetry';
 import type { SuiteVerdict } from './verify';
@@ -73,6 +74,7 @@ export interface CampaignReceipt {
     before?: XcObject;
     after?: XcObject;
     path: string;
+    version?: string;
   }[];
   state: 'pending' | 'applied' | 'restored' | 'drift' | 'restore_failed';
   detail?: string;
@@ -108,10 +110,50 @@ function identity(object: XcObject): string | undefined {
   return typeof object.system_metadata?.uid === 'string' ? object.system_metadata.uid : undefined;
 }
 function sameObject(left: XcObject | undefined, right: XcObject | undefined): boolean {
-  return (
-    digest({ metadata: left?.metadata, spec: left?.spec, uid: left && identity(left) }) ===
-    digest({ metadata: right?.metadata, spec: right?.spec, uid: right && identity(right) })
+  return isDeepStrictEqual(
+    { metadata: left?.metadata, spec: left?.spec, uid: left && identity(left) },
+    { metadata: right?.metadata, spec: right?.spec, uid: right && identity(right) },
   );
+}
+
+/** XC populates the bound tenant on an API definition reference during LB writes. */
+function acceptedLbSpec(served: XcObject, proposed: Record<string, unknown>, tenant: unknown): boolean {
+  if (!served.spec) return false;
+  const actual = structuredClone(served.spec);
+  const reference = record(record(actual.api_specification).api_definition);
+  if ('tenant' in reference) {
+    if (typeof tenant !== 'string' || reference.tenant !== tenant) return false;
+    delete reference.tenant;
+  }
+  return isDeepStrictEqual(actual, proposed);
+}
+
+/** XC may populate only the elements of its generated API groups after creation. */
+function sameCampaignDefinition(current: XcObject | undefined, written: XcObject | undefined): boolean {
+  if (!current || !written || !identity(current) || identity(current) !== identity(written)) return false;
+  if (!isDeepStrictEqual(current.metadata, written.metadata)) return false;
+  const currentSpec = structuredClone(current.spec);
+  const writtenSpec = structuredClone(written.spec);
+  if (!currentSpec || !writtenSpec) return false;
+  const currentGroups = currentSpec.api_groups;
+  const writtenGroups = writtenSpec.api_groups;
+  if (!Array.isArray(currentGroups) || !Array.isArray(writtenGroups)) return false;
+  const names = (groups: unknown[]) =>
+    groups
+      .map((group) => {
+        const value = record(group);
+        return typeof value.name === 'string' &&
+          Array.isArray(value.elements) &&
+          Object.keys(value).every((key) => key === 'name' || key === 'elements')
+          ? value.name
+          : undefined;
+      })
+      .sort();
+  const expectedNames = names(writtenGroups);
+  if (expectedNames.some((name) => !name) || !isDeepStrictEqual(names(currentGroups), expectedNames)) return false;
+  delete currentSpec.api_groups;
+  delete writtenSpec.api_groups;
+  return isDeepStrictEqual(currentSpec, writtenSpec);
 }
 function boundedId(id: string): string {
   if (!/^[a-f0-9]{16}$/.test(id)) throw new Error('invalid campaign id');
@@ -586,12 +628,7 @@ export class CampaignController {
       proposal.definitionName = `artex-c${campaign.id}-api`;
       if (await this.maybeObject('api_definitions', campaign, proposal.definitionName))
         throw new Error('campaign API definition name already exists');
-      spec.api_specification = {
-        api_definition: { name: proposal.definitionName, namespace: campaign.namespace },
-        validation_all_spec_endpoints: {
-          settings: { validation_mode: { validation_mode_active: { enforcement_block: {} } } },
-        },
-      };
+      spec.api_specification = apiSpecification(proposal.definitionName, campaign.namespace);
       delete spec.disable_api_definition;
     } else throw new Error('only WAF/API campaign proposals are supported');
     proposal.baseline = await this.safeBaseline(campaign);
@@ -622,6 +659,16 @@ export class CampaignController {
 
   private async restore(campaign: Campaign, receipt: CampaignReceipt): Promise<void> {
     try {
+      // Older receipts used a name URL that XC does not serve. Stop before
+      // changing anything when a stored version cannot be identified safely.
+      for (const changed of receipt.objects) {
+        if (changed.kind !== 'swagger') continue;
+        const expectedPath = changed.version
+          ? `${this.xc.storedObjectPath(campaign.namespace, changed.name)}/${encodeURIComponent(changed.version)}`
+          : undefined;
+        if (!expectedPath || changed.path !== expectedPath)
+          throw new Error(`stored contract ${changed.name} is missing a recorded versioned path`);
+      }
       if (receipt.lbAfter) {
         const current = await this.requireBoundLb(campaign);
         if (!sameObject(current, receipt.lbAfter)) throw new Error('load balancer changed after campaign write');
@@ -646,11 +693,20 @@ export class CampaignController {
           if (!expected || typeof content !== 'string' || digest(JSON.parse(content)) !== digest(expected.document))
             throw new Error(`stored contract ${changed.name} changed or could not be verified`);
           await this.xc.remove(changed.path);
+          try {
+            await this.xc.get(changed.path);
+            throw new Error(`stored contract ${changed.name} remains after deletion`);
+          } catch (error) {
+            if ((error as { status?: number }).status !== 404) throw error;
+          }
           continue;
         }
         const current = await this.maybeObject(changed.kind, campaign, changed.name);
-        if (!sameObject(current, changed.after))
-          throw new Error(`${changed.kind}/${changed.name} changed after campaign write`);
+        const matches =
+          changed.kind === 'api_definitions'
+            ? sameCampaignDefinition(current, changed.after)
+            : sameObject(current, changed.after);
+        if (!matches) throw new Error(`${changed.kind}/${changed.name} changed after campaign write`);
         if (changed.before)
           await this.xc.replace(campaign.namespace, changed.kind, changed.name, {
             metadata: changed.before.metadata,
@@ -743,7 +799,12 @@ export class CampaignController {
           document: JSON.stringify(document.document),
         });
         urls.push(stored.url);
-        receipt.objects.push({ kind: 'swagger', name: document.name, path });
+        receipt.objects.push({
+          kind: 'swagger',
+          name: document.name,
+          version: stored.version,
+          path: `${path}/${encodeURIComponent(stored.version)}`,
+        });
         this.store.save(campaign);
       }
       if (proposal.definitionName) {
@@ -770,7 +831,7 @@ export class CampaignController {
           spec: proposal.afterSpec,
         });
         receipt.lbAfter = await this.xc.object(campaign.namespace, 'http_loadbalancers', campaign.lb.name);
-        if (digest(receipt.lbAfter.spec) !== digest(proposal.afterSpec))
+        if (!acceptedLbSpec(receipt.lbAfter, proposal.afterSpec, proposal.before.system_metadata?.tenant))
           throw new Error('XC did not store the proposed load balancer spec');
         this.store.save(campaign);
       }

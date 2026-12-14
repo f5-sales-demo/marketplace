@@ -205,15 +205,154 @@ test('reviewed API proposal writes only campaign objects and restores them with 
       reason: 'API coverage gap',
       contracts: [{ url: `${target}/vampi/openapi.json`, prefix: '/vampi' }],
     });
+    expect(proposal.afterSpec.api_specification).toMatchObject({
+      validation_all_spec_endpoints: {
+        fall_through_mode: { fall_through_mode_allow: {} },
+        validation_mode: {
+          skip_response_validation: {},
+          validation_mode_active: {
+            enforcement_block: {},
+            request_validation_properties: [
+              'PROPERTY_QUERY_PARAMETERS',
+              'PROPERTY_PATH_PARAMETERS',
+              'PROPERTY_CONTENT_TYPE',
+              'PROPERTY_HTTP_BODY',
+            ],
+          },
+        },
+      },
+    });
     const receipt = await f.controller().apply(campaign.id, proposal.id, true);
     expect(receipt.state).toBe('applied');
     expect(receipt.afterRunId).toBeDefined();
+    const lbAfter = receipt.lbAfter;
+    if (!lbAfter) throw new Error('missing LB write receipt');
+    const api = lbAfter.spec?.api_specification as Record<string, unknown>;
+    expect((api.api_definition as Record<string, unknown>).tenant).toBe('tenant-test');
+    expect(lbAfter.metadata?.labels).toMatchObject({ 'ves.io/api-scope': `ves-io-${proposal.definitionName}` });
     expect(f.xcStub.state.lbSpec.api_specification).toBeDefined();
     expect(f.xcStub.state.objects.has(`api_definitions/${proposal.definitionName}`)).toBe(true);
     const restored = await f.controller().rollback(campaign.id);
     expect(restored.state).toBe('restored');
     expect(f.xcStub.state.lbSpec).toEqual(before);
+    expect(f.xcStub.state.lbMetadata.labels).toEqual({});
     expect(f.xcStub.state.objects.has(`api_definitions/${proposal.definitionName}`)).toBe(false);
+    expect([...f.xcStub.state.objects.keys()].filter((key) => key.startsWith('swagger_objects/'))).toEqual([]);
+  } finally {
+    rmSync(f.root, { recursive: true, force: true });
+  }
+});
+
+test('rollback preserves a campaign API definition changed outside derived groups', async () => {
+  const f = fixture();
+  try {
+    const campaign = await f.controller().start({ target, goal: 'Assess' });
+    const proposal = await f.controller().propose(campaign.id, {
+      kind: 'api',
+      reason: 'API coverage gap',
+      contracts: [{ url: `${target}/vampi/openapi.json`, prefix: '/vampi' }],
+    });
+    await f.controller().apply(campaign.id, proposal.id, true);
+    const definition = f.xcStub.state.objects.get(`api_definitions/${proposal.definitionName}`);
+    if (!definition) throw new Error('missing definition');
+    definition.spec.swagger_specs = ['https://another.example/spec'];
+    await expect(f.controller().rollback(campaign.id)).rejects.toThrow('api_definitions');
+    expect(f.store.load(campaign.id).receipt?.state).toBe('drift');
+    expect(f.xcStub.state.objects.has(`api_definitions/${proposal.definitionName}`)).toBe(true);
+  } finally {
+    rmSync(f.root, { recursive: true, force: true });
+  }
+});
+
+test('rollback preserves a campaign API definition with changed group identity', async () => {
+  const f = fixture();
+  try {
+    const campaign = await f.controller().start({ target, goal: 'Assess' });
+    const proposal = await f.controller().propose(campaign.id, {
+      kind: 'api',
+      reason: 'API coverage gap',
+      contracts: [{ url: `${target}/vampi/openapi.json`, prefix: '/vampi' }],
+    });
+    await f.controller().apply(campaign.id, proposal.id, true);
+    const definition = f.xcStub.state.objects.get(`api_definitions/${proposal.definitionName}`);
+    if (!definition) throw new Error('missing definition');
+    const groups = definition.spec.api_groups as { name: string }[];
+    const firstGroup = groups[0];
+    if (!firstGroup) throw new Error('missing API group');
+    firstGroup.name = 'external-group';
+    await expect(f.controller().rollback(campaign.id)).rejects.toThrow('api_definitions');
+    expect(f.store.load(campaign.id).receipt?.state).toBe('drift');
+  } finally {
+    rmSync(f.root, { recursive: true, force: true });
+  }
+});
+
+test('failed API definition creation restores both exact stored-contract versions', async () => {
+  const f = fixture();
+  try {
+    const campaign = await f.controller().start({ target, goal: 'Assess' });
+    const before = structuredClone(f.xcStub.state.lbSpec);
+    const proposal = await f.controller().propose(campaign.id, {
+      kind: 'api',
+      reason: 'API coverage gap',
+      contracts: [
+        { url: `${target}/httpbin/spec.json`, prefix: '/httpbin' },
+        { url: `${target}/vampi/openapi.json`, prefix: '/vampi' },
+      ],
+    });
+    f.xcStub.state.apiDefinitionCreateStatus = 429;
+    await expect(f.controller().apply(campaign.id, proposal.id, true)).rejects.toThrow('api_group tenant limit');
+    expect(f.store.load(campaign.id).receipt?.state).toBe('restored');
+    expect(f.xcStub.state.lbSpec).toEqual(before);
+    expect([...f.xcStub.state.objects.keys()].filter((key) => key.startsWith('swagger_objects/'))).toEqual([]);
+    expect(f.xcStub.state.objects.has(`api_definitions/${proposal.definitionName}`)).toBe(false);
+    for (const document of proposal.documents ?? []) {
+      const path = `/api/object_store/namespaces/${namespace}/stored_objects/swagger/${document.name}/v1-26-12-12`;
+      expect(f.xcStub.state.calls.some((call) => call.method === 'DELETE' && call.path === path)).toBe(true);
+      expect(f.xcStub.state.calls.filter((call) => call.method === 'GET' && call.path === path)).toHaveLength(2);
+    }
+  } finally {
+    rmSync(f.root, { recursive: true, force: true });
+  }
+});
+
+test('restore fails when XC acknowledges deletion but still serves the contract', async () => {
+  const f = fixture();
+  try {
+    const campaign = await f.controller().start({ target, goal: 'Assess' });
+    const proposal = await f.controller().propose(campaign.id, {
+      kind: 'api',
+      reason: 'API coverage gap',
+      contracts: [{ url: `${target}/vampi/openapi.json`, prefix: '/vampi' }],
+    });
+    f.xcStub.state.apiDefinitionCreateStatus = 429;
+    f.xcStub.state.swaggerDeleteRetains = true;
+    await expect(f.controller().apply(campaign.id, proposal.id, true)).rejects.toThrow('remains after deletion');
+    expect(f.store.load(campaign.id).receipt?.state).toBe('restore_failed');
+    expect([...f.xcStub.state.objects.keys()].some((key) => key.startsWith('swagger_objects/'))).toBe(true);
+  } finally {
+    rmSync(f.root, { recursive: true, force: true });
+  }
+});
+
+test('legacy receipt without a Swagger version fails closed', async () => {
+  const f = fixture();
+  try {
+    const campaign = await f.controller().start({ target, goal: 'Assess' });
+    const proposal = await f.controller().propose(campaign.id, {
+      kind: 'api',
+      reason: 'API coverage gap',
+      contracts: [{ url: `${target}/vampi/openapi.json`, prefix: '/vampi' }],
+    });
+    await f.controller().apply(campaign.id, proposal.id, true);
+    const saved = f.store.load(campaign.id);
+    const swagger = saved.receipt?.objects.find((object) => object.kind === 'swagger');
+    if (!swagger) throw new Error('missing Swagger receipt');
+    delete swagger.version;
+    f.store.save(saved);
+    await expect(f.controller().rollback(campaign.id)).rejects.toThrow('version');
+    expect(f.store.load(campaign.id).receipt?.state).toBe('restore_failed');
+    expect([...f.xcStub.state.objects.keys()].some((key) => key.startsWith('swagger_objects/'))).toBe(true);
   } finally {
     rmSync(f.root, { recursive: true, force: true });
   }
