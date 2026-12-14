@@ -121,7 +121,7 @@ export async function openInstalledGcpObserverAccess(input: InstalledGcpObserver
     closureUnresolved = false;
   let failure: unknown;
   let clientDeliveryAttempted = false;
-  let pending: Promise<void> | undefined, closure: Promise<void> | undefined;
+  let pending: Promise<AccessView> | undefined, closure: Promise<void> | undefined;
   const sources: Array<{ name: string; close(): void | Promise<void> }> = [];
   type AccessView = Readonly<{
     callback: OriginalApplyCallbackContext;
@@ -315,7 +315,7 @@ export async function openInstalledGcpObserverAccess(input: InstalledGcpObserver
       },
       'Original observer ABI and access checks failed',
     );
-    value = Object.freeze({
+    const published: AccessView = Object.freeze({
       callback,
       vm,
       key,
@@ -327,7 +327,10 @@ export async function openInstalledGcpObserverAccess(input: InstalledGcpObserver
       guestAcceptanceComplete: false,
       executionAuthorized: false,
     });
-    accessViews.set(value, {
+    await measure('retain-initialized', () => retain('initialized'));
+    await check('publication');
+    value = published;
+    accessViews.set(published, {
       callback,
       check: async () => {
         await check();
@@ -337,9 +340,8 @@ export async function openInstalledGcpObserverAccess(input: InstalledGcpObserver
         await check();
       },
     });
-    await measure('retain-initialized', () => retain('initialized'));
-    await check('publication');
     initialized = true;
+    return published;
   };
   await guard();
   const readInstallation = async () => {
@@ -348,7 +350,7 @@ export async function openInstalledGcpObserverAccess(input: InstalledGcpObserver
     return installation;
   };
   const port = Object.freeze({
-    initialize(): Promise<void> {
+    initialize(): Promise<AccessView> {
       try {
         if (claimed) throw new Error('Original observer access initialization already claimed');
         assertActive();

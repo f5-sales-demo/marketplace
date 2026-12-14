@@ -108,7 +108,13 @@ def test_current_joint_witness_avoids_redundant_descriptor_inspection(
         monitor, tuple(w.provider for w in first.witnesses), first_by_pid
     )
     state.commit(proposed)
-    current = monitor.acquire_stderr()
+
+    def redundant_projection(_witness):
+        message = "An unchanged live sample must not serialize its witnesses"
+        raise AssertionError(message)
+
+    monkeypatch.setattr(module, "asdict", redundant_projection)
+    current = monitor.acquire_stderr(established=state.witnesses)
     current_by_pid = {w.provider.pid: (w, 20) for w in current.witnesses}
 
     def redundant(_witness):

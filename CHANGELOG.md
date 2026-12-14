@@ -15,6 +15,8 @@ and this project adheres to
 
 ## [Unreleased]
 
+- **`terraform`** v2.4.353 reuses the checked observer view at initial publication and compares unchanged provider witnesses without serializing them (#1559).
+
 - **`terraform`** v2.4.352 verifies the Noble observer's complete public-key listing when the serial stream omits the opening fingerprint marker (#1559).
 
 - **`terraform`** v2.4.351 claims the observer ABI command once and verifies the current delivery during native preflight and gated admission (#1559).

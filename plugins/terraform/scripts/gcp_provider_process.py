@@ -4,6 +4,8 @@ This records candidates; it never chooses the first process or qualifies an
 apply RPC. The compiled controller must join its original execution events.
 """
 
+# The native reader binds this module as one admitted source.
+# pylint: disable=too-many-lines
 from __future__ import annotations
 
 import errno
@@ -67,6 +69,10 @@ class ProviderStderrPipe:
     inode: int
     provider_flags: int
     parent_flags: int
+
+    def comparison_fields(self) -> dict[str, object]:
+        """Compare the witness fields without serializing the capability."""
+        return {**vars(self), "provider": dict(vars(self.provider))}
 
 
 @dataclass
@@ -523,7 +529,7 @@ class OriginalProviderCandidates:
                 current, _ = self._inspect_candidate(
                     candidate.pid, self._require_parent_image
                 )
-            if asdict(current) != asdict(candidate):
+            if vars(current) != vars(candidate):
                 _reject("Prospective original provider identity changed")
             observe()
 
@@ -880,8 +886,11 @@ class OriginalProviderCandidates:
         original: ProviderStderrPipe | None,
     ) -> None:
         """Admit a fresh observation. Window endpoints retain unchanged repeats."""
-        prior = None if original is None else asdict(original)
-        same = prior == asdict(witness) and self.admitted.get(id(original)) is original
+        previous = None if original is None else original.comparison_fields()
+        same = (
+            previous == witness.comparison_fields()
+            and self.admitted.get(id(original)) is original
+        )
         try:
             # Only new or changed witnesses write before the final cohort check.
             if not same:
@@ -900,7 +909,7 @@ class OriginalProviderCandidates:
                     "outcome": "changed-after-issuance",
                     "samplingComplete": False,
                     "processEvidence": evidence,
-                    "originalWitness": prior,
+                    "originalWitness": asdict(original),
                     "currentWitness": asdict(witness),
                 },
             )
@@ -972,7 +981,7 @@ class OriginalProviderCandidates:
                 )
             ):
                 _reject("Current original joint provider witness required")
-            if asdict(original) != asdict(current):
+            if original.comparison_fields() != current.comparison_fields():
                 _reject("Original current joint provider witness changed")
             self.check_inputs()
         except Exception as error:

@@ -156,7 +156,7 @@ import {
   signalFreeTerraformExecutor,
   TerraformApplyHookParser2,
   validateIntent,
-} from './chunk-wzewz01h.js';
+} from './chunk-87jk9y1x.js';
 
 var hash = (value) => createHash('sha256').update(value).digest('hex');
 var auditReasonPrefix = Buffer.from('f2e4b2c0062f1a2d', 'hex');
@@ -2079,7 +2079,7 @@ async function openInstalledGcpObserverAccess(input) {
       },
       'Original observer ABI and access checks failed',
     );
-    value = Object.freeze({
+    const published = Object.freeze({
       callback,
       vm,
       key,
@@ -2091,7 +2091,10 @@ async function openInstalledGcpObserverAccess(input) {
       guestAcceptanceComplete: false,
       executionAuthorized: false,
     });
-    accessViews2.set(value, {
+    await measure('retain-initialized', () => retain('initialized'));
+    await check('publication');
+    value = published;
+    accessViews2.set(published, {
       callback,
       check: async () => {
         await check();
@@ -2101,9 +2104,8 @@ async function openInstalledGcpObserverAccess(input) {
         await check();
       },
     });
-    await measure('retain-initialized', () => retain('initialized'));
-    await check('publication');
     initialized = true;
+    return published;
   };
   await guard();
   const readInstallation = async () => {
@@ -6635,8 +6637,7 @@ function createInstalledGcpCaptureFactory2() {
                   ...(installation ? { installation } : {}),
                 });
                 finalObserver = access;
-                await access.initialize();
-                return access.read();
+                return access.initialize();
               },
               async prepare(node) {
                 if (!node.identity) throw new Error('Original inserted guest identity unavailable');

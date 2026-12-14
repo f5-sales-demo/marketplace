@@ -715,8 +715,9 @@ export function createInstalledGcpCaptureFactory() {
                   ...(installation ? { installation } : {}),
                 });
                 finalObserver = access;
-                await access.initialize();
-                return access.read();
+                // Initialization returns the view from its original publication guard.
+                // Later consumers still validate the capabilities at their own boundaries.
+                return access.initialize();
               },
               async prepare(node) {
                 if (!node.identity) throw new Error('Original inserted guest identity unavailable');
