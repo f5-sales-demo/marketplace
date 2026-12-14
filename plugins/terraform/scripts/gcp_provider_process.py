@@ -249,6 +249,10 @@ class OriginalProviderCandidates:
         """Verify the original executor identity and bootstrap transition."""
         if process_identity(self.parent["pid"]) != self.parent:
             _reject("Original executor identity changed")
+        self._require_parent_image()
+
+    def _require_parent_image(self) -> None:
+        """Recheck the original executor's admitted executable transition."""
         image = (Path("/proc") / str(self.parent["pid"]) / "exe").resolve(strict=True)
         if image == self.terraform:
             self.executed = True
@@ -287,7 +291,13 @@ class OriginalProviderCandidates:
     def inspect_candidate(
         self, pid: int
     ) -> tuple[ProviderCandidate, dict[str, object]]:
-        """Read only process identity. Callers verify inputs before admission."""
+        """Inspect a candidate with an independently verified executor identity."""
+        return self._inspect_candidate(pid, self.require_parent)
+
+    def _inspect_candidate(
+        self, pid: int, check_parent: Callable[[], None]
+    ) -> tuple[ProviderCandidate, dict[str, object]]:
+        """Read and bracket the original provider's process and executable."""
         raw = (Path("/proc") / str(pid) / "stat").read_text()
         fields = raw[raw.rfind(")") + 2 :].split()
         if (
@@ -304,7 +314,7 @@ class OriginalProviderCandidates:
         sdk_kernel = process_identity(pid)
         if sdk_kernel != first:
             _reject("Original provider identity changed during capture")
-        self.require_parent()
+        check_parent()
         candidate = ProviderCandidate(
             pid,
             first["group"],
@@ -506,11 +516,13 @@ class OriginalProviderCandidates:
     def inspect_prospective_stderr(
         self, candidate: ProviderCandidate, observe: Callable[[], None] = lambda: None
     ) -> ProviderStderrPipe:
-        """Stamp a provisional FIFO read. Admission rechecks the original inputs."""
+        """Stamp the writer recheck within the enclosing executor identity checks."""
 
         def require_candidate() -> None:
             with check_terminal_executable_loss(candidate.pid):
-                current, _ = self.inspect_candidate(candidate.pid)
+                current, _ = self._inspect_candidate(
+                    candidate.pid, self._require_parent_image
+                )
             if asdict(current) != asdict(candidate):
                 _reject("Prospective original provider identity changed")
             observe()
@@ -708,9 +720,11 @@ class OriginalProviderCandidates:
     def _inspect_joint(
         self, pid: int, start: str, clock: Callable[[], int]
     ) -> tuple[ProviderStderrPipe, dict[str, object]]:
-        """Read the live process and FIFO between acquisition's input checks."""
+        """Read the live process and FIFO inside acquire_stderr's parent checks."""
         with check_terminal_executable_loss(pid):
-            candidate, evidence = self.inspect_candidate(pid)
+            candidate, evidence = self._inspect_candidate(
+                pid, self._require_parent_image
+            )
         if candidate.start != start:
             _reject("Prospective original provider identity changed")
 

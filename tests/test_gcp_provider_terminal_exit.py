@@ -23,18 +23,18 @@ def test_matching_prospect_terminal_exit_before_issuance_retains_no_live_capabil
 ):
     """A real unreaped exit before inspection retains terminal evidence."""
     monitor, command, row, root = original
-    inspect = monitor.inspect_candidate
+    inspect = monitor._inspect_candidate
     transitioned = False
 
-    def exit_before_identity(pid):
+    def exit_before_identity(pid, check_parent):
         nonlocal transitioned
         if pid == row["child"] and not transitioned:
             transitioned = True
             command("zombie")
-        return inspect(pid)
+        return inspect(pid, check_parent)
 
     with pytest.MonkeyPatch.context() as patches:
-        patches.setattr(monitor, "inspect_candidate", exit_before_identity)
+        patches.setattr(monitor, "_inspect_candidate", exit_before_identity)
         acquisition = monitor.acquire_stderr()
     assert transitioned
     assert not acquisition.witnesses
@@ -56,11 +56,11 @@ def test_matching_prospect_terminal_exit_before_issuance_retains_no_live_capabil
 def test_terminal_prospect_requires_exact_original_failed_identity(original, changed):
     """Terminal state cannot excuse a foreign or changed original identity."""
     monitor, command, row, root = original
-    inspect = monitor.inspect_candidate
+    inspect = monitor._inspect_candidate
 
-    def terminal_with_changed_identity(pid):
+    def terminal_with_changed_identity(pid, check_parent):
         if pid != row["child"]:
-            return inspect(pid)
+            return inspect(pid, check_parent)
         command("zombie")
         raw = (Path("/proc") / str(pid) / "stat").read_text()
         split = raw.rfind(")") + 2
@@ -77,7 +77,7 @@ def test_terminal_prospect_requires_exact_original_failed_identity(original, cha
         )
 
     with pytest.MonkeyPatch.context() as patches:
-        patches.setattr(monitor, "inspect_candidate", terminal_with_changed_identity)
+        patches.setattr(monitor, "_inspect_candidate", terminal_with_changed_identity)
         with pytest.raises(pty.ActorIdentityUnavailableError):
             monitor.acquire_stderr()
     assert monitor.retired
@@ -92,18 +92,18 @@ def test_terminal_prospect_requires_exact_original_failed_identity(original, cha
 def test_terminal_prospect_preserves_changed_input_failure(original):
     """A closed prospect does not release changed input guards."""
     monitor, command, row, _ = original
-    inspect = monitor.inspect_candidate
+    inspect = monitor._inspect_candidate
 
-    def exited(pid):
+    def exited(pid, check_parent):
         if pid == row["child"]:
             command("zombie")
             monitor.assert_inputs = lambda: (_ for _ in ()).throw(
                 ValueError("original input changed")
             )
-        return inspect(pid)
+        return inspect(pid, check_parent)
 
     with pytest.MonkeyPatch.context() as patches:
-        patches.setattr(monitor, "inspect_candidate", exited)
+        patches.setattr(monitor, "_inspect_candidate", exited)
         with pytest.raises(ValueError, match="original input changed"):
             monitor.acquire_stderr()
     assert monitor.retired
@@ -113,16 +113,16 @@ def test_terminal_prospect_preserves_changed_input_failure(original):
 def test_terminal_prospect_and_persistence_errors_both_survive(original):
     """A terminal observation must be durably retained before continuing."""
     monitor, command, row, _ = original
-    inspect = monitor.inspect_candidate
+    inspect = monitor._inspect_candidate
     persist = module.record
     failures = []
     persistence = OSError("terminal diagnostic persistence failed")
 
-    def exited(pid):
+    def exited(pid, check_parent):
         if pid == row["child"]:
             command("zombie")
         try:
-            return inspect(pid)
+            return inspect(pid, check_parent)
         except pty.ActorIdentityUnavailableError as error:
             failures.append(error)
             raise
@@ -133,7 +133,7 @@ def test_terminal_prospect_and_persistence_errors_both_survive(original):
         return persist(path, value)
 
     with pytest.MonkeyPatch.context() as patches:
-        patches.setattr(monitor, "inspect_candidate", exited)
+        patches.setattr(monitor, "_inspect_candidate", exited)
         patches.setattr(module, "record", reject_terminal)
         with pytest.raises(ExceptionGroup) as captured:
             monitor.acquire_stderr()
@@ -147,15 +147,15 @@ def test_issued_original_cannot_be_reclassified_as_terminal_prospect(original):
     """A previously issued capability retains its strict lifetime guards."""
     monitor, command, row, _ = original
     witness = monitor.acquire_stderr().witnesses[0]
-    inspect = monitor.inspect_candidate
+    inspect = monitor._inspect_candidate
 
-    def exited(pid):
+    def exited(pid, check_parent):
         if pid == row["child"]:
             command("zombie")
-        return inspect(pid)
+        return inspect(pid, check_parent)
 
     with pytest.MonkeyPatch.context() as patches:
-        patches.setattr(monitor, "inspect_candidate", exited)
+        patches.setattr(monitor, "_inspect_candidate", exited)
         acquisition = monitor.acquire_stderr()
     assert not acquisition.witnesses
     assert not acquisition.incomplete_pids
@@ -181,11 +181,11 @@ def test_issued_terminal_requires_exact_original_identity(original, changed):
     """Prior admission cannot excuse altered identity in the original failed read."""
     monitor, command, row, root = original
     witness = monitor.acquire_stderr().witnesses[0]
-    inspect = monitor.inspect_candidate
+    inspect = monitor._inspect_candidate
 
-    def terminal_with_changed_identity(pid):
+    def terminal_with_changed_identity(pid, check_parent):
         if pid != row["child"]:
-            return inspect(pid)
+            return inspect(pid, check_parent)
         command("zombie")
         raw = (Path("/proc") / str(pid) / "stat").read_text()
         split = raw.rfind(")") + 2
@@ -202,7 +202,7 @@ def test_issued_terminal_requires_exact_original_identity(original, changed):
         )
 
     with pytest.MonkeyPatch.context() as patches:
-        patches.setattr(monitor, "inspect_candidate", terminal_with_changed_identity)
+        patches.setattr(monitor, "_inspect_candidate", terminal_with_changed_identity)
         with pytest.raises(pty.ActorIdentityUnavailableError):
             monitor.acquire_stderr()
     assert monitor.retired
@@ -221,7 +221,7 @@ def test_issued_terminal_requires_independent_sdk_exit_status(original):
     """A kernel terminal snapshot does not substitute for the independent SDK."""
     monitor, command, row, _ = original
     witness = monitor.acquire_stderr().witnesses[0]
-    inspect = monitor.inspect_candidate
+    inspect = monitor._inspect_candidate
     process = pty.psutil.Process
 
     class ChangedSdk:
@@ -237,13 +237,13 @@ def test_issued_terminal_requires_independent_sdk_exit_status(original):
                 return pty.psutil.STATUS_RUNNING
             return self.original.status()
 
-    def exited(pid):
+    def exited(pid, check_parent):
         if pid == row["child"]:
             command("zombie")
-        return inspect(pid)
+        return inspect(pid, check_parent)
 
     with pytest.MonkeyPatch.context() as patches:
-        patches.setattr(monitor, "inspect_candidate", exited)
+        patches.setattr(monitor, "_inspect_candidate", exited)
         patches.setattr(pty.psutil, "Process", ChangedSdk)
         with pytest.raises(pty.ActorIdentityUnavailableError):
             monitor.acquire_stderr()
@@ -256,14 +256,14 @@ def test_issued_terminal_reap_race_requires_both_observers(original, reaped):
     """An issued terminal PID can disappear between the kernel and SDK reads."""
     monitor, command, row, root = original
     witness = monitor.acquire_stderr().witnesses[0]
-    inspect = monitor.inspect_candidate
+    inspect = monitor._inspect_candidate
     initialize = pty.psutil.Process.__init__
     departed = False
 
-    def exited(pid):
+    def exited(pid, check_parent):
         if pid == row["child"]:
             command("zombie")
-        return inspect(pid)
+        return inspect(pid, check_parent)
 
     def inspect_sdk(self, pid):
         nonlocal departed
@@ -276,7 +276,7 @@ def test_issued_terminal_reap_race_requires_both_observers(original, reaped):
         raise pty.psutil.NoSuchProcess(pid)
 
     with pytest.MonkeyPatch.context() as patches:
-        patches.setattr(monitor, "inspect_candidate", exited)
+        patches.setattr(monitor, "_inspect_candidate", exited)
         patches.setattr(pty.psutil.Process, "__init__", inspect_sdk)
         if not reaped:
             with pytest.raises(pty.ActorIdentityUnavailableError):
@@ -302,16 +302,16 @@ def test_issued_terminal_and_persistence_errors_both_survive(original):
     """Keep the original terminal failure if its durable ending cannot be published."""
     monitor, command, row, _ = original
     monitor.acquire_stderr()
-    inspect = monitor.inspect_candidate
+    inspect = monitor._inspect_candidate
     persist = module.record
     failures = []
     persistence = OSError("issued terminal persistence failed")
 
-    def exited(pid):
+    def exited(pid, check_parent):
         if pid == row["child"]:
             command("zombie")
         try:
-            return inspect(pid)
+            return inspect(pid, check_parent)
         except pty.ActorIdentityUnavailableError as error:
             failures.append(error)
             raise
@@ -322,7 +322,7 @@ def test_issued_terminal_and_persistence_errors_both_survive(original):
         return persist(path, value)
 
     with pytest.MonkeyPatch.context() as patches:
-        patches.setattr(monitor, "inspect_candidate", exited)
+        patches.setattr(monitor, "_inspect_candidate", exited)
         patches.setattr(module, "record", reject_terminal)
         with pytest.raises(ExceptionGroup) as captured:
             monitor.acquire_stderr()
@@ -334,15 +334,15 @@ def test_issued_terminal_and_persistence_errors_both_survive(original):
 def test_terminal_sdk_evidence_survives_reaping_after_corroboration(original):
     monitor, command, row, root = original
     witness = monitor.acquire_stderr().witnesses[0]
-    inspect = monitor.inspect_candidate
+    inspect = monitor._inspect_candidate
     process = pty.psutil.Process
     corroborated = False
     replacement: dict[str, int] = {}
 
-    def exited(pid):
+    def exited(pid, check_parent):
         if pid == row["child"]:
             command("zombie")
-        return inspect(pid)
+        return inspect(pid, check_parent)
 
     class ObservedSdk:
         def __init__(self, pid):
@@ -366,7 +366,7 @@ def test_terminal_sdk_evidence_survives_reaping_after_corroboration(original):
             replacement.update(command("replace"))
 
     with pytest.MonkeyPatch.context() as patches:
-        patches.setattr(monitor, "inspect_candidate", exited)
+        patches.setattr(monitor, "_inspect_candidate", exited)
         patches.setattr(pty.psutil, "Process", ObservedSdk)
         patches.setattr(monitor, "assert_inputs", reaped_after_final_kernel_check)
         acquisition = monitor.acquire_stderr()

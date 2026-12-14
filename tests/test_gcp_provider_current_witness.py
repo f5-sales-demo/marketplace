@@ -48,7 +48,7 @@ def test_window_timestamps_live_acquisition_before_a_provider_is_reaped(
     tick = [1000]
     acquire = monitor.acquire_stderr
     descriptor = monitor.descriptor
-    inspect = monitor.inspect_candidate
+    inspect = monitor._inspect_candidate
     observed_writer = False
     parent_reads = 0
     identity_reads = 0
@@ -64,12 +64,12 @@ def test_window_timestamps_live_acquisition_before_a_provider_is_reaped(
                 tick[0] += 7
         return descriptor(pid, fd)
 
-    def delayed_identity(pid):
+    def delayed_identity(pid, check_parent):
         nonlocal identity_reads
         identity_reads += 1
         if observed_writer:
             tick[0] += 12
-        return inspect(pid)
+        return inspect(pid, check_parent)
 
     def reap_after_acquisition(*args, **kwargs):
         result = acquire(*args, **kwargs)
@@ -80,7 +80,7 @@ def test_window_timestamps_live_acquisition_before_a_provider_is_reaped(
 
     monkeypatch.setattr(monitor, "acquire_stderr", reap_after_acquisition)
     monkeypatch.setattr(monitor, "descriptor", first_writer_read)
-    monkeypatch.setattr(monitor, "inspect_candidate", delayed_identity)
+    monkeypatch.setattr(monitor, "_inspect_candidate", delayed_identity)
     result = reader.capture_stderr_window(
         monitor,
         deadline=100000,
@@ -432,9 +432,11 @@ def test_original_window_covers_short_rpc_before_cooperative_exit(
             command("zombie")
             live = False
 
-    def timed_identity(pid):
+    def timed_identity(pid, check_parent):
         close_provider_if_due()
-        return module.OriginalProviderCandidates.inspect_candidate(monitor, pid)
+        return module.OriginalProviderCandidates._inspect_candidate(
+            monitor, pid, check_parent
+        )
 
     def emit(event):
         nonlocal tail_start, tick
@@ -450,7 +452,7 @@ def test_original_window_covers_short_rpc_before_cooperative_exit(
 
     monkeypatch.setattr(monitor, "check_inputs", timed_check)
     monkeypatch.setattr(monitor, "inspect_prospective_stderr", timed_inspect)
-    monkeypatch.setattr(monitor, "inspect_candidate", timed_identity)
+    monkeypatch.setattr(monitor, "_inspect_candidate", timed_identity)
     result = reader.capture_stderr_window(
         monitor,
         deadline=61000,
@@ -472,6 +474,80 @@ def test_original_window_covers_short_rpc_before_cooperative_exit(
         < tail_start + exit_offset
     )
     assert observation["lastObservedMs"] in stamps
+
+
+def test_original_window_covers_two_ms_tail_after_pending_kernel_read(
+    original, monkeypatch
+):
+    """Acquire the still-live original writer after a delayed prospective read."""
+    monitor, command, row, _ = original
+    tick = 1000
+    tail_start = None
+    inside_joint = False
+    live = True
+    pending = []
+
+    def timed_parent():
+        nonlocal tick
+        module.OriginalProviderCandidates.require_parent(monitor)
+        if inside_joint:
+            tick += 2
+
+    def inspect_at_tail(pid):
+        nonlocal live
+        if (
+            inside_joint
+            and pid == row["child"]
+            and tail_start is not None
+            and live
+            and tick >= tail_start + 7
+        ):
+            command("zombie")
+            live = False
+        return pty.process_identity(pid)
+
+    def timed_joint(pid, start, clock):
+        nonlocal inside_joint
+        if tail_start is not None:
+            pending.append(tick)
+        inside_joint = True
+        try:
+            return module.OriginalProviderCandidates._inspect_joint(
+                monitor, pid, start, clock
+            )
+        finally:
+            inside_joint = False
+
+    def emit(event):
+        nonlocal tail_start, tick, live
+        if event["kind"] != "sample":
+            return
+        if tail_start is None:
+            tail_start = event["capturedMonotonicMs"]
+            tick = tail_start + 5
+        else:
+            if live:
+                command("zombie")
+                live = False
+            command("reap")
+            tick = 46000
+
+    monkeypatch.setattr(monitor, "require_parent", timed_parent)
+    monkeypatch.setattr(monitor, "_inspect_joint", timed_joint)
+    monkeypatch.setattr(module, "process_identity", inspect_at_tail)
+    (observed,) = reader.capture_stderr_window(
+        monitor,
+        deadline=61000,
+        verify=lambda: None,
+        emit=emit,
+        read_eligible_pids=lambda: frozenset({row["child"]}),
+        clock=lambda: tick,
+    )["observations"]
+    assert tail_start is not None
+    assert not live
+    assert pending == [tail_start + 5]
+    assert observed["firstObservedMs"] == tail_start
+    assert tail_start + 2 <= observed["lastObservedMs"] < tail_start + 7
 
 
 def test_changed_repeat_retains_original_and_current_joint_evidence(
