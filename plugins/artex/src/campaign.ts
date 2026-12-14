@@ -11,7 +11,7 @@ import {
 import { PAYLOADS } from './catalog/v2';
 import type { ArtexClient, FetchLike, TrafficExchange } from './client';
 import type { Environment } from './env';
-import { storeSwaggerObject } from './rules';
+import { apiSpecification, storeSwaggerObject } from './rules';
 import { parseTarget, runVerification } from './run';
 import { collectTelemetry, type TelemetryResult, telemetryWindow } from './telemetry';
 import type { SuiteVerdict } from './verify';
@@ -587,12 +587,7 @@ export class CampaignController {
       proposal.definitionName = `artex-c${campaign.id}-api`;
       if (await this.maybeObject('api_definitions', campaign, proposal.definitionName))
         throw new Error('campaign API definition name already exists');
-      spec.api_specification = {
-        api_definition: { name: proposal.definitionName, namespace: campaign.namespace },
-        validation_all_spec_endpoints: {
-          settings: { validation_mode: { validation_mode_active: { enforcement_block: {} } } },
-        },
-      };
+      spec.api_specification = apiSpecification(proposal.definitionName, campaign.namespace);
       delete spec.disable_api_definition;
     } else throw new Error('only WAF/API campaign proposals are supported');
     proposal.baseline = await this.safeBaseline(campaign);

@@ -182,7 +182,20 @@ test('the api suite stores the document before it references it', async () => {
   expect(lbPut.spec.api_specification).toEqual({
     api_definition: { name: 'artex-api-artex-uat-r20261211a-bankexample-com', namespace },
     validation_all_spec_endpoints: {
-      settings: { validation_mode: { validation_mode_active: { enforcement_block: {} } } },
+      fall_through_mode: { fall_through_mode_allow: {} },
+      settings: { oversized_body_skip_validation: {} },
+      validation_mode: {
+        skip_response_validation: {},
+        validation_mode_active: {
+          enforcement_block: {},
+          request_validation_properties: [
+            'PROPERTY_QUERY_PARAMETERS',
+            'PROPERTY_PATH_PARAMETERS',
+            'PROPERTY_CONTENT_TYPE',
+            'PROPERTY_HTTP_BODY',
+          ],
+        },
+      },
     },
   });
   const receipt = JSON.parse(readFileSync(receiptStore.file(result.runId), 'utf8')) as Receipt;

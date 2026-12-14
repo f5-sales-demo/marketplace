@@ -216,7 +216,20 @@ test('api stores the document, references the version, and enforces the schema',
   expect(application.spec.api_specification).toEqual({
     api_definition: { name: 'artex-api-artex-uat-r20261211a-bankexample-com', namespace },
     validation_all_spec_endpoints: {
-      settings: { validation_mode: { validation_mode_active: { enforcement_block: {} } } },
+      fall_through_mode: { fall_through_mode_allow: {} },
+      settings: { oversized_body_skip_validation: {} },
+      validation_mode: {
+        skip_response_validation: {},
+        validation_mode_active: {
+          enforcement_block: {},
+          request_validation_properties: [
+            'PROPERTY_QUERY_PARAMETERS',
+            'PROPERTY_PATH_PARAMETERS',
+            'PROPERTY_CONTENT_TYPE',
+            'PROPERTY_HTTP_BODY',
+          ],
+        },
+      },
     },
   });
   expect('disable_api_definition' in application.spec).toBe(false);

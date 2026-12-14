@@ -205,6 +205,23 @@ test('reviewed API proposal writes only campaign objects and restores them with 
       reason: 'API coverage gap',
       contracts: [{ url: `${target}/vampi/openapi.json`, prefix: '/vampi' }],
     });
+    expect(proposal.afterSpec.api_specification).toMatchObject({
+      validation_all_spec_endpoints: {
+        fall_through_mode: { fall_through_mode_allow: {} },
+        validation_mode: {
+          skip_response_validation: {},
+          validation_mode_active: {
+            enforcement_block: {},
+            request_validation_properties: [
+              'PROPERTY_QUERY_PARAMETERS',
+              'PROPERTY_PATH_PARAMETERS',
+              'PROPERTY_CONTENT_TYPE',
+              'PROPERTY_HTTP_BODY',
+            ],
+          },
+        },
+      },
+    });
     const receipt = await f.controller().apply(campaign.id, proposal.id, true);
     expect(receipt.state).toBe('applied');
     expect(receipt.afterRunId).toBeDefined();
