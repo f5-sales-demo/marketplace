@@ -314,11 +314,12 @@ export async function collectTelemetry(options: TelemetryOptions): Promise<Telem
       }
       if (saturated) incomplete = true;
       for (const row of page) {
-        const key = JSON.stringify(row);
-        if (!seen.has(key)) {
-          seen.add(key);
-          rows.push(row);
-        }
+        // Two real requests may have identical visible fields. De-duplicate
+        // only records with a stable service ID across split-window boundaries.
+        const key = readString(asRecord(row) ?? {}, ['req_id', 'request_id', 'event_id', 'id', 'uuid']);
+        if (key && seen.has(key)) continue;
+        if (key) seen.add(key);
+        rows.push(row);
       }
     };
     await visit(Date.parse(window.start), Date.parse(window.end), 0);

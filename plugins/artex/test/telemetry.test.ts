@@ -176,6 +176,26 @@ test('a failed suspicious-user query does not discard the access-log result', as
   expect(result.suspicious?.reason).toContain('unavailable');
 });
 
+test('identical log rows without IDs remain separate observed requests', async () => {
+  const result = await collectTelemetry({
+    environment: { XCSH_API_URL: 'https://tenant.example.com', XCSH_API_TOKEN: 'token', XCSH_NAMESPACE: 'ns' },
+    host: 'example.com',
+    window,
+    fetchImpl: async () =>
+      new Response(
+        JSON.stringify({
+          logs: [
+            { domain: 'example.com', rsp_code: 403 },
+            { domain: 'example.com', rsp_code: 403 },
+          ],
+          total_hits: '2',
+        }),
+      ),
+  });
+  expect(result.scanned).toBe(2);
+  expect(result.codes).toEqual({ '403': 2 });
+});
+
 test('a saturated XC log window splits until all access and security rows are collected', async () => {
   const calls: string[] = [];
   const result = await collectTelemetry({
