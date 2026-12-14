@@ -1,6 +1,7 @@
 import { CampaignController, type CampaignObservation, CampaignStore, type ModelPrice } from './campaign';
+import { resolveCampaignCredentials } from './campaign-auth';
 import type { ContractSource } from './campaign-contracts';
-import { ArtexClient, resolveCredentials } from './client';
+import { ArtexClient } from './client';
 import { resolveEnvironment } from './env';
 import { presentTool } from './presentation';
 import { XcClient, xcContext } from './xc';
@@ -25,10 +26,10 @@ interface ExtensionApi {
   registerTool(tool: unknown): void;
 }
 
-function controller(pi: ExtensionApi, settings?: SettingsLike): CampaignController {
+async function controller(pi: ExtensionApi, settings?: SettingsLike): Promise<CampaignController> {
   const environment = resolveEnvironment(pi, settings);
   return new CampaignController(
-    new ArtexClient(resolveCredentials(environment)),
+    new ArtexClient(await resolveCampaignCredentials(environment)),
     new XcClient(xcContext({ settings: pi.settings, environment }, settings)),
     environment,
   );
@@ -115,7 +116,7 @@ export function registerCampaignTools(pi: ExtensionApi): void {
         ctx: { settings?: SettingsLike },
       ) {
         try {
-          const campaign = await controller(pi, ctx?.settings).start(params);
+          const campaign = await (await controller(pi, ctx?.settings)).start(params);
           return answer(
             'artex_campaign_start',
             `Campaign ${campaign.id} started in ${campaign.mode} mode for ${campaign.host}, XC ${campaign.namespace}/${campaign.lb.name}. ARTEX task ${campaign.rounds[0]?.taskId}. Use artex_campaign_observe for five-second polling.`,
@@ -142,7 +143,10 @@ export function registerCampaignTools(pi: ExtensionApi): void {
         ctx: { settings?: SettingsLike },
       ) {
         try {
-          const observed = await controller(pi, ctx?.settings).watch(params.campaign_id, params.wait_seconds ?? 0);
+          const observed = await (await controller(pi, ctx?.settings)).watch(
+            params.campaign_id,
+            params.wait_seconds ?? 0,
+          );
           return answer('artex_campaign_observe', summary(observed), { observation: observed });
         } catch (error) {
           return failure('artex_campaign_observe', error);
@@ -170,7 +174,7 @@ export function registerCampaignTools(pi: ExtensionApi): void {
         ctx: { settings?: SettingsLike },
       ) {
         try {
-          const proposal = await controller(pi, ctx?.settings).propose(params.campaign_id, params);
+          const proposal = await (await controller(pi, ctx?.settings)).propose(params.campaign_id, params);
           const store = new CampaignStore();
           const diff = {
             lb: { before: proposal.before.spec, after: proposal.afterSpec },
@@ -216,7 +220,7 @@ export function registerCampaignTools(pi: ExtensionApi): void {
         ctx: { settings?: SettingsLike },
       ) {
         try {
-          const receipt = await controller(pi, ctx?.settings).apply(
+          const receipt = await (await controller(pi, ctx?.settings)).apply(
             params.campaign_id,
             params.proposal_id,
             params.operator_command === true,
@@ -251,7 +255,7 @@ export function registerCampaignTools(pi: ExtensionApi): void {
         ctx: { settings?: SettingsLike },
       ) {
         try {
-          const campaign = await controller(pi, ctx?.settings).nextRound(
+          const campaign = await (await controller(pi, ctx?.settings)).nextRound(
             params.campaign_id,
             params.goal,
             params.operator_command === true,
@@ -282,7 +286,7 @@ export function registerCampaignTools(pi: ExtensionApi): void {
         ctx: { settings?: SettingsLike },
       ) {
         try {
-          const campaign = await controller(pi, ctx?.settings).stop(params.campaign_id);
+          const campaign = await (await controller(pi, ctx?.settings)).stop(params.campaign_id);
           return answer(
             'artex_campaign_stop',
             `Campaign ${campaign.id} stopped. ${campaign.rounds.length} round(s) recorded.`,
@@ -308,7 +312,7 @@ export function registerCampaignTools(pi: ExtensionApi): void {
         ctx: { settings?: SettingsLike },
       ) {
         try {
-          const receipt = await controller(pi, ctx?.settings).rollback(params.campaign_id);
+          const receipt = await (await controller(pi, ctx?.settings)).rollback(params.campaign_id);
           return answer('artex_campaign_rollback', `Proposal ${receipt.proposalId}: ${receipt.state}.`, { receipt });
         } catch (error) {
           return failure('artex_campaign_rollback', error);

@@ -28,6 +28,7 @@ ARGC_HOME = 2
 ARGC_ENDPOINTS = 3
 ARGC_COMPOSE = 4
 PASSWORD_LENGTH = 28
+MIN_PASSWORD_LENGTH = 12
 
 HOME = (
     sys.argv[ARGC_HOME]
@@ -168,6 +169,49 @@ def generate_password() -> str:
     return "".join(secrets.choice(alphabet) for _ in range(PASSWORD_LENGTH))
 
 
+def choose_admin_password(interactive: bool) -> str:
+    """Offer one generated password in a terminal, or accept a confirmed custom one."""
+    explicit = os.environ.get("ARTEX_ADMIN_PASSWORD", "")
+    if explicit:
+        if len(explicit) < MIN_PASSWORD_LENGTH:
+            fail(
+                f"ARTEX_ADMIN_PASSWORD must be at least {MIN_PASSWORD_LENGTH} characters"
+            )
+        return explicit
+    suggestion = generate_password()
+    if not interactive:
+        return suggestion
+    first_prompt = True
+    while True:
+        prompt = (
+            f"Suggested ARTEX admin password (shown once): {suggestion}\n"
+            "Press Enter to use it, or type a custom password (input masked): "
+            if first_prompt
+            else "Press Enter to use the suggested password shown above, or type a custom password (input masked): "
+        )
+        first_prompt = False
+        try:
+            entered = read_terminal_line(prompt, mask=True)
+        except (EOFError, KeyboardInterrupt, RuntimeError):
+            fail("admin password entry cancelled")
+        if not entered:
+            return suggestion
+        if len(entered) < MIN_PASSWORD_LENGTH:
+            note(
+                f"a custom admin password needs at least {MIN_PASSWORD_LENGTH} characters"
+            )
+            continue
+        try:
+            repeated = read_terminal_line(
+                "Confirm custom ARTEX admin password (input masked): ", mask=True
+            )
+        except (EOFError, KeyboardInterrupt, RuntimeError):
+            fail("admin password confirmation cancelled")
+        if repeated == entered:
+            return entered
+        note("the two admin password entries did not match; try again")
+
+
 def setup_token() -> str:
     """Read the one-time setup token from the staged service log."""
     result = subprocess.run(
@@ -227,7 +271,7 @@ def initialise() -> None:
         token = setup_token()
     except (RuntimeError, subprocess.SubprocessError) as error:
         fail(str(error))
-    password = generate_password()
+    password = choose_admin_password(sys.stdin.isatty())
     try:
         request(base, "/api/auth/init", {"password": password, "setup_token": token})
         login(base, password)
