@@ -60,11 +60,18 @@ export async function assertOriginalGcpObserverClientAbiInputs(value: unknown) {
 export async function assertOriginalGcpObserverClientAbiIdentity(value: unknown) {
   await original(value).identity();
 }
-export async function checkoutOriginalGcpObserverClientAbiCommand(value: unknown) {
+function claim(value: unknown) {
   const origin = original(value);
   if (origin.used) throw new Error('Original observer client ABI command is single-use');
   origin.used = true;
-  return origin.read();
+  return origin;
+}
+export async function checkoutOriginalGcpObserverClientAbiCommand(value: unknown) {
+  return claim(value).read();
+}
+/** Reserve this command once. Native preflight verifies the current delivery before spawn. */
+export async function claimOriginalGcpObserverClientAbiCommand(value: unknown) {
+  return claim(value).inspect();
 }
 export function closeOriginalGcpObserverClientAbiCommand(value: unknown) {
   original(value).close();

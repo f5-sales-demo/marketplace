@@ -3971,7 +3971,7 @@ function createInstalledApplyController(original, worker, hooks) {
         await original.assertInputs();
         if (!closureInputs) throw new Error('Original acknowledged output input leases required');
         await closureInputs.assertOriginal();
-        const { assertRecordedProcessGroupAbsent } = await import('./chunk-b8ze7pza.js');
+        const { assertRecordedProcessGroupAbsent } = await import('./chunk-zanac6vw.js');
         await assertRecordedProcessGroupAbsent(execution.identity);
         await original.assertInputs();
         await closureInputs.assertOriginal();
@@ -10189,11 +10189,14 @@ async function assertOriginalGcpObserverClientAbiInputs(value) {
 async function assertOriginalGcpObserverClientAbiIdentity(value) {
   await original(value).identity();
 }
-async function checkoutOriginalGcpObserverClientAbiCommand(value) {
+function claim2(value) {
   const origin = original(value);
   if (origin.used) throw new Error('Original observer client ABI command is single-use');
   origin.used = true;
-  return origin.read();
+  return origin;
+}
+async function claimOriginalGcpObserverClientAbiCommand(value) {
+  return claim2(value).inspect();
 }
 function closeOriginalGcpObserverClientAbiCommand2(value) {
   original(value).close();
@@ -20554,7 +20557,7 @@ async function signalFreeGcpObserverClientAbiExecutor(input, command) {
     async (invocation) => {
       if (JSON.stringify(invocation.args) !== JSON.stringify(source.args))
         throw new Error('Original observer ABI arguments differ');
-      await checkoutOriginalGcpObserverClientAbiCommand(command);
+      await claimOriginalGcpObserverClientAbiCommand(command);
       const remaining = source.sourceDeadlineMs - now();
       if (remaining <= 0) throw new Error('Original observer ABI deadline exhausted');
       const policy = {

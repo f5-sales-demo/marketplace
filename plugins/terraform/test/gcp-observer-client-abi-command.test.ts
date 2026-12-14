@@ -31,3 +31,9 @@ test('native ABI output uses admitted identities between the full delivery check
   const result = Bun.spawnSync([process.execPath, fixture, 'capture-output'], { stdout: 'pipe', stderr: 'pipe' });
   if (result.exitCode !== 0) throw new Error(result.stderr.toString());
 }, 30000);
+
+test('native ABI preflight revalidates original delivery before spawning a gate', () => {
+  const fixture = join(import.meta.dir, 'fixtures/observer-abi-preparation.fixture.ts');
+  const result = Bun.spawnSync([process.execPath, fixture, 'preflight-refusal'], { stdout: 'pipe', stderr: 'pipe' });
+  if (result.exitCode !== 0) throw new Error(result.stderr.toString());
+}, 30000);

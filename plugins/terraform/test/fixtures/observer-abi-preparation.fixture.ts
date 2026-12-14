@@ -17,6 +17,7 @@ try {
   let fullDeliveryChecks = 0;
   let deliveryIdentityChecks = 0;
   const captureOutput = process.argv[2] === 'capture-output';
+  const preflightRefusal = process.argv[2] === 'preflight-refusal';
   const now = linuxMonotonicMs();
   const callback = {
     phase: 'before',
@@ -32,12 +33,14 @@ try {
         .digest('hex'),
     });
   };
-  const python = captureOutput
-    ? await pin(process.env.CE_TEST_PYTHON ?? Bun.which('python3') ?? '')
-    : Object.freeze({ path: '/fixture/python', sha256: '1'.repeat(64) });
-  const executable = captureOutput
-    ? await pin('/usr/bin/true')
-    : Object.freeze({ path: '/fixture/ssh', sha256: '2'.repeat(64) });
+  const python =
+    captureOutput || preflightRefusal
+      ? await pin(process.env.CE_TEST_PYTHON ?? Bun.which('python3') ?? '')
+      : Object.freeze({ path: '/fixture/python', sha256: '1'.repeat(64) });
+  const executable =
+    captureOutput || preflightRefusal
+      ? await pin('/usr/bin/true')
+      : Object.freeze({ path: '/fixture/ssh', sha256: '2'.repeat(64) });
   const source = Object.freeze({ python, executable, args: Object.freeze(['observer', 'original-command']) });
   const verifiedPeer = {
     command: Object.freeze({}),
@@ -103,6 +106,7 @@ try {
   try {
     assert.equal(deliveryReads, 1);
     let output: OriginalExecutionOutput | undefined;
+    let deliveryReadsAtAdmission: number | undefined;
     let checksDuringOutput: { before: number; after: number; deliveryIdentity: number } | undefined;
     const execute = await native.signalFreeGcpObserverClientAbiExecutor(
       {
@@ -113,6 +117,7 @@ try {
         async assertOriginal() {},
         async beforeRelease(admission) {
           output = admission.output;
+          deliveryReadsAtAdmission = deliveryReads;
         },
         async finalCapture(value) {
           assert.ok(captureOutput && output && value.originalGroupClosed);
@@ -140,6 +145,7 @@ try {
     if (captureOutput) {
       const result = await execute({ cwd: directory, args: [...prepared.args], env: { LC_ALL: 'C' } });
       assert.equal(result.code, 0);
+      assert.equal(deliveryReadsAtAdmission, 3, 'ABI preparation repeated full delivery verification before admission');
       assert.ok(checksDuringOutput);
       assert.ok(checksDuringOutput.before > 0);
       assert.equal(
@@ -152,6 +158,20 @@ try {
     }
     available = false;
     if (captureOutput) {
+      await assert.rejects(command.checkoutOriginalGcpObserverClientAbiCommand(ref), /single-use/);
+    } else if (preflightRefusal) {
+      await assert.rejects(
+        execute({ cwd: directory, args: [...prepared.args], env: { LC_ALL: 'C' } }),
+        /no longer current/,
+      );
+      assert.equal(output, undefined);
+      assert.equal(deliveryReads, 2);
+      const [receipt] = await native.collectOriginalSignalFreeUnspawnedExecutions(execute);
+      assert.ok(receipt);
+      const record = JSON.parse(await readFile(receipt.path, 'utf8'));
+      assert.equal(record.phase, 'initial-input-guard');
+      assert.equal(record.layer, 'native');
+      assert.equal(record.nativeSpawnInvoked, false);
       await assert.rejects(command.checkoutOriginalGcpObserverClientAbiCommand(ref), /single-use/);
     } else {
       await assert.rejects(

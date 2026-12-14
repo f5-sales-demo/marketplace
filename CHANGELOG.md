@@ -15,6 +15,8 @@ and this project adheres to
 
 ## [Unreleased]
 
+- **`terraform`** v2.4.351 claims the observer ABI command once and verifies the current delivery during native preflight and gated admission (#1559).
+
 - **`terraform`** v2.4.350 retains the original observer ABI gate closure when the final reserve expires before command release (#1559).
 
 - **`gcloud`** v1.7.192 validates the original ABI gate closure through the registered GCP teardown planner (#1559).

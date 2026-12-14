@@ -1621,7 +1621,7 @@ function originalExecutor(
 import {
   assertOriginalGcpObserverClientAbiIdentity,
   assertOriginalGcpObserverClientAbiInputs,
-  checkoutOriginalGcpObserverClientAbiCommand,
+  claimOriginalGcpObserverClientAbiCommand,
   inspectOriginalGcpObserverClientAbiCommand,
   readOriginalGcpObserverClientAbiCommand,
 } from './gcp-observer-client-abi-command';
@@ -1653,7 +1653,7 @@ export async function signalFreeGcpObserverClientAbiExecutor(
     async (invocation) => {
       if (JSON.stringify(invocation.args) !== JSON.stringify(source.args))
         throw new Error('Original observer ABI arguments differ');
-      await checkoutOriginalGcpObserverClientAbiCommand(command);
+      await claimOriginalGcpObserverClientAbiCommand(command);
       const remaining = source.sourceDeadlineMs - now();
       if (remaining <= 0) throw new Error('Original observer ABI deadline exhausted');
       const policy: SignalFreeExecutionPolicy = {
