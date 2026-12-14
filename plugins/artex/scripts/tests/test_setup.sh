@@ -160,7 +160,7 @@ test_setup_rejects_traversal() {
   home=$(mktemp -d)
   archive="$home/bad.tar.gz"
   make_unsafe_archive "$archive" traversal
-  stage_fails "$archive" "escapes the root" || return 1
+  stage_fails "$archive" "unsafe archive member" || return 1
   rm -rf "$home"
 }
 
@@ -169,7 +169,7 @@ test_setup_rejects_absolute_members() {
   home=$(mktemp -d)
   archive="$home/bad.tar.gz"
   make_unsafe_archive "$archive" absolute
-  stage_fails "$archive" "escapes the root" || return 1
+  stage_fails "$archive" "unsafe archive member" || return 1
   rm -rf "$home"
 }
 
@@ -178,7 +178,7 @@ test_setup_rejects_escaping_links() {
   home=$(mktemp -d)
   archive="$home/bad.tar.gz"
   make_unsafe_archive "$archive" symlink
-  stage_fails "$archive" "link escapes the root" || return 1
+  stage_fails "$archive" "unsafe archive member type" || return 1
   rm -rf "$home"
 }
 
@@ -231,7 +231,7 @@ test_setup_requires_a_source() {
   local home output
   home=$(mktemp -d)
   output=$(ARTEX_HOME="$home" bash "$(setup_script)" stage 2>&1) || true
-  printf '%s' "$output" | grep -q 'ARTEX_SOURCE is not set' || {
+  printf '%s' "$output" | grep -q 'source path was not provided' || {
     echo "a missing source was accepted: $output"
     rm -rf "$home"
     return 1
@@ -242,4 +242,197 @@ test_setup_requires_a_source() {
 test_setup_script_is_executable_and_syntax_clean() {
   bash -n "$(setup_script)" || return 1
   python3 -c 'import ast,sys; ast.parse(open(sys.argv[1]).read())' "$PLUGIN_ROOT/scripts/artex_control.py" || return 1
+}
+
+test_setup_source_prompt_and_atomic_stage() {
+  python3 "$PLUGIN_ROOT/scripts/tests/test_stage.py"
+}
+
+test_setup_terminal_masks_key_and_accepts_paste() {
+  python3 "$PLUGIN_ROOT/scripts/tests/test_terminal.py"
+}
+
+test_setup_failure_keeps_compose_output_private() {
+  local home output
+  home=$(mktemp -d)
+  mkdir -p "$home/service" "$home/bin"
+  printf 'module artex\n' >"$home/service/go.mod"
+  printf 'services: {}\n' >"$home/service/docker-compose.yml"
+  printf 'POSTGRES_PASSWORD=fixture-only\n' >"$home/service/.env"
+  cat >"$home/bin/compose-stub" <<'STUB'
+#!/bin/sh
+case "$1" in
+config) exit 0 ;;
+ps) printf 'fixture-container\n'; exit 0 ;;
+build) printf 'fixture-only-private-output\n' >&2; exit 1 ;;
+*) exit 1 ;;
+esac
+STUB
+  chmod +x "$home/bin/compose-stub"
+  cat >"$home/bin/podman" <<'STUB'
+#!/bin/sh
+if [ "$1" = inspect ]; then printf 'true\n'; exit 0; fi
+exit 1
+STUB
+  chmod +x "$home/bin/podman"
+  output=$(PATH="$home/bin:$PATH" ARTEX_HOME="$home" ARTEX_COMPOSE="$home/bin/compose-stub" bash "$(setup_script)" prepare 2>&1) || true
+  if ! printf '%s' "$output" | grep -q 'compose build failed; inspect the private log'; then
+    echo "missing safe failure category: $output"
+    rm -rf "$home"
+    return 1
+  fi
+  if printf '%s' "$output" | grep -q 'fixture-only-private-output'; then
+    echo "private compose output reached the setup terminal"
+    rm -rf "$home"
+    return 1
+  fi
+  grep -q 'fixture-only-private-output' "$home/state/compose.log" || {
+    echo "private log did not preserve failure details"
+    rm -rf "$home"
+    return 1
+  }
+  rm -rf "$home"
+}
+
+test_setup_accepts_running_podman_compose_service_after_nonzero_exit() {
+  local home output
+  home=$(mktemp -d)
+  mkdir -p "$home/service" "$home/bin"
+  printf 'module artex\n' >"$home/service/go.mod"
+  printf 'services: {}\n' >"$home/service/docker-compose.yml"
+  printf 'POSTGRES_PASSWORD=fixture-only\n' >"$home/service/.env"
+  cat >"$home/bin/compose-stub" <<'STUB'
+#!/bin/sh
+case "$1" in
+config) exit 0 ;;
+ps) exit 2 ;;
+build) exit 0 ;;
+up) printf 'provider returned nonzero after start\n' >&2; exit 1 ;;
+*) exit 1 ;;
+esac
+STUB
+  cat >"$home/bin/podman" <<'STUB'
+#!/bin/sh
+case "$1" in
+ps) printf 'fixture-container\n' ;;
+inspect) printf 'true\n' ;;
+port)
+  case "$3" in
+  8787/tcp) printf '127.0.0.1:18787\n' ;;
+  8788/tcp) printf '127.0.0.1:18788\n' ;;
+  esac ;;
+*) exit 1 ;;
+esac
+STUB
+  printf '#!/bin/sh\nexit 0\n' >"$home/bin/curl"
+  chmod +x "$home/bin/compose-stub" "$home/bin/podman" "$home/bin/curl"
+  output=$(PATH="$home/bin:$PATH" ARTEX_HOME="$home" ARTEX_COMPOSE="$home/bin/compose-stub" \
+    bash "$(setup_script)" prepare 2>&1) || {
+      echo "running Podman service was refused: $output"
+      rm -rf "$home"
+      return 1
+    }
+  printf '%s' "$output" | grep -q 'the ARTEX container is running, checking health' || {
+    echo "nonzero Compose status was not explained"
+    rm -rf "$home"
+    return 1
+  }
+  python3 - "$home/state/endpoints.json" <<'PY' || {
+import json,sys
+record=json.load(open(sys.argv[1]))
+assert record["api"]=="http://127.0.0.1:18787"
+assert record["proxy"]=="http://127.0.0.1:18788"
+PY
+    echo "published ports were not recorded"
+    rm -rf "$home"
+    return 1
+  }
+  rm -rf "$home"
+}
+
+test_control_redacts_credential_values_from_errors() {
+  local home output
+  home=$(mktemp -d)
+  output=$(ARTEX_LLM_API_KEY=fixture-private python3 - "$PLUGIN_ROOT/scripts/artex_control.py" "$home" <<'PY' 2>&1
+import importlib.util
+import sys
+from pathlib import Path
+
+source, home = sys.argv[1:3]
+sys.argv = [source, "test", home]
+sys.path.insert(0, str(Path(source).parent))
+spec = importlib.util.spec_from_file_location("artex_control_test", source)
+module = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(module)
+module.fail("provider refused fixture-private")
+PY
+  ) || true
+  if printf '%s' "$output" | grep -q 'fixture-private'; then
+    echo "credential reached terminal output"
+    rm -rf "$home"
+    return 1
+  fi
+  if grep -q 'fixture-private' "$home/state/last-error.txt"; then
+    echo "credential reached stored error"
+    rm -rf "$home"
+    return 1
+  fi
+  printf '%s' "$output" | grep -q '\[redacted\]' || {
+    echo "redaction marker missing"
+    rm -rf "$home"
+    return 1
+  }
+  rm -rf "$home"
+}
+
+test_control_prompts_for_a_private_model_key() {
+  local home output
+  home=$(mktemp -d)
+  output=$(ARTEX_KEY_PROMPT=1 ARTEX_LLM_API_KEY=existing-key python3 - "$PLUGIN_ROOT/scripts/artex_control.py" "$home" <<'PY' 2>&1
+import importlib.util
+import json
+import os
+import sys
+from pathlib import Path
+
+source, home = sys.argv[1:3]
+sys.argv = [source, "provider", home]
+sys.path.insert(0, str(Path(source).parent))
+spec = importlib.util.spec_from_file_location("artex_control_test", source)
+module = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(module)
+module.stored_password = lambda: "fixture-admin"
+module.endpoints = lambda: ("http://127.0.0.1:8787", "http://127.0.0.1:8788")
+module.login = lambda _base, _password: "fixture-token"
+module.read_terminal_line = lambda _prompt, mask: "fixture-new-key" if mask else ""
+used = []
+def request(_base, path, payload=None, **_kwargs):
+    if path == "/api/llm":
+        used.append(payload["api_key"])
+        return {}
+    return {"ok": True, "latency_ms": 1}
+module.request = request
+module.configure_provider()
+handoff = Path(home) / "state" / "pending-model-key.json"
+assert used == ["fixture-new-key"]
+assert handoff.stat().st_mode & 0o777 == 0o600
+assert json.loads(handoff.read_text())["key"] == "fixture-new-key"
+print("key handoff private")
+PY
+  ) || {
+    echo "masked model key setup failed"
+    rm -rf "$home"
+    return 1
+  }
+  if printf '%s' "$output" | grep -q 'fixture-new-key'; then
+    echo "model key reached setup output"
+    rm -rf "$home"
+    return 1
+  fi
+  printf '%s' "$output" | grep -q 'key handoff private' || {
+    echo "private handoff check failed"
+    rm -rf "$home"
+    return 1
+  }
+  rm -rf "$home"
 }

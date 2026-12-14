@@ -1,10 +1,12 @@
 import { afterEach, expect, test } from 'bun:test';
-import { mkdtempSync, rmSync, statSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
   artexHome,
+  consumePendingModelKey,
   credentialPath,
+  pendingModelKeyPath,
   readStoredCredential,
   resolvePassword,
   writeStoredCredential,
@@ -59,4 +61,41 @@ test('the environment wins over the stored credential', async () => {
   });
   expect(await resolvePassword(home, {})).toEqual({ password: 'stored', source: 'store' });
   expect(await resolvePassword(scratch(), {})).toEqual({ source: 'none' });
+});
+
+test('a tested interactive model key moves into xcsh storage and the handoff is erased', async () => {
+  const home = scratch();
+  mkdirSync(join(home, 'state'));
+  const handoff = pendingModelKeyPath(home);
+  writeFileSync(handoff, JSON.stringify({ key: 'fixture-key', createdAt: new Date().toISOString() }), { mode: 0o600 });
+  const saved: string[] = [];
+  let closed = false;
+  expect(
+    await consumePendingModelKey(home, async () => ({
+      async set(provider, credential) {
+        saved.push(provider, credential.type, credential.key);
+      },
+      close() {
+        closed = true;
+      },
+    })),
+  ).toBe(true);
+  expect(saved).toEqual(['abliteration', 'api_key', 'fixture-key']);
+  expect(closed).toBe(true);
+  expect(existsSync(handoff)).toBe(false);
+});
+
+test('an expired or nonprivate model key handoff is erased without opening storage', async () => {
+  const home = scratch();
+  mkdirSync(join(home, 'state'));
+  const handoff = pendingModelKeyPath(home);
+  const open = async () => {
+    throw new Error('storage must not open');
+  };
+  writeFileSync(handoff, JSON.stringify({ key: 'old', createdAt: '2020-01-01T00:00:00Z' }), { mode: 0o600 });
+  await expect(consumePendingModelKey(home, open)).rejects.toThrow('expired');
+  expect(existsSync(handoff)).toBe(false);
+  writeFileSync(handoff, JSON.stringify({ key: 'public', createdAt: new Date().toISOString() }), { mode: 0o644 });
+  await expect(consumePendingModelKey(home, open)).rejects.toThrow('private regular file');
+  expect(existsSync(handoff)).toBe(false);
 });
