@@ -1292,13 +1292,21 @@ function assertGcpPublisherImageSupportStructure(value, imageValue) {
 async function fetchGcpPublisherGuide(fetcher = fetch, signal) {
   const bounded = signal ? AbortSignal.any([signal, AbortSignal.timeout(60000)]) : AbortSignal.timeout(60000);
   bounded.throwIfAborted();
-  const url = GCP_PUBLISHER_IMAGE_CONTRACT.guide.url;
-  const response = await fetcher(url, {
-    redirect: 'error',
-    credentials: 'omit',
-    signal: bounded,
-    headers: { Accept: 'text/html' },
-  });
+  let url = GCP_PUBLISHER_IMAGE_CONTRACT.guide.url;
+  const request = { credentials: 'omit', signal: bounded, headers: { Accept: 'text/html' } };
+  let response = await fetcher(url, { ...request, redirect: 'manual' });
+  const canonical = `${url}/`;
+  const location = response.headers.get('location');
+  if (
+    response.status === 301 &&
+    !response.redirected &&
+    (!response.url || response.url === url) &&
+    (location === canonical || location === new URL(canonical).pathname)
+  ) {
+    await response.body?.cancel();
+    url = canonical;
+    response = await fetcher(url, { ...request, redirect: 'error' });
+  }
   const lastModified = response.headers.get('last-modified');
   if (
     !response.ok ||
@@ -1307,8 +1315,10 @@ async function fetchGcpPublisherGuide(fetcher = fetch, signal) {
     !response.body ||
     response.headers.get('content-type')?.split(';')[0].trim() !== 'text/html' ||
     (response.url && response.url !== url)
-  )
+  ) {
+    await response.body?.cancel();
     throw new Error('Current publisher guidance source unavailable');
+  }
   const reader = response.body.getReader(),
     parts = [];
   let size = 0;

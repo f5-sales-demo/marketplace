@@ -15,6 +15,8 @@ and this project adheres to
 
 ## [Unreleased]
 
+- **`gcloud`** v1.7.193 verifies the publisher guide at its same-origin trailing-slash redirect (#1559).
+
 - **`terraform`** v2.4.353 reuses the checked observer view at initial publication and compares unchanged provider witnesses without serializing them (#1559).
 
 - **`terraform`** v2.4.352 verifies the Noble observer's complete public-key listing when the serial stream omits the opening fingerprint marker (#1559).

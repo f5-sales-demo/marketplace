@@ -149,7 +149,7 @@ test('migrated publisher guide binds revision to the verified HTTPS response', a
   const fetcher = Object.assign(
     async (url: string | URL | Request, init?: RequestInit) => {
       expect(String(url)).toBe(canonicalUrl);
-      expect(init?.redirect).toBe('error');
+      expect(init?.redirect).toBe('manual');
       expect(init?.credentials).toBe('omit');
       return new Response(f.document, {
         headers: { 'Content-Type': 'text/html', 'Last-Modified': 'Wed, 09 Dec 2026 17:53:49 GMT' },
@@ -164,10 +164,41 @@ test('migrated publisher guide binds revision to the verified HTTPS response', a
   expect(facts.publisherDeclaredMd5).toBe(f.profile.guide.publisherDeclaredMd5);
 });
 
+test('publisher guide accepts the documented URL with a permanent trailing-slash redirect', async () => {
+  const f = publisherFixture();
+  const original = f.profile.guide.url;
+  const canonical = `${original}/`;
+  for (const location of [canonical, new URL(canonical).pathname]) {
+    let requests = 0;
+    const fetcher = Object.assign(
+      async (url: string | URL | Request, init?: RequestInit) => {
+        expect(init?.credentials).toBe('omit');
+        if (requests++ === 0) {
+          expect(String(url)).toBe(original);
+          expect(init?.redirect).toBe('manual');
+          return new Response(null, { status: 301, headers: { Location: location } });
+        }
+        expect(String(url)).toBe(canonical);
+        expect(init?.redirect).toBe('error');
+        return new Response(f.document, {
+          headers: { 'Content-Type': 'text/html', 'Last-Modified': f.lastModified },
+        });
+      },
+      { preconnect: () => {} },
+    ) as typeof fetch;
+    const facts = await readGcpPublisherGuideFacts(await fetchGcpPublisherGuide(fetcher));
+    expect(facts.url).toBe(original);
+    expect(facts.artifactUrl).toBe(f.profile.guide.artifactUrl);
+    expect(requests).toBe(2);
+  }
+});
+
 test('migrated guide rejects redirected responses and missing or malformed revision headers', async () => {
   const f = publisherFixture();
   for (const response of [
     new Response(null, { status: 301, headers: { Location: 'https://example.test/guide' } }),
+    new Response(null, { status: 301, headers: { Location: `${f.profile.guide.url}/?other=true` } }),
+    new Response(null, { status: 302, headers: { Location: `${f.profile.guide.url}/` } }),
     new Response(f.document, { headers: { 'Content-Type': 'text/html' } }),
   ]) {
     const fetcher = Object.assign(async () => response, { preconnect: () => {} }) as typeof fetch;
