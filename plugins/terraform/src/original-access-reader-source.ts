@@ -2,13 +2,15 @@ import { createHash } from 'node:crypto';
 import { lstat, open, realpath } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
+import { assertExecutorProcessGroupAbsent } from '../../platform/src/ce/process-lock';
+import { decodeEvidenceObject } from './evidence-json';
 import {
   assertOriginalApplyCallback,
   assertOriginalApplyLifetime,
   type OriginalApplyCallbackContext,
 } from './installed-apply-controller';
 import { readOwnedInstalledInput } from './installed-runtime';
-import { monitorOriginalInputs, type OriginalInputBinding } from './original-input-monitor';
+import { assertSameOriginalInput, monitorOriginalInputs, type OriginalInputBinding } from './original-input-monitor';
 import {
   assertOriginalAccessReaderStdin,
   assertOriginalUnspawnedSource,
@@ -23,7 +25,7 @@ import {
   collectOriginalSignalFreeUnspawnedExecutions,
   type ExecutionCaptureAdmission,
   type FinalExecutionCapture,
-  readOriginalExpiredStartup,
+  readOriginalLateNativeClosure,
   signalFreeBootstrapSource,
 } from './signal-free-executor';
 
@@ -56,6 +58,39 @@ export async function collectInstalledOriginalAccessReaderSource(value: unknown)
   const source = value && typeof value === 'object' ? ports.get(value) : undefined;
   if (!source) throw new Error('Original source-issued access reader required');
   return source.collect();
+}
+
+/** Confirm absence across a retained ABI lock. The failed capture and lock remain original evidence. */
+export async function assertOriginalLateSubmittedAbiClosed(port: unknown) {
+  const source = await collectInstalledOriginalAccessReaderSource(port);
+  const [witness] = source.witnesses;
+  if (
+    source.attemptCount !== 1 ||
+    source.witnesses.length !== 1 ||
+    witness.origin?.kind !== 'original-installed-gcp-access-reader-origin' ||
+    witness.origin.family !== 'observer' ||
+    witness.origin.role !== 'abi' ||
+    witness.origin.phase !== 'after' ||
+    !witness.inputs.submission ||
+    witness.inputs.capture?.path !== join(dirname(witness.inputs.completion.path), 'final.private.json') ||
+    witness.captureComplete ||
+    !witness.producerReportedClosed
+  )
+    throw new Error('Original late submitted observer ABI closure required');
+  const lock = join(witness.directory, '.terraform-executor-lock');
+  const path = join(lock, 'claim.json');
+  const claim = await readOwnedInstalledInput(path, 65536);
+  const owner = decodeEvidenceObject(claim.bytes);
+  if (
+    owner.schemaVersion !== 2 ||
+    owner.pid !== witness.identity.pid ||
+    owner.group !== witness.identity.group ||
+    owner.bootId !== witness.identity.boot ||
+    owner.processStartTicks !== witness.identity.start
+  )
+    throw new Error('Original observer ABI lock and native group differ');
+  await assertExecutorProcessGroupAbsent(lock);
+  assertSameOriginalInput(claim.binding, (await readOwnedInstalledInput(path, 65536)).binding);
 }
 
 /** Exact owned source coverage, including branches which never created a native child. */
@@ -252,16 +287,14 @@ export async function openOriginalAccessReaderCapture(input: {
       if (!starts) return Object.freeze({ name, attemptCount: 0, witnesses: Object.freeze([]) });
       if (!terminal || !request) throw new Error('Original access terminal execution and immutable capture required');
       await assertRoot();
-      const expiredStartup =
-        !capture &&
-        !final &&
+      const lateClosure =
         originalExecutor &&
         declaration.phase === 'after' &&
         declaration.family === 'observer' &&
         declaration.role === 'abi'
-          ? readOriginalExpiredStartup(originalExecutor)
+          ? await readOriginalLateNativeClosure(originalExecutor)
           : undefined;
-      if (!capture && !final && !expiredStartup && originalExecutor) {
+      if (!capture && !final && !lateClosure && originalExecutor) {
         const values = await collectOriginalSignalFreeUnspawnedExecutions(originalExecutor);
         if (values.length !== 1) throw new Error('One original access unspawned execution required');
         const unspawned = Object.freeze({ request, evidence: values[0] });
@@ -274,8 +307,8 @@ export async function openOriginalAccessReaderCapture(input: {
           unspawned: Object.freeze([unspawned]),
         });
       }
-      const captureBinding = capture ?? expiredStartup?.binding;
-      const nativeCapture = final ?? expiredStartup?.capture;
+      const captureBinding = lateClosure?.binding ?? capture;
+      const nativeCapture = lateClosure?.capture ?? final;
       if (!captureBinding || !nativeCapture)
         throw new Error('Original access terminal execution and immutable capture required');
       const monitor = await monitorOriginalInputs({

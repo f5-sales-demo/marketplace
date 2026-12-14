@@ -48,19 +48,19 @@ import { type AbsentGcpCreateSource, assertAbsentGcpCreateSource } from './unrel
 
 type Reason = 'startup' | 'deadline' | 'cancelled' | 'input-changed' | 'output-limit';
 const unspawnedExecutors = new WeakMap<object, OriginalInputBinding[]>();
-type ExpiredStartup = Readonly<{
+type LateNativeClosure = Readonly<{
   capture: FinalExecutionCapture;
   binding: OriginalInputBinding;
-  startupSettled(): boolean;
+  settle(): Promise<void>;
 }>;
-const expiredStartups = new WeakMap<object, ExpiredStartup[]>();
+const lateNativeClosures = new WeakMap<object, LateNativeClosure[]>();
 
 /** Original native evidence for closure after an inherited deadline. */
-export function readOriginalExpiredStartup(execute: Executor) {
-  const records = expiredStartups.get(execute);
-  if (!records || records.length > 1) throw new Error('One original native startup source required');
+export async function readOriginalLateNativeClosure(execute: Executor) {
+  const records = lateNativeClosures.get(execute);
+  if (!records || records.length > 1) throw new Error('One original late native closure source required');
   const evidence = records[0];
-  if (evidence && !evidence.startupSettled()) throw new Error('Original startup callback has not settled');
+  await evidence?.settle();
   return evidence;
 }
 /** Only the actual native executor can issue evidence that its initial guard failed before any spawn. */
@@ -395,7 +395,7 @@ function originalGuardedCommandExecutor(
   const policy = { ...input, python: { ...input.python }, executable: { ...input.executable } };
   const inherited = reserve ? inspectFinalReaderReserve(reserve) : undefined;
   const records: OriginalInputBinding[] = [];
-  const startups: ExpiredStartup[] = [];
+  const closures: LateNativeClosure[] = [];
   const execute: Executor = async (invocation) => {
     const began = now();
     let child: Executor;
@@ -432,12 +432,12 @@ function originalGuardedCommandExecutor(
       return result;
     } finally {
       for (const binding of original) if (!records.some((saved) => saved.path === binding.path)) records.push(binding);
-      for (const evidence of expiredStartups.get(child) ?? [])
-        if (!startups.includes(evidence)) startups.push(evidence);
+      for (const evidence of lateNativeClosures.get(child) ?? [])
+        if (!closures.includes(evidence)) closures.push(evidence);
     }
   };
   unspawnedExecutors.set(execute, records);
-  expiredStartups.set(execute, startups);
+  lateNativeClosures.set(execute, closures);
   return execute;
 }
 
@@ -902,7 +902,7 @@ function originalExecutor(
   if (![timeout, startup, maximum].every((value) => Number.isSafeInteger(value) && value > 0) || startup > 15_000)
     throw new Error('Bounded original execution limits required');
   const unspawned: OriginalInputBinding[] = [];
-  const startups: ExpiredStartup[] = [];
+  const closures: LateNativeClosure[] = [];
   const execute: Executor = async ({ cwd, args: inputArgs, env: inputEnvironment, signal }) => {
     let generatedInputs: Awaited<ReturnType<typeof monitorOriginalInputs>> | undefined;
     const assertOriginal = async () => {
@@ -1457,31 +1457,32 @@ function originalExecutor(
         finalErrors.push(error);
       }
       let captureTimer: ReturnType<typeof setTimeout> | undefined;
+      const finalWork = (async () => {
+        // An abandoned startup callback can still open readers later. Do not
+        // accept closure evidence until that same callback has finished.
+        await captureStartup?.catch(() => undefined);
+        if (now() >= capture.finalDeadlineMs) throw new Error('Original final capture deadline exhausted');
+        const retainFinalCheck = async () => {
+          try {
+            await generatedInputs?.assertOriginal();
+            await policy.assertFinalInputs?.();
+          } catch (error) {
+            finalErrors.push(error);
+          }
+        };
+        await retainFinalCheck();
+        try {
+          finalCaptureActive = true;
+          finalCaptureInvoked = true;
+          await policy.finalCapture(Object.freeze({ ...capture, ...startupFields() }));
+        } finally {
+          finalCaptureActive = false;
+          await retainFinalCheck();
+        }
+      })();
       try {
         await Promise.race([
-          (async () => {
-            // An abandoned startup callback can still open readers later. Do not
-            // accept closure evidence until that same callback has finished.
-            await captureStartup?.catch(() => undefined);
-            if (now() >= capture.finalDeadlineMs) throw new Error('Original final capture deadline exhausted');
-            const retainFinalCheck = async () => {
-              try {
-                await generatedInputs?.assertOriginal();
-                await policy.assertFinalInputs?.();
-              } catch (error) {
-                finalErrors.push(error);
-              }
-            };
-            await retainFinalCheck();
-            try {
-              finalCaptureActive = true;
-              finalCaptureInvoked = true;
-              await policy.finalCapture(Object.freeze({ ...capture, ...startupFields() }));
-            } finally {
-              finalCaptureActive = false;
-              await retainFinalCheck();
-            }
-          })(),
+          finalWork,
           new Promise<never>((_resolve, reject) => {
             captureTimer = setTimeout(
               () => reject(new Error('Original final capture deadline exhausted')),
@@ -1516,12 +1517,13 @@ function originalExecutor(
         if (!groupClosed) await pause();
       }
       try {
+        const completedAt = now();
         await writeFile(
           join(root, 'completion.private.json'),
           JSON.stringify({
             ...capture,
             ...startupFields(),
-            finishedMs: now(),
+            finishedMs: completedAt,
             actualExitCode,
             originalGroupClosed: groupClosed,
             captureClosed,
@@ -1530,21 +1532,35 @@ function originalExecutor(
           }),
           { mode: 0o400, flag: 'wx' },
         );
+        const expiredStartup = !finalCaptureInvoked && !submitted && actualExitCode === 73 && reason === 'startup';
+        const failedSubmission =
+          submitted &&
+          capture.submitted &&
+          actualExitCode !== null &&
+          actualExitCode > 0 &&
+          capture.actualExitCode === actualExitCode &&
+          reason === undefined &&
+          !captureClosed;
         if (
           inherited &&
-          !finalCaptureInvoked &&
-          !submitted &&
           capture.identity &&
           capture.originalGroupClosed &&
-          actualExitCode === 73 &&
-          reason === 'startup' &&
-          capture.finishedMs >= inherited.finalDeadlineMs
+          completedAt >= inherited.finalDeadlineMs &&
+          ((expiredStartup && capture.finishedMs >= inherited.finalDeadlineMs) ||
+            (failedSubmission && capture.finishedMs < inherited.finalDeadlineMs))
         ) {
           const { binding } = await readOwnedInstalledInput(finalPath, 1024 * 1024);
           if (binding.sha256 !== hash(Buffer.from(finalBytes)))
             throw new Error('Original native final receipt changed');
-          startups.push(
-            Object.freeze({ capture: Object.freeze(capture), binding, startupSettled: () => startupSettled }),
+          closures.push(
+            Object.freeze({
+              capture: Object.freeze(capture),
+              binding,
+              async settle() {
+                if (failedSubmission) await finalWork.catch(() => undefined);
+                if (!startupSettled) throw new Error('Original startup callback has not settled');
+              },
+            }),
           );
         }
       } catch (error) {
@@ -1614,7 +1630,7 @@ function originalExecutor(
     }
   };
   unspawnedExecutors.set(execute, unspawned);
-  expiredStartups.set(execute, startups);
+  lateNativeClosures.set(execute, closures);
   return execute;
 }
 
@@ -1674,7 +1690,8 @@ export async function signalFreeGcpObserverClientAbiExecutor(
           await (input.assertFinalInputs ?? input.assertOriginal)();
         },
         beforeRelease: async (admission) => {
-          await readOriginalGcpObserverClientAbiCommand(command);
+          // The native release boundary rechecks the entire delivery after this callback.
+          await assertOriginalGcpObserverClientAbiIdentity(command);
           if (admission.stdin !== undefined) throw new Error('Original observer ABI stdin admission differs');
           await input.beforeRelease?.(admission);
         },

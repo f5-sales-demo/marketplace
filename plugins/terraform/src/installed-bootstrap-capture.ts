@@ -162,9 +162,11 @@ export async function openInstalledBootstrapCapture(
   const grants = new Map<string, Grant>();
   const candidates = new Map<string, OriginalGcpPreapplyBootstrapEvidence>();
   const inputs = async (closing = false) => {
-    assertPreparedCreationScopeContext(packet, context);
-    if (closing) await assertPreparedCreationScopeClosureInputs(packet);
-    else await assertPreparedCreationScopeInputs(packet);
+    if (closing) await assertPreparedCreationScopeClosureInputs(packet, context);
+    else {
+      assertPreparedCreationScopeContext(packet, context);
+      await assertPreparedCreationScopeInputs(packet);
+    }
     await context.assertInputs();
     await store.verify();
     if (

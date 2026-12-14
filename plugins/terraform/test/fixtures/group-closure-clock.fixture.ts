@@ -150,3 +150,95 @@ test('an observer ABI gate closed before submission remains attributable after r
     },
   );
 }, 60000);
+
+for (const exit of [1, 0] as const)
+  test(`late observer ABI closure requires a native nonzero exit: ${exit}`, async () => {
+    offset = 0;
+    const { createHash, randomUUID } = await import('node:crypto');
+    const { mkdir, readFile, rename, writeFile } = await import('node:fs/promises');
+    const { join } = await import('node:path');
+    const source = await import('../../src/original-access-reader-source');
+    const { assertOriginalReaderGroupClosure } = await import('../../src/original-reader-group-closure');
+    const { signalFreeFinalReaderExecutor } = await import('../../src/signal-free-executor');
+    await withGroupClosure(
+      async ({ final, completion }: import('./apply-group-closure.fixture').GroupClosureFixtureInput) => {
+        await controller.acknowledgeOriginalApplyGroupClosure(final, completion);
+        if (!final.reserve) throw new Error('Original final reserve required');
+        const reserve = inspectFinalReaderReserve(final.reserve);
+        const path = process.env.CE_TEST_PYTHON ?? Bun.which('python3') ?? '';
+        const executable = {
+          path,
+          sha256: createHash('sha256')
+            .update(await readFile(path))
+            .digest('hex'),
+        };
+        const directory = join(final.original.executionDirectory, `gcp-observer-abi-captures-${randomUUID()}`);
+        await mkdir(directory, { mode: 0o700 });
+        const script = join(directory, 'guest-abi.py');
+        await writeFile(script, `import sys\nsys.exit(${exit})\n`, { mode: 0o400 });
+        const args = ['-I', '-B', script];
+        const recorder = await source.openOriginalAccessReaderCapture({
+          callback: final,
+          family: 'observer',
+          role: 'abi',
+          instanceId: '123456789',
+          directory,
+          python: executable,
+          executable,
+          args,
+        });
+        const port = Object.freeze({});
+        source.bindOriginalAccessReaderCapture(port, recorder);
+        const execute = signalFreeFinalReaderExecutor(
+          {
+            python: executable,
+            executable,
+            originalStartMs: final.original.budget.start,
+            originalDeadlineMs: final.original.budget.deadline,
+            assertOriginal: async () => {},
+            beforeRelease: (value) => recorder.admit(value),
+            finalCapture: async (value) => {
+              expect(value.submitted).toBe(true);
+              expect(value.actualExitCode).toBe(exit);
+              expect(value.originalGroupClosed).toBe(true);
+              expect(value.finishedMs).toBeLessThan(reserve.finalDeadlineMs);
+              offset = reserve.finalDeadlineMs - originalClock() + 1;
+              throw new Error('Original ABI collector reached its reserve');
+            },
+          },
+          final.reserve,
+        );
+        await recorder.begin();
+        try {
+          try {
+            await expect(execute({ cwd: directory, args, env: {} })).rejects.toThrow();
+          } finally {
+            recorder.finished(execute);
+          }
+          expect(await Bun.file(join(directory, 'reader-final.private.json')).exists()).toBe(false);
+          if (exit === 0) {
+            await expect(source.assertOriginalLateSubmittedAbiClosed(port)).rejects.toThrow();
+            return;
+          }
+          await source.assertOriginalLateSubmittedAbiClosed(port);
+          const refusal = join(directory, '.terraform-executor-lock/capture-unresolved.json');
+          const bytes = await readFile(refusal);
+          await source.assertOriginalLateSubmittedAbiClosed(port);
+          expect(await readFile(refusal)).toEqual(bytes);
+          const [witness] = (await source.collectInstalledOriginalAccessReaderSource(port)).witnesses;
+          expect(witness.captureComplete).toBe(false);
+          expect(witness.executionAccepted).toBe(false);
+          expect(witness.inputs.submission).toBeDefined();
+          await assertOriginalReaderGroupClosure(witness);
+          const retained = witness.inputs.capture.path;
+          const captured = await readFile(retained);
+          await rename(retained, `${retained}.original`);
+          await writeFile(retained, captured, { mode: 0o400 });
+          await expect(source.assertOriginalLateSubmittedAbiClosed(port)).rejects.toThrow();
+          expect(await readFile(refusal)).toEqual(bytes);
+        } finally {
+          offset = 0;
+        }
+      },
+    );
+  }, 60000);

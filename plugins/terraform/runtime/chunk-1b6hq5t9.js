@@ -3971,7 +3971,7 @@ function createInstalledApplyController(original, worker, hooks) {
         await original.assertInputs();
         if (!closureInputs) throw new Error('Original acknowledged output input leases required');
         await closureInputs.assertOriginal();
-        const { assertRecordedProcessGroupAbsent } = await import('./chunk-8hprmptz.js');
+        const { assertRecordedProcessGroupAbsent } = await import('./chunk-4ncckqvh.js');
         await assertRecordedProcessGroupAbsent(execution.identity);
         await original.assertInputs();
         await closureInputs.assertOriginal();
@@ -8507,7 +8507,7 @@ async function inspectAccessOrigin(witness) {
   if (origin?.kind !== 'original-installed-gcp-access-reader-origin') return;
   const prefix = originalAccessReaderPrefix(origin.family, origin.role);
   const nativeDirectory = dirname8(witness.inputs.completion.path);
-  const expiredStartup = witness.inputs.capture?.path === join15(nativeDirectory, 'final.private.json');
+  const lateNative = witness.inputs.capture?.path === join15(nativeDirectory, 'final.private.json');
   if (
     origin.schemaVersion !== 1 ||
     origin.owner?.provider !== 'gcp' ||
@@ -8524,7 +8524,7 @@ async function inspectAccessOrigin(witness) {
     dirname8(witness.directory) !== origin.executionDirectory ||
     !basename4(witness.directory).startsWith(prefix) ||
     origin.request?.path !== join15(witness.directory, 'reader-source.private.json') ||
-    (expiredStartup
+    (lateNative
       ? origin.phase !== 'after' || origin.family !== 'observer' || origin.role !== 'abi'
       : witness.inputs.capture?.path !== join15(witness.directory, 'reader-final.private.json')) ||
     typeof origin.admissionRecorded !== 'boolean' ||
@@ -8573,17 +8573,10 @@ async function inspectAccessOrigin(witness) {
       typeof executable.path !== 'string'
     )
       throw new Error('Original access request ownership, parent or command differs');
-    if (expiredStartup) {
+    if (lateNative) {
       const completion = await read(witness.inputs.completion);
       const reserve = request.finalReserve;
       if (
-        capture.reason !== 'startup' ||
-        completion.reason !== 'startup' ||
-        capture.submitted !== false ||
-        completion.submitted !== false ||
-        witness.inputs.submission ||
-        capture.actualExitCode !== 73 ||
-        completion.actualExitCode !== 73 ||
         capture.originalGroupClosed !== true ||
         capture.signalsSent !== false ||
         !witness.producerReportedClosed ||
@@ -8596,15 +8589,41 @@ async function inspectAccessOrigin(witness) {
         reserve.finalStartedMs !== capture.finalStartedMs ||
         reserve.finalDeadlineMs !== capture.finalDeadlineMs ||
         JSON.stringify(capture.inheritedReaderReserve) !== JSON.stringify(reserve) ||
-        !Number.isSafeInteger(capture.finishedMs) ||
-        capture.finishedMs < capture.finalDeadlineMs
+        !Number.isSafeInteger(capture.finishedMs)
       )
-        throw new Error('Original expired ABI startup closure differs');
-      try {
-        await lstat11(join15(nativeDirectory, 'submission.private.json'));
-        throw new Error('Original expired ABI gate has a submission');
-      } catch (error) {
-        if (error.code !== 'ENOENT') throw error;
+        throw new Error('Original late ABI native closure differs');
+      if (capture.submitted === true) {
+        if (
+          !origin.admission ||
+          !witness.inputs.submission ||
+          completion.submitted !== true ||
+          capture.reason !== undefined ||
+          completion.reason !== undefined ||
+          !Number.isSafeInteger(capture.actualExitCode) ||
+          capture.actualExitCode <= 0 ||
+          completion.actualExitCode !== capture.actualExitCode ||
+          capture.finishedMs >= capture.finalDeadlineMs ||
+          completion.finishedMs < capture.finalDeadlineMs
+        )
+          throw new Error('Original late submitted ABI failure differs');
+      } else {
+        if (
+          capture.submitted !== false ||
+          completion.submitted !== false ||
+          witness.inputs.submission ||
+          capture.reason !== 'startup' ||
+          completion.reason !== 'startup' ||
+          capture.actualExitCode !== 73 ||
+          completion.actualExitCode !== 73 ||
+          capture.finishedMs < capture.finalDeadlineMs
+        )
+          throw new Error('Original expired ABI startup closure differs');
+        try {
+          await lstat11(join15(nativeDirectory, 'submission.private.json'));
+          throw new Error('Original expired ABI gate has a submission');
+        } catch (error) {
+          if (error.code !== 'ENOENT') throw error;
+        }
       }
     }
     if (origin.admission) {
@@ -9181,6 +9200,37 @@ async function collectInstalledOriginalAccessReaderSource2(value) {
   if (!source) throw new Error('Original source-issued access reader required');
   return source.collect();
 }
+async function assertOriginalLateSubmittedAbiClosed(port) {
+  const source = await collectInstalledOriginalAccessReaderSource2(port);
+  const [witness] = source.witnesses;
+  if (
+    source.attemptCount !== 1 ||
+    source.witnesses.length !== 1 ||
+    witness.origin?.kind !== 'original-installed-gcp-access-reader-origin' ||
+    witness.origin.family !== 'observer' ||
+    witness.origin.role !== 'abi' ||
+    witness.origin.phase !== 'after' ||
+    !witness.inputs.submission ||
+    witness.inputs.capture?.path !== join16(dirname9(witness.inputs.completion.path), 'final.private.json') ||
+    witness.captureComplete ||
+    !witness.producerReportedClosed
+  )
+    throw new Error('Original late submitted observer ABI closure required');
+  const lock = join16(witness.directory, '.terraform-executor-lock');
+  const path = join16(lock, 'claim.json');
+  const claim = await owned(path, 65536);
+  const owner = decodeEvidenceObject(claim.bytes);
+  if (
+    owner.schemaVersion !== 2 ||
+    owner.pid !== witness.identity.pid ||
+    owner.group !== witness.identity.group ||
+    owner.bootId !== witness.identity.boot ||
+    owner.processStartTicks !== witness.identity.start
+  )
+    throw new Error('Original observer ABI lock and native group differ');
+  await assertExecutorProcessGroupAbsent2(lock);
+  assertSameOriginalInput(claim.binding, (await owned(path, 65536)).binding);
+}
 async function bindOriginalAccessReaderCollection(port, input) {
   if (collectionOpenings.has(port)) throw new Error('Original access collection already claimed');
   collectionOpenings.add(port);
@@ -9348,16 +9398,14 @@ async function openOriginalAccessReaderCapture(input) {
       if (!starts) return Object.freeze({ name, attemptCount: 0, witnesses: Object.freeze([]) });
       if (!terminal || !request) throw new Error('Original access terminal execution and immutable capture required');
       await assertRoot();
-      const expiredStartup =
-        !capture &&
-        !final &&
+      const lateClosure =
         originalExecutor &&
         declaration.phase === 'after' &&
         declaration.family === 'observer' &&
         declaration.role === 'abi'
-          ? readOriginalExpiredStartup(originalExecutor)
+          ? await readOriginalLateNativeClosure(originalExecutor)
           : undefined;
-      if (!capture && !final && !expiredStartup && originalExecutor) {
+      if (!capture && !final && !lateClosure && originalExecutor) {
         const values = await collectOriginalSignalFreeUnspawnedExecutions2(originalExecutor);
         if (values.length !== 1) throw new Error('One original access unspawned execution required');
         const unspawned = Object.freeze({ request, evidence: values[0] });
@@ -9370,8 +9418,8 @@ async function openOriginalAccessReaderCapture(input) {
           unspawned: Object.freeze([unspawned]),
         });
       }
-      const captureBinding = capture ?? expiredStartup?.binding;
-      const nativeCapture = final ?? expiredStartup?.capture;
+      const captureBinding = lateClosure?.binding ?? capture;
+      const nativeCapture = lateClosure?.capture ?? final;
       if (!captureBinding || !nativeCapture)
         throw new Error('Original access terminal execution and immutable capture required');
       const monitor = await monitorOriginalInputs2({
@@ -10843,13 +10891,16 @@ async function openGcpObserverClientAbi2(command) {
           retired = true;
           receipts?.close();
           await guard();
-          try {
-            await lstat15(join20(root, '.terraform-executor-lock'));
-            throw new Error('Original observer ABI lock unresolved; retained');
-          } catch (error) {
-            if (!(error instanceof Error) || error.code !== 'ENOENT') throw error;
-          }
-          if (producerSeen && !producerClosed) throw new Error('Original observer ABI producer closure unresolved');
+          const retainedLock = await lstat15(join20(root, '.terraform-executor-lock')).then(
+            () => true,
+            (error) => {
+              if (error.code !== 'ENOENT') throw error;
+              return false;
+            },
+          );
+          if (retainedLock) await assertOriginalLateSubmittedAbiClosed(port);
+          else if (producerSeen && !producerClosed)
+            throw new Error('Original observer ABI producer closure unresolved');
           closed = true;
         })();
       return closing;
@@ -18730,8 +18781,9 @@ async function assertPreparedCreationScopeInputs(packet) {
   await verifyPreparedCreationScopeInputs(current, true);
   if (current.closureStarted) throw failure();
 }
-async function assertPreparedCreationScopeClosureInputs(packet) {
-  const current = lease(packet);
+async function assertPreparedCreationScopeClosureInputs(packet, context) {
+  const current = packet && typeof packet === 'object' ? leases.get(packet) : undefined;
+  if (!current || current.closed || (context && current.context !== context)) throw failure();
   current.authorized = false;
   current.closureStarted = true;
   await verifyPreparedCreationScopeInputs(current, false);
@@ -19180,12 +19232,12 @@ function privateExecutorFailure(error) {
 
 // plugins/terraform/src/signal-free-executor.ts
 var unspawnedExecutors = new WeakMap();
-var expiredStartups = new WeakMap();
-function readOriginalExpiredStartup(execute) {
-  const records = expiredStartups.get(execute);
-  if (!records || records.length > 1) throw new Error('One original native startup source required');
+var lateNativeClosures = new WeakMap();
+async function readOriginalLateNativeClosure(execute) {
+  const records = lateNativeClosures.get(execute);
+  if (!records || records.length > 1) throw new Error('One original late native closure source required');
   const evidence = records[0];
-  if (evidence && !evidence.startupSettled()) throw new Error('Original startup callback has not settled');
+  await evidence?.settle();
   return evidence;
 }
 async function collectOriginalSignalFreeUnspawnedExecutions2(value) {
@@ -19404,7 +19456,7 @@ function originalGuardedCommandExecutor(input, reserve, prepare, after) {
   const policy = { ...input, python: { ...input.python }, executable: { ...input.executable } };
   const inherited = reserve ? inspectFinalReaderReserve(reserve) : undefined;
   const records = [];
-  const startups = [];
+  const closures = [];
   const execute = async (invocation) => {
     const began = now();
     let child;
@@ -19441,12 +19493,12 @@ function originalGuardedCommandExecutor(input, reserve, prepare, after) {
       return result;
     } finally {
       for (const binding of original) if (!records.some((saved) => saved.path === binding.path)) records.push(binding);
-      for (const evidence of expiredStartups.get(child) ?? [])
-        if (!startups.includes(evidence)) startups.push(evidence);
+      for (const evidence of lateNativeClosures.get(child) ?? [])
+        if (!closures.includes(evidence)) closures.push(evidence);
     }
   };
   unspawnedExecutors.set(execute, records);
-  expiredStartups.set(execute, startups);
+  lateNativeClosures.set(execute, closures);
   return execute;
 }
 function signalFreeTerraformExecutor(input) {
@@ -19849,7 +19901,7 @@ function originalExecutor(input, reserve, lockName = '.terraform-executor-lock')
   if (![timeout, startup, maximum].every((value) => Number.isSafeInteger(value) && value > 0) || startup > 15000)
     throw new Error('Bounded original execution limits required');
   const unspawned = [];
-  const startups = [];
+  const closures = [];
   const execute = async ({ cwd, args: inputArgs, env: inputEnvironment, signal }) => {
     let generatedInputs;
     const assertOriginal = async () => {
@@ -20377,31 +20429,32 @@ function originalExecutor(input, reserve, lockName = '.terraform-executor-lock')
         finalErrors.push(error);
       }
       let captureTimer;
+      const finalWork = (async () => {
+        await captureStartup?.catch(() => {
+          return;
+        });
+        if (now() >= capture.finalDeadlineMs) throw new Error('Original final capture deadline exhausted');
+        const retainFinalCheck = async () => {
+          try {
+            await generatedInputs?.assertOriginal();
+            await policy.assertFinalInputs?.();
+          } catch (error) {
+            finalErrors.push(error);
+          }
+        };
+        await retainFinalCheck();
+        try {
+          finalCaptureActive = true;
+          finalCaptureInvoked = true;
+          await policy.finalCapture(Object.freeze({ ...capture, ...startupFields() }));
+        } finally {
+          finalCaptureActive = false;
+          await retainFinalCheck();
+        }
+      })();
       try {
         await Promise.race([
-          (async () => {
-            await captureStartup?.catch(() => {
-              return;
-            });
-            if (now() >= capture.finalDeadlineMs) throw new Error('Original final capture deadline exhausted');
-            const retainFinalCheck = async () => {
-              try {
-                await generatedInputs?.assertOriginal();
-                await policy.assertFinalInputs?.();
-              } catch (error) {
-                finalErrors.push(error);
-              }
-            };
-            await retainFinalCheck();
-            try {
-              finalCaptureActive = true;
-              finalCaptureInvoked = true;
-              await policy.finalCapture(Object.freeze({ ...capture, ...startupFields() }));
-            } finally {
-              finalCaptureActive = false;
-              await retainFinalCheck();
-            }
-          })(),
+          finalWork,
           new Promise((_resolve, reject) => {
             captureTimer = setTimeout(
               () => reject(new Error('Original final capture deadline exhausted')),
@@ -20434,12 +20487,13 @@ function originalExecutor(input, reserve, lockName = '.terraform-executor-lock')
         if (!groupClosed) await pause();
       }
       try {
+        const completedAt = now();
         await writeFile3(
           join36(root, 'completion.private.json'),
           JSON.stringify({
             ...capture,
             ...startupFields(),
-            finishedMs: now(),
+            finishedMs: completedAt,
             actualExitCode,
             originalGroupClosed: groupClosed,
             captureClosed,
@@ -20448,21 +20502,38 @@ function originalExecutor(input, reserve, lockName = '.terraform-executor-lock')
           }),
           { mode: 256, flag: 'wx' },
         );
+        const expiredStartup = !finalCaptureInvoked && !submitted && actualExitCode === 73 && reason === 'startup';
+        const failedSubmission =
+          submitted &&
+          capture.submitted &&
+          actualExitCode !== null &&
+          actualExitCode > 0 &&
+          capture.actualExitCode === actualExitCode &&
+          reason === undefined &&
+          !captureClosed;
         if (
           inherited &&
-          !finalCaptureInvoked &&
-          !submitted &&
           capture.identity &&
           capture.originalGroupClosed &&
-          actualExitCode === 73 &&
-          reason === 'startup' &&
-          capture.finishedMs >= inherited.finalDeadlineMs
+          completedAt >= inherited.finalDeadlineMs &&
+          ((expiredStartup && capture.finishedMs >= inherited.finalDeadlineMs) ||
+            (failedSubmission && capture.finishedMs < inherited.finalDeadlineMs))
         ) {
           const { binding } = await owned(finalPath, 1024 * 1024);
           if (binding.sha256 !== hash27(Buffer.from(finalBytes)))
             throw new Error('Original native final receipt changed');
-          startups.push(
-            Object.freeze({ capture: Object.freeze(capture), binding, startupSettled: () => startupSettled }),
+          closures.push(
+            Object.freeze({
+              capture: Object.freeze(capture),
+              binding,
+              async settle() {
+                if (failedSubmission)
+                  await finalWork.catch(() => {
+                    return;
+                  });
+                if (!startupSettled) throw new Error('Original startup callback has not settled');
+              },
+            }),
           );
         }
       } catch (error) {
@@ -20530,7 +20601,7 @@ function originalExecutor(input, reserve, lockName = '.terraform-executor-lock')
     }
   };
   unspawnedExecutors.set(execute, unspawned);
-  expiredStartups.set(execute, startups);
+  lateNativeClosures.set(execute, closures);
   return execute;
 }
 async function signalFreeGcpObserverClientAbiExecutor(input, command) {
@@ -20578,7 +20649,7 @@ async function signalFreeGcpObserverClientAbiExecutor(input, command) {
           await (input.assertFinalInputs ?? input.assertOriginal)();
         },
         beforeRelease: async (admission) => {
-          await readOriginalGcpObserverClientAbiCommand(command);
+          await assertOriginalGcpObserverClientAbiIdentity(command);
           if (admission.stdin !== undefined) throw new Error('Original observer ABI stdin admission differs');
           await input.beforeRelease?.(admission);
         },

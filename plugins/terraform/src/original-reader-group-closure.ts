@@ -361,7 +361,7 @@ async function inspectAccessOrigin(witness: OriginalReaderGroupClosure) {
   if (origin?.kind !== 'original-installed-gcp-access-reader-origin') return;
   const prefix = originalAccessReaderPrefix(origin.family, origin.role);
   const nativeDirectory = dirname(witness.inputs.completion.path);
-  const expiredStartup = witness.inputs.capture?.path === join(nativeDirectory, 'final.private.json');
+  const lateNative = witness.inputs.capture?.path === join(nativeDirectory, 'final.private.json');
   if (
     origin.schemaVersion !== 1 ||
     origin.owner?.provider !== 'gcp' ||
@@ -380,7 +380,7 @@ async function inspectAccessOrigin(witness: OriginalReaderGroupClosure) {
     dirname(witness.directory) !== origin.executionDirectory ||
     !basename(witness.directory).startsWith(prefix) ||
     origin.request?.path !== join(witness.directory, 'reader-source.private.json') ||
-    (expiredStartup
+    (lateNative
       ? origin.phase !== 'after' || origin.family !== 'observer' || origin.role !== 'abi'
       : witness.inputs.capture?.path !== join(witness.directory, 'reader-final.private.json')) ||
     typeof origin.admissionRecorded !== 'boolean' ||
@@ -429,17 +429,10 @@ async function inspectAccessOrigin(witness: OriginalReaderGroupClosure) {
       typeof executable.path !== 'string'
     )
       throw new Error('Original access request ownership, parent or command differs');
-    if (expiredStartup) {
+    if (lateNative) {
       const completion = await read(witness.inputs.completion);
       const reserve = request.finalReserve as Record<string, unknown> | undefined;
       if (
-        capture.reason !== 'startup' ||
-        completion.reason !== 'startup' ||
-        capture.submitted !== false ||
-        completion.submitted !== false ||
-        witness.inputs.submission ||
-        capture.actualExitCode !== 73 ||
-        completion.actualExitCode !== 73 ||
         capture.originalGroupClosed !== true ||
         capture.signalsSent !== false ||
         !witness.producerReportedClosed ||
@@ -452,15 +445,41 @@ async function inspectAccessOrigin(witness: OriginalReaderGroupClosure) {
         reserve.finalStartedMs !== capture.finalStartedMs ||
         reserve.finalDeadlineMs !== capture.finalDeadlineMs ||
         JSON.stringify(capture.inheritedReaderReserve) !== JSON.stringify(reserve) ||
-        !Number.isSafeInteger(capture.finishedMs) ||
-        (capture.finishedMs as number) < (capture.finalDeadlineMs as number)
+        !Number.isSafeInteger(capture.finishedMs)
       )
-        throw new Error('Original expired ABI startup closure differs');
-      try {
-        await lstat(join(nativeDirectory, 'submission.private.json'));
-        throw new Error('Original expired ABI gate has a submission');
-      } catch (error) {
-        if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+        throw new Error('Original late ABI native closure differs');
+      if (capture.submitted === true) {
+        if (
+          !origin.admission ||
+          !witness.inputs.submission ||
+          completion.submitted !== true ||
+          capture.reason !== undefined ||
+          completion.reason !== undefined ||
+          !Number.isSafeInteger(capture.actualExitCode) ||
+          (capture.actualExitCode as number) <= 0 ||
+          completion.actualExitCode !== capture.actualExitCode ||
+          (capture.finishedMs as number) >= (capture.finalDeadlineMs as number) ||
+          (completion.finishedMs as number) < (capture.finalDeadlineMs as number)
+        )
+          throw new Error('Original late submitted ABI failure differs');
+      } else {
+        if (
+          capture.submitted !== false ||
+          completion.submitted !== false ||
+          witness.inputs.submission ||
+          capture.reason !== 'startup' ||
+          completion.reason !== 'startup' ||
+          capture.actualExitCode !== 73 ||
+          completion.actualExitCode !== 73 ||
+          (capture.finishedMs as number) < (capture.finalDeadlineMs as number)
+        )
+          throw new Error('Original expired ABI startup closure differs');
+        try {
+          await lstat(join(nativeDirectory, 'submission.private.json'));
+          throw new Error('Original expired ABI gate has a submission');
+        } catch (error) {
+          if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+        }
       }
     }
     if (origin.admission) {

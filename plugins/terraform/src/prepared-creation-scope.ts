@@ -376,8 +376,12 @@ export async function assertPreparedCreationScopeInputs(packet: unknown): Promis
 
 /** Revoke execution before verifying the original durable inputs. This supports
  * cleanup after runner retirement, never publication, source reads or replay. */
-export async function assertPreparedCreationScopeClosureInputs(packet: unknown): Promise<void> {
-  const current = lease(packet);
+export async function assertPreparedCreationScopeClosureInputs(
+  packet: unknown,
+  context?: InstalledCaptureContext,
+): Promise<void> {
+  const current = packet && typeof packet === 'object' ? leases.get(packet) : undefined;
+  if (!current || current.closed || (context && current.context !== context)) throw failure();
   current.authorized = false;
   current.closureStarted = true;
   await verifyPreparedCreationScopeInputs(current, false);

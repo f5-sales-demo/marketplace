@@ -156,7 +156,7 @@ import {
   signalFreeTerraformExecutor,
   TerraformApplyHookParser2,
   validateIntent,
-} from './chunk-87jk9y1x.js';
+} from './chunk-1b6hq5t9.js';
 
 var hash = (value) => createHash('sha256').update(value).digest('hex');
 var auditReasonPrefix = Buffer.from('f2e4b2c0062f1a2d', 'hex');
@@ -1002,9 +1002,11 @@ async function openInstalledBootstrapCapture2(input, options = {}) {
   const grants = new Map();
   const candidates = new Map();
   const inputs = async (closing = false) => {
-    assertPreparedCreationScopeContext(packet, context);
-    if (closing) await assertPreparedCreationScopeClosureInputs(packet);
-    else await assertPreparedCreationScopeInputs(packet);
+    if (closing) await assertPreparedCreationScopeClosureInputs(packet, context);
+    else {
+      assertPreparedCreationScopeContext(packet, context);
+      await assertPreparedCreationScopeInputs(packet);
+    }
     await context.assertInputs();
     await store.verify();
     if (

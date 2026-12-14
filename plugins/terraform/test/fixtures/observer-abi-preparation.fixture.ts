@@ -145,7 +145,8 @@ try {
     if (captureOutput) {
       const result = await execute({ cwd: directory, args: [...prepared.args], env: { LC_ALL: 'C' } });
       assert.equal(result.code, 0);
-      assert.equal(deliveryReadsAtAdmission, 3, 'ABI preparation repeated full delivery verification before admission');
+      assert.equal(deliveryReadsAtAdmission, 2, 'ABI gate repeated full delivery verification before admission');
+      assert.equal(deliveryReads, 3, 'ABI native release must verify the complete original delivery');
       assert.ok(checksDuringOutput);
       assert.ok(checksDuringOutput.before > 0);
       assert.equal(

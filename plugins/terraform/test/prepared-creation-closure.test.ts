@@ -29,6 +29,7 @@ test('prepared creation closure keeps original files verifiable after actual run
       let outcome: 'success' | 'failure' = 'failure';
       try {
         await expect(assertPreparedCreationScopeClosureInputs({ ...packet })).rejects.toThrow('Trusted');
+        await expect(assertPreparedCreationScope(packet)).rejects.toThrow('Trusted');
         await assertPreparedCreationScopeClosureInputs(packet);
         await expect(assertPreparedCreationScope(packet)).rejects.toThrow('Trusted');
         await assertPreparedCreationScopeClosureInputs(packet);

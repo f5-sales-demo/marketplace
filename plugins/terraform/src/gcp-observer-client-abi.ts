@@ -12,7 +12,11 @@ import pins from './gcp-ssh-client-pins.json';
 import type { OriginalApplyCallbackContext } from './installed-apply-controller';
 import { readOwnedInstalledInput } from './installed-runtime';
 import { linuxMonotonicMs } from './linux-clock';
-import { bindOriginalAccessReaderCapture, openOriginalAccessReaderCapture } from './original-access-reader-source';
+import {
+  assertOriginalLateSubmittedAbiClosed,
+  bindOriginalAccessReaderCapture,
+  openOriginalAccessReaderCapture,
+} from './original-access-reader-source';
 import { monitorOriginalInputs, type OriginalInputBinding } from './original-input-monitor';
 import {
   type OriginalOutputCompletion,
@@ -451,13 +455,16 @@ export async function openGcpObserverClientAbi(command: unknown) {
           retired = true;
           receipts?.close();
           await guard();
-          try {
-            await lstat(join(root, '.terraform-executor-lock'));
-            throw new Error('Original observer ABI lock unresolved; retained');
-          } catch (error) {
-            if (!(error instanceof Error) || (error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
-          }
-          if (producerSeen && !producerClosed) throw new Error('Original observer ABI producer closure unresolved');
+          const retainedLock = await lstat(join(root, '.terraform-executor-lock')).then(
+            () => true,
+            (error: NodeJS.ErrnoException) => {
+              if (error.code !== 'ENOENT') throw error;
+              return false;
+            },
+          );
+          if (retainedLock) await assertOriginalLateSubmittedAbiClosed(port);
+          else if (producerSeen && !producerClosed)
+            throw new Error('Original observer ABI producer closure unresolved');
           closed = true;
         })();
       return closing;
