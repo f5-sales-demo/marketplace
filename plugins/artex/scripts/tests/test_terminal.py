@@ -1,4 +1,6 @@
 # ruff: noqa: D101, D102, INP001, PT009, S603
+# The PTY child is stopped in the finally block so failures still release it.
+# pylint: disable=consider-using-with
 """ARTEX installer terminal input, including masked paste."""
 
 from __future__ import annotations

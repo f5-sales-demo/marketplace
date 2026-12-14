@@ -1,4 +1,6 @@
 # ruff: noqa: D101, D102, INP001, PT009, PT027, S603
+# unittest cleanup owns temporary directories and subprocesses across methods.
+# pylint: disable=consider-using-with
 """Source selection and atomic staging acceptance tests."""
 
 from __future__ import annotations

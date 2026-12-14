@@ -100,6 +100,21 @@ service_running() {
   [ "$state" = true ]
 }
 
+container_of() {
+  local container
+  container=$(compose ps -q artex 2>/dev/null | head -1 || true)
+  if [ -n "$container" ]; then
+    printf '%s\n' "$container"
+    return
+  fi
+  if [ "$ENGINE" = podman ]; then
+    podman ps -a \
+      --filter "label=com.docker.compose.project.working_dir=$SERVICE" \
+      --filter 'label=com.docker.compose.service=artex' \
+      --format '{{.ID}}' 2>/dev/null | head -1
+  fi
+}
+
 compose_failure() {
   local action="$1" log="$STATE/compose.log"
   if grep -qiE 'short-name .* did not resolve|no unqualified-search registries' "$log"; then
@@ -117,7 +132,7 @@ prepare() {
   write_env_file
 
   local container uplog
-  container=$(compose ps -q artex 2>/dev/null | head -1 || true)
+  container=$(container_of)
   if ! service_running "$container"; then
     local ports
     ports=$(published_ports)
@@ -134,10 +149,15 @@ prepare() {
   uplog="$STATE/compose.log"
   compose build >"$uplog" 2>&1 || compose_failure build
   note "starting containers"
-  compose up -d >>"$uplog" 2>&1 || compose_failure start
+  local compose_status=0
+  compose up -d >>"$uplog" 2>&1 || compose_status=$?
 
-  container=$(compose ps -q artex 2>/dev/null | head -1 || true)
+  container=$(container_of)
   [ -n "$container" ] || compose_failure start
+  service_running "$container" || compose_failure start
+  if [ "$compose_status" -ne 0 ]; then
+    note "Compose reported a nonzero status; the ARTEX container is running, checking health"
+  fi
 
   local api_port proxy_port deadline
   api_port=$(port_of "$container" "$API_CONTAINER_PORT")
@@ -157,6 +177,7 @@ PY
   deadline=$((SECONDS + 240))
   while [ "$SECONDS" -lt "$deadline" ]; do
     if curl -fsS --max-time 3 "http://127.0.0.1:$api_port/api/health" >/dev/null 2>&1; then
+      rm -f "$STATE/last-error.txt"
       note "ARTEX answered on http://127.0.0.1:$api_port (recording proxy $proxy_port)"
       return 0
     fi

@@ -1,4 +1,6 @@
 # ruff: noqa: EM101, INP001, PLC0415, T201, TRY003
+# termios and tty are imported only on POSIX hosts.
+# pylint: disable=import-outside-toplevel
 """Read ARTEX setup input from xcsh's raw terminal without revealing keys."""
 
 from __future__ import annotations

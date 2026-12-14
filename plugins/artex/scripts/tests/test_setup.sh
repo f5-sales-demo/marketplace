@@ -294,6 +294,62 @@ STUB
   rm -rf "$home"
 }
 
+test_setup_accepts_running_podman_compose_service_after_nonzero_exit() {
+  local home output
+  home=$(mktemp -d)
+  mkdir -p "$home/service" "$home/bin"
+  printf 'module artex\n' >"$home/service/go.mod"
+  printf 'services: {}\n' >"$home/service/docker-compose.yml"
+  printf 'POSTGRES_PASSWORD=fixture-only\n' >"$home/service/.env"
+  cat >"$home/bin/compose-stub" <<'STUB'
+#!/bin/sh
+case "$1" in
+config) exit 0 ;;
+ps) exit 2 ;;
+build) exit 0 ;;
+up) printf 'provider returned nonzero after start\n' >&2; exit 1 ;;
+*) exit 1 ;;
+esac
+STUB
+  cat >"$home/bin/podman" <<'STUB'
+#!/bin/sh
+case "$1" in
+ps) printf 'fixture-container\n' ;;
+inspect) printf 'true\n' ;;
+port)
+  case "$3" in
+  8787/tcp) printf '127.0.0.1:18787\n' ;;
+  8788/tcp) printf '127.0.0.1:18788\n' ;;
+  esac ;;
+*) exit 1 ;;
+esac
+STUB
+  printf '#!/bin/sh\nexit 0\n' >"$home/bin/curl"
+  chmod +x "$home/bin/compose-stub" "$home/bin/podman" "$home/bin/curl"
+  output=$(PATH="$home/bin:$PATH" ARTEX_HOME="$home" ARTEX_COMPOSE="$home/bin/compose-stub" \
+    bash "$(setup_script)" prepare 2>&1) || {
+      echo "running Podman service was refused: $output"
+      rm -rf "$home"
+      return 1
+    }
+  printf '%s' "$output" | grep -q 'the ARTEX container is running, checking health' || {
+    echo "nonzero Compose status was not explained"
+    rm -rf "$home"
+    return 1
+  }
+  python3 - "$home/state/endpoints.json" <<'PY' || {
+import json,sys
+record=json.load(open(sys.argv[1]))
+assert record["api"]=="http://127.0.0.1:18787"
+assert record["proxy"]=="http://127.0.0.1:18788"
+PY
+    echo "published ports were not recorded"
+    rm -rf "$home"
+    return 1
+  }
+  rm -rf "$home"
+}
+
 test_control_redacts_credential_values_from_errors() {
   local home output
   home=$(mktemp -d)

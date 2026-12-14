@@ -1,4 +1,6 @@
 # ruff: noqa: EM101, EM102, INP001, T201, TRY003, UP017
+# Conditional archive streams need a type check before entering a context manager.
+# pylint: disable=consider-using-with
 """Select and atomically stage an ARTEX directory or archive."""
 
 from __future__ import annotations
@@ -97,8 +99,8 @@ def _member_parts(name: str) -> tuple[str, ...]:
 
 def _archive_members(
     archive: tarfile.TarFile | zipfile.ZipFile,
-) -> tuple[str, list[tuple[object, tuple[str, ...], bool]]]:
-    entries: list[tuple[object, tuple[str, ...], bool]] = []
+) -> tuple[str, list[tuple[tarfile.TarInfo | zipfile.ZipInfo, tuple[str, ...], bool]]]:
+    entries: list[tuple[tarfile.TarInfo | zipfile.ZipInfo, tuple[str, ...], bool]] = []
     roots: set[str] = set()
     seen: set[tuple[str, ...]] = set()
     total = 0
@@ -158,20 +160,24 @@ def _extract_archive(archive_path: pathlib.Path, target: pathlib.Path) -> None:
                     destination.mkdir(parents=True, exist_ok=True)
                     continue
                 destination.parent.mkdir(parents=True, exist_ok=True)
-                source = (
-                    archive.extractfile(member)
-                    if isinstance(archive, tarfile.TarFile)
-                    else archive.open(member)
-                )
+                if isinstance(archive, tarfile.TarFile) and isinstance(
+                    member, tarfile.TarInfo
+                ):
+                    source = archive.extractfile(member)
+                    mode = member.mode
+                elif isinstance(archive, zipfile.ZipFile) and isinstance(
+                    member, zipfile.ZipInfo
+                ):
+                    source = archive.open(member)
+                    mode = member.external_attr >> 16
+                else:
+                    raise StageError(
+                        "unsafe archive: member format does not match the container"
+                    )
                 if source is None:
                     raise StageError(f"unsafe archive: cannot read {destination.name}")
                 with source, destination.open("xb") as output:
                     shutil.copyfileobj(source, output, 1024 * 1024)
-                mode = (
-                    member.mode
-                    if isinstance(member, tarfile.TarInfo)
-                    else member.external_attr >> 16
-                )
                 if mode:
                     destination.chmod(mode & 0o777)
             _require_markers(target, f"archive root {root}")
