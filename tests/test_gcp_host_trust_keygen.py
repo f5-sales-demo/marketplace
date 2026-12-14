@@ -438,6 +438,103 @@ class KeyGenerationTrustTests(unittest.TestCase):
             b"-----END SSH HOST KEY KEYS-----",
         ], final_keys
 
+    def _companion_trailer(self):
+        host = self.expected["nodeName"].encode()
+        generation = [*self.outputs[0]]
+        generation[4] = f"{self.fingerprint} root@{host.decode()}"
+        original = self._serial(generation, version="26.2-0ubuntu1~24.04.3")
+        rows, keys = self._final_host_key_printout(host)
+        # The serial stream resumes mid-fingerprint row after a journal write.
+        interrupted = b"2026-10-26T12:00:01.000000+00:00 " + host
+        interrupted += b" sbkeysync9-observer (ED25519)"
+        return original, [interrupted, *rows[4:]], keys
+
+    def _assert_companion_matches_original_ed25519(self):
+        """Replay the exact missing-opening shape and a longer valid suffix."""
+        original, trailer, _ = self._companion_trailer()
+        serial = original + b"\r\n".join([*trailer, b""])
+        assert self._verify(serial) == self.fingerprint
+        printout, _ = self._final_host_key_printout(self.expected["nodeName"].encode())
+        serial = original + b"\r\n".join([*printout[3:], b""])
+        assert self._verify(serial) == self.fingerprint
+
+    def _assert_companion_refuses_incomplete_or_contradictory_evidence(self):
+        """Reject partial, displaced and disagreeing original evidence."""
+        original, rows, keys = self._companion_trailer()
+        host = self.expected["nodeName"].encode()
+        wire = self.keys[1].split(" ", 1)[1].encode()
+        foreign_key = wire + b" root@" + host
+        serial = b"\r\n".join([*rows, b""])
+        for label, evidence in {
+            "missing companion opening": serial.replace(rows[4] + b"\r\n", b""),
+            "missing companion closing": serial.replace(rows[-1] + b"\r\n", b""),
+            "unterminated companion closing": serial.removesuffix(b"\r\n"),
+            "missing fingerprint closing": serial.replace(rows[2] + b"\r\n", b""),
+            "missing fingerprint row": serial.replace(rows[1] + b"\r\n", b""),
+            "foreign fingerprint envelope": serial.replace(
+                rows[1], rows[1].replace(b"12:00:02", b"12:00:03")
+            ),
+            "malformed fingerprint": serial.replace(b"3072 SHA256:", b"3072 SHA256:?"),
+            "hidden extra marker": serial
+            + candidate.KEYS_BEGIN.replace("SSH", "S\x1b[0mSH").encode()
+            + b"\r\n",
+            "missing separator": serial.replace(rows[3] + b"\r\n", b""),
+            "duplicate transcript": serial + serial,
+            "missing algorithm": serial.replace(keys[0] + b"\r\n", b""),
+            "duplicate key": serial.replace(keys[0], keys[1]),
+            "foreign listed key": serial.replace(
+                keys[1], keys[1].replace(host, b"foreign")
+            ),
+            "changed fingerprint host": serial.replace(
+                rows[1], rows[1].replace(host, b"foreign")
+            ),
+            "changed surviving fingerprint": serial.replace(
+                rows[1],
+                re.sub(
+                    rb"SHA256:[A-Za-z0-9+/]{43}", self.fingerprint.encode(), rows[1]
+                ),
+            ),
+            "duplicate surviving fingerprint": serial.replace(
+                rows[1] + b"\r\n", (rows[1] + b"\r\n") * 2
+            ),
+            "displaced surviving fingerprint": rows[1] + b"\r\n" + serial,
+            "different ed25519 listing": serial.replace(keys[1], foreign_key),
+            "malformed opening fingerprints": (
+                candidate.BEGIN.encode() + b"\r\n" + serial
+            ),
+        }.items():
+            with (
+                self.subTest(label=label),
+                pytest.raises(
+                    ValueError,
+                    match=r"host fingerprint|fingerprint envelope|companion Ed25519",
+                ),
+            ):
+                self._verify(original + evidence)
+
+        for label, evidence, key in (
+            ("wrong wire", original + serial, self.keys[1]),
+            ("missing generation", serial, self.key),
+            (
+                "foreign generation",
+                original.replace(host, b"foreign") + serial,
+                self.key,
+            ),
+            (
+                "unqualified generation",
+                original.replace(b"24.04.3", b"24.04.2") + serial,
+                self.key,
+            ),
+            ("reordered generation", serial + original, self.key),
+        ):
+            with (
+                self.subTest(label=label),
+                pytest.raises(
+                    ValueError, match=r"companion|generation fingerprint row"
+                ),
+            ):
+                self._verify(evidence, key=key)
+
     def _assert_exact_split_journal_mirror(self, *, kernel_gap=False):
         """Keep a displaced journal payload only with the original complete evidence."""
         version = "26.2-0ubuntu1~24.04.3" if kernel_gap else "26.2-0ubuntu1~24.04.2"
@@ -763,6 +860,7 @@ class KeyGenerationTrustTests(unittest.TestCase):
             self._verify(self._serial(version="25.3") + self._legacy())
             == self.fingerprint
         )
+        self._assert_companion_matches_original_ed25519()
 
     def test_conflicting_qualified_generation_cannot_hide_behind_legacy_section(self):
         with pytest.raises(
@@ -790,6 +888,7 @@ class KeyGenerationTrustTests(unittest.TestCase):
                 ),
             ):
                 self._verify(self._serial() + final)
+        self._assert_companion_refuses_incomplete_or_contradictory_evidence()
 
     def test_freshness_boundary_and_original_ownership_remain_required(self):
         serial = self._serial()

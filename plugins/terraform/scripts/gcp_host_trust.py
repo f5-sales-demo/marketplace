@@ -43,6 +43,9 @@ ALGORITHMS = {
 ANSI = re.compile(rb"\x1b\[[0-?]*[ -/]*[@-~]")
 BEGIN = "-----BEGIN SSH HOST KEY FINGERPRINTS-----"
 END = "-----END SSH HOST KEY FINGERPRINTS-----"
+KEYS_BEGIN = "-----BEGIN SSH HOST KEY KEYS-----"
+KEYS_END = "-----END SSH HOST KEY KEYS-----"
+HOST_KEY_SEPARATOR = "#" * 61
 GENERATION_START = "Generating public/private ed25519 key pair."
 GENERATION_ROWS = 17
 GENERATION_MIRROR_PAIR = 2
@@ -66,6 +69,14 @@ SYSTEMD_STATUS = re.compile(
     r"|[A-Za-z0-9_.@:-]+…[A-Za-z0-9][ -~]*)\r\r"
 )
 LEGACY_FORMAT = "cloud-init-host-fingerprints-sha256-v1"
+COMPANION_FORMAT = "cloud-init-host-public-keys-sha256-v1"
+FINGERPRINT_CLAIM = re.compile(
+    r"\b[0-9]{1,5}[ \t]SHA256:|SHA256:[^\r\n]{0,320} \([A-Za-z0-9-]{1,16}\)"
+)
+FINGERPRINT_ROW = re.compile(
+    r"[1-9][0-9]{1,4} (?P<fingerprint>SHA256:[A-Za-z0-9+/]{43}) "
+    r"(?P<comment>root@[A-Za-z0-9.-]{1,253}) \((?P<algorithm>ED25519|RSA|ECDSA)\)"
+)
 GENERATION_ENVELOPE = re.compile(
     r"\[ *(?P<uptime>[0-9]+(?:\.[0-9]+)?)\] cloud-init\["
     r"(?P<pid>[1-9][0-9]{0,9})\]: (?P<payload>[^\x00-\x1f\x7f]*)\r?"
@@ -330,34 +341,57 @@ def _generation_frame(
     raise ValueError(msg)
 
 
+def _host_key_listing(
+    rows: list[str], start: int, hostname: str
+) -> tuple[dict[str, str], int]:
+    """Require one canonical public key per default cloud-init host algorithm."""
+    finish = start + len(ALGORITHMS) + 1
+    msg = "Incomplete or changed host fingerprint companion listing"
+    if (
+        finish + 1 >= len(rows)
+        or rows[start].removesuffix("\r") != KEYS_BEGIN
+        or rows[finish].removesuffix("\r") != KEYS_END
+    ):
+        raise ValueError(msg)
+    fingerprints: dict[str, str] = {}
+    for line in rows[start + 1 : finish]:
+        fields = line.removesuffix("\r").split(" ")
+        if (
+            len(fields) != KNOWN_HOSTS_FIELDS
+            or fields[2] != f"root@{hostname}"
+            or fields[0] not in ALGORITHMS
+        ):
+            raise ValueError(msg)
+        algorithm = ALGORITHMS[fields[0]]
+        if algorithm in fingerprints:
+            raise ValueError(msg)
+        _, fingerprints[algorithm] = key_fields(
+            f"{hostname} {fields[0]} {fields[1]}", hostname
+        )
+    return fingerprints, finish + 1
+
+
 def _split_noble_mirror(
     rows: list[str], start: int, hostname: str, *, reattach: bool = True
 ) -> int:
     """Validate the final host-key printout and locate the next serial row."""
     keys_start = start + len(ALGORITHMS) + 4
-    keys_end = keys_start + len(ALGORITHMS) + 1
     prefix, priority, separator = rows[start].partition("<14>")
     header = SYSLOG_HEADER.fullmatch(priority + separator)
     message = "Incomplete or changed host-key sections in mirrored generation"
-    if keys_end + (GENERATION_ROWS if reattach else 1) >= len(rows):
-        raise ValueError(message)
     if (
-        header is None
-        or header["payload"] != "#" * 61
+        keys_start >= len(rows)
+        or header is None
+        or header["payload"] != HOST_KEY_SEPARATOR
         or rows[keys_start - 1] != priority + separator
-        or rows[keys_start].removesuffix("\r") != "-----BEGIN SSH HOST KEY KEYS-----"
-        or rows[keys_end].removesuffix("\r") != "-----END SSH HOST KEY KEYS-----"
     ):
         raise ValueError(message)
+    fingerprints, following = _host_key_listing(rows, keys_start, hostname)
+    if reattach and following + GENERATION_ROWS > len(rows):
+        raise ValueError(message)
     reported = _legacy_fingerprints("\n".join(rows[start + 1 : keys_start - 1]))
-    for line in rows[keys_start + 1 : keys_end]:
-        fields = line.removesuffix("\r").split(" ")
-        if len(fields) != KNOWN_HOSTS_FIELDS or fields[2] != f"root@{hostname}":
-            raise ValueError(message)
-        _, fingerprint = key_fields(f"{hostname} {fields[0]} {fields[1]}", hostname)
-        if reported.pop(ALGORITHMS[fields[0]], None) != fingerprint:
-            raise ValueError(message)
-    following = keys_end + 1
+    if reported != fingerprints:
+        raise ValueError(message)
     if reattach:
         rows[following] = prefix + rows[following]
     return following
@@ -620,7 +654,7 @@ def _without_noble_generation_mirror(rows: list[str], hostname: str) -> list[str
 
 
 def _keygen_block(
-    raw_text: str, *, hostname: str | None = None
+    raw_text: str, *, hostname: str | None = None, require_host_comment: bool = False
 ) -> tuple[str, tuple[str, ...], dict[str, object]]:
     """Parse documented generation evidence without claiming wire-key trust.
 
@@ -668,7 +702,10 @@ def _keygen_block(
         r"[A-Za-z0-9._-]{1,64}@[A-Za-z0-9._-]{1,253}",
         block[4],
     )
-    if fingerprint_row is None:
+    if fingerprint_row is None or (
+        require_host_comment
+        and block[4] != f"{fingerprint_row['fingerprint']} root@{hostname}"
+    ):
         msg = "Malformed generation fingerprint row"
         raise ValueError(msg)
     fingerprint = fingerprint_row["fingerprint"]
@@ -729,6 +766,59 @@ def _legacy_fingerprints(text: str) -> dict[str, str]:
             raise ValueError(msg)
         fingerprints[row[2]] = row[1]
     return fingerprints
+
+
+def _companion_fingerprints(
+    raw_text: str, normalized_text: str, hostname: str
+) -> dict[str, str]:
+    """Validate the Noble console trailer with a missing opening fingerprint marker."""
+    msg = "Incomplete or changed host fingerprint companion trailer"
+    if any(
+        normalized_text.count(marker) != 1 for marker in (END, KEYS_BEGIN, KEYS_END)
+    ):
+        raise ValueError(msg)
+    rows = raw_text.split("\n")
+    normalized_rows = normalized_text.split("\n")
+    finish = next(index for index, row in enumerate(normalized_rows) if END in row)
+    closing = SYSLOG_HEADER.fullmatch(rows[finish])
+    if (
+        closing is None
+        or closing["payload"] != END
+        or int(closing["day"]) > MONTH_DAYS[closing["month"]]
+        or finish + 2 >= len(rows)
+    ):
+        raise ValueError(msg)
+    prefix = rows[finish][: closing.start("payload")]
+    if rows[finish + 1].removesuffix("\r") != prefix + HOST_KEY_SEPARATOR:
+        raise ValueError(msg)
+
+    claims = [
+        index
+        for index, row in enumerate(normalized_rows)
+        if FINGERPRINT_CLAIM.search(row)
+    ]
+    first = finish - len(claims)
+    if (
+        not 1 <= len(claims) <= len(ALGORITHMS)
+        or claims != list(range(first, finish))
+        or normalized_rows[first - 1].startswith(prefix)
+        or not any(GENERATION_START in row for row in rows[:first])
+    ):
+        raise ValueError(msg)
+    listed, _ = _host_key_listing(rows, finish + 2, hostname)
+    suffix = list(listed)[-len(claims) :]
+    for index, algorithm in zip(claims, suffix, strict=True):
+        row = rows[index]
+        reported = FINGERPRINT_ROW.fullmatch(row[len(prefix) :].removesuffix("\r"))
+        if (
+            not row.startswith(prefix)
+            or reported is None
+            or reported["comment"] != f"root@{hostname}"
+            or reported["algorithm"] != algorithm
+            or listed[algorithm] != reported["fingerprint"]
+        ):
+            raise ValueError(msg)
+    return listed
 
 
 def _finite_timestamp(value: object) -> int | float:
@@ -842,9 +932,29 @@ def _verified_pin(
     raw_text = _original_serial_text(receipt, serial, now)
     fields, fingerprint = key_fields(key_line, address)
     legacy_text = ANSI.sub(b"", serial).decode("utf-8")
+    hostname = str(expected["nodeName"])
+    if BEGIN not in legacy_text and (
+        KEYS_BEGIN in legacy_text or KEYS_END in legacy_text
+    ):
+        listed = _companion_fingerprints(raw_text, legacy_text, hostname)
+        generated, _, generation = _keygen_block(
+            raw_text, hostname=hostname, require_host_comment=True
+        )
+        if (
+            generation["cloudInitVersion"] != NOBLE_SPLIT_JOURNAL_VERSION
+            or fields[1] != "ssh-ed25519"
+            or generated != fingerprint
+            or listed["ED25519"] != fingerprint
+        ):
+            msg = "Missing, changed or ambiguous companion Ed25519 host key"
+            raise ValueError(msg)
+        return fingerprint, {
+            "evidenceFormat": COMPANION_FORMAT,
+            "corroboratingGeneration": generation,
+            "wireKeyMatched": True,
+        }
     if BEGIN in legacy_text or END in legacy_text:
-        # A present final section is authoritative: malformed, missing or
-        # contradictory final rows never fall back to generation output.
+        # A fingerprint opening marker makes that section authoritative.
         final = _legacy_fingerprints(legacy_text)
         if final.get(ALGORITHMS[fields[1]]) != fingerprint:
             msg = "Missing, changed or ambiguous host fingerprint"
@@ -863,17 +973,13 @@ def _verified_pin(
             )
         )
         if qualified_banner and ed25519_output:
-            generated, _, generation = _keygen_block(
-                raw_text, hostname=str(expected["nodeName"])
-            )
+            generated, _, generation = _keygen_block(raw_text, hostname=hostname)
             if final.get("ED25519") != generated:
                 msg = "Conflicting qualified generation and final fingerprints"
                 raise ValueError(msg)
             metadata["corroboratingGeneration"] = generation
     else:
-        generated, _, metadata = _keygen_block(
-            raw_text, hostname=str(expected["nodeName"])
-        )
+        generated, _, metadata = _keygen_block(raw_text, hostname=hostname)
         if fields[1] != "ssh-ed25519" or generated != fingerprint:
             msg = "Missing, changed or ambiguous original Ed25519 wire key"
             raise ValueError(msg)
