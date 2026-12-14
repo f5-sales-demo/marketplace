@@ -121,13 +121,16 @@ for XC credentials the context wins over the environment.
 | `artex_remediate`      | Verify, apply the matching XC template to each failing suite, re-verify, and keep a receipt   |
 | `artex_attack`         | Autonomous ARTEX assessment task; only on an explicit human request                           |
 | `artex_results`        | Task status, outcome, and findings, labelled `evidence: autonomous`                           |
-| `artex_campaign_start` | Start a guided or explicitly autonomous task bound to one HTTPS host and XC load balancer      |
-| `artex_campaign_observe` | Poll ARTEX and XC every five seconds, including traffic, findings, approvals and coverage    |
-| `artex_campaign_propose` | Preview a WAF/API change; API requires authoritative prefix-mapped contracts                 |
-| `artex_campaign_apply` | Apply a reviewed proposal with drift checks, ordinary endpoint checks, retest and rollback    |
-| `artex_campaign_next_round` | Start the next bounded task on the same host, at most three rounds                    |
-| `artex_campaign_stop` | Pause the current task and close the campaign                                                  |
-| `artex_campaign_rollback` | Restore a campaign write only while XC still matches the receipt                        |
+
+Campaign tools:
+
+- `artex_campaign_start` binds an authorized host and XC load balancer.
+- `artex_campaign_observe` polls traffic, findings, approvals, coverage and XC logs.
+- `artex_campaign_propose` previews a WAF/API diff backed by real contracts.
+- `artex_campaign_apply` checks drift, ordinary endpoints and repeatable traffic.
+- `artex_campaign_next_round` starts a bounded task on the same host.
+- `artex_campaign_stop` pauses the task and closes the campaign.
+- `artex_campaign_rollback` restores a write only while XC matches its receipt.
 
 ## Bounded campaigns
 
