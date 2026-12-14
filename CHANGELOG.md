@@ -15,6 +15,8 @@ and this project adheres to
 
 ## [Unreleased]
 
+- **`artex`** v0.6.0 adds a bounded guided or explicit autonomous campaign: exact host and XC load balancer binding, observed traffic and model budgets, target approval visibility, authoritative API contracts, reviewed WAF/API changes, drift checks and rollback. (#2015)
+
 - **`artex`** v0.5.17 accepts source paths and masked model keys in the setup terminal, handles raw input and cancellation, and stages atomically while preserving existing service data. It handles Podman Compose providers without `ps -q` and keeps credential values out of setup errors. (#2013)
 
 - **`zoom`** v1.3.7 resolves Ubuntu package dependencies and verifies newly created Herdr camera sessions. (#2011)
