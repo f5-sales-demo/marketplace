@@ -13,7 +13,13 @@ test('manifest versions and public names agree', () => {
     version: string;
     xcsh: { version: string; name: string };
     extensions: string[];
-    lifecycle: { mode: string; integrations: string[]; pluginDependencies: string[] };
+    lifecycle: {
+      mode: string;
+      integrations: string[];
+      pluginDependencies: string[];
+      setupAuthorization?: string;
+      setupInput?: string[];
+    };
   };
   const marketplace = (plugin as unknown as { marketplace: { order: number; catalog: { category: string } } })
     .marketplace;
@@ -25,6 +31,8 @@ test('manifest versions and public names agree', () => {
   expect(plugin.lifecycle.mode).toBe('integrated');
   expect(plugin.lifecycle.integrations).toEqual(['artex']);
   expect(plugin.lifecycle.pluginDependencies).toEqual([]);
+  expect(plugin.lifecycle.setupAuthorization).toBe('install');
+  expect(plugin.lifecycle.setupInput?.some((item) => /admin password/i.test(item))).toBe(true);
   expect(plugin.extensions).toEqual(['src/index.ts']);
   expect(packageJson.xcsh.extensions).toEqual(plugin.extensions);
   expect(marketplace.order).toBeGreaterThan(0);
@@ -60,6 +68,7 @@ test('skills and commands carry the frontmatter the marketplace validates', () =
     .filter((entry) => entry.isDirectory())
     .map((entry) => `skills/${entry.name}/SKILL.md`);
   expect(skills.sort()).toEqual([
+    'skills/artex-campaign/SKILL.md',
     'skills/artex-index/SKILL.md',
     'skills/artex-pentest/SKILL.md',
     'skills/artex-verify/SKILL.md',
@@ -69,7 +78,7 @@ test('skills and commands carry the frontmatter the marketplace validates', () =
     expect(frontmatter).toMatch(/^name:\s*\S+/m);
     expect(frontmatter).toMatch(/^description:\s*\S+/m);
   }
-  for (const path of ['commands/verify.md', 'commands/remediate.md', 'commands/pentest.md'])
+  for (const path of ['commands/verify.md', 'commands/remediate.md', 'commands/pentest.md', 'commands/campaign.md'])
     expect(read(path).split('---')[1] ?? '').toMatch(/^description:\s*\S+/m);
 });
 
@@ -88,6 +97,7 @@ test('the shipped guidance sends pentests to an explicit human request', () => {
 test('the shipped commands are the ones the manifest registers', () => {
   const packageJson = json('package.json') as { xcsh: { commands: string[] } };
   expect(packageJson.xcsh.commands.sort()).toEqual([
+    'commands/campaign.md',
     'commands/pentest.md',
     'commands/remediate.md',
     'commands/verify.md',

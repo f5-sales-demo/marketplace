@@ -1,0 +1,239 @@
+import { expect, test } from 'bun:test';
+import { mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { CAMPAIGN_TRAFFIC_PAUSE, CampaignController, CampaignStore } from '../src/campaign';
+import { ArtexClient } from '../src/client';
+import type { RunResult } from '../src/run';
+import { XcClient } from '../src/xc';
+import { createXcStub } from './xc-stub';
+
+const host = 'artex-uat-r20261211a.bankexample.com';
+const namespace = 'ns';
+const target = `https://${host}`;
+
+function fixture() {
+  const root = mkdtempSync(join(tmpdir(), 'artex-campaign-test-'));
+  const store = new CampaignStore(root);
+  const xcStub = createXcStub({ namespace, host });
+  const xc = new XcClient(
+    { apiUrl: 'https://tenant.example', token: 'private', namespace, source: 'context' },
+    { fetchImpl: xcStub.fetchImpl },
+  );
+  let trafficCount = 0;
+  let trafficTimestamp: string | undefined;
+  let paused = 0;
+  let taskId = 10;
+  const created: Record<string, unknown>[] = [];
+  const artex = new ArtexClient(
+    { url: 'http://artex.example', token: 'private' },
+    {
+      fetchImpl: async (input, init) => {
+        const url = new URL(input);
+        const method = init?.method ?? 'GET';
+        const body = init?.body ? (JSON.parse(String(init.body)) as Record<string, unknown>) : {};
+        const json = (value: unknown) => new Response(JSON.stringify(value), { status: 200 });
+        if (url.pathname === '/api/stats') return json({ traffic_enabled: true });
+        if (url.pathname === '/api/settings/noise') return json({ profile: 'quiet' });
+        if (url.pathname === '/api/tasks' && method === 'POST') {
+          created.push(body);
+          taskId += 1;
+          return json({ id: String(taskId) });
+        }
+        if (/^\/api\/tasks\/\d+$/.test(url.pathname))
+          return json({ id: url.pathname.split('/').at(-1), status: 'running' });
+        if (url.pathname.endsWith('/control')) {
+          paused += 1;
+          return json({ ok: true });
+        }
+        if (url.pathname.includes('/findings')) return json([]);
+        if (url.pathname.endsWith('/outcome')) return json({});
+        if (url.pathname.endsWith('/coverage')) return json({ by_type: [] });
+        if (url.pathname.startsWith('/api/intercept/task/')) return json({ items: [] });
+        if (url.pathname === '/api/llm/records/by-model') return json({ models: [] });
+        if (url.pathname === '/api/traffic')
+          return json({
+            enabled: true,
+            count: trafficCount,
+            total: trafficCount,
+            exchanges: Array.from({ length: trafficCount }, (_, index) => ({
+              id: String(index),
+              ts: trafficTimestamp ?? new Date().toISOString(),
+              host,
+              method: 'GET',
+              url: `${target}/health`,
+              status: 200,
+              content_type: 'text/plain',
+              resp_len: 2,
+            })),
+          });
+        if (url.pathname === '/api/tools/custom/test')
+          return json({ output: JSON.stringify({ status: 200, body: 'OK' }) });
+        throw new Error(`unexpected ARTEX route ${method} ${url.pathname}`);
+      },
+    },
+  );
+  const options = {
+    store,
+    telemetry: async () => ({
+      available: true,
+      window: { start: '', end: '' },
+      scanned: 0,
+      sampled: 0,
+      codes: {},
+      reasons: {},
+      undecoded: 0,
+      events: { available: true, scanned: 0, types: {} },
+    }),
+    fetchImpl: async () =>
+      new Response(
+        JSON.stringify({
+          openapi: '3.0.1',
+          info: { title: 'lab', version: '1' },
+          paths: { '/get': { get: { responses: { 200: { description: 'OK' } } } } },
+        }),
+      ),
+    verify: async () =>
+      ({
+        runId: '01K00000000000000000000000',
+        suiteVerdicts: [{ suite: 'api', verdict: 'passed', basis: 'fixture' }],
+      }) as unknown as RunResult,
+  };
+  const controller = (now?: () => Date) =>
+    new CampaignController(artex, xc, {}, { ...options, ...(now ? { now } : {}) });
+  return {
+    root,
+    store,
+    controller,
+    xcStub,
+    created,
+    get paused() {
+      return paused;
+    },
+    set trafficCount(value: number) {
+      trafficCount = value;
+    },
+    set trafficTimestamp(value: string) {
+      trafficTimestamp = value;
+    },
+  };
+}
+
+test('start binds exact host/LB, target gate, quiet profile, private state and resumes', async () => {
+  const f = fixture();
+  try {
+    const campaign = await f.controller().start({ target, goal: 'Assess the lab API' });
+    expect(campaign.mode).toBe('guided');
+    expect(campaign.lb.name).toBe('artex-test-lb');
+    expect(f.created[0]?.target_gate).toBe(true);
+    expect(f.created[0]?.timeout_seconds).toBe(1_800);
+    expect(((f.created[0]?.intercept_rules ?? []) as Record<string, unknown>[])[0]?.pattern).toBe(host);
+    expect(statSync(f.store.file(campaign.id)).mode & 0o777).toBe(0o600);
+    await expect(f.controller().observe(campaign.id)).resolves.toMatchObject({ campaign: { id: campaign.id } });
+    expect(readFileSync(f.store.file(campaign.id), 'utf8')).not.toContain('private');
+    expect(f.controller().nextRound(campaign.id, 'Repeat')).rejects.toThrow('operator command');
+  } finally {
+    rmSync(f.root, { recursive: true, force: true });
+  }
+});
+
+test('observed traffic pause records a partial round and stops ARTEX', async () => {
+  const f = fixture();
+  try {
+    const campaign = await f.controller().start({ target, goal: 'Assess' });
+    f.trafficCount = CAMPAIGN_TRAFFIC_PAUSE;
+    const observation = await f.controller().observe(campaign.id);
+    expect(observation.campaign.status).toBe('paused');
+    expect(observation.campaign.rounds[0]?.partial).toContain('observed traffic reached');
+    expect(f.paused).toBe(1);
+  } finally {
+    rmSync(f.root, { recursive: true, force: true });
+  }
+});
+
+test('traffic in the round start second is counted despite ARTEX second-resolution timestamps', async () => {
+  const f = fixture();
+  const now = () => new Date('2026-12-14T02:04:31.500Z');
+  try {
+    const campaign = await f.controller(now).start({ target, goal: 'Assess' });
+    f.trafficCount = 1;
+    f.trafficTimestamp = '2026-12-14T02:04:31Z';
+    expect((await f.controller(now).observe(campaign.id)).traffic.observed).toBe(1);
+  } finally {
+    rmSync(f.root, { recursive: true, force: true });
+  }
+});
+
+test('API proposal maps an authoritative contract and apply rejects XC drift', async () => {
+  const f = fixture();
+  try {
+    const campaign = await f.controller().start({ target, goal: 'Assess' });
+    const proposal = await f.controller().propose(campaign.id, {
+      kind: 'api',
+      reason: 'API coverage gap',
+      contracts: [{ url: `${target}/vampi/openapi.json`, prefix: '/vampi' }],
+    });
+    expect(proposal.documents?.[0]?.document.paths['/vampi/get']).toBeDefined();
+    expect(f.controller().apply(campaign.id, proposal.id)).rejects.toThrow('operator command');
+    f.xcStub.state.lbSpec.disable_bot_defense = { drifted: true };
+    expect(f.controller().apply(campaign.id, proposal.id, true)).rejects.toThrow('configuration drift');
+    expect(f.xcStub.state.calls.filter((call) => call.method === 'PUT' || call.method === 'POST')).toEqual([]);
+  } finally {
+    rmSync(f.root, { recursive: true, force: true });
+  }
+});
+
+test('autonomous mode refuses unverified pricing before starting a task', async () => {
+  const f = fixture();
+  try {
+    expect(f.controller().start({ target, goal: 'Assess', mode: 'autonomous' })).rejects.toThrow(
+      'verified model pricing',
+    );
+    expect(f.created).toHaveLength(0);
+  } finally {
+    rmSync(f.root, { recursive: true, force: true });
+  }
+});
+
+test('reviewed API proposal writes only campaign objects and restores them with a matching receipt', async () => {
+  const f = fixture();
+  try {
+    const campaign = await f.controller().start({ target, goal: 'Assess' });
+    const before = structuredClone(f.xcStub.state.lbSpec);
+    const proposal = await f.controller().propose(campaign.id, {
+      kind: 'api',
+      reason: 'API coverage gap',
+      contracts: [{ url: `${target}/vampi/openapi.json`, prefix: '/vampi' }],
+    });
+    const receipt = await f.controller().apply(campaign.id, proposal.id, true);
+    expect(receipt.state).toBe('applied');
+    expect(receipt.afterRunId).toBeDefined();
+    expect(f.xcStub.state.lbSpec.api_specification).toBeDefined();
+    expect(f.xcStub.state.objects.has(`api_definitions/${proposal.definitionName}`)).toBe(true);
+    const restored = await f.controller().rollback(campaign.id);
+    expect(restored.state).toBe('restored');
+    expect(f.xcStub.state.lbSpec).toEqual(before);
+    expect(f.xcStub.state.objects.has(`api_definitions/${proposal.definitionName}`)).toBe(false);
+  } finally {
+    rmSync(f.root, { recursive: true, force: true });
+  }
+});
+
+test('rollback stops on a concurrent XC change and preserves the changed object', async () => {
+  const f = fixture();
+  try {
+    const campaign = await f.controller().start({ target, goal: 'Assess' });
+    const proposal = await f.controller().propose(campaign.id, {
+      kind: 'api',
+      reason: 'API coverage gap',
+      contracts: [{ url: `${target}/vampi/openapi.json`, prefix: '/vampi' }],
+    });
+    await f.controller().apply(campaign.id, proposal.id, true);
+    f.xcStub.state.lbSpec.round_robin = { external_change: true };
+    await expect(f.controller().rollback(campaign.id)).rejects.toThrow('load balancer changed');
+    expect(f.xcStub.state.lbSpec.round_robin).toEqual({ external_change: true });
+    expect(f.store.load(campaign.id).receipt?.state).toBe('drift');
+  } finally {
+    rmSync(f.root, { recursive: true, force: true });
+  }
+});

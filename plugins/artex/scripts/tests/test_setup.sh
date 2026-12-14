@@ -244,6 +244,10 @@ test_setup_script_is_executable_and_syntax_clean() {
   python3 -c 'import ast,sys; ast.parse(open(sys.argv[1]).read())' "$PLUGIN_ROOT/scripts/artex_control.py" || return 1
 }
 
+test_control_admin_password_selection() {
+  python3 "$PLUGIN_ROOT/scripts/tests/test_admin_password.py"
+}
+
 test_setup_source_prompt_and_atomic_stage() {
   python3 "$PLUGIN_ROOT/scripts/tests/test_stage.py"
 }

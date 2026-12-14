@@ -263,9 +263,13 @@ export class ArtexClient {
     return this.requestJson('GET', '/api/llm');
   }
 
-  traffic(host: string, size = 500): Promise<TrafficPage> {
-    const query = new URLSearchParams({ host, size: String(size) });
+  traffic(host: string, size = 500, page = 0): Promise<TrafficPage> {
+    const query = new URLSearchParams({ host, size: String(size), page: String(page) });
     return this.requestJson('GET', `/api/traffic?${query.toString()}`);
+  }
+
+  trafficExchange(id: string): Promise<{ req: string; resp: string }> {
+    return this.requestJson('GET', `/api/traffic/exchange?id=${encodeURIComponent(id)}`);
   }
 
   /** Execute one HTTP request through the recording proxy. No model is involved. */

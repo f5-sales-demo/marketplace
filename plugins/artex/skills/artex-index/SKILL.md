@@ -12,10 +12,13 @@ recollection of a request.
 
 ## Before verifying
 
-Run `/plugin setup artex` once. It discovers an ARTEX source (an explicit
+Use interactive `/plugin install artex@f5-sales-demo-marketplace` to review installation and continue
+through setup in the same flow. It discovers an ARTEX source (an explicit
 `ARTEX_SOURCE`, else the working directory or the designated inbox), reviews the
-plan, builds and starts the service, stores the admin credential privately, and
-configures the native Abliteration provider. It is idempotent: a second run keeps
+plan, builds and starts the service, offers a one-time generated admin password
+or a confirmed masked custom password, stores it privately, and
+configures the native Abliteration provider. `/plugin setup artex` resumes an
+interrupted setup; a second run keeps
 the service, its data and its password.
 
 Then read `artex_status`. It reports five stages — `dependency`, `service`,
@@ -25,6 +28,12 @@ recording proxy. If a stage fails, the status line carries the actionable detail
 and the last setup error; quote that rather than guessing.
 
 ## Choose the mode
+
+Use `artex_campaign_start` for a multi-round **test → observe → propose → apply
+→ retest** workflow. Guided mode is the default and requires an operator
+command for every XC change and new round. See `skills/artex-campaign/SKILL.md`
+for the bounds and the UAT contract mapping. Use the standalone verify and
+remediate tools below for their narrower one-call tasks.
 
 Use `artex_verify` when the question is whether a protection layer is working:
 "verify my WAF", "check the API security policy", "does the bot defense block

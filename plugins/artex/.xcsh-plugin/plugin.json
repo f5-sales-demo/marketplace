@@ -1,7 +1,7 @@
 {
   "name": "artex",
   "description": "Deterministic F5 Distributed Cloud security verification with curated ARTEX attack traffic and recorded evidence.",
-  "version": "0.5.17",
+  "version": "0.7.1",
   "author": {
     "name": "f5-sales-demo",
     "url": "https://github.com/f5-sales-demo"
@@ -35,6 +35,7 @@
       "An Abliteration project API key or a saved xcsh credential"
     ],
     "setupRequired": true,
+    "setupAuthorization": "install",
     "collectedData": [],
     "pluginDependencies": [],
     "readiness": {
@@ -47,6 +48,7 @@
     "platforms": ["linux", "darwin", "win32"],
     "setupInput": [
       "An ARTEX source directory or supported archive path",
+      "An ARTEX admin password: accept a one-time generated suggestion or enter a masked custom value",
       "An Abliteration project API key (masked input)"
     ],
     "persistentChanges": [
@@ -54,13 +56,13 @@
       "A model key in xcsh's credential store"
     ],
     "setupNotes": [
-      "Review setup, then enter one source path and a masked model key in the setup terminal. Uninstall retains the service and its data."
+      "Interactive install reviews and runs setup. Enter one source path, accept a generated admin password or confirm a masked custom one, then enter a masked model key. Uninstall retains the service and its data."
     ]
   },
   "extensions": ["src/index.ts"],
   "xcsh": {
     "name": "ARTEX",
-    "version": "0.5.17"
+    "version": "0.7.1"
   },
   "minimumRuntimeVersion": "23.5.1"
 }

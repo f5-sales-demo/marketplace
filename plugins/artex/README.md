@@ -27,8 +27,10 @@ suite are comparable, and ARTEX's recording proxy keeps every exchange.
   terminal and displays a fixed `XXXXXXXX` mask. Press Enter to reuse an
   existing xcsh credential instead.
 
-`/plugin setup artex` builds and starts ARTEX, initialises its admin password,
-stores that password at `~/.xcsh/artex/credentials.json` (0600), and configures
+Interactive `/plugin install artex@f5-sales-demo-marketplace` reviews and
+continues into setup. It builds and starts ARTEX, offers a one-time generated
+admin password or accepts a confirmed masked custom password, stores it at
+`~/.xcsh/artex/credentials.json` (0600), and configures
 the OpenAI-compatible transport against the Abliteration endpoint. A fresh xcsh
 session then reports readiness with no exported `ARTEX_*` variable.
 
@@ -38,7 +40,9 @@ Setup stages the source, writes `.env`, builds, starts, initialises and proves
 five readiness stages. The reviewed plan shows the engine, Compose provider and
 provider configuration. The setup terminal asks for one source path. Press Enter
 on a valid path to begin staging; an invalid path displays a specific error and
-keeps the prompt open. After the service starts, the model key prompt masks
+keeps the prompt open. After the service starts, the admin password prompt
+offers one generated value; pressing Enter accepts it, while a custom value
+is masked and confirmed. The model key prompt then masks
 input and stores a successfully tested key in xcsh's credential store.
 Esc or Ctrl+C cancels a prompt. Compose and provider
 failures show a concise category while private details stay in the plugin's
@@ -47,6 +51,8 @@ state directory.
 - **Scripted setup.** `ARTEX_SOURCE` (process environment or the active
   context's `bash.environment`) stages that path without prompting. The model
   key then comes from xcsh's credential store or an existing environment value.
+  A noninteractive first run generates a private admin password automatically;
+  `ARTEX_ADMIN_PASSWORD` supplies an explicit one when needed.
 - **Safe staging.** Archives are hashed before extraction; `ARTEX_SOURCE_SHA256`
   is enforced when supplied. Members are inspected before extraction; absolute
   paths, `..` components, links, special files, more than 20 000 members or
@@ -121,6 +127,50 @@ for XC credentials the context wins over the environment.
 | `artex_remediate`      | Verify, apply the matching XC template to each failing suite, re-verify, and keep a receipt   |
 | `artex_attack`         | Autonomous ARTEX assessment task; only on an explicit human request                           |
 | `artex_results`        | Task status, outcome, and findings, labelled `evidence: autonomous`                           |
+
+Campaign tools:
+
+- `artex_campaign_start` binds an authorized host and XC load balancer.
+- `artex_campaign_observe` polls traffic, findings, approvals, coverage and XC logs.
+- `artex_campaign_propose` previews a WAF/API diff backed by real contracts.
+- `artex_campaign_apply` checks drift, ordinary endpoints and repeatable traffic.
+- `artex_campaign_next_round` starts a bounded task on the same host.
+- `artex_campaign_stop` pauses the task and closes the campaign.
+- `artex_campaign_rollback` restores a write only while XC matches its receipt.
+
+## Bounded campaigns
+
+Use `/campaign` for a multi-round **test → observe → propose → apply → retest**
+walkthrough. Guided mode is the default; an operator must command each XC write
+and new round. Explicit autonomous mode requires verified pricing for the exact
+model. Each ARTEX task is bound to the host with `target_gate: true` and a task
+level exact-domain allow rule. The task limit is 30 minutes. The controller
+uses ARTEX's quiet noise profile and counts captured traffic from each round's
+start, including verification and retries. It polls every five seconds and
+pauses at 700 observed requests to leave room below 1,000. This is an observed
+stop threshold; in-flight requests can overshoot it. Missing capture or
+unpriced model usage pauses the task and marks coverage partial. The model
+spend threshold is an estimated $25 across the campaign's tasks.
+
+Campaign XC writes are limited to WAF and API. A blocking WAF is not rewritten
+from an autonomous finding alone. API enforcement needs a real OpenAPI
+contract. The current UAT target exposes httpbin Swagger 2.0 at
+`/httpbin/spec.json` and VAmPI OpenAPI 3.0 at `/vampi/openapi.json`; their
+paths are mapped under `/httpbin` and `/vampi`. Other discovered APIs without
+contracts remain coverage gaps. Contract GETs use ARTEX's recording proxy; the
+controller reopens the full captured response because the tool display clips
+large bodies. A proposal records the prior XC object and
+the exact candidate diff in private state before a write. Apply checks the
+load balancer identity and configuration drift, confirms stored objects,
+checks ordinary endpoints and runs repeatable verification. A regression
+triggers restoration only while the current objects still match the campaign
+writes. Concurrent drift is surfaced for review.
+
+State is under `~/.xcsh/state/artex/campaigns` with private permissions. Keep it
+through change review and rollback, then remove it after acceptance. XC logs
+are correlated by target, load balancer and round window; ARTEX findings remain
+labelled autonomous evidence. A budget stop does not imply full endpoint
+coverage or an exhaustive security assessment.
 
 ## Suites
 
