@@ -225,13 +225,63 @@ test('reviewed API proposal writes only campaign objects and restores them with 
     const receipt = await f.controller().apply(campaign.id, proposal.id, true);
     expect(receipt.state).toBe('applied');
     expect(receipt.afterRunId).toBeDefined();
+    const lbAfter = receipt.lbAfter;
+    if (!lbAfter) throw new Error('missing LB write receipt');
+    const api = lbAfter.spec?.api_specification as Record<string, unknown>;
+    expect((api.api_definition as Record<string, unknown>).tenant).toBe('tenant-test');
+    expect(lbAfter.metadata?.labels).toMatchObject({ 'ves.io/api-scope': `ves-io-${proposal.definitionName}` });
     expect(f.xcStub.state.lbSpec.api_specification).toBeDefined();
     expect(f.xcStub.state.objects.has(`api_definitions/${proposal.definitionName}`)).toBe(true);
     const restored = await f.controller().rollback(campaign.id);
     expect(restored.state).toBe('restored');
     expect(f.xcStub.state.lbSpec).toEqual(before);
+    expect(f.xcStub.state.lbMetadata.labels).toEqual({});
     expect(f.xcStub.state.objects.has(`api_definitions/${proposal.definitionName}`)).toBe(false);
     expect([...f.xcStub.state.objects.keys()].filter((key) => key.startsWith('swagger_objects/'))).toEqual([]);
+  } finally {
+    rmSync(f.root, { recursive: true, force: true });
+  }
+});
+
+test('rollback preserves a campaign API definition changed outside derived groups', async () => {
+  const f = fixture();
+  try {
+    const campaign = await f.controller().start({ target, goal: 'Assess' });
+    const proposal = await f.controller().propose(campaign.id, {
+      kind: 'api',
+      reason: 'API coverage gap',
+      contracts: [{ url: `${target}/vampi/openapi.json`, prefix: '/vampi' }],
+    });
+    await f.controller().apply(campaign.id, proposal.id, true);
+    const definition = f.xcStub.state.objects.get(`api_definitions/${proposal.definitionName}`);
+    if (!definition) throw new Error('missing definition');
+    definition.spec.swagger_specs = ['https://another.example/spec'];
+    await expect(f.controller().rollback(campaign.id)).rejects.toThrow('api_definitions');
+    expect(f.store.load(campaign.id).receipt?.state).toBe('drift');
+    expect(f.xcStub.state.objects.has(`api_definitions/${proposal.definitionName}`)).toBe(true);
+  } finally {
+    rmSync(f.root, { recursive: true, force: true });
+  }
+});
+
+test('rollback preserves a campaign API definition with changed group identity', async () => {
+  const f = fixture();
+  try {
+    const campaign = await f.controller().start({ target, goal: 'Assess' });
+    const proposal = await f.controller().propose(campaign.id, {
+      kind: 'api',
+      reason: 'API coverage gap',
+      contracts: [{ url: `${target}/vampi/openapi.json`, prefix: '/vampi' }],
+    });
+    await f.controller().apply(campaign.id, proposal.id, true);
+    const definition = f.xcStub.state.objects.get(`api_definitions/${proposal.definitionName}`);
+    if (!definition) throw new Error('missing definition');
+    const groups = definition.spec.api_groups as { name: string }[];
+    const firstGroup = groups[0];
+    if (!firstGroup) throw new Error('missing API group');
+    firstGroup.name = 'external-group';
+    await expect(f.controller().rollback(campaign.id)).rejects.toThrow('api_definitions');
+    expect(f.store.load(campaign.id).receipt?.state).toBe('drift');
   } finally {
     rmSync(f.root, { recursive: true, force: true });
   }
