@@ -29,6 +29,21 @@ async function campaign(mode = 'ok') {
         throw new Error('Original reviewed Site SSH required');
       if (mode === 'foreign-key') siteSpec.admin_user_credentials.ssh_key = intent.observer.publicKey;
       if (mode === 'ssh-network') siteSpec.blocked_services.blocked_service = [];
+      const responseSpec = mode.startsWith('wire-')
+        ? {
+            admin_user_credentials: {
+              ...siteSpec.admin_user_credentials,
+              admin_password: mode === 'wire-password' ? { configured: true } : null,
+            },
+            blocked_services: {
+              blocked_sevice:
+                mode === 'wire-rules'
+                  ? siteSpec.blocked_services.blocked_service.slice(1)
+                  : siteSpec.blocked_services.blocked_service,
+              ...(mode === 'wire-conflicting-fields' ? { blocked_service: [] } : {}),
+            },
+          }
+        : siteSpec;
       const bootstrap = await openOriginalBootstrapFixture(
         input.callback.original,
         input.callback.execution,
@@ -36,7 +51,7 @@ async function campaign(mode = 'ok') {
         intent.sites[0].name,
         input.identity.nodeName,
         jwt,
-        mode === 'missing' ? {} : siteSpec,
+        mode === 'missing' ? {} : responseSpec,
       );
       try {
         const vm = await collectOriginalEarlyGcpVmEvidence(input);
@@ -49,7 +64,7 @@ async function campaign(mode = 'ok') {
           vm,
         });
         const request = { vm: bound, bootstrap: bootstrap.value, callback: input.callback, store: input.store };
-        if (mode !== 'ok') {
+        if (mode !== 'ok' && mode !== 'wire-ok') {
           await expect(openOriginalGcpCeCampaignKey(request)).rejects.toThrow('Site SSH');
           return;
         }
@@ -169,7 +184,16 @@ async function campaign(mode = 'ok') {
 // their separate final capture. This is a framework allowance, never a change
 // to the original operation, source startup/command or final-reserve budgets.
 const completeCeSourceFixtureTimeout = 60000 + 4 * 60000 + 300000;
-for (const mode of ['ok', 'foreign-key', 'ssh-network', 'missing'])
+for (const mode of [
+  'ok',
+  'wire-ok',
+  'foreign-key',
+  'ssh-network',
+  'missing',
+  'wire-password',
+  'wire-rules',
+  'wire-conflicting-fields',
+])
   test(
     `CE campaign key joins original Site/VM sources: ${mode}`,
     async () => {

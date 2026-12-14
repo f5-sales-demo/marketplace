@@ -3971,7 +3971,7 @@ function createInstalledApplyController(original, worker, hooks) {
         await original.assertInputs();
         if (!closureInputs) throw new Error('Original acknowledged output input leases required');
         await closureInputs.assertOriginal();
-        const { assertRecordedProcessGroupAbsent } = await import('./chunk-mbrczwd3.js');
+        const { assertRecordedProcessGroupAbsent } = await import('./chunk-zj5zp7hg.js');
         await assertRecordedProcessGroupAbsent(execution.identity);
         await original.assertInputs();
         await closureInputs.assertOriginal();
@@ -18077,7 +18077,24 @@ async function collectOriginalGcpPreapplyBootstrap2(input) {
       const body = await readOriginalXcshCreationBody2(site);
       const source = decodeEvidenceObject(body.bytes),
         spec = object13(source.spec);
-      const observed = { admin_user_credentials: spec.admin_user_credentials, blocked_services: spec.blocked_services };
+      const credentials = spec.admin_user_credentials;
+      const blockedServices = spec.blocked_services;
+      const observed = {
+        admin_user_credentials:
+          credentials && typeof credentials === 'object' && !Array.isArray(credentials)
+            ? Object.fromEntries(
+                Object.entries(credentials).filter(([key, value]) => key !== 'admin_password' || value !== null),
+              )
+            : credentials,
+        blocked_services:
+          blockedServices &&
+          typeof blockedServices === 'object' &&
+          !Array.isArray(blockedServices) &&
+          Object.keys(blockedServices).length === 1 &&
+          'blocked_sevice' in blockedServices
+            ? { blocked_service: blockedServices.blocked_sevice }
+            : blockedServices,
+      };
       if (
         fingerprint(observed) !== fingerprint(expected) ||
         object13(source.system_metadata).uid !== value.bootstrap.siteUid

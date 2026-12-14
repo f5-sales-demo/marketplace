@@ -222,7 +222,26 @@ export async function collectOriginalGcpPreapplyBootstrap(input: {
       const body = await readOriginalXcshCreationBody(site);
       const source = decodeEvidenceObject(body.bytes),
         spec = object(source.spec);
-      const observed = { admin_user_credentials: spec.admin_user_credentials, blocked_services: spec.blocked_services };
+      const credentials = spec.admin_user_credentials;
+      const blockedServices = spec.blocked_services;
+      // The Platform GET uses a null password and the wire spelling blocked_sevice.
+      // Keep all other fields in the fingerprint, including conflicting spellings.
+      const observed = {
+        admin_user_credentials:
+          credentials && typeof credentials === 'object' && !Array.isArray(credentials)
+            ? Object.fromEntries(
+                Object.entries(credentials).filter(([key, value]) => key !== 'admin_password' || value !== null),
+              )
+            : credentials,
+        blocked_services:
+          blockedServices &&
+          typeof blockedServices === 'object' &&
+          !Array.isArray(blockedServices) &&
+          Object.keys(blockedServices).length === 1 &&
+          'blocked_sevice' in blockedServices
+            ? { blocked_service: blockedServices.blocked_sevice }
+            : blockedServices,
+      };
       if (
         fingerprint(observed) !== fingerprint(expected) ||
         object(source.system_metadata).uid !== value.bootstrap.siteUid

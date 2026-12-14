@@ -15,6 +15,8 @@ and this project adheres to
 
 ## [Unreleased]
 
+- **`terraform`** v2.4.346 checks the original Platform Site response against the reviewed SSH key and SLI service rules, including the API's wire spelling and null password field (#1559).
+
 - **`artex`** v0.5.17 accepts source paths and masked model keys in the setup terminal, handles raw input and cancellation, and stages atomically while preserving existing service data. It handles Podman Compose providers without `ps -q` and keeps credential values out of setup errors. (#2013)
 
 - **`terraform`** v2.4.345 verifies a late Noble cloud-init journal echo against the complete original SSH generation frame (#1559).
