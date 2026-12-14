@@ -13,7 +13,7 @@ test('httpbin Swagger 2 maps operations and path parameters under its XC prefix'
   const mapped = mapContract(
     {
       swagger: '2.0',
-      info: { title: 'httpbin', version: '1' },
+      info: { title: 'httpbin', version: '1', contact: { email: 'lab@example.com', responsibleDeveloper: 'discard' } },
       host: 'httpbin.org',
       basePath: '/',
       paths: {
@@ -37,6 +37,7 @@ test('httpbin Swagger 2 maps operations and path parameters under its XC prefix'
   ]);
   expect(mapped.paths['/httpbin/anything/{id}']?.post?.requestBody).toBeDefined();
   expect(JSON.stringify(mapped)).not.toContain('httpbin.org');
+  expect(mapped.info.contact).toEqual({ email: 'lab@example.com' });
 });
 
 test('OpenAPI 3 paths map without dropping schemas', () => {
@@ -60,6 +61,35 @@ test('OpenAPI 3 paths map without dropping schemas', () => {
   expect(mapped.paths['/vampi/books/v1']?.post?.requestBody?.content?.['application/json']?.schema).toEqual({
     type: 'object',
   });
+});
+
+test('Swagger 2 normalization keeps declared defaults and fills only missing path parameters', () => {
+  const mapped = mapContract(
+    {
+      swagger: '2.0',
+      info: { title: 'lab', version: '1' },
+      paths: {
+        '/absolute-redirect/{n}': {
+          get: {
+            parameters: [{ in: 'path', name: 'n', type: 'int', default: 1 }],
+            responses: { 200: { description: 'OK' } },
+          },
+        },
+        '/anything/{slug}': { get: { responses: { 200: { description: 'OK' } } } },
+      },
+    },
+    host,
+    '/httpbin',
+  );
+  expect(mapped.paths['/httpbin/absolute-redirect/{n}']?.get?.parameters?.[0]).toEqual({
+    in: 'path',
+    name: 'n',
+    required: true,
+    schema: { type: 'integer', default: 1 },
+  });
+  expect(mapped.paths['/httpbin/anything/{slug}']?.get?.parameters).toEqual([
+    { in: 'path', name: 'slug', required: true, schema: { type: 'string' } },
+  ]);
 });
 
 test('contract sources must be on the exact campaign host with distinct prefixes', () => {
