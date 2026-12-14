@@ -61,6 +61,20 @@ def pipe(value: IO[bytes] | None) -> IO[bytes]:
     return value
 
 
+class FixtureProviderCandidates(module.OriginalProviderCandidates):
+    """Expose the original inspection methods for controlled timing fixtures."""
+
+    @property
+    def candidate_inspector(self):
+        """Capture the bound candidate inspector before a test replaces it."""
+        return self._inspect_candidate
+
+    @property
+    def joint_inspector(self):
+        """Capture the bound joint inspector before a test replaces it."""
+        return self._inspect_joint
+
+
 @pytest.fixture
 def original(tmp_path: Path):
     """Own one executor and child; close them through cooperative EOF."""
@@ -78,7 +92,7 @@ def original(tmp_path: Path):
             assert select.select([pipe(parent.stdout)], [], [], 15)[0]
             row = json.loads(pipe(parent.stdout).readline())
             identity = pty.process_identity(row["parent"])
-            monitor = module.OriginalProviderCandidates(
+            monitor = FixtureProviderCandidates(
                 tmp_path / "evidence",
                 identity,
                 executables=module.ProviderExecutables(

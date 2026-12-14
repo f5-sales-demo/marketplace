@@ -23,7 +23,7 @@ def test_matching_prospect_terminal_exit_before_issuance_retains_no_live_capabil
 ):
     """A real unreaped exit before inspection retains terminal evidence."""
     monitor, command, row, root = original
-    inspect = monitor._inspect_candidate
+    inspect = monitor.candidate_inspector
     transitioned = False
 
     def exit_before_identity(pid, check_parent):
@@ -56,7 +56,7 @@ def test_matching_prospect_terminal_exit_before_issuance_retains_no_live_capabil
 def test_terminal_prospect_requires_exact_original_failed_identity(original, changed):
     """Terminal state cannot excuse a foreign or changed original identity."""
     monitor, command, row, root = original
-    inspect = monitor._inspect_candidate
+    inspect = monitor.candidate_inspector
 
     def terminal_with_changed_identity(pid, check_parent):
         if pid != row["child"]:
@@ -92,7 +92,7 @@ def test_terminal_prospect_requires_exact_original_failed_identity(original, cha
 def test_terminal_prospect_preserves_changed_input_failure(original):
     """A closed prospect does not release changed input guards."""
     monitor, command, row, _ = original
-    inspect = monitor._inspect_candidate
+    inspect = monitor.candidate_inspector
 
     def exited(pid, check_parent):
         if pid == row["child"]:
@@ -113,7 +113,7 @@ def test_terminal_prospect_preserves_changed_input_failure(original):
 def test_terminal_prospect_and_persistence_errors_both_survive(original):
     """A terminal observation must be durably retained before continuing."""
     monitor, command, row, _ = original
-    inspect = monitor._inspect_candidate
+    inspect = monitor.candidate_inspector
     persist = module.record
     failures = []
     persistence = OSError("terminal diagnostic persistence failed")
@@ -147,7 +147,7 @@ def test_issued_original_cannot_be_reclassified_as_terminal_prospect(original):
     """A previously issued capability retains its strict lifetime guards."""
     monitor, command, row, _ = original
     witness = monitor.acquire_stderr().witnesses[0]
-    inspect = monitor._inspect_candidate
+    inspect = monitor.candidate_inspector
 
     def exited(pid, check_parent):
         if pid == row["child"]:
@@ -181,7 +181,7 @@ def test_issued_terminal_requires_exact_original_identity(original, changed):
     """Prior admission cannot excuse altered identity in the original failed read."""
     monitor, command, row, root = original
     witness = monitor.acquire_stderr().witnesses[0]
-    inspect = monitor._inspect_candidate
+    inspect = monitor.candidate_inspector
 
     def terminal_with_changed_identity(pid, check_parent):
         if pid != row["child"]:
@@ -221,7 +221,7 @@ def test_issued_terminal_requires_independent_sdk_exit_status(original):
     """A kernel terminal snapshot does not substitute for the independent SDK."""
     monitor, command, row, _ = original
     witness = monitor.acquire_stderr().witnesses[0]
-    inspect = monitor._inspect_candidate
+    inspect = monitor.candidate_inspector
     process = pty.psutil.Process
 
     class ChangedSdk:
@@ -256,7 +256,7 @@ def test_issued_terminal_reap_race_requires_both_observers(original, reaped):
     """An issued terminal PID can disappear between the kernel and SDK reads."""
     monitor, command, row, root = original
     witness = monitor.acquire_stderr().witnesses[0]
-    inspect = monitor._inspect_candidate
+    inspect = monitor.candidate_inspector
     initialize = pty.psutil.Process.__init__
     departed = False
 
@@ -302,7 +302,7 @@ def test_issued_terminal_and_persistence_errors_both_survive(original):
     """Keep the original terminal failure if its durable ending cannot be published."""
     monitor, command, row, _ = original
     monitor.acquire_stderr()
-    inspect = monitor._inspect_candidate
+    inspect = monitor.candidate_inspector
     persist = module.record
     failures = []
     persistence = OSError("issued terminal persistence failed")
@@ -334,7 +334,7 @@ def test_issued_terminal_and_persistence_errors_both_survive(original):
 def test_terminal_sdk_evidence_survives_reaping_after_corroboration(original):
     monitor, command, row, root = original
     witness = monitor.acquire_stderr().witnesses[0]
-    inspect = monitor._inspect_candidate
+    inspect = monitor.candidate_inspector
     process = pty.psutil.Process
     corroborated = False
     replacement: dict[str, int] = {}

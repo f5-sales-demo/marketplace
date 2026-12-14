@@ -48,7 +48,7 @@ def test_window_timestamps_live_acquisition_before_a_provider_is_reaped(
     tick = [1000]
     acquire = monitor.acquire_stderr
     descriptor = monitor.descriptor
-    inspect = monitor._inspect_candidate
+    inspect = monitor.candidate_inspector
     observed_writer = False
     parent_reads = 0
     identity_reads = 0
@@ -411,6 +411,7 @@ def test_original_window_covers_short_rpc_before_cooperative_exit(
     tail_start = None
     live = True
     stamps = []
+    inspect = monitor.candidate_inspector
 
     def timed_check():
         nonlocal tick
@@ -434,9 +435,7 @@ def test_original_window_covers_short_rpc_before_cooperative_exit(
 
     def timed_identity(pid, check_parent):
         close_provider_if_due()
-        return module.OriginalProviderCandidates._inspect_candidate(
-            monitor, pid, check_parent
-        )
+        return inspect(pid, check_parent)
 
     def emit(event):
         nonlocal tail_start, tick
@@ -485,7 +484,8 @@ def test_original_window_covers_two_ms_tail_after_pending_kernel_read(
     tail_start = None
     inside_joint = False
     live = True
-    pending = []
+    pending: list[int] = []
+    inspect = monitor.joint_inspector
 
     def timed_parent():
         nonlocal tick
@@ -512,9 +512,7 @@ def test_original_window_covers_two_ms_tail_after_pending_kernel_read(
             pending.append(tick)
         inside_joint = True
         try:
-            return module.OriginalProviderCandidates._inspect_joint(
-                monitor, pid, start, clock
-            )
+            return inspect(pid, start, clock)
         finally:
             inside_joint = False
 
@@ -535,7 +533,7 @@ def test_original_window_covers_two_ms_tail_after_pending_kernel_read(
     monkeypatch.setattr(monitor, "require_parent", timed_parent)
     monkeypatch.setattr(monitor, "_inspect_joint", timed_joint)
     monkeypatch.setattr(module, "process_identity", inspect_at_tail)
-    (observed,) = reader.capture_stderr_window(
+    observations = reader.capture_stderr_window(
         monitor,
         deadline=61000,
         verify=lambda: None,
@@ -546,6 +544,8 @@ def test_original_window_covers_two_ms_tail_after_pending_kernel_read(
     assert tail_start is not None
     assert not live
     assert pending == [tail_start + 5]
+    assert len(observations) == 1
+    observed = observations[0]
     assert observed["firstObservedMs"] == tail_start
     assert tail_start + 2 <= observed["lastObservedMs"] < tail_start + 7
 

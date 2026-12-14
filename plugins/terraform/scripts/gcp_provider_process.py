@@ -925,20 +925,15 @@ class OriginalProviderCandidates:
             _reject("Original provider capture is retired")
         try:
             witness = self.inspect_stderr(candidate)
+            provider = asdict(candidate)
+            provider["executableSha256"] = provider.pop("executable_sha256")
             record(
                 self.root / ("stderr-pipe-" + uuid4().hex + ".private.json"),
                 {
                     "schemaVersion": 1,
                     "kind": "original-provider-stderr-pipe",
                     "executor": dict(self.parent),
-                    "provider": {
-                        "pid": candidate.pid,
-                        "group": candidate.group,
-                        "start": candidate.start,
-                        "boot": candidate.boot,
-                        "parent": candidate.parent,
-                        "executableSha256": candidate.executable_sha256,
-                    },
+                    "provider": provider,
                     "providerFd": PROVIDER_STDERR_FD,
                     "parentFd": witness.parent_fd,
                     "pipeIdentity": {
@@ -995,19 +990,7 @@ class OriginalProviderCandidates:
             _reject("An admitted original provider stderr witness is required")
         try:
             current = self.inspect_stderr(witness.provider)
-            if (
-                current.parent_fd,
-                current.device,
-                current.inode,
-                current.provider_flags,
-                current.parent_flags,
-            ) != (
-                witness.parent_fd,
-                witness.device,
-                witness.inode,
-                witness.provider_flags,
-                witness.parent_flags,
-            ):
+            if asdict(current) != asdict(witness):
                 _reject("Original provider stderr witness changed")
         except Exception as error:
             self.failure(error)

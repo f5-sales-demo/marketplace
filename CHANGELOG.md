@@ -15,6 +15,8 @@ and this project adheres to
 
 ## [Unreleased]
 
+- **`terraform`** v2.4.349 reuses the original provider witness fields and keeps the fixture checks for terminal identity and timing (#1559).
+
 - **`terraform`** v2.4.348 verifies admitted SSH input identities while reading observer output and retains full checks around capture (#1559).
 
 - **`terraform`** v2.4.347 verifies the executor identity around joint provider sampling and checks its executable during both provider identity reads (#1559).
