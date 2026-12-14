@@ -15,6 +15,8 @@ export interface StubState {
   calls: StubCall[];
   /** Set to make protected-domain registration answer 409. */
   protectedDomainExists: boolean;
+  apiDefinitionCreateStatus?: number;
+  swaggerDeleteRetains?: boolean;
 }
 
 export interface StubOptions {
@@ -111,32 +113,39 @@ export function createXcStub(options: StubOptions): { fetchImpl: FetchLike; stat
         : json({ domain: String(body?.domain ?? '') });
     }
 
-    // Stored objects
+    // Stored objects: XC serves and deletes exact versions, never the name URL.
     if (path.startsWith(`/api/object_store/namespaces/${namespace}/stored_objects/swagger`)) {
       const parts = path.split('/').filter(Boolean);
       const name = parts[6];
-      if (method === 'PUT' && name) {
+      const version = parts[7];
+      const storedVersion = 'v1-26-12-12';
+      if (method === 'PUT' && name && !version) {
         const format = String(body?.content_format ?? '');
         if (!['', 'json', 'yaml', 'txt', 'bin'].includes(format))
           return json({ message: 'content_format must be one of empty, json, yaml, txt, bin' }, 400);
-        state.objects.set(key('swagger_objects', name), {
-          metadata: { name, namespace },
+        state.objects.set(key('swagger_objects', `${name}/${storedVersion}`), {
+          metadata: { name, namespace, version: storedVersion },
           spec: { string_value: String(body?.string_value ?? '') },
         });
-        return json({ metadata: { name, namespace, version: 'v1-26-12-12' } });
+        return json({ metadata: { name, namespace, version: storedVersion } });
       }
       if (method === 'GET' && name) {
-        const found = state.objects.get(key('swagger_objects', name));
+        const found = version && state.objects.get(key('swagger_objects', `${name}/${version}`));
         return found ? json(found) : json({ message: 'not found' }, 404);
       }
       if (method === 'GET') {
         const wanted = url.searchParams.get('name');
-        return json({ items: wanted && state.objects.has(key('swagger_objects', wanted)) ? [{ name: wanted }] : [] });
+        const items =
+          wanted && state.objects.has(key('swagger_objects', `${wanted}/${storedVersion}`))
+            ? [{ name: wanted, version: storedVersion }]
+            : [];
+        return json({ items });
       }
-      if (method === 'DELETE') {
-        if (name) state.objects.delete(key('swagger_objects', name));
+      if (method === 'DELETE' && name && version) {
+        if (!state.swaggerDeleteRetains) state.objects.delete(key('swagger_objects', `${name}/${version}`));
         return json({ deleted_objects: [name] });
       }
+      if (method === 'DELETE') return json({ message: 'version required' }, 404);
     }
 
     // Load balancers
@@ -169,6 +178,8 @@ export function createXcStub(options: StubOptions): { fetchImpl: FetchLike; stat
           : json({ message: 'not found' }, 404);
       }
       if (method === 'POST') {
+        if (resource === 'api_definitions' && state.apiDefinitionCreateStatus)
+          return json({ message: 'api_group tenant limit' }, state.apiDefinitionCreateStatus);
         const created = body as { metadata?: Record<string, unknown>; spec?: Record<string, unknown> };
         const createdName = String(created?.metadata?.name ?? '');
         state.objects.set(key(resource, createdName), {

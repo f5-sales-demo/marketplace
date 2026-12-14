@@ -73,6 +73,7 @@ export interface CampaignReceipt {
     before?: XcObject;
     after?: XcObject;
     path: string;
+    version?: string;
   }[];
   state: 'pending' | 'applied' | 'restored' | 'drift' | 'restore_failed';
   detail?: string;
@@ -622,6 +623,16 @@ export class CampaignController {
 
   private async restore(campaign: Campaign, receipt: CampaignReceipt): Promise<void> {
     try {
+      // Older receipts used a name URL that XC does not serve. Stop before
+      // changing anything when a stored version cannot be identified safely.
+      for (const changed of receipt.objects) {
+        if (changed.kind !== 'swagger') continue;
+        const expectedPath = changed.version
+          ? `${this.xc.storedObjectPath(campaign.namespace, changed.name)}/${encodeURIComponent(changed.version)}`
+          : undefined;
+        if (!expectedPath || changed.path !== expectedPath)
+          throw new Error(`stored contract ${changed.name} is missing a recorded versioned path`);
+      }
       if (receipt.lbAfter) {
         const current = await this.requireBoundLb(campaign);
         if (!sameObject(current, receipt.lbAfter)) throw new Error('load balancer changed after campaign write');
@@ -646,6 +657,12 @@ export class CampaignController {
           if (!expected || typeof content !== 'string' || digest(JSON.parse(content)) !== digest(expected.document))
             throw new Error(`stored contract ${changed.name} changed or could not be verified`);
           await this.xc.remove(changed.path);
+          try {
+            await this.xc.get(changed.path);
+            throw new Error(`stored contract ${changed.name} remains after deletion`);
+          } catch (error) {
+            if ((error as { status?: number }).status !== 404) throw error;
+          }
           continue;
         }
         const current = await this.maybeObject(changed.kind, campaign, changed.name);
@@ -743,7 +760,12 @@ export class CampaignController {
           document: JSON.stringify(document.document),
         });
         urls.push(stored.url);
-        receipt.objects.push({ kind: 'swagger', name: document.name, path });
+        receipt.objects.push({
+          kind: 'swagger',
+          name: document.name,
+          version: stored.version,
+          path: `${path}/${encodeURIComponent(stored.version)}`,
+        });
         this.store.save(campaign);
       }
       if (proposal.definitionName) {
