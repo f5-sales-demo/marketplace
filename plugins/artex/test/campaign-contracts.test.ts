@@ -1,5 +1,11 @@
 import { expect, test } from 'bun:test';
-import { mapContract, validateContractSources } from '../src/campaign-contracts';
+import {
+  fetchCapturedContract,
+  loadMappedContracts,
+  mapContract,
+  validateContractSources,
+} from '../src/campaign-contracts';
+import { ArtexClient } from '../src/client';
 
 const host = 'artex-uat-r20261211a.bankexample.com';
 
@@ -67,4 +73,69 @@ test('contract sources must be on the exact campaign host with distinct prefixes
     ]),
   ).toThrow('duplicate');
   expect(() => mapContract({ openapi: '3.0.1', info: {}, paths: {} }, host, '/vampi')).toThrow('no operations');
+});
+
+test('a 41 KB contract is recovered from the recorded exchange after the ARTEX tool display clips it', async () => {
+  const url = `https://${host}/httpbin/spec.json`;
+  const original = JSON.stringify({
+    swagger: '2.0',
+    info: { title: 'httpbin', version: '1' },
+    paths: { '/anything': { get: { description: 'a'.repeat(41_000), responses: { 200: { description: 'OK' } } } } },
+  });
+  let recorded = false;
+  const client = new ArtexClient(
+    { url: 'http://artex.example', token: 'private' },
+    {
+      fetchImpl: async (input) => {
+        const path = new URL(input).pathname;
+        if (path === '/api/traffic')
+          return new Response(
+            JSON.stringify({
+              enabled: true,
+              exchanges: recorded
+                ? [
+                    {
+                      id: 'new-record',
+                      ts: new Date().toISOString(),
+                      host,
+                      method: 'GET',
+                      url,
+                      status: 200,
+                      content_type: 'application/json',
+                      resp_len: original.length,
+                    },
+                  ]
+                : [],
+              total: recorded ? 1 : 0,
+              count: recorded ? 1 : 0,
+            }),
+          );
+        if (path === '/api/tools/custom/test') {
+          recorded = true;
+          return new Response(JSON.stringify({ output: `{"status":200,"body":"${original.slice(0, 30_000)}` }));
+        }
+        if (path === '/api/traffic/exchange')
+          return new Response(
+            JSON.stringify({ req: '', resp: `HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n\r\n${original}` }),
+          );
+        throw new Error(`unexpected route ${path}`);
+      },
+    },
+  );
+  const mapped = await loadMappedContracts(host, [{ url, prefix: '/httpbin' }], (input) =>
+    fetchCapturedContract(client, input),
+  );
+  expect(original.length).toBeGreaterThan(40_000);
+  expect(mapped[0]?.paths['/httpbin/anything']?.get?.description).toHaveLength(41_000);
+  expect(recorded).toBe(true);
+});
+
+test('contract proposal refuses absent ARTEX capture', async () => {
+  const client = new ArtexClient(
+    { url: 'http://artex.example', token: 'private' },
+    {
+      fetchImpl: async () => new Response(JSON.stringify({ enabled: false, exchanges: [], total: 0, count: 0 })),
+    },
+  );
+  await expect(fetchCapturedContract(client, `https://${host}/httpbin/spec.json`)).rejects.toThrow('capture is off');
 });

@@ -1,5 +1,5 @@
 /** Map authoritative application contracts to the paths actually served by an XC load balancer. */
-import type { FetchLike } from './client';
+import type { ArtexClient, FetchLike } from './client';
 
 export interface ContractSource {
   url: string;
@@ -160,4 +160,36 @@ export async function loadMappedContracts(
     documents.push(mapContract(raw, host, source.prefix));
   }
   return documents;
+}
+
+/**
+ * ARTEX's test tool clips its displayed output at about 30,000 characters. It
+ * still records the full response through its proxy. Read that exact recorded
+ * exchange instead of parsing the clipped tool display or making an uncaptured
+ * direct request to the target.
+ */
+export async function fetchCapturedContract(client: ArtexClient, url: string): Promise<Response> {
+  const host = new URL(url).hostname;
+  const before = await client.traffic(host, 500);
+  if (!before.enabled) throw new Error('ARTEX traffic capture is off; contract cannot be verified');
+  const priorIds = new Set(before.exchanges.map((exchange) => exchange.id));
+  const attempt = await client.testHttp({ method: 'GET', url, timeout_ms: 20_000 });
+  if (attempt.failed) throw new Error(`ARTEX contract request failed: ${url}`);
+  const after = await client.traffic(host, 500);
+  if (!after.enabled) throw new Error('ARTEX traffic capture turned off during contract fetch');
+  const exchange = after.exchanges.find(
+    (candidate) => candidate.method === 'GET' && candidate.url === url && !priorIds.has(candidate.id),
+  );
+  if (!exchange) throw new Error(`ARTEX did not capture the contract response for ${url}`);
+  if (exchange.status !== 200) throw new Error(`contract ${url} returned HTTP ${exchange.status}`);
+  const captured = await client.trafficExchange(exchange.id);
+  if (typeof captured.resp !== 'string') throw new Error('ARTEX returned no captured contract response');
+  const crlf = captured.resp.indexOf('\r\n\r\n');
+  const lf = crlf < 0 ? captured.resp.indexOf('\n\n') : -1;
+  const offset = crlf >= 0 ? crlf + 4 : lf >= 0 ? lf + 2 : -1;
+  if (offset < 0) throw new Error('ARTEX captured contract has no HTTP body delimiter');
+  const body = captured.resp.slice(offset);
+  if (!body || body.includes('…[truncated] @blob sha256:'))
+    throw new Error('ARTEX captured contract body is absent or blob-backed; refusing an incomplete document');
+  return new Response(body, { status: exchange.status });
 }
