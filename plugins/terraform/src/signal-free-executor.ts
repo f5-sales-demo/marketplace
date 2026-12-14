@@ -681,7 +681,8 @@ export async function signalFreeGcpObserverSshExecutor(
     )
       throw new Error('Original observer SSH parent reserve differs');
   }
-  const execute = originalExecutor({ ...policy, assertFinalOutputIdentity: undefined }, reserve);
+  // The full command checks bracket capture. Output reads verify the admitted identities.
+  const execute = originalExecutor({ ...policy, assertFinalOutputIdentity: policy.assertOriginalIdentity }, reserve);
   return originalGuardedCommandExecutor(input, reserve, async (invocation) => {
     if (
       JSON.stringify(invocation.args) !== JSON.stringify(source.args) ||

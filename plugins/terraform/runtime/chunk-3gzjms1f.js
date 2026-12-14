@@ -3971,7 +3971,7 @@ function createInstalledApplyController(original, worker, hooks) {
         await original.assertInputs();
         if (!closureInputs) throw new Error('Original acknowledged output input leases required');
         await closureInputs.assertOriginal();
-        const { assertRecordedProcessGroupAbsent } = await import('./chunk-j63c6b1h.js');
+        const { assertRecordedProcessGroupAbsent } = await import('./chunk-6vbsrhna.js');
         await assertRecordedProcessGroupAbsent(execution.identity);
         await original.assertInputs();
         await closureInputs.assertOriginal();
@@ -19613,7 +19613,7 @@ async function signalFreeGcpObserverSshExecutor(input, command) {
     )
       throw new Error('Original observer SSH parent reserve differs');
   }
-  const execute = originalExecutor({ ...policy, assertFinalOutputIdentity: undefined }, reserve);
+  const execute = originalExecutor({ ...policy, assertFinalOutputIdentity: policy.assertOriginalIdentity }, reserve);
   return originalGuardedCommandExecutor(input, reserve, async (invocation) => {
     if (
       JSON.stringify(invocation.args) !== JSON.stringify(source.args) ||

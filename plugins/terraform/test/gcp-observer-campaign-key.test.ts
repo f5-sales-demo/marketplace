@@ -15,7 +15,11 @@ import * as peer from '../src/gcp-observer-ssh-peer';
 import { compileOriginalGcpObserverTrustMaterial } from '../src/gcp-observer-trust-material';
 import { openGcpObserverWireKeyReader } from '../src/gcp-observer-wire-key-reader';
 import { closeOriginalGcpSshClientProfile, openGcpSshClientProfile } from '../src/gcp-ssh-client-profile';
-import { signalFreeGcpObserverSshExecutor, signalFreeTerraformExecutor } from '../src/signal-free-executor';
+import {
+  type ExecutionCaptureAdmission,
+  signalFreeGcpObserverSshExecutor,
+  signalFreeTerraformExecutor,
+} from '../src/signal-free-executor';
 import { type ObserverInsertFixtureInput, withObserverInsert } from './fixtures/observer-insert.fixture';
 import { roots as inventoryRoots } from './original-gcp-inventory-fixture';
 
@@ -176,6 +180,46 @@ test(
           ),
         ).rejects.toThrow('does not accept command stdin');
         await ssh.assertOriginalGcpObserverSshCommandInputs(command);
+        const outputRoot = join(input.callback.original.executionDirectory, 'offline-peer-output');
+        await mkdir(outputRoot, { mode: 0o700 });
+        let admission: ExecutionCaptureAdmission | undefined;
+        let fullChecks = 0;
+        let identityChecks = 0;
+        let captureBoundary = 0;
+        const execute = await signalFreeGcpObserverSshExecutor(
+          {
+            python: original.python,
+            executable: original.executable,
+            originalStartMs: original.callback.original.budget.start,
+            originalDeadlineMs: original.callback.original.budget.deadline,
+            assertOriginal: async () => {},
+            assertOriginalIdentity: async () => {
+              identityChecks++;
+            },
+            assertFinalInputs: async () => {
+              fullChecks++;
+            },
+            beforeRelease: async (value) => {
+              admission = value;
+            },
+            finalCapture: async () => {
+              if (!admission) throw new Error('Original peer output admission required');
+              captureBoundary = fullChecks;
+              const identitiesBefore = identityChecks;
+              expect(await admission.output.read('stdout')).toBeNull();
+              expect(await admission.output.read('stderr')).toBeNull();
+              const output = await admission.output.finish();
+              expect(output.stdout.bytes).toBe(0);
+              expect(output.stderr.bytes).toBe(0);
+              expect(fullChecks).toBe(captureBoundary);
+              expect(identityChecks).toBeGreaterThan(identitiesBefore);
+            },
+          },
+          command,
+        );
+        expect((await execute({ cwd: outputRoot, args: [...original.args], env: { LC_ALL: 'C' } })).code).toBe(0);
+        expect(captureBoundary).toBeGreaterThan(0);
+        expect(fullChecks).toBeGreaterThan(captureBoundary);
         finalInputs = await local.openOriginalGcpObserverSshInputLease(command, input.callback);
         const connection = await peer.openGcpObserverSshPeer(command);
         for (let index = inventoryRoots.length - 1; index >= 0; index--)

@@ -15,6 +15,8 @@ and this project adheres to
 
 ## [Unreleased]
 
+- **`terraform`** v2.4.348 verifies admitted SSH input identities while reading observer output and retains full checks around capture (#1559).
+
 - **`terraform`** v2.4.347 verifies the executor identity around joint provider sampling and checks its executable during both provider identity reads (#1559).
 
 - **`terraform`** v2.4.346 checks the original Platform Site response against the reviewed SSH key and SLI service rules, including the API's wire spelling and null password field (#1559).
