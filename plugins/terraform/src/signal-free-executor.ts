@@ -48,6 +48,21 @@ import { type AbsentGcpCreateSource, assertAbsentGcpCreateSource } from './unrel
 
 type Reason = 'startup' | 'deadline' | 'cancelled' | 'input-changed' | 'output-limit';
 const unspawnedExecutors = new WeakMap<object, OriginalInputBinding[]>();
+type ExpiredStartup = Readonly<{
+  capture: FinalExecutionCapture;
+  binding: OriginalInputBinding;
+  startupSettled(): boolean;
+}>;
+const expiredStartups = new WeakMap<object, ExpiredStartup[]>();
+
+/** Original native evidence for closure after an inherited deadline. */
+export function readOriginalExpiredStartup(execute: Executor) {
+  const records = expiredStartups.get(execute);
+  if (!records || records.length > 1) throw new Error('One original native startup source required');
+  const evidence = records[0];
+  if (evidence && !evidence.startupSettled()) throw new Error('Original startup callback has not settled');
+  return evidence;
+}
 /** Only the actual native executor can issue evidence that its initial guard failed before any spawn. */
 export async function collectOriginalSignalFreeUnspawnedExecutions(value: unknown) {
   const inputs = typeof value === 'function' ? unspawnedExecutors.get(value) : undefined;
@@ -380,6 +395,7 @@ function originalGuardedCommandExecutor(
   const policy = { ...input, python: { ...input.python }, executable: { ...input.executable } };
   const inherited = reserve ? inspectFinalReaderReserve(reserve) : undefined;
   const records: OriginalInputBinding[] = [];
+  const startups: ExpiredStartup[] = [];
   const execute: Executor = async (invocation) => {
     const began = now();
     let child: Executor;
@@ -416,9 +432,12 @@ function originalGuardedCommandExecutor(
       return result;
     } finally {
       for (const binding of original) if (!records.some((saved) => saved.path === binding.path)) records.push(binding);
+      for (const evidence of expiredStartups.get(child) ?? [])
+        if (!startups.includes(evidence)) startups.push(evidence);
     }
   };
   unspawnedExecutors.set(execute, records);
+  expiredStartups.set(execute, startups);
   return execute;
 }
 
@@ -883,6 +902,7 @@ function originalExecutor(
   if (![timeout, startup, maximum].every((value) => Number.isSafeInteger(value) && value > 0) || startup > 15_000)
     throw new Error('Bounded original execution limits required');
   const unspawned: OriginalInputBinding[] = [];
+  const startups: ExpiredStartup[] = [];
   const execute: Executor = async ({ cwd, args: inputArgs, env: inputEnvironment, signal }) => {
     let generatedInputs: Awaited<ReturnType<typeof monitorOriginalInputs>> | undefined;
     const assertOriginal = async () => {
@@ -1002,7 +1022,9 @@ function originalExecutor(
     let groupClosed = false;
     let captureClosed = false;
     let finalCaptureActive = false;
+    let finalCaptureInvoked = false;
     let captureStartup: Promise<void> | undefined;
+    let startupSettled = true;
     let originalOutput: Awaited<ReturnType<typeof bindOriginalExecutionOutput>> | undefined;
     let startupPhaseLog: Awaited<ReturnType<typeof open>> | undefined;
     let phaseSequence = 0;
@@ -1231,6 +1253,7 @@ function originalExecutor(
           await check();
           if (now() >= startupDeadline) fail('startup');
           if (!reason && beforeRelease) {
+            startupSettled = false;
             captureStartup = Promise.resolve()
               .then(async () => {
                 if (!originalIdentity) throw new Error('Original execution identity unavailable');
@@ -1314,6 +1337,9 @@ function originalExecutor(
                   throw new AggregateError([error, persistence], 'Original startup phase evidence and callback failed');
                 }
                 throw error;
+              })
+              .finally(() => {
+                startupSettled = true;
               });
             const startupDeadlineError = new Error('Original capture startup deadline exhausted');
             let startupTimer: ReturnType<typeof setTimeout> | undefined;
@@ -1421,8 +1447,10 @@ function originalExecutor(
         ...(inputFailureEvidence ? { inputFailureEvidence } : {}),
       };
       const finalErrors: unknown[] = [];
+      const finalPath = join(root, 'final.private.json');
+      const finalBytes = JSON.stringify(capture);
       try {
-        await writeFile(join(root, 'final.private.json'), JSON.stringify(capture), { mode: 0o400, flag: 'wx' });
+        await writeFile(finalPath, finalBytes, { mode: 0o400, flag: 'wx' });
       } catch (error) {
         // Missing durable metadata is a refusal, but cannot suppress the
         // matching collector's original final capture reserve.
@@ -1447,6 +1475,7 @@ function originalExecutor(
             await retainFinalCheck();
             try {
               finalCaptureActive = true;
+              finalCaptureInvoked = true;
               await policy.finalCapture(Object.freeze({ ...capture, ...startupFields() }));
             } finally {
               finalCaptureActive = false;
@@ -1501,6 +1530,23 @@ function originalExecutor(
           }),
           { mode: 0o400, flag: 'wx' },
         );
+        if (
+          inherited &&
+          !finalCaptureInvoked &&
+          !submitted &&
+          capture.identity &&
+          capture.originalGroupClosed &&
+          actualExitCode === 73 &&
+          reason === 'startup' &&
+          capture.finishedMs >= inherited.finalDeadlineMs
+        ) {
+          const { binding } = await readOwnedInstalledInput(finalPath, 1024 * 1024);
+          if (binding.sha256 !== hash(Buffer.from(finalBytes)))
+            throw new Error('Original native final receipt changed');
+          startups.push(
+            Object.freeze({ capture: Object.freeze(capture), binding, startupSettled: () => startupSettled }),
+          );
+        }
       } catch (error) {
         finalErrors.push(error);
       }
@@ -1568,6 +1614,7 @@ function originalExecutor(
     }
   };
   unspawnedExecutors.set(execute, unspawned);
+  expiredStartups.set(execute, startups);
   return execute;
 }
 

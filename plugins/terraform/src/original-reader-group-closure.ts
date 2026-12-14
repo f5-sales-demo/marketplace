@@ -1,4 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto';
+import { lstat } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
 import type { CeDeploymentStore } from '../../platform/src/ce/deployment-store';
 import {
@@ -359,6 +360,8 @@ async function inspectAccessOrigin(witness: OriginalReaderGroupClosure) {
   const origin = witness.origin;
   if (origin?.kind !== 'original-installed-gcp-access-reader-origin') return;
   const prefix = originalAccessReaderPrefix(origin.family, origin.role);
+  const nativeDirectory = dirname(witness.inputs.completion.path);
+  const expiredStartup = witness.inputs.capture?.path === join(nativeDirectory, 'final.private.json');
   if (
     origin.schemaVersion !== 1 ||
     origin.owner?.provider !== 'gcp' ||
@@ -377,7 +380,9 @@ async function inspectAccessOrigin(witness: OriginalReaderGroupClosure) {
     dirname(witness.directory) !== origin.executionDirectory ||
     !basename(witness.directory).startsWith(prefix) ||
     origin.request?.path !== join(witness.directory, 'reader-source.private.json') ||
-    witness.inputs.capture?.path !== join(witness.directory, 'reader-final.private.json') ||
+    (expiredStartup
+      ? origin.phase !== 'after' || origin.family !== 'observer' || origin.role !== 'abi'
+      : witness.inputs.capture?.path !== join(witness.directory, 'reader-final.private.json')) ||
     typeof origin.admissionRecorded !== 'boolean' ||
     origin.admissionRecorded !== !!origin.admission ||
     (origin.admission && origin.admission.path !== join(witness.directory, 'reader-admission.private.json')) ||
@@ -424,6 +429,40 @@ async function inspectAccessOrigin(witness: OriginalReaderGroupClosure) {
       typeof executable.path !== 'string'
     )
       throw new Error('Original access request ownership, parent or command differs');
+    if (expiredStartup) {
+      const completion = await read(witness.inputs.completion);
+      const reserve = request.finalReserve as Record<string, unknown> | undefined;
+      if (
+        capture.reason !== 'startup' ||
+        completion.reason !== 'startup' ||
+        capture.submitted !== false ||
+        completion.submitted !== false ||
+        witness.inputs.submission ||
+        capture.actualExitCode !== 73 ||
+        completion.actualExitCode !== 73 ||
+        capture.originalGroupClosed !== true ||
+        capture.signalsSent !== false ||
+        !witness.producerReportedClosed ||
+        witness.captureComplete ||
+        reserve?.schemaVersion !== 1 ||
+        reserve.kind !== 'original-final-reader-reserve' ||
+        !sameIdentity(reserve.identity, origin.parent) ||
+        reserve.originalStartMs !== witness.originalBudget.start ||
+        reserve.originalDeadlineMs !== witness.originalBudget.deadline ||
+        reserve.finalStartedMs !== capture.finalStartedMs ||
+        reserve.finalDeadlineMs !== capture.finalDeadlineMs ||
+        JSON.stringify(capture.inheritedReaderReserve) !== JSON.stringify(reserve) ||
+        !Number.isSafeInteger(capture.finishedMs) ||
+        (capture.finishedMs as number) < (capture.finalDeadlineMs as number)
+      )
+        throw new Error('Original expired ABI startup closure differs');
+      try {
+        await lstat(join(nativeDirectory, 'submission.private.json'));
+        throw new Error('Original expired ABI gate has a submission');
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+      }
+    }
     if (origin.admission) {
       const admission = await read(origin.admission);
       if (

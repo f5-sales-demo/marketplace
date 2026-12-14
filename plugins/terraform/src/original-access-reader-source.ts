@@ -23,6 +23,7 @@ import {
   collectOriginalSignalFreeUnspawnedExecutions,
   type ExecutionCaptureAdmission,
   type FinalExecutionCapture,
+  readOriginalExpiredStartup,
   signalFreeBootstrapSource,
 } from './signal-free-executor';
 
@@ -251,7 +252,16 @@ export async function openOriginalAccessReaderCapture(input: {
       if (!starts) return Object.freeze({ name, attemptCount: 0, witnesses: Object.freeze([]) });
       if (!terminal || !request) throw new Error('Original access terminal execution and immutable capture required');
       await assertRoot();
-      if (!capture && !final && originalExecutor) {
+      const expiredStartup =
+        !capture &&
+        !final &&
+        originalExecutor &&
+        declaration.phase === 'after' &&
+        declaration.family === 'observer' &&
+        declaration.role === 'abi'
+          ? readOriginalExpiredStartup(originalExecutor)
+          : undefined;
+      if (!capture && !final && !expiredStartup && originalExecutor) {
         const values = await collectOriginalSignalFreeUnspawnedExecutions(originalExecutor);
         if (values.length !== 1) throw new Error('One original access unspawned execution required');
         const unspawned = Object.freeze({ request, evidence: values[0] });
@@ -264,17 +274,24 @@ export async function openOriginalAccessReaderCapture(input: {
           unspawned: Object.freeze([unspawned]),
         });
       }
-      if (!capture || !final) throw new Error('Original access terminal execution and immutable capture required');
-      const monitor = await monitorOriginalInputs({ request, capture, ...(admission ? { admission } : {}) });
+      const captureBinding = capture ?? expiredStartup?.binding;
+      const nativeCapture = final ?? expiredStartup?.capture;
+      if (!captureBinding || !nativeCapture)
+        throw new Error('Original access terminal execution and immutable capture required');
+      const monitor = await monitorOriginalInputs({
+        request,
+        capture: captureBinding,
+        ...(admission ? { admission } : {}),
+      });
       try {
         const witness = await collectOriginalReaderGroupClosure({
           directory: input.directory,
-          capture: final,
+          capture: nativeCapture,
           originalBudget: declaration.budget,
           pythonSha256: declaration.python.sha256,
           executableSha256: declaration.executable.sha256,
           gateSha256: hash(Buffer.from(signalFreeBootstrapSource)),
-          captureBinding: capture,
+          captureBinding,
           origin: {
             schemaVersion: 1,
             kind: 'original-installed-gcp-access-reader-origin',

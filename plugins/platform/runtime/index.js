@@ -3276,7 +3276,7 @@ var init_installed_gcp_invocation = __esm(() => {
   _ordinaryArgs = [...verificationArgs, ['output', '-json']];
 });
 // plugins/terraform/src/signal-free-executor.ts
-var _unspawnedExecutors;
+var _unspawnedExecutors, _expiredStartups;
 var init_signal_free_executor = __esm(() => {
   init_process_lock();
   init_closed_gcp_create_recovery();
@@ -3297,6 +3297,7 @@ var init_signal_free_executor = __esm(() => {
   init_gcp_observer_client_abi_renewal_command();
   init_gcp_ce_keyscan_command();
   _unspawnedExecutors = new WeakMap();
+  _expiredStartups = new WeakMap();
 });
 
 // plugins/terraform/src/installed-reader-input-retention.ts

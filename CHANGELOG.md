@@ -15,6 +15,12 @@ and this project adheres to
 
 ## [Unreleased]
 
+- **`terraform`** v2.4.350 retains the original observer ABI gate closure when the final reserve expires before command release (#1559).
+
+- **`gcloud`** v1.7.192 validates the original ABI gate closure through the registered GCP teardown planner (#1559).
+
+- **`platform`** v6.3.115 packages the shared executor used by the updated reader closure checks (#1559).
+
 - **`terraform`** v2.4.349 reuses the original provider witness fields and keeps the fixture checks for terminal identity and timing (#1559).
 
 - **`terraform`** v2.4.348 verifies admitted SSH input identities while reading observer output and retains full checks around capture (#1559).

@@ -5013,6 +5013,7 @@ var init_gcp_observer_client_abi_pins = () => {};
 
 // plugins/terraform/src/original-reader-group-closure.ts
 import { createHash as createHash9 } from 'node:crypto';
+import { lstat as lstat6 } from 'node:fs/promises';
 import { basename as basename3, dirname as dirname5, join as join6 } from 'node:path';
 
 function originalAccessReaderPrefix(family, role) {
@@ -5277,6 +5278,8 @@ async function inspectAccessOrigin(witness) {
   const origin = witness.origin;
   if (origin?.kind !== 'original-installed-gcp-access-reader-origin') return;
   const prefix = originalAccessReaderPrefix(origin.family, origin.role);
+  const nativeDirectory = dirname5(witness.inputs.completion.path);
+  const expiredStartup = witness.inputs.capture?.path === join6(nativeDirectory, 'final.private.json');
   if (
     origin.schemaVersion !== 1 ||
     origin.owner?.provider !== 'gcp' ||
@@ -5293,7 +5296,9 @@ async function inspectAccessOrigin(witness) {
     dirname5(witness.directory) !== origin.executionDirectory ||
     !basename3(witness.directory).startsWith(prefix) ||
     origin.request?.path !== join6(witness.directory, 'reader-source.private.json') ||
-    witness.inputs.capture?.path !== join6(witness.directory, 'reader-final.private.json') ||
+    (expiredStartup
+      ? origin.phase !== 'after' || origin.family !== 'observer' || origin.role !== 'abi'
+      : witness.inputs.capture?.path !== join6(witness.directory, 'reader-final.private.json')) ||
     typeof origin.admissionRecorded !== 'boolean' ||
     origin.admissionRecorded !== !!origin.admission ||
     (origin.admission && origin.admission.path !== join6(witness.directory, 'reader-admission.private.json')) ||
@@ -5340,6 +5345,40 @@ async function inspectAccessOrigin(witness) {
       typeof executable.path !== 'string'
     )
       throw new Error('Original access request ownership, parent or command differs');
+    if (expiredStartup) {
+      const completion = await read(witness.inputs.completion);
+      const reserve = request.finalReserve;
+      if (
+        capture.reason !== 'startup' ||
+        completion.reason !== 'startup' ||
+        capture.submitted !== false ||
+        completion.submitted !== false ||
+        witness.inputs.submission ||
+        capture.actualExitCode !== 73 ||
+        completion.actualExitCode !== 73 ||
+        capture.originalGroupClosed !== true ||
+        capture.signalsSent !== false ||
+        !witness.producerReportedClosed ||
+        witness.captureComplete ||
+        reserve?.schemaVersion !== 1 ||
+        reserve.kind !== 'original-final-reader-reserve' ||
+        !sameIdentity(reserve.identity, origin.parent) ||
+        reserve.originalStartMs !== witness.originalBudget.start ||
+        reserve.originalDeadlineMs !== witness.originalBudget.deadline ||
+        reserve.finalStartedMs !== capture.finalStartedMs ||
+        reserve.finalDeadlineMs !== capture.finalDeadlineMs ||
+        JSON.stringify(capture.inheritedReaderReserve) !== JSON.stringify(reserve) ||
+        !Number.isSafeInteger(capture.finishedMs) ||
+        capture.finishedMs < capture.finalDeadlineMs
+      )
+        throw new Error('Original expired ABI startup closure differs');
+      try {
+        await lstat6(join6(nativeDirectory, 'submission.private.json'));
+        throw new Error('Original expired ABI gate has a submission');
+      } catch (error) {
+        if (error.code !== 'ENOENT') throw error;
+      }
+    }
     if (origin.admission) {
       const admission = await read(origin.admission);
       if (
@@ -6208,11 +6247,11 @@ var init_gcp_observer_client_delivery_command = __esm(() => {
 // plugins/terraform/src/google-adc-session.ts
 import { createHash as createHash10 } from 'node:crypto';
 import { constants as constants4, watch as watch2 } from 'node:fs';
-import { lstat as lstat6, open as open4, realpath as realpath5 } from 'node:fs/promises';
+import { lstat as lstat7, open as open4, realpath as realpath5 } from 'node:fs/promises';
 import { dirname as dirname6, isAbsolute as isAbsolute6, resolve as resolve4 } from 'node:path';
 
 async function fileMetadata(path) {
-  const stat = await lstat6(path, { bigint: true });
+  const stat = await lstat7(path, { bigint: true });
   if (
     !stat.isFile() ||
     stat.isSymbolicLink() ||
@@ -6267,9 +6306,9 @@ async function openGoogleAdcSession(input, expectedInput) {
   for (const key of ['accountSha256', 'audienceSha256', 'qualificationSha256'])
     if (!validHash(expected[key]) || expected[key] !== lease[key])
       throw new Error('Google ADC principal, audience or qualification changed');
-  const originalDirectory = await lstat6(expected.directory, { bigint: true });
+  const originalDirectory = await lstat7(expected.directory, { bigint: true });
   const directory = async () => {
-    const current = await lstat6(expected.directory, { bigint: true });
+    const current = await lstat7(expected.directory, { bigint: true });
     if (
       !current.isDirectory() ||
       current.isSymbolicLink() ||
@@ -6704,7 +6743,7 @@ function privateExecutorFailure(error) {
 import { createHash as createHash11, randomUUID as randomUUID5 } from 'node:crypto';
 import { constants as constants5, watch as watch3 } from 'node:fs';
 import {
-  lstat as lstat7,
+  lstat as lstat8,
   mkdir as mkdir4,
   open as open5,
   readFile as readFile4,
@@ -6725,7 +6764,7 @@ async function pinned(binding) {
     throw new Error('Reviewed original executable binding required');
   const canonical = await realpath6(binding.path);
   const original = await stat2(canonical, { bigint: true });
-  const link = await lstat7(binding.path, { bigint: true });
+  const link = await lstat8(binding.path, { bigint: true });
   assertPinnedExecutableMetadata(original, process.getuid?.() ?? -1);
   if (hash4(await readFile4(canonical)) !== binding.sha256)
     throw new Error('Owned pinned original executable required');
@@ -6746,7 +6785,7 @@ async function pinned(binding) {
     canonical,
     async require() {
       const current = await stat2(canonical, { bigint: true });
-      const currentLink = await lstat7(binding.path, { bigint: true });
+      const currentLink = await lstat8(binding.path, { bigint: true });
       if (
         changed ||
         (await realpath6(binding.path)) !== canonical ||
@@ -6766,7 +6805,7 @@ async function pinned(binding) {
 }
 async function retainOriginalUnspawnedInvocation(input) {
   const { cwd, policy } = input;
-  const current = await lstat7(cwd);
+  const current = await lstat8(cwd);
   if (
     !current.isDirectory() ||
     current.isSymbolicLink() ||
@@ -6810,7 +6849,7 @@ async function retainOriginalUnspawnedInvocation(input) {
     await file.close();
   }
   for (const path of [directory, dirname7(directory), cwd]) {
-    const before = await lstat7(path, { bigint: true });
+    const before = await lstat8(path, { bigint: true });
     if (
       !before.isDirectory() ||
       before.isSymbolicLink() ||
@@ -6876,6 +6915,7 @@ function originalExecutor(input, reserve, lockName = '.terraform-executor-lock')
   if (![timeout, startup, maximum].every((value) => Number.isSafeInteger(value) && value > 0) || startup > 15000)
     throw new Error('Bounded original execution limits required');
   const unspawned = [];
+  const startups = [];
   const execute = async ({ cwd, args: inputArgs, env: inputEnvironment, signal }) => {
     let generatedInputs;
     const assertOriginal = async () => {
@@ -6925,7 +6965,7 @@ function originalExecutor(input, reserve, lockName = '.terraform-executor-lock')
     } catch (error) {
       return refuse('initial-input-guard', error);
     }
-    const directory = await lstat7(cwd);
+    const directory = await lstat8(cwd);
     if (
       !directory.isDirectory() ||
       directory.isSymbolicLink() ||
@@ -6995,7 +7035,9 @@ function originalExecutor(input, reserve, lockName = '.terraform-executor-lock')
     let groupClosed = false;
     let captureClosed = false;
     let finalCaptureActive = false;
+    let finalCaptureInvoked = false;
     let captureStartup;
+    let startupSettled = true;
     let originalOutput;
     let startupPhaseLog;
     let phaseSequence = 0;
@@ -7107,7 +7149,7 @@ function originalExecutor(input, reserve, lockName = '.terraform-executor-lock')
       ]) {
         let current;
         try {
-          current = await lstat7(path, { bigint: true });
+          current = await lstat8(path, { bigint: true });
         } catch (error) {
           await retainInputFailure(path === stdoutPath ? 'stdout-path-inspection' : 'stderr-path-inspection', error);
           continue;
@@ -7208,6 +7250,7 @@ function originalExecutor(input, reserve, lockName = '.terraform-executor-lock')
           await check();
           if (now() >= startupDeadline) fail('startup');
           if (!reason && beforeRelease) {
+            startupSettled = false;
             captureStartup = Promise.resolve()
               .then(async () => {
                 if (!originalIdentity) throw new Error('Original execution identity unavailable');
@@ -7286,6 +7329,9 @@ function originalExecutor(input, reserve, lockName = '.terraform-executor-lock')
                   throw new AggregateError([error, persistence], 'Original startup phase evidence and callback failed');
                 }
                 throw error;
+              })
+              .finally(() => {
+                startupSettled = true;
               });
             const startupDeadlineError = new Error('Original capture startup deadline exhausted');
             let startupTimer;
@@ -7389,8 +7435,10 @@ function originalExecutor(input, reserve, lockName = '.terraform-executor-lock')
         ...(inputFailureEvidence ? { inputFailureEvidence } : {}),
       };
       const finalErrors = [];
+      const finalPath = join7(root, 'final.private.json');
+      const finalBytes = JSON.stringify(capture);
       try {
-        await writeFile3(join7(root, 'final.private.json'), JSON.stringify(capture), { mode: 256, flag: 'wx' });
+        await writeFile3(finalPath, finalBytes, { mode: 256, flag: 'wx' });
       } catch (error) {
         finalErrors.push(error);
       }
@@ -7413,6 +7461,7 @@ function originalExecutor(input, reserve, lockName = '.terraform-executor-lock')
             await retainFinalCheck();
             try {
               finalCaptureActive = true;
+              finalCaptureInvoked = true;
               await policy.finalCapture(Object.freeze({ ...capture, ...startupFields() }));
             } finally {
               finalCaptureActive = false;
@@ -7465,6 +7514,23 @@ function originalExecutor(input, reserve, lockName = '.terraform-executor-lock')
           }),
           { mode: 256, flag: 'wx' },
         );
+        if (
+          inherited &&
+          !finalCaptureInvoked &&
+          !submitted &&
+          capture.identity &&
+          capture.originalGroupClosed &&
+          actualExitCode === 73 &&
+          reason === 'startup' &&
+          capture.finishedMs >= inherited.finalDeadlineMs
+        ) {
+          const { binding } = await owned(finalPath, 1024 * 1024);
+          if (binding.sha256 !== hash4(Buffer.from(finalBytes)))
+            throw new Error('Original native final receipt changed');
+          startups.push(
+            Object.freeze({ capture: Object.freeze(capture), binding, startupSettled: () => startupSettled }),
+          );
+        }
       } catch (error) {
         finalErrors.push(error);
       }
@@ -7530,9 +7596,11 @@ function originalExecutor(input, reserve, lockName = '.terraform-executor-lock')
     }
   };
   unspawnedExecutors.set(execute, unspawned);
+  expiredStartups.set(execute, startups);
   return execute;
 }
 var unspawnedExecutors,
+  expiredStartups,
   hash4 = (value) => createHash11('sha256').update(value).digest('hex'),
   now,
   pause = () => Bun.sleep(25),
@@ -7635,6 +7703,7 @@ var init_signal_free_executor = __esm(() => {
   init_gcp_observer_client_abi_renewal_command();
   init_gcp_ce_keyscan_command();
   unspawnedExecutors = new WeakMap();
+  expiredStartups = new WeakMap();
   now = linuxMonotonicMs;
 });
 
@@ -7733,7 +7802,7 @@ var init_installed_reader_input_retention = __esm(() => {
 
 // plugins/terraform/src/unsubmitted-gcp-create.ts
 import { createHash as createHash12 } from 'node:crypto';
-import { lstat as lstat8, realpath as realpath7 } from 'node:fs/promises';
+import { lstat as lstat9, realpath as realpath7 } from 'node:fs/promises';
 import { join as join9 } from 'node:path';
 
 function receiptName(receipt, reference = false) {
@@ -7758,7 +7827,7 @@ function originalParent(binding) {
   return parent;
 }
 async function assertAbsent(directory, parent, includeRunnerLock = true) {
-  const value = await lstat8(directory, { bigint: true });
+  const value = await lstat9(directory, { bigint: true });
   if (
     !value.isDirectory() ||
     value.isSymbolicLink() ||
@@ -7772,7 +7841,7 @@ async function assertAbsent(directory, parent, includeRunnerLock = true) {
     ...(includeRunnerLock ? ['.runner-lock'] : []),
   ]) {
     try {
-      await lstat8(join9(directory, name));
+      await lstat9(join9(directory, name));
     } catch (error) {
       if (error.code === 'ENOENT') continue;
       throw error;
@@ -8060,7 +8129,7 @@ var init_unsubmitted_gcp_create = __esm(() => {
 
 // plugins/terraform/src/unreleased-gcp-create.ts
 import { createHash as createHash13 } from 'node:crypto';
-import { lstat as lstat9, readdir as readdir2 } from 'node:fs/promises';
+import { lstat as lstat10, readdir as readdir2 } from 'node:fs/promises';
 import { join as join10 } from 'node:path';
 
 function assertUnreleasedGcpCreateSource(value, owner, deployment, receipt) {
@@ -8401,7 +8470,7 @@ async function recoverUnreleasedGcpCreateSource(input) {
   if (publishedBody && fingerprint(publishedBody.state) !== fingerprint(state))
     throw new Error('Original unreleased absent-state binding differs');
   const checkState = async () => {
-    const value = await lstat9(directory, { bigint: true });
+    const value = await lstat10(directory, { bigint: true });
     if (['dev', 'ino', 'uid', 'mode'].some((key) => String(value[key]) !== state.directoryIdentity[key]))
       throw new Error('Original unreleased execution directory changed');
     for (const file of ['terraform.tfstate', 'terraform.tfstate.backup']) await absent(join10(directory, file));
@@ -8521,7 +8590,7 @@ var files,
   hash6 = (raw) => createHash13('sha256').update(raw).digest('hex'),
   absent = async (path) => {
     try {
-      await lstat9(path);
+      await lstat10(path);
     } catch (error) {
       if (error.code === 'ENOENT') return;
       throw error;
@@ -8567,7 +8636,7 @@ var init_unreleased_gcp_create = __esm(() => {
 import { createHash as createHash14, randomUUID as randomUUID6 } from 'node:crypto';
 import {
   chmod as chmod2,
-  lstat as lstat10,
+  lstat as lstat11,
   mkdir as mkdir5,
   readFile as readFile5,
   realpath as realpath8,
@@ -8668,7 +8737,7 @@ function inspectActionInvocations(plan, expected) {
 }
 async function privateDirectory(path) {
   await mkdir5(path, { recursive: true, mode: 448 });
-  const stat = await lstat10(path);
+  const stat = await lstat11(path);
   if (
     !stat.isDirectory() ||
     stat.isSymbolicLink() ||
@@ -8679,7 +8748,7 @@ async function privateDirectory(path) {
   await chmod2(path, 448);
 }
 async function privateRead(path) {
-  const stat = await lstat10(path);
+  const stat = await lstat11(path);
   if (
     !stat.isFile() ||
     stat.isSymbolicLink() ||
@@ -9564,10 +9633,10 @@ class TerraformRunner {
     const inputs = { ...scope.retainedLockInputs };
     for (const name of files) {
       const path = join11(directory, name),
-        parent = await lstat10(directory, { bigint: true });
-      const first = await lstat10(path, { bigint: true });
+        parent = await lstat11(directory, { bigint: true });
+      const first = await lstat11(path, { bigint: true });
       const raw = await privateRead(path);
-      const second = await lstat10(path, { bigint: true });
+      const second = await lstat11(path, { bigint: true });
       const identity = (value) =>
         Object.fromEntries(
           ['dev', 'ino', 'uid', 'nlink', 'mode', 'size', 'mtimeNs', 'ctimeNs'].map((key) => [key, String(value[key])]),
@@ -9661,7 +9730,7 @@ class TerraformRunner {
   async #verifyInputs() {
     if (!this.#manifest || !this.#directory) throw new Error('Prepare or resume the deployment first');
     try {
-      await lstat10(join11(this.#directory, 'configuration-transition.json'));
+      await lstat11(join11(this.#directory, 'configuration-transition.json'));
       throw new Error('Resume the interrupted Terraform configuration transition before execution');
     } catch (error) {
       if (error.code !== 'ENOENT') throw error;
@@ -10356,11 +10425,11 @@ class TerraformRunner {
     const parentKeys = ['dev', 'ino', 'uid', 'mode'];
     for (const [name, hash] of Object.entries(hashes)) {
       const path = join11(directory, name),
-        before = await lstat10(path, { bigint: true }),
-        parent = await lstat10(dirname8(path), { bigint: true });
+        before = await lstat11(path, { bigint: true }),
+        parent = await lstat11(dirname8(path), { bigint: true });
       const raw = await privateRead(path),
-        after = await lstat10(path, { bigint: true }),
-        finalParent = await lstat10(dirname8(path), { bigint: true });
+        after = await lstat11(path, { bigint: true }),
+        finalParent = await lstat11(dirname8(path), { bigint: true });
       if (
         digest2(raw) !== hash ||
         fileKeys.some((key) => before[key] !== after[key]) ||
@@ -11322,7 +11391,7 @@ var init_captured_teardown_origin = __esm(() => {
 
 // plugins/gcloud/src/ce/corporate-funding.ts
 import { createHash as createHash15 } from 'node:crypto';
-import { lstat as lstat11, readFile as readFile6 } from 'node:fs/promises';
+import { lstat as lstat12, readFile as readFile6 } from 'node:fs/promises';
 import { homedir as homedir2 } from 'node:os';
 import { join as join14 } from 'node:path';
 
@@ -11331,7 +11400,7 @@ async function readGcpCorporateFundingPolicy(
   filename = process.env.XCSH_GCP_FUNDING_POLICY_FILE ?? join14(homedir2(), '.config', 'xcsh', 'gcp-ce-funding.json'),
 ) {
   validateScope(project);
-  const stat = await lstat11(filename);
+  const stat = await lstat12(filename);
   if (
     !stat.isFile() ||
     stat.isSymbolicLink() ||
@@ -11903,7 +11972,7 @@ var init_native_operation = __esm(() => {
 });
 
 // plugins/gcloud/src/ce/native-create-driver.ts
-import { lstat as lstat12, realpath as realpath9, rm as rm4, writeFile as writeFile5 } from 'node:fs/promises';
+import { lstat as lstat13, realpath as realpath9, rm as rm4, writeFile as writeFile5 } from 'node:fs/promises';
 import { join as join15 } from 'node:path';
 
 function createGcpNativeCreationDriver(api, store, privateDirectory, intent) {
@@ -12034,7 +12103,7 @@ function createGcpNativeCreationDriver(api, store, privateDirectory, intent) {
         if (node) {
           if ((await realpath9(privateDirectory)) !== privateDirectory)
             throw new Error('Private bootstrap directory differs');
-          const stat = await lstat12(privateDirectory);
+          const stat = await lstat13(privateDirectory);
           if (!stat.isDirectory() || stat.isSymbolicLink() || stat.uid !== process.getuid?.() || stat.mode & 63)
             throw new Error('Private bootstrap directory ownership differs');
           const material = await store.read(`gcp-bootstrap-material-${node.name}.json`);
@@ -14374,7 +14443,7 @@ var init_terraform_public_teardown = __esm(() => {
 // plugins/gcloud/src/ce/capture-cleanup-admission.ts
 import { randomUUID as randomUUID7 } from 'node:crypto';
 import { constants as constants6 } from 'node:fs';
-import { lstat as lstat13, mkdir as mkdir6, open as open6, realpath as realpath10 } from 'node:fs/promises';
+import { lstat as lstat14, mkdir as mkdir6, open as open6, realpath as realpath10 } from 'node:fs/promises';
 import { join as join21 } from 'node:path';
 
 async function preserveEmptyOriginalProof(inspection) {
@@ -14386,7 +14455,7 @@ async function preserveEmptyOriginalProof(inspection) {
     if (error.code !== 'EEXIST') throw error;
   }
   const ownedDirectory = async (path) => {
-    const metadata = await lstat13(path);
+    const metadata = await lstat14(path);
     if (
       !metadata.isDirectory() ||
       metadata.isSymbolicLink() ||
@@ -14720,7 +14789,7 @@ var init_initial_qualification = __esm(() => {
 });
 
 // plugins/terraform/src/installed-cleanup-service.ts
-import { lstat as lstat14 } from 'node:fs/promises';
+import { lstat as lstat15 } from 'node:fs/promises';
 import { join as join22 } from 'node:path';
 
 async function openInstalledGcpCleanupExecution(input) {
@@ -14744,7 +14813,7 @@ async function openInstalledGcpCleanupExecution(input) {
   let unsubmitted;
   let hasUnsubmitted = true;
   try {
-    await lstat14(join22(directory, unsubmittedGcpCreateReferenceName(receipt)));
+    await lstat15(join22(directory, unsubmittedGcpCreateReferenceName(receipt)));
   } catch (error) {
     if (error.code === 'ENOENT') hasUnsubmitted = false;
     else throw error;
@@ -14783,7 +14852,7 @@ async function openInstalledGcpCleanupExecution(input) {
     ],
   ]) {
     try {
-      await lstat14(path);
+      await lstat15(path);
       found();
     } catch (error) {
       if (error.code !== 'ENOENT') throw error;
@@ -16197,7 +16266,7 @@ var init_initial_qualification_cleanup_origin = __esm(() => {
 });
 
 // plugins/gcloud/src/ce/applied-source-cleanup-durable.ts
-import { lstat as lstat15 } from 'node:fs/promises';
+import { lstat as lstat16 } from 'node:fs/promises';
 import { basename as basename5, isAbsolute as isAbsolute11, join as join27, resolve as resolve9 } from 'node:path';
 
 function initialSource(source) {
@@ -16306,7 +16375,7 @@ async function assertRetainedExecutorAbsent(directory, successfulInitial = false
   if (successfulInitial) {
     let failed = false;
     try {
-      await lstat15(join27(directory, '.terraform-executor-lock', 'capture-unresolved.json'));
+      await lstat16(join27(directory, '.terraform-executor-lock', 'capture-unresolved.json'));
       failed = true;
     } catch (error) {
       if (error.code !== 'ENOENT') throw error;
@@ -16315,7 +16384,7 @@ async function assertRetainedExecutorAbsent(directory, successfulInitial = false
   }
   const lock = join27(directory, '.terraform-executor-lock');
   try {
-    await lstat15(lock);
+    await lstat16(lock);
   } catch (error) {
     if (error.code === 'ENOENT') return;
     throw error;
@@ -18598,7 +18667,7 @@ var init_capture_cleanup_state = __esm(() => {
 
 // plugins/terraform/src/durable-gcp-create-source.ts
 import { createHash as createHash22 } from 'node:crypto';
-import { lstat as lstat16 } from 'node:fs/promises';
+import { lstat as lstat17 } from 'node:fs/promises';
 import { basename as basename6, join as join29 } from 'node:path';
 
 function assertDurableGcpCreateSource(value, owner, deployment, receipt, directory) {
@@ -18813,7 +18882,7 @@ async function openDurableGcpCreateSource(input) {
       await originStore.verify();
       if (applied) {
         try {
-          await lstat16(join29(directory, '.terraform-executor-lock', 'capture-unresolved.json'));
+          await lstat17(join29(directory, '.terraform-executor-lock', 'capture-unresolved.json'));
           throw new Error('Retained capture failure cannot enter successful durable cleanup');
         } catch (error) {
           if (error.code !== 'ENOENT') throw error;
@@ -18928,7 +18997,7 @@ var init_durable_gcp_create_source = __esm(() => {
 });
 
 // plugins/terraform/src/closed-gcp-create-recovery.ts
-import { lstat as lstat17 } from 'node:fs/promises';
+import { lstat as lstat18 } from 'node:fs/promises';
 import { join as join30 } from 'node:path';
 
 function assertOriginalClosedGcpReaderGroups(value, directory) {
@@ -18996,7 +19065,7 @@ async function recoverOriginalGcpReaderGroups(input) {
       const parent = join30(directory, '.terraform-executor-lock');
       let exists = true;
       try {
-        await lstat17(parent);
+        await lstat18(parent);
       } catch (error) {
         if (error.code === 'ENOENT') exists = false;
         else throw error;
@@ -19120,13 +19189,13 @@ var init_provider_package = () => {};
 // plugins/terraform/src/installed-runtime.ts
 import { createHash as createHash23 } from 'node:crypto';
 import { constants as constants7 } from 'node:fs';
-import { lstat as lstat18, open as open7, realpath as realpath11 } from 'node:fs/promises';
+import { lstat as lstat19, open as open7, realpath as realpath11 } from 'node:fs/promises';
 import { dirname as dirname10, isAbsolute as isAbsolute12, join as join31, resolve as resolve10 } from 'node:path';
 
 async function owned(path, maximum = 256 * 1024 * 1024) {
   if (!isAbsolute12(path) || resolve10(path) !== path || (await realpath11(path)) !== path)
     throw new Error('Canonical owned runtime input required');
-  const before = await lstat18(path, { bigint: true });
+  const before = await lstat19(path, { bigint: true });
   if (
     !before.isFile() ||
     before.isSymbolicLink() ||
@@ -19150,10 +19219,10 @@ async function owned(path, maximum = 256 * 1024 * 1024) {
     };
     assertUnchanged(opened, 'open');
     const bytes = await handle.readFile();
-    assertUnchanged(await lstat18(path, { bigint: true }), 'read');
+    assertUnchanged(await lstat19(path, { bigint: true }), 'read');
     if (BigInt(bytes.length) !== before.size)
       throw new OriginalRuntimeInputWrite('Original runtime input extent changed');
-    const parent = await lstat18(dirname10(path), { bigint: true });
+    const parent = await lstat19(dirname10(path), { bigint: true });
     return {
       bytes,
       binding: Object.freeze({
@@ -22826,7 +22895,7 @@ var init_funding_session = __esm(() => {
 });
 
 // plugins/gcloud/src/ce/terraform-preparation-resume.ts
-import { lstat as lstat20, readdir as readdir4 } from 'node:fs/promises';
+import { lstat as lstat21, readdir as readdir4 } from 'node:fs/promises';
 import { join as join39 } from 'node:path';
 
 async function resolveGcpTerraformPreparationResume(store, deploymentId, resume) {
@@ -22834,7 +22903,7 @@ async function resolveGcpTerraformPreparationResume(store, deploymentId, resume)
   await store.verify();
   if (!/^[a-z][a-z0-9-]{0,62}$/.test(deploymentId)) throw new Error('Original preparation identity required');
   try {
-    const existing = await lstat20(join39(store.directory, deploymentId));
+    const existing = await lstat21(join39(store.directory, deploymentId));
     if (!existing.isDirectory() || existing.isSymbolicLink())
       throw new Error('Original runner directory differs; reconcile preparation');
     return resume;
@@ -22849,7 +22918,7 @@ async function resolveGcpTerraformPreparationResume(store, deploymentId, resume)
       throw new Error('Original preparation has missing or additional evidence; reconcile without recreation');
     const records = [];
     for (const name of ['', ...names]) {
-      const stat = await lstat20(join39(store.directory, name), { bigint: true });
+      const stat = await lstat21(join39(store.directory, name), { bigint: true });
       const directory = name === '' || name === 'gcp-campaign-access';
       if (
         stat.isSymbolicLink() ||
@@ -24773,7 +24842,7 @@ init_linux_clock();
 import { randomUUID as randomUUID10 } from 'node:crypto';
 import { constants as constants8 } from 'node:fs';
 import {
-  lstat as lstat19,
+  lstat as lstat20,
   mkdir as mkdir8,
   open as open8,
   realpath as realpath12,
@@ -24851,7 +24920,7 @@ function gcpCaptureCleanupReadCommands(intent) {
   return Object.freeze(commands.map((args) => Object.freeze(args)));
 }
 async function readCleanupStderr(path) {
-  const before = await lstat19(path, { bigint: true });
+  const before = await lstat20(path, { bigint: true });
   if (
     !before.isFile() ||
     before.isSymbolicLink() ||
@@ -24871,7 +24940,7 @@ async function readCleanupStderr(path) {
     if (
       BigInt(bytes.length) !== before.size ||
       !same(await file.stat({ bigint: true })) ||
-      !same(await lstat19(path, { bigint: true }))
+      !same(await lstat20(path, { bigint: true }))
     )
       throw new Error('Original cleanup output changed during read');
     return bytes.toString('utf8');
@@ -24937,7 +25006,7 @@ function createGcpCaptureCleanupCli(options) {
   let active = 0,
     retired = false;
   const inspect = async (path) => {
-    const value = await lstat19(path, { bigint: true });
+    const value = await lstat20(path, { bigint: true });
     if (
       !value.isDirectory() ||
       value.isSymbolicLink() ||
