@@ -11,7 +11,7 @@ import {
 import { type OriginalEarlyGcpInsertIdentity, readOriginalEarlyGcpInsertIdentity } from './gcp-insert-evidence';
 import {
   assertOriginalGcpObserverInsertContext,
-  collectOriginalGcpObserverSerialEvidence,
+  captureOriginalGcpObserverSerialPacket,
   collectOriginalGcpObserverVmEvidence,
   type OriginalGcpObserverInsertIdentity,
   type OriginalGcpObserverVmEvidence,
@@ -45,7 +45,7 @@ type Vm = OriginalEarlyGcpVmEvidence | OriginalFinalGcpVmEvidence | OriginalGcpO
 type SerialEvidence =
   | Awaited<ReturnType<typeof collectOriginalEarlyGcpSerialEvidence>>
   | Awaited<ReturnType<typeof collectOriginalFinalGcpSerialEvidence>>
-  | Awaited<ReturnType<typeof collectOriginalGcpObserverSerialEvidence>>;
+  | Awaited<ReturnType<typeof captureOriginalGcpObserverSerialPacket>>['evidence'];
 type SerialSource =
   | Awaited<ReturnType<typeof readOriginalEarlyGcpSerialSource>>
   | Awaited<ReturnType<typeof readOriginalFinalGcpSerialSource>>
@@ -284,18 +284,14 @@ export async function openInstalledVmCapture(input: InstalledVmCaptureInput) {
   };
   const readSerial = async (slot: Slot, final: boolean, start = '0') => {
     if (!slot.vm) throw new Error('Original observed VM required before serial capture');
-    const evidence =
-      slot.role === 'observer'
-        ? await collectOriginalGcpObserverSerialEvidence(slot.vm, start)
-        : final
-          ? await collectOriginalFinalGcpSerialEvidence(slot.vm, start)
-          : await collectOriginalEarlyGcpSerialEvidence(slot.vm, start);
-    const source =
-      slot.role === 'observer'
-        ? await readOriginalGcpObserverSerialSource(slot.vm, evidence)
-        : final
-          ? await readOriginalFinalGcpSerialSource(slot.vm, evidence)
-          : await readOriginalEarlyGcpSerialSource(slot.vm, evidence);
+    if (slot.role === 'observer')
+      return Object.freeze({ vm: slot.vm, ...(await captureOriginalGcpObserverSerialPacket(slot.vm, start)) });
+    const evidence = final
+      ? await collectOriginalFinalGcpSerialEvidence(slot.vm, start)
+      : await collectOriginalEarlyGcpSerialEvidence(slot.vm, start);
+    const source = final
+      ? await readOriginalFinalGcpSerialSource(slot.vm, evidence)
+      : await readOriginalEarlyGcpSerialSource(slot.vm, evidence);
     return Object.freeze({ vm: slot.vm, evidence, source });
   };
   const retainSerial = async (slot: Slot, packet: Readonly<VmSerialPacket>) => {
@@ -441,7 +437,13 @@ export async function openInstalledVmCapture(input: InstalledVmCaptureInput) {
       const slot = slotFor(name);
       let packet = slot.serialPacket;
       if (slot.role === 'observer' && callback.phase === 'after') {
-        slot.finalObserverSerial ??= captureFinalObserverSerial(slot, callback);
+        if (!slot.finalObserverSerial) {
+          // Acquisition already verified and retained this packet. Later callers recheck the issued source.
+          slot.finalObserverSerial = captureFinalObserverSerial(slot, callback);
+          const retained = await slot.finalObserverSerial;
+          await guard(callback, packetReader);
+          return retained;
+        }
         packet = await slot.finalObserverSerial;
       }
       if (!packet) throw new Error('Original VM serial packet unavailable');

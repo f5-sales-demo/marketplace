@@ -70,9 +70,9 @@ test('current observer collector keeps its distinct disk, image and original ser
   );
 }, 60000);
 
-test.each([false, true])(
-  'final observer trust waits for a complete unchanged serial prefix (replacement: %s)',
-  async (replacePrefix) => {
+test.each(['first read', 'concurrent first reads', 'replaced prefix', 'disk replaced during poll'])(
+  'final observer trust waits for a complete unchanged serial prefix (%s)',
+  async (scenario) => {
     let original: Parameters<Parameters<typeof withObserverInsert>[0]>[0] | undefined;
     let stage: Awaited<ReturnType<typeof openInstalledVmCapture>> | undefined;
     await withObserverInsert(
@@ -108,13 +108,22 @@ test.each([false, true])(
         const complete =
           early +
           '-----BEGIN SSH HOST KEY FINGERPRINTS-----\n256 SHA256:fixture\n-----END SSH HOST KEY FINGERPRINTS-----\n';
-        const followup = replacePrefix ? complete.replace(early, 'different boot\n') : complete;
+        const followup = scenario === 'replaced prefix' ? complete.replace(early, 'different boot\n') : complete;
         let serialReads = 0;
+        let instanceReads = 0;
+        let diskReads = 0;
+        let replaceDisk = false;
         const fetcher = ((url, init) => {
           const pathname = new URL(String(url)).pathname;
           if (pathname.endsWith(`/instances/${name}/serialPort`)) {
             const contents = ++serialReads === 1 ? early : followup;
+            if (serialReads === 2 && scenario === 'disk replaced during poll') replaceDisk = true;
             return Promise.resolve(Response.json({ start: '0', next: String(Buffer.byteLength(contents)), contents }));
+          }
+          if (pathname.endsWith(`/instances/${name}`)) instanceReads += 1;
+          if (pathname.endsWith(`/disks/${name}`)) {
+            diskReads += 1;
+            if (replaceDisk) return Promise.resolve(Response.json({ ...original?.disk, id: '99999999' }));
           }
           if (pathname.includes('/instances/') && !pathname.split('/instances/')[1].startsWith(name))
             return Promise.resolve(
@@ -133,22 +142,36 @@ test.each([false, true])(
           expect(result.vmCoverageComplete).toBe(false);
           expect((await stage.readFinalObserverVm(name, callback)).kind).toBe('original-gcp-observer-vm-reference');
           expect(serialReads).toBe(0);
-          if (replacePrefix) {
+          instanceReads = 0;
+          diskReads = 0;
+          if (scenario === 'replaced prefix') {
             await expect(stage.readSerialPacket(name, callback)).rejects.toThrow('serial prefix changed');
             await expect(stage.readSerialPacket(name, callback)).rejects.toThrow('serial prefix changed');
             expect(serialReads).toBe(2);
             return;
           }
-          const [serial, concurrent] = await Promise.all([
-            stage.readSerialPacket(name, callback),
-            stage.readSerialPacket(name, callback),
-          ]);
-          expect(concurrent).toBe(serial);
+          const changedDiskError = /Original (cloud reader retired during capture|inventory resource identity changed)/;
+          if (scenario === 'disk replaced during poll') {
+            await expect(stage.readSerialPacket(name, callback)).rejects.toThrow(changedDiskError);
+            expect(serialReads).toBe(2);
+            return;
+          }
+          const first = stage.readSerialPacket(name, callback);
+          const concurrent = scenario === 'concurrent first reads' ? stage.readSerialPacket(name, callback) : undefined;
+          const [serial, second] = await Promise.all([first, concurrent]);
+          if (concurrent) expect(second).toBe(serial);
+          if (scenario === 'first read') {
+            expect([instanceReads, diskReads]).toEqual([8, 4]);
+          }
           expect(serialReads).toBe(2);
+          const readsAtIssuance = [instanceReads, diskReads];
           expect(await stage.readSerialPacket(name, callback)).toBe(serial);
+          expect([instanceReads, diskReads]).toEqual(readsAtIssuance.map((value) => value + 2));
           expect(serialReads).toBe(2);
           expect(serial.source.instanceId).toBe(String(original.vm.id));
           expect(serial.source.contents).toBe(complete);
+          replaceDisk = true;
+          await expect(stage.readSerialPacket(name, callback)).rejects.toThrow(changedDiskError);
         } finally {
           await reader.close();
         }

@@ -504,12 +504,16 @@ interface ObserverVmView {
   readonly observerExecutionAuthorized: false;
   readonly originalInsertQualified: false;
 }
+type ObserverSerial = Awaited<ReturnType<CloudReader['serial']>>;
 const vmOrigins = new WeakMap<
   OriginalGcpObserverVmEvidence,
   {
     readonly callback: OriginalApplyCallbackContext;
     read(): Promise<Readonly<ObserverVmView>>;
-    serial(start: string): Promise<Awaited<ReturnType<CloudReader['serial']>>>;
+    serial(start: string): Promise<ObserverSerial>;
+    captureSerialPacket(
+      start: string,
+    ): Promise<Readonly<{ evidence: ObserverSerial; source: OriginalGcpSerialSource }>>;
     readSerial(value: unknown): Promise<Readonly<{ vm: Readonly<ObserverVmView>; serial: OriginalGcpSerialSource }>>;
   }
 >();
@@ -522,6 +526,12 @@ export async function collectOriginalGcpObserverSerialEvidence(value: unknown, s
   const read = value && typeof value === 'object' ? vmOrigins.get(value as OriginalGcpObserverVmEvidence) : undefined;
   if (!read) throw new Error('Original observer VM evidence required');
   return read.serial(start);
+}
+/** Issue and verify a serial packet within the same original observer VM observation. */
+export async function captureOriginalGcpObserverSerialPacket(vm: unknown, start: string) {
+  const source = vm && typeof vm === 'object' ? vmOrigins.get(vm as OriginalGcpObserverVmEvidence) : undefined;
+  if (!source) throw new Error('Original observer VM evidence required');
+  return source.captureSerialPacket(start);
 }
 export async function assertOriginalGcpObserverVmCaptureCallback(
   vm: unknown,
@@ -734,52 +744,66 @@ export async function collectOriginalGcpObserverVmEvidence(input: OriginalGcpObs
     schemaVersion: 1,
     kind: 'original-gcp-observer-vm-reference',
   });
-  type Serial = Awaited<ReturnType<CloudReader['serial']>>;
-  const capturedSerials = new WeakSet<Serial>();
+  const capturedSerials = new WeakSet<ObserverSerial>();
+  const verifySerial = async (serial: ObserverSerial, vm: Readonly<ObserverVmView>) => {
+    const evidence = await reader.readEvidence(serial);
+    fresh(serial);
+    if (
+      Date.now() - serial.startedAt > 300000 ||
+      serial.instanceId !== vm.instanceId ||
+      evidence.scope.project !== vm.project ||
+      evidence.scope.zone !== vm.zone ||
+      evidence.scope.node !== vm.name
+    )
+      throw new Error('Original observer serial scope, identity or freshness differs');
+    const body = decodeEvidenceObject(evidence.raw);
+    if (typeof body.contents !== 'string' || typeof body.start !== 'string' || typeof body.next !== 'string')
+      throw new Error('Original complete observer serial body required');
+    await read();
+    await reader.readEvidence(serial);
+    fresh(serial);
+    if (Date.now() - serial.startedAt > 300000) throw new Error('Fresh original observer serial source required');
+    const source: OriginalGcpSerialSource = Object.freeze({
+      schemaVersion: 1,
+      kind: 'original-gcp-vm-serial-source',
+      project: vm.project,
+      zone: vm.zone,
+      nodeName: vm.name,
+      instanceId: vm.instanceId,
+      contents: body.contents,
+      start: body.start,
+      next: body.next,
+      sourceSha256: serial.sha256,
+      contentsSha256: hash(body.contents),
+      fidelity: inspectGcpSerialTextFidelity(body.start, body.next, body.contents),
+      startedAt: serial.startedAt,
+      finishedAt: serial.finishedAt,
+      sshTrustQualified: false,
+    });
+    return Object.freeze({ vm, serial: source });
+  };
   vmOrigins.set(result, {
     callback,
     read,
     async readSerial(value) {
-      if (!value || typeof value !== 'object' || !capturedSerials.has(value as Serial))
+      if (!value || typeof value !== 'object' || !capturedSerials.has(value as ObserverSerial))
         throw new Error('Original observer VM and issued serial pairing required');
-      const serial = value as Serial;
+      try {
+        return await verifySerial(value as ObserverSerial, await read());
+      } catch (error) {
+        refused = true;
+        throw error;
+      }
+    },
+    async captureSerialPacket(start) {
+      if (refused) throw new Error('Original observer VM evidence retired');
       try {
         const vm = await read();
-        const evidence = await reader.readEvidence(serial);
-        fresh(serial);
-        if (
-          Date.now() - serial.startedAt > 300000 ||
-          serial.instanceId !== vm.instanceId ||
-          evidence.scope.project !== vm.project ||
-          evidence.scope.zone !== vm.zone ||
-          evidence.scope.node !== vm.name
-        )
-          throw new Error('Original observer serial scope, identity or freshness differs');
-        const body = decodeEvidenceObject(evidence.raw);
-        if (typeof body.contents !== 'string' || typeof body.start !== 'string' || typeof body.next !== 'string')
-          throw new Error('Original complete observer serial body required');
-        await read();
-        await reader.readEvidence(serial);
-        fresh(serial);
-        if (Date.now() - serial.startedAt > 300000) throw new Error('Fresh original observer serial source required');
-        const source: OriginalGcpSerialSource = Object.freeze({
-          schemaVersion: 1,
-          kind: 'original-gcp-vm-serial-source',
-          project: vm.project,
-          zone: vm.zone,
-          nodeName: vm.name,
-          instanceId: vm.instanceId,
-          contents: body.contents,
-          start: body.start,
-          next: body.next,
-          sourceSha256: serial.sha256,
-          contentsSha256: hash(body.contents),
-          fidelity: inspectGcpSerialTextFidelity(body.start, body.next, body.contents),
-          startedAt: serial.startedAt,
-          finishedAt: serial.finishedAt,
-          sshTrustQualified: false,
-        });
-        return Object.freeze({ vm, serial: source });
+        const evidence = await reader.serial(instance, start);
+        // Verify the same VM and disk after reading and decoding this packet.
+        const { serial: source } = await verifySerial(evidence, vm);
+        capturedSerials.add(evidence);
+        return Object.freeze({ evidence, source });
       } catch (error) {
         refused = true;
         throw error;

@@ -3971,7 +3971,7 @@ function createInstalledApplyController(original, worker, hooks) {
         await original.assertInputs();
         if (!closureInputs) throw new Error('Original acknowledged output input leases required');
         await closureInputs.assertOriginal();
-        const { assertRecordedProcessGroupAbsent } = await import('./chunk-f19vg3tm.js');
+        const { assertRecordedProcessGroupAbsent } = await import('./chunk-2hhh7wey.js');
         await assertRecordedProcessGroupAbsent(execution.identity);
         await original.assertInputs();
         await closureInputs.assertOriginal();
@@ -6939,6 +6939,11 @@ async function collectOriginalGcpObserverSerialEvidence2(value, start) {
   if (!read) throw new Error('Original observer VM evidence required');
   return read.serial(start);
 }
+async function captureOriginalGcpObserverSerialPacket(vm, start) {
+  const source = vm && typeof vm === 'object' ? vmOrigins.get(vm) : undefined;
+  if (!source) throw new Error('Original observer VM evidence required');
+  return source.captureSerialPacket(start);
+}
 async function assertOriginalGcpObserverVmCaptureCallback(vm, callback) {
   const source = vm && typeof vm === 'object' ? vmOrigins.get(vm) : undefined;
   if (!source || source.callback !== callback)
@@ -7137,50 +7142,64 @@ async function collectOriginalGcpObserverVmEvidence2(input) {
     kind: 'original-gcp-observer-vm-reference',
   });
   const capturedSerials = new WeakSet();
+  const verifySerial = async (serial, vm) => {
+    const evidence = await reader.readEvidence(serial);
+    fresh(serial);
+    if (
+      Date.now() - serial.startedAt > 300000 ||
+      serial.instanceId !== vm.instanceId ||
+      evidence.scope.project !== vm.project ||
+      evidence.scope.zone !== vm.zone ||
+      evidence.scope.node !== vm.name
+    )
+      throw new Error('Original observer serial scope, identity or freshness differs');
+    const body = decodeEvidenceObject(evidence.raw);
+    if (typeof body.contents !== 'string' || typeof body.start !== 'string' || typeof body.next !== 'string')
+      throw new Error('Original complete observer serial body required');
+    await read();
+    await reader.readEvidence(serial);
+    fresh(serial);
+    if (Date.now() - serial.startedAt > 300000) throw new Error('Fresh original observer serial source required');
+    const source = Object.freeze({
+      schemaVersion: 1,
+      kind: 'original-gcp-vm-serial-source',
+      project: vm.project,
+      zone: vm.zone,
+      nodeName: vm.name,
+      instanceId: vm.instanceId,
+      contents: body.contents,
+      start: body.start,
+      next: body.next,
+      sourceSha256: serial.sha256,
+      contentsSha256: hash7(body.contents),
+      fidelity: inspectGcpSerialTextFidelity(body.start, body.next, body.contents),
+      startedAt: serial.startedAt,
+      finishedAt: serial.finishedAt,
+      sshTrustQualified: false,
+    });
+    return Object.freeze({ vm, serial: source });
+  };
   vmOrigins.set(result, {
     callback,
     read,
     async readSerial(value) {
       if (!value || typeof value !== 'object' || !capturedSerials.has(value))
         throw new Error('Original observer VM and issued serial pairing required');
-      const serial = value;
+      try {
+        return await verifySerial(value, await read());
+      } catch (error) {
+        refused = true;
+        throw error;
+      }
+    },
+    async captureSerialPacket(start) {
+      if (refused) throw new Error('Original observer VM evidence retired');
       try {
         const vm = await read();
-        const evidence = await reader.readEvidence(serial);
-        fresh(serial);
-        if (
-          Date.now() - serial.startedAt > 300000 ||
-          serial.instanceId !== vm.instanceId ||
-          evidence.scope.project !== vm.project ||
-          evidence.scope.zone !== vm.zone ||
-          evidence.scope.node !== vm.name
-        )
-          throw new Error('Original observer serial scope, identity or freshness differs');
-        const body = decodeEvidenceObject(evidence.raw);
-        if (typeof body.contents !== 'string' || typeof body.start !== 'string' || typeof body.next !== 'string')
-          throw new Error('Original complete observer serial body required');
-        await read();
-        await reader.readEvidence(serial);
-        fresh(serial);
-        if (Date.now() - serial.startedAt > 300000) throw new Error('Fresh original observer serial source required');
-        const source = Object.freeze({
-          schemaVersion: 1,
-          kind: 'original-gcp-vm-serial-source',
-          project: vm.project,
-          zone: vm.zone,
-          nodeName: vm.name,
-          instanceId: vm.instanceId,
-          contents: body.contents,
-          start: body.start,
-          next: body.next,
-          sourceSha256: serial.sha256,
-          contentsSha256: hash7(body.contents),
-          fidelity: inspectGcpSerialTextFidelity(body.start, body.next, body.contents),
-          startedAt: serial.startedAt,
-          finishedAt: serial.finishedAt,
-          sshTrustQualified: false,
-        });
-        return Object.freeze({ vm, serial: source });
+        const evidence = await reader.serial(instance, start);
+        const { serial: source } = await verifySerial(evidence, vm);
+        capturedSerials.add(evidence);
+        return Object.freeze({ evidence, source });
       } catch (error) {
         refused = true;
         throw error;
@@ -27284,6 +27303,7 @@ export {
   bindOriginalQualifiedGcpCeObserverScanContext2,
   bindOriginalTerraformPlanInputs,
   captureOriginalGcpObserverImage2,
+  captureOriginalGcpObserverSerialPacket,
   checkoutOriginalGcpPreapplyBootstrap2,
   closeOriginalGcpCeKeyScanCommand2,
   closeOriginalGcpInventoryScope2,
