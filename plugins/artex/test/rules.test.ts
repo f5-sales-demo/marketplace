@@ -204,6 +204,8 @@ test('api stores the document, references the version, and enforces the schema',
   const stored = state.calls.find((call) => call.method === 'PUT' && call.path.includes('/stored_objects/swagger/'));
   const body = stored?.body as Record<string, unknown>;
   expect(body.object_type).toBe('swagger');
+  expect(body.content_format).toBe('json');
+  expect(JSON.parse(String(body.string_value))).toMatchObject({ openapi: '3.0.1' });
   expect(body.string_value).toContain('"openapi":"3.0.1"');
   expect(body.string_value).toContain('/httpbin/anything');
 
