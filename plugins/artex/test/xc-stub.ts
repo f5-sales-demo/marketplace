@@ -116,6 +116,9 @@ export function createXcStub(options: StubOptions): { fetchImpl: FetchLike; stat
       const parts = path.split('/').filter(Boolean);
       const name = parts[6];
       if (method === 'PUT' && name) {
+        const format = String(body?.content_format ?? '');
+        if (!['', 'json', 'yaml', 'txt', 'bin'].includes(format))
+          return json({ message: 'content_format must be one of empty, json, yaml, txt, bin' }, 400);
         state.objects.set(key('swagger_objects', name), {
           metadata: { name, namespace },
           spec: { string_value: String(body?.string_value ?? '') },

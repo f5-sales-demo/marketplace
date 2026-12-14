@@ -219,7 +219,8 @@ export async function storeSwaggerObject(input: {
 }): Promise<{ url: string; touched: TouchedObject; version: string }> {
   const { xc, namespace, name, document } = input;
   const path = xc.storedObjectPath(namespace, name);
-  const body = { name, namespace, object_type: 'swagger', content_format: 'openapi-3.0', string_value: document };
+  // XC stores the serialized OpenAPI document as JSON; its version lives in string_value.
+  const body = { name, namespace, object_type: 'swagger', content_format: 'json', string_value: document };
   const response = await xc.put<XcObject>(path, body);
   let version = findVersion(response);
   if (!version) {
