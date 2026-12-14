@@ -26,6 +26,12 @@ and the last setup error; quote that rather than guessing.
 
 ## Choose the mode
 
+Use `artex_campaign_start` for a multi-round **test → observe → propose → apply
+→ retest** workflow. Guided mode is the default and requires an operator
+command for every XC change and new round. See `skills/artex-campaign/SKILL.md`
+for the bounds and the UAT contract mapping. Use the standalone verify and
+remediate tools below for their narrower one-call tasks.
+
 Use `artex_verify` when the question is whether a protection layer is working:
 "verify my WAF", "check the API security policy", "does the bot defense block
 scanners", "is rate limiting on", "did CSD inject its script", "is malware

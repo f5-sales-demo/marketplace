@@ -1,4 +1,5 @@
 import type { PresentationAPI } from '@f5-sales-demo/xcsh/presentation';
+import { registerCampaignTools } from './campaign-tools';
 import { ALL_SUITES, PAYLOADS, SUITE_KEYS, type SuiteKey, selectedSuites } from './catalog/v2';
 import { ArtexClient, ArtexError, resolveCredentials } from './client';
 import { type Environment, resolveEnvironment } from './env';
@@ -285,6 +286,7 @@ async function readiness(environment: Environment, home: string): Promise<Readin
 const factory = async (pi: ExtensionApi) => {
   const presentTool = <T extends { name: string; label?: string }>(tool: T) => enrichTool(tool, pi.presentation);
   pi.setLabel('ARTEX');
+  registerCampaignTools(pi);
 
   pi.integrations.register({
     id: 'artex',

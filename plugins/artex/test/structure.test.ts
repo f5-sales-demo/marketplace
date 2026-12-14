@@ -60,6 +60,7 @@ test('skills and commands carry the frontmatter the marketplace validates', () =
     .filter((entry) => entry.isDirectory())
     .map((entry) => `skills/${entry.name}/SKILL.md`);
   expect(skills.sort()).toEqual([
+    'skills/artex-campaign/SKILL.md',
     'skills/artex-index/SKILL.md',
     'skills/artex-pentest/SKILL.md',
     'skills/artex-verify/SKILL.md',
@@ -69,7 +70,7 @@ test('skills and commands carry the frontmatter the marketplace validates', () =
     expect(frontmatter).toMatch(/^name:\s*\S+/m);
     expect(frontmatter).toMatch(/^description:\s*\S+/m);
   }
-  for (const path of ['commands/verify.md', 'commands/remediate.md', 'commands/pentest.md'])
+  for (const path of ['commands/verify.md', 'commands/remediate.md', 'commands/pentest.md', 'commands/campaign.md'])
     expect(read(path).split('---')[1] ?? '').toMatch(/^description:\s*\S+/m);
 });
 
@@ -88,6 +89,7 @@ test('the shipped guidance sends pentests to an explicit human request', () => {
 test('the shipped commands are the ones the manifest registers', () => {
   const packageJson = json('package.json') as { xcsh: { commands: string[] } };
   expect(packageJson.xcsh.commands.sort()).toEqual([
+    'commands/campaign.md',
     'commands/pentest.md',
     'commands/remediate.md',
     'commands/verify.md',
