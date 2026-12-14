@@ -15,7 +15,7 @@ and this project adheres to
 
 ## [Unreleased]
 
-- **`artex`** v0.7.0 continues interactive installation into setup, offers a one-time generated admin password or a confirmed masked custom one, and authenticates campaign tools from the private stored credential. (#2019)
+- **`artex`** v0.7.1 continues interactive installation into setup, offers a one-time generated admin password or a confirmed masked custom one, and authenticates campaign tools from the private stored credential. (#2019)
 
 - **`artex`** v0.6.3 recovers complete contract responses from ARTEX's recorded exchange when the tool display clips them, and normalizes the UAT Swagger 2.0 document into valid OpenAPI 3.0 for XC API enforcement. (#2017)
 

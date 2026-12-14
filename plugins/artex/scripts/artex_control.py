@@ -174,7 +174,9 @@ def choose_admin_password(interactive: bool) -> str:
     explicit = os.environ.get("ARTEX_ADMIN_PASSWORD", "")
     if explicit:
         if len(explicit) < MIN_PASSWORD_LENGTH:
-            fail(f"ARTEX_ADMIN_PASSWORD must be at least {MIN_PASSWORD_LENGTH} characters")
+            fail(
+                f"ARTEX_ADMIN_PASSWORD must be at least {MIN_PASSWORD_LENGTH} characters"
+            )
         return explicit
     suggestion = generate_password()
     if not interactive:
@@ -195,10 +197,14 @@ def choose_admin_password(interactive: bool) -> str:
         if not entered:
             return suggestion
         if len(entered) < MIN_PASSWORD_LENGTH:
-            note(f"a custom admin password needs at least {MIN_PASSWORD_LENGTH} characters")
+            note(
+                f"a custom admin password needs at least {MIN_PASSWORD_LENGTH} characters"
+            )
             continue
         try:
-            repeated = read_terminal_line("Confirm custom ARTEX admin password (input masked): ", mask=True)
+            repeated = read_terminal_line(
+                "Confirm custom ARTEX admin password (input masked): ", mask=True
+            )
         except (EOFError, KeyboardInterrupt, RuntimeError):
             fail("admin password confirmation cancelled")
         if repeated == entered:
