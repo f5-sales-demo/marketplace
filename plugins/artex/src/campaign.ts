@@ -2,6 +2,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
+import { isDeepStrictEqual } from 'node:util';
 import {
   type ContractSource,
   fetchCapturedContract,
@@ -109,10 +110,50 @@ function identity(object: XcObject): string | undefined {
   return typeof object.system_metadata?.uid === 'string' ? object.system_metadata.uid : undefined;
 }
 function sameObject(left: XcObject | undefined, right: XcObject | undefined): boolean {
-  return (
-    digest({ metadata: left?.metadata, spec: left?.spec, uid: left && identity(left) }) ===
-    digest({ metadata: right?.metadata, spec: right?.spec, uid: right && identity(right) })
+  return isDeepStrictEqual(
+    { metadata: left?.metadata, spec: left?.spec, uid: left && identity(left) },
+    { metadata: right?.metadata, spec: right?.spec, uid: right && identity(right) },
   );
+}
+
+/** XC populates the bound tenant on an API definition reference during LB writes. */
+function acceptedLbSpec(served: XcObject, proposed: Record<string, unknown>, tenant: unknown): boolean {
+  if (!served.spec) return false;
+  const actual = structuredClone(served.spec);
+  const reference = record(record(actual.api_specification).api_definition);
+  if ('tenant' in reference) {
+    if (typeof tenant !== 'string' || reference.tenant !== tenant) return false;
+    delete reference.tenant;
+  }
+  return isDeepStrictEqual(actual, proposed);
+}
+
+/** XC may populate only the elements of its generated API groups after creation. */
+function sameCampaignDefinition(current: XcObject | undefined, written: XcObject | undefined): boolean {
+  if (!current || !written || !identity(current) || identity(current) !== identity(written)) return false;
+  if (!isDeepStrictEqual(current.metadata, written.metadata)) return false;
+  const currentSpec = structuredClone(current.spec);
+  const writtenSpec = structuredClone(written.spec);
+  if (!currentSpec || !writtenSpec) return false;
+  const currentGroups = currentSpec.api_groups;
+  const writtenGroups = writtenSpec.api_groups;
+  if (!Array.isArray(currentGroups) || !Array.isArray(writtenGroups)) return false;
+  const names = (groups: unknown[]) =>
+    groups
+      .map((group) => {
+        const value = record(group);
+        return typeof value.name === 'string' &&
+          Array.isArray(value.elements) &&
+          Object.keys(value).every((key) => key === 'name' || key === 'elements')
+          ? value.name
+          : undefined;
+      })
+      .sort();
+  const expectedNames = names(writtenGroups);
+  if (expectedNames.some((name) => !name) || !isDeepStrictEqual(names(currentGroups), expectedNames)) return false;
+  delete currentSpec.api_groups;
+  delete writtenSpec.api_groups;
+  return isDeepStrictEqual(currentSpec, writtenSpec);
 }
 function boundedId(id: string): string {
   if (!/^[a-f0-9]{16}$/.test(id)) throw new Error('invalid campaign id');
@@ -661,8 +702,11 @@ export class CampaignController {
           continue;
         }
         const current = await this.maybeObject(changed.kind, campaign, changed.name);
-        if (!sameObject(current, changed.after))
-          throw new Error(`${changed.kind}/${changed.name} changed after campaign write`);
+        const matches =
+          changed.kind === 'api_definitions'
+            ? sameCampaignDefinition(current, changed.after)
+            : sameObject(current, changed.after);
+        if (!matches) throw new Error(`${changed.kind}/${changed.name} changed after campaign write`);
         if (changed.before)
           await this.xc.replace(campaign.namespace, changed.kind, changed.name, {
             metadata: changed.before.metadata,
@@ -787,7 +831,7 @@ export class CampaignController {
           spec: proposal.afterSpec,
         });
         receipt.lbAfter = await this.xc.object(campaign.namespace, 'http_loadbalancers', campaign.lb.name);
-        if (digest(receipt.lbAfter.spec) !== digest(proposal.afterSpec))
+        if (!acceptedLbSpec(receipt.lbAfter, proposal.afterSpec, proposal.before.system_metadata?.tenant))
           throw new Error('XC did not store the proposed load balancer spec');
         this.store.save(campaign);
       }

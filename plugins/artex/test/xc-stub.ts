@@ -11,6 +11,8 @@ export interface StubCall {
 
 export interface StubState {
   lbSpec: Record<string, unknown>;
+  lbMetadata: Record<string, unknown>;
+  pendingDerivedGroups: Set<string>;
   objects: Map<string, { metadata: Record<string, unknown>; spec: Record<string, unknown> }>;
   calls: StubCall[];
   /** Set to make protected-domain registration answer 409. */
@@ -48,6 +50,8 @@ export function createXcStub(options: StubOptions): { fetchImpl: FetchLike; stat
   const host = options.host;
   const lbName = options.lbName ?? 'artex-test-lb';
   const state: StubState = {
+    lbMetadata: { name: lbName, namespace, description: 'stub load balancer', labels: {} },
+    pendingDerivedGroups: new Set(),
     lbSpec: options.lbSpec ?? {
       domains: [host],
       https_auto_cert: { http_redirect: true, no_mtls: {}, tls_config: { default_security: {} } },
@@ -155,12 +159,12 @@ export function createXcStub(options: StubOptions): { fetchImpl: FetchLike; stat
     if (path === `/api/config/namespaces/${namespace}/http_loadbalancers/${lbName}`) {
       if (method === 'GET')
         return json({
-          metadata: { name: lbName, namespace, description: 'stub load balancer' },
+          metadata: state.lbMetadata,
           spec: state.lbSpec,
-          system_metadata: { uid: 'uid-lb' },
+          system_metadata: { uid: 'uid-lb', tenant: 'tenant-test' },
         });
       if (method === 'PUT') {
-        const spec = (body?.spec ?? {}) as Record<string, unknown>;
+        const spec = structuredClone((body?.spec ?? {}) as Record<string, unknown>);
         const api = (spec.api_specification ?? {}) as Record<string, unknown>;
         if (spec.api_specification) {
           const target = (api.validation_all_spec_endpoints ?? {}) as Record<string, unknown>;
@@ -169,8 +173,16 @@ export function createXcStub(options: StubOptions): { fetchImpl: FetchLike; stat
           if (!target.validation_mode)
             return json({ message: 'validation_all_spec_endpoints.validation_mode should be not nil' }, 400);
         }
+        state.lbMetadata = structuredClone((body?.metadata ?? {}) as Record<string, unknown>);
+        const labels = (state.lbMetadata.labels ?? {}) as Record<string, unknown>;
+        if (spec.api_specification) {
+          const definition = (api.api_definition ?? {}) as Record<string, unknown>;
+          definition.tenant = 'tenant-test';
+          labels['ves.io/api-scope'] = `ves-io-${definition.name}`;
+        } else delete labels['ves.io/api-scope'];
+        state.lbMetadata.labels = labels;
         state.lbSpec = spec;
-        return json({ metadata: body?.metadata, spec: state.lbSpec });
+        return json({ metadata: state.lbMetadata, spec: state.lbSpec });
       }
     }
 
@@ -182,18 +194,34 @@ export function createXcStub(options: StubOptions): { fetchImpl: FetchLike; stat
       if (method === 'GET' && !name) return json({ items: [] });
       if (method === 'GET' && name) {
         const found = state.objects.get(key(resource, name));
-        return found
-          ? json({ metadata: found.metadata, spec: found.spec, system_metadata: { uid: `uid-${name}` } })
-          : json({ message: 'not found' }, 404);
+        if (!found) return json({ message: 'not found' }, 404);
+        const served = structuredClone(found);
+        if (resource === 'api_definitions' && state.pendingDerivedGroups.delete(name)) {
+          const groups = found.spec.api_groups as { name: string; elements: unknown[] }[];
+          const baseGroup = groups[0];
+          const operationsGroup = groups[1];
+          if (!baseGroup || !operationsGroup) throw new Error('stub API groups are missing');
+          baseGroup.elements = [{ methods: ['GET'], path_regex: '/vampi' }];
+          operationsGroup.elements = [{ methods: ['GET'], path_regex: '/vampi/get' }];
+        }
+        return json({ metadata: served.metadata, spec: served.spec, system_metadata: { uid: `uid-${name}` } });
       }
       if (method === 'POST') {
         if (resource === 'api_definitions' && state.apiDefinitionCreateStatus)
           return json({ message: 'api_group tenant limit' }, state.apiDefinitionCreateStatus);
         const created = body as { metadata?: Record<string, unknown>; spec?: Record<string, unknown> };
         const createdName = String(created?.metadata?.name ?? '');
+        const createdSpec = structuredClone(created?.spec ?? {});
+        if (resource === 'api_definitions') {
+          createdSpec.api_groups = [
+            { name: `ves-io-api-def-${createdName}-base-urls`, elements: [] },
+            { name: `ves-io-api-def-${createdName}-all-operations`, elements: [] },
+          ];
+          state.pendingDerivedGroups.add(createdName);
+        }
         state.objects.set(key(resource, createdName), {
           metadata: created?.metadata ?? {},
-          spec: created?.spec ?? {},
+          spec: createdSpec,
         });
         return json({ metadata: created?.metadata, spec: created?.spec });
       }
