@@ -1,7 +1,6 @@
 import { CampaignController, type CampaignObservation, CampaignStore, type ModelPrice } from './campaign';
-import { resolveCampaignCredentials } from './campaign-auth';
+import { createInstalledClient } from './campaign-auth';
 import type { ContractSource } from './campaign-contracts';
-import { ArtexClient } from './client';
 import { resolveEnvironment } from './env';
 import { presentTool } from './presentation';
 import { XcClient, xcContext } from './xc';
@@ -29,7 +28,7 @@ interface ExtensionApi {
 async function controller(pi: ExtensionApi, settings?: SettingsLike): Promise<CampaignController> {
   const environment = resolveEnvironment(pi, settings);
   return new CampaignController(
-    new ArtexClient(await resolveCampaignCredentials(environment)),
+    await createInstalledClient(environment),
     new XcClient(xcContext({ settings: pi.settings, environment }, settings)),
     environment,
   );
