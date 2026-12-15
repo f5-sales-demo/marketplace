@@ -190,7 +190,8 @@ async function openOriginalHostTrustReader<K extends TrustFamily>(
     return input.binding;
   };
   const verifyOnce = async (): Promise<TrustReference<K>> => {
-    await assertMaterial();
+    // The captured material is checked again after its owned request is sealed.
+    await assertInputs();
     retained.serial = await persist('serial.private.bin', original.serial);
     retained.wire = await persist('wire.private.bin', original.wire);
     const reserve = callback.phase === 'after' ? callback.reserve : undefined;
@@ -318,7 +319,6 @@ async function openOriginalHostTrustReader<K extends TrustFamily>(
       } finally {
         recorder.finished(execute);
       }
-      await assertMaterial();
       if (
         !admission ||
         !final ||
@@ -377,8 +377,10 @@ async function openOriginalHostTrustReader<K extends TrustFamily>(
         schemaVersion: 1,
         kind: family === 'ce' ? 'original-gcp-ce-host-trust-reference' : 'original-gcp-observer-host-trust-reference',
       }) as TrustReference<K>;
-      origins.set(reference, { read, callback, family });
+      // The publication check revalidates both current material and retained
+      // parser evidence before the reference can be used.
       await read();
+      origins.set(reference, { read, callback, family });
       return reference;
     } catch (error) {
       try {

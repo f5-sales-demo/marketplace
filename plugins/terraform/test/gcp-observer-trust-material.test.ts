@@ -1,7 +1,7 @@
 /** Genuine issuers with explicit offline cloud/client/key observations. No live trust claim. */
 import { afterEach, expect, test } from 'bun:test';
 import { createHash } from 'node:crypto';
-import { mkdir, mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { openInstalledGcpCloudSerialReader } from '../src/gcp-cloud-serial-reader';
@@ -170,7 +170,9 @@ test(
 
       const reader = await trust.openGcpObserverHostTrustReader(original, input.callback);
       try {
+        vmReads = 0;
         const reference = await reader.verify();
+        expect(vmReads).toBe(2 * materialReads);
         vmReads = 0;
         expect((await trust.readOriginalGcpObserverHostTrust(reference)).fingerprint).toBe(fingerprint);
         expect(vmReads).toBe(materialReads);
@@ -205,6 +207,37 @@ test('the real consumer refuses original serial bytes whose host fingerprint dif
     }
   });
 }, 60000);
+
+test(
+  'a successful parser result still requires the original VM at publication',
+  async () => {
+    await withMaterialInputs(async ({ vm, serial, keys, input }) => {
+      const original = await material.compileOriginalGcpObserverTrustMaterial(vm, serial, keys, input.callback);
+      const reader = await trust.openGcpObserverHostTrustReader(original, input.callback);
+      const directory = input.callback.original.executionDirectory;
+      const [capture] = (await readdir(directory)).filter((name) => name.startsWith('gcp-host-trust-readers-'));
+      const parserResult = join(directory, capture, 'parser-result.private.json');
+      const originalId = input.vm.id;
+      input.cloudHook.run = async (path) => {
+        if (path.endsWith(`/instances/${input.vm.name}`) && (await Bun.file(parserResult).exists())) {
+          input.vm.id = (BigInt(String(originalId)) - 1n).toString();
+        }
+      };
+      try {
+        await expect(reader.verify()).rejects.toThrow('Original VM identity changed during cloud capture');
+        expect(await Bun.file(parserResult).json()).toMatchObject({
+          consistencyVerified: true,
+          liveAccessVerified: false,
+        });
+        await expect(reader.verify()).rejects.toThrow('retired');
+      } finally {
+        input.vm.id = originalId;
+        await reader.close();
+      }
+    });
+  },
+  completeTrustFixtureTimeout,
+);
 
 test('caller-created serial or VM receipts, wire copies and callback copies cannot authenticate material', async () => {
   await withMaterialInputs(async ({ vm, serial, keys, input }) => {

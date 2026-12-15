@@ -3971,7 +3971,7 @@ function createInstalledApplyController(original, worker, hooks) {
         await original.assertInputs();
         if (!closureInputs) throw new Error('Original acknowledged output input leases required');
         await closureInputs.assertOriginal();
-        const { assertRecordedProcessGroupAbsent } = await import('./chunk-szc7xecj.js');
+        const { assertRecordedProcessGroupAbsent } = await import('./chunk-vzev5emp.js');
         await assertRecordedProcessGroupAbsent(execution.identity);
         await original.assertInputs();
         await closureInputs.assertOriginal();
@@ -16312,7 +16312,7 @@ async function openOriginalHostTrustReader(family, material, callback, assertCon
     return input.binding;
   };
   const verifyOnce = async () => {
-    await assertMaterial();
+    await assertInputs();
     retained.serial = await persist('serial.private.bin', original.serial);
     retained.wire = await persist('wire.private.bin', original.wire);
     const reserve = callback.phase === 'after' ? callback.reserve : undefined;
@@ -16440,7 +16440,6 @@ async function openOriginalHostTrustReader(family, material, callback, assertCon
       } finally {
         recorder.finished(execute);
       }
-      await assertMaterial();
       if (
         !admission ||
         !final ||
@@ -16496,8 +16495,8 @@ async function openOriginalHostTrustReader(family, material, callback, assertCon
         schemaVersion: 1,
         kind: family === 'ce' ? 'original-gcp-ce-host-trust-reference' : 'original-gcp-observer-host-trust-reference',
       });
-      origins17.set(reference, { read, callback, family });
       await read();
+      origins17.set(reference, { read, callback, family });
       return reference;
     } catch (error) {
       try {
