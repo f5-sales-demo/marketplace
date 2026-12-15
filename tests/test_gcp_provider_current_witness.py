@@ -356,9 +356,7 @@ def test_original_window_retains_a_sample_after_a_short_rpc_tail(
         assert len(list(root.glob("prospective-*.private.json"))) == 1
 
 
-def test_original_window_observes_tail_before_cooperative_exit(
-    original, monkeypatch
-):
+def test_original_window_observes_tail_before_cooperative_exit(original, monkeypatch):
     """Keep the last verified FIFO read when the original provider closes."""
     monitor, command, row, _ = original
     tick = 1000
