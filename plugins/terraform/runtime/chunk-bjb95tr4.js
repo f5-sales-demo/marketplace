@@ -155,7 +155,7 @@ import {
   startOriginalGcpObserverClientAbiPreparation,
   TerraformApplyHookParser2,
   validateIntent,
-} from './chunk-7x6z1yxp.js';
+} from './chunk-y3be1mhm.js';
 
 var hash = (value) => createHash('sha256').update(value).digest('hex');
 var auditReasonPrefix = Buffer.from('f2e4b2c0062f1a2d', 'hex');
@@ -2073,16 +2073,11 @@ async function openInstalledGcpObserverAccess(input) {
       const abiReader = own('abi', await measure('abi-reader', () => openGcpObserverClientAbi2(abiCommand)));
       clients = await measure('abi-verification', () => abiReader.verify());
     }
-    await prepareInstalledObserverInputs(
-      () => check('post-abi'),
-      async () => {
-        await measure('post-abi:qualified-clients', () =>
-          assertOriginalQualifiedGcpObserverClientsContext2(clients, callback),
-        );
-        await measure('post-abi:ssh-inputs', () => localInputs.assertOriginal());
-      },
-      'Original observer ABI and access checks failed',
+    assertActive();
+    await measure('post-abi:qualified-clients', () =>
+      assertOriginalQualifiedGcpObserverClientsContext2(clients, callback),
     );
+    await measure('post-abi:ssh-inputs', () => localInputs.assertOriginal());
     const published = Object.freeze({
       callback,
       vm,

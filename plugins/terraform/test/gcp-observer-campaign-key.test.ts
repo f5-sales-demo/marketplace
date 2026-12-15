@@ -221,13 +221,24 @@ test(
         expect(captureBoundary).toBeGreaterThan(0);
         expect(fullChecks).toBeGreaterThan(captureBoundary);
         finalInputs = await local.openOriginalGcpObserverSshInputLease(command, input.callback);
+        let vmReads = 0;
+        let diskReads = 0;
+        input.cloudHook.run = (path) => {
+          if (path.includes('/instances/') && !path.includes('/serialPort')) vmReads++;
+          if (path.includes('/disks/')) diskReads++;
+        };
         const connection = await peer.openGcpObserverSshPeer(command);
+        expect(vmReads).toBe(0);
+        expect(diskReads).toBe(0);
         for (let index = inventoryRoots.length - 1; index >= 0; index--)
           if (input.callback.original.executionDirectory.startsWith(`${inventoryRoots[index]}/`))
             inventoryRoots.splice(index, 1);
         try {
           await expect(connection.probe()).rejects.toThrow('not verified');
+          expect(vmReads).toBeLessThan(10);
+          expect(diskReads).toBeLessThan(10);
         } finally {
+          input.cloudHook.run = undefined;
           await connection.close();
         }
         await expect(connection.probe()).rejects.toThrow('retired');

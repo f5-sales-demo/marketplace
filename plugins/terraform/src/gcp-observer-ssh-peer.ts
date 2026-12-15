@@ -2,7 +2,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { lstat, mkdir, open, realpath } from 'node:fs/promises';
 import { join } from 'node:path';
 import { type GcpObserverClockCandidate, inspectGcpObserverPeerClock } from './gcp-observer-clock';
-import { readOriginalGcpObserverSshCommand } from './gcp-observer-ssh-command';
+import { inspectOriginalGcpObserverSshCommand, readOriginalGcpObserverSshCommand } from './gcp-observer-ssh-command';
 import { readOwnedInstalledInput } from './installed-runtime';
 import { linuxMonotonicMs } from './linux-clock';
 import { bindOriginalAccessReaderCapture, openOriginalAccessReaderCapture } from './original-access-reader-source';
@@ -59,7 +59,9 @@ export async function assertOriginalVerifiedGcpObserverPeerContext(
 /** Real SSH only. A zero exit code, receipt or arbitrary executable stdout is
  * insufficient without the original command, challenge and closure issuer. */
 export async function openGcpObserverSshPeer(command: unknown) {
-  const original = await readOriginalGcpObserverSshCommand(command);
+  // Opening the capture binds its local metadata. Probe admission rechecks
+  // the full command before any native execution.
+  const original = await inspectOriginalGcpObserverSshCommand(command);
   const root = join(original.callback.original.executionDirectory, `gcp-observer-peers-${randomUUID()}`);
   await mkdir(root, { mode: 0o700 });
   const directory = await lstat(root, { bigint: true });
@@ -214,7 +216,8 @@ export async function openGcpObserverSshPeer(command: unknown) {
       } finally {
         recorder.finished(execute);
       }
-      await readOriginalGcpObserverSshCommand(command);
+      // The native executor brackets capture with full command checks. The
+      // peer's read below checks the command again after retaining the proof.
       if (
         result.code !== 0 ||
         !capture ||

@@ -175,7 +175,7 @@ export async function openInstalledGcpObserverAccess(input: InstalledGcpObserver
     });
     if (includeTimings) timingsRetained = true;
   };
-  const guard = async (stage?: 'peer-handoff' | 'abi-preparation' | 'post-abi' | 'publication') => {
+  const guard = async (stage?: 'peer-handoff' | 'abi-preparation' | 'publication') => {
     const verify = <T>(step: string, operation: () => Promise<T>) =>
       stage ? measure(`${stage}:${step}`, operation) : operation();
     await verify('callback-before', lifetime);
@@ -307,16 +307,11 @@ export async function openInstalledGcpObserverAccess(input: InstalledGcpObserver
       const abiReader = own('abi', await measure('abi-reader', () => openGcpObserverClientAbi(abiCommand)));
       clients = await measure('abi-verification', () => abiReader.verify());
     }
-    await prepareInstalledObserverInputs(
-      () => check('post-abi'),
-      async () => {
-        await measure('post-abi:qualified-clients', () =>
-          assertOriginalQualifiedGcpObserverClientsContext(clients, callback),
-        );
-        await measure('post-abi:ssh-inputs', () => localInputs.assertOriginal());
-      },
-      'Original observer ABI and access checks failed',
+    assertActive();
+    await measure('post-abi:qualified-clients', () =>
+      assertOriginalQualifiedGcpObserverClientsContext(clients, callback),
     );
+    await measure('post-abi:ssh-inputs', () => localInputs.assertOriginal());
     const published: AccessView = Object.freeze({
       callback,
       vm,
@@ -330,6 +325,8 @@ export async function openInstalledGcpObserverAccess(input: InstalledGcpObserver
       executionAuthorized: false,
     });
     await measure('retain-initialized', () => retain('initialized'));
+    // Check the current access sources after writing the receipt and before
+    // issuing the view. The ABI and SSH checks above bind the client proof.
     await check('publication');
     value = published;
     accessViews.set(published, {

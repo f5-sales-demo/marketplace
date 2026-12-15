@@ -3971,7 +3971,7 @@ function createInstalledApplyController(original, worker, hooks) {
         await original.assertInputs();
         if (!closureInputs) throw new Error('Original acknowledged output input leases required');
         await closureInputs.assertOriginal();
-        const { assertRecordedProcessGroupAbsent } = await import('./chunk-s4b0st5d.js');
+        const { assertRecordedProcessGroupAbsent } = await import('./chunk-1dfa6vd2.js');
         await assertRecordedProcessGroupAbsent(execution.identity);
         await original.assertInputs();
         await closureInputs.assertOriginal();
@@ -9468,7 +9468,7 @@ async function assertOriginalVerifiedGcpObserverPeerContext(value, callback) {
   return Object.freeze({ peer, command: origin.command, commandView, callback });
 }
 async function openGcpObserverSshPeer(command) {
-  const original = await readOriginalGcpObserverSshCommand(command);
+  const original = await inspectOriginalGcpObserverSshCommand(command);
   const root = join17(original.callback.original.executionDirectory, `gcp-observer-peers-${randomUUID8()}`);
   await mkdir7(root, { mode: 448 });
   const directory = await lstat13(root, { bigint: true });
@@ -9621,7 +9621,6 @@ async function openGcpObserverSshPeer(command) {
       } finally {
         recorder.finished(execute);
       }
-      await readOriginalGcpObserverSshCommand(command);
       if (
         result.code !== 0 ||
         !capture ||
