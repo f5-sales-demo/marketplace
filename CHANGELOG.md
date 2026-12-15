@@ -15,7 +15,7 @@ and this project adheres to
 
 ## [Unreleased]
 
-- **`artex`** bumped to v0.7.8
+- **`artex`** bumped to v0.7.9
 
 - **`gcloud`** v1.7.194 and **`platform`** v6.3.116 package the updated native reader closure and executor (#1559).
 

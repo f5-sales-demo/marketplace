@@ -1,5 +1,5 @@
-import { expect, test } from 'bun:test';
-import { existsSync, mkdtempSync, readdirSync, readFileSync } from 'node:fs';
+import { afterEach, expect, test } from 'bun:test';
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { ArtexClient, FetchLike, ToolObservation } from '../src/client';
@@ -36,8 +36,14 @@ function artexClient(state: () => StubState): ArtexClient {
   } as unknown as ArtexClient;
 }
 
+const taskRoots: string[] = [];
+afterEach(() => {
+  for (const root of taskRoots.splice(0)) rmSync(root, { recursive: true, force: true });
+});
+
 function stores() {
   const root = mkdtempSync(join(tmpdir(), 'artex-loop-'));
+  taskRoots.push(root);
   return { runStore: new RunStore(join(root, 'runs')), receiptStore: new ReceiptStore(join(root, 'receipts')) };
 }
 
