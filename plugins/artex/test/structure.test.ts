@@ -106,10 +106,10 @@ test('the shipped commands are the ones the manifest registers', () => {
 });
 
 test('the catalog version the runtime ships is the one the docs describe', () => {
-  const catalog = read('src/catalog/v2.ts');
-  expect(catalog).toContain("export const CATALOG_VERSION = '2';");
+  const catalog = read('src/catalog/v3.ts');
+  expect(catalog).toContain("export const CATALOG_VERSION = '3';");
   const readme = read('README.md');
-  expect(readme).toContain('catalog/v2.ts');
+  expect(readme).toContain('catalog/v3.ts');
   for (const verdict of ['masked', 'inconclusive', 'partial', 'blocked-prerequisite'])
     expect(readme).toContain(verdict);
   expect(readme).not.toContain('origin-fixture-required');

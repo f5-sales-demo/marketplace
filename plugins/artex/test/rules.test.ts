@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { PAYLOADS, type PayloadSpec, SUITE_KEYS, type SuiteKey } from '../src/catalog/v2';
+import { PAYLOADS, type PayloadSpec, SUITE_KEYS, type SuiteKey } from '../src/catalog/v3';
 import { failingSuites } from '../src/remediate';
 import { basePathFor, confirms, names, RULE_GROUPS, RULES, rootDomain, suiteName } from '../src/rules';
 import { SATISFIED, type SuiteVerdict, VERDICTS, type Verdict } from '../src/verify';

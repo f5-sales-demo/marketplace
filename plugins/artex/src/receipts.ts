@@ -5,7 +5,7 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
-import type { SuiteKey } from './catalog/v2';
+import type { SuiteKey } from './catalog/v3';
 import type { SuiteVerdict } from './verify';
 import type { XcObject } from './xc';
 

@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import { presentation } from '@f5-sales-demo/xcsh/presentation';
-import { PAYLOADS } from '../src/catalog/v2';
+import { PAYLOADS } from '../src/catalog/v3';
 import { presentTool } from '../src/presentation';
 
 const options = { expanded: false, isPartial: false };
@@ -21,7 +21,9 @@ test('every tool renders a request scope and a result view', () => {
 });
 
 test('a verification result shows verdict counts, the payload table, and telemetry', () => {
-  const payload = PAYLOADS[0]!;
+  const payload = PAYLOADS[0];
+  const second = PAYLOADS[1];
+  if (!payload || !second) throw new Error('missing catalog payloads');
   const view = tool().presentation.result(
     {
       content: [{ type: 'text', text: 'ARTEX verification report' }],
@@ -41,7 +43,7 @@ test('a verification result shows verdict counts, the payload table, and telemet
             bytes: 57,
           },
           {
-            payload: PAYLOADS[1]!,
+            payload: second,
             verdict: 'passed',
             expected: 'blocked',
             matched: false,
@@ -97,4 +99,31 @@ test('an error result exposes the corrective guidance text', () => {
   const rendered = JSON.stringify(view);
   expect(rendered).toContain('no route');
   expect(rendered).toContain('Complete corrective guidance');
+});
+
+test('the default result view exposes decisive API proof', () => {
+  const view = tool().presentation.result(
+    {
+      content: [{ type: 'text', text: 'report' }],
+      details: {
+        tool: 'artex_verify',
+        rows: [],
+        apiEnforcementEvidence: {
+          path: '/httpbin/bytes/not-an-int',
+          method: 'GET' as const,
+          exchangeAt: '2026-12-14T20:08:02Z',
+          xcRequestId: 'xc-request-1',
+          xcObservedAt: '2026-12-14T20:08:03.847Z',
+          responseCode: '403' as const,
+          responseDetail: 'oas_error' as const,
+          requestStatus: 'OpenAPIViolation' as const,
+        },
+      },
+    },
+    options,
+    {},
+  );
+  const rendered = JSON.stringify(view);
+  for (const expected of ['API enforcement proof', '/httpbin/bytes/not-an-int', 'oas_error', 'xc-request-1'])
+    expect(rendered).toContain(expected);
 });

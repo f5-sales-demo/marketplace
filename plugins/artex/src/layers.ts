@@ -3,7 +3,7 @@
 // a layer hidden behind another (the WAF in front of malware scanning, bot
 // defense in front of malicious-user detection) is scored as passing.
 
-import type { SuiteKey } from './catalog/v2';
+import type { SuiteKey } from './catalog/v3';
 
 export const LAYERS = ['waf', 'api', 'bot', 'rate_limit', 'ddos_l7', 'csd', 'malicious_user', 'malware'] as const;
 

@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { PAYLOADS, type PayloadSpec, SUITE_KEYS } from '../src/catalog/v2';
+import { API_INTEGER_PATH_PROBE_ID, PAYLOADS, type PayloadSpec, SUITE_KEYS } from '../src/catalog/v3';
 import type { ArtexClient, ToolObservation, TrafficPage } from '../src/client';
 import { parseTarget, payloadUrl, runVerification } from '../src/run';
 import { at } from './helpers';
@@ -242,4 +242,137 @@ test('a malicious-user run asks for the suspicious-user cross-check', async () =
 
 test('every suite resolves from the catalog', () => {
   for (const suite of SUITE_KEYS) expect(PAYLOADS.some((entry) => entry.suite === suite)).toBe(true);
+});
+
+test('API enforcement proof needs a captured block and its own XC OpenAPI record', async () => {
+  const path = '/httpbin/bytes/not-an-int';
+  const exchange = {
+    id: 'exchange-1',
+    ts: '2026-12-14T20:08:02Z',
+    host: 'lab.example',
+    method: 'GET',
+    url: `https://lab.example${path}`,
+    status: 403,
+    content_type: 'text/plain',
+    resp_len: 0,
+  };
+  const log = {
+    domain: 'lab.example',
+    method: 'GET',
+    req_path: path,
+    '@timestamp': '2026-12-14T20:08:03.847Z',
+    req_id: 'xc-request-1',
+    rsp_code: '403',
+    rsp_code_details: 'oas_error',
+    oas_req_status: 'OpenAPIViolation',
+  };
+  let waits = 0;
+  const run = async (input: { log?: Record<string, unknown>; capture?: boolean; probeStatus?: number }) => {
+    const { client } = fakeClient({
+      respond: (exec) =>
+        exec.url.endsWith(path)
+          ? { status: input.probeStatus ?? 403, body: 'probe response', failed: false, raw: '{}' }
+          : served,
+      exchanges: input.capture === false ? [] : [exchange],
+    });
+    return runVerification({
+      client,
+      environment: {
+        XCSH_API_URL: 'https://tenant.example',
+        XCSH_API_TOKEN: 'token',
+        XCSH_NAMESPACE: 'ns',
+      },
+      target: 'https://lab.example',
+      payloads: [payload(API_INTEGER_PATH_PROBE_ID)],
+      suites: ['api'],
+      xcTelemetry: true,
+      now: () => new Date('2026-12-14T20:08:02Z'),
+      sleep: async () => {
+        waits += 1;
+      },
+      fetchImpl: async (url) =>
+        new Response(
+          JSON.stringify(
+            url.endsWith('/access_logs')
+              ? { logs: [JSON.stringify(input.log ?? log)], total_hits: '1' }
+              : { events: [], total_hits: '0' },
+          ),
+          { status: 200 },
+        ),
+    });
+  };
+  const verified = await run({});
+  expect(verified.catalogVersion).toBe('3');
+  expect(verified.rows[0]?.verdict).toBe('blocked');
+  expect(verified.apiEnforcementEvidence?.xcRequestId).toBe('xc-request-1');
+  expect(verified.apiEnforcementEvidence?.responseDetail).toBe('oas_error');
+  expect(waits).toBe(0);
+
+  const waf = await run({ log: { ...log, rsp_code_details: 'blocked_by_waf' } });
+  expect(waf.apiEnforcementEvidence).toBeUndefined();
+  expect(waf.telemetry?.apiProbeLogSeen).toBe(true);
+  expect(waits).toBe(0);
+
+  for (const input of [{ log: { ...log, req_path: '/httpbin/get' } }, { capture: false }, { probeStatus: 500 }]) {
+    const result = await run(input);
+    expect(result.apiEnforcementEvidence).toBeUndefined();
+  }
+  expect(waits).toBe(24);
+});
+
+test('the API probe waits briefly for its own delayed XC access record', async () => {
+  const path = '/httpbin/bytes/not-an-int';
+  const { client } = fakeClient({
+    respond: (exec) => (exec.url.endsWith(path) ? rejected : served),
+    exchanges: [
+      {
+        id: 'exchange-delayed',
+        ts: '2026-12-14T20:08:02Z',
+        host: 'lab.example',
+        method: 'GET',
+        url: `https://lab.example${path}`,
+        status: 403,
+        content_type: 'text/plain',
+        resp_len: 0,
+      },
+    ],
+  });
+  let accessQueries = 0;
+  let waits = 0;
+  const result = await runVerification({
+    client,
+    environment: { XCSH_API_URL: 'https://tenant.example', XCSH_API_TOKEN: 'token', XCSH_NAMESPACE: 'ns' },
+    target: 'https://lab.example',
+    payloads: [payload(API_INTEGER_PATH_PROBE_ID)],
+    suites: ['api'],
+    xcTelemetry: true,
+    now: () => new Date('2026-12-14T20:08:02Z'),
+    sleep: async () => {
+      waits += 1;
+    },
+    fetchImpl: async (url) => {
+      if (!url.endsWith('/access_logs'))
+        return new Response(JSON.stringify({ events: [], total_hits: '0' }), { status: 200 });
+      accessQueries += 1;
+      const logs =
+        accessQueries === 1
+          ? []
+          : [
+              JSON.stringify({
+                domain: 'lab.example',
+                method: 'GET',
+                req_path: path,
+                '@timestamp': '2026-12-14T20:08:03.847Z',
+                req_id: 'xc-delayed',
+                rsp_code: '403',
+                rsp_code_details: 'oas_error',
+                oas_req_status: 'OpenAPIViolation',
+              }),
+            ];
+      return new Response(JSON.stringify({ logs, total_hits: String(logs.length) }), { status: 200 });
+    },
+  });
+  expect(accessQueries).toBe(2);
+  expect(waits).toBe(1);
+  expect(result.apiEnforcementEvidence?.xcRequestId).toBe('xc-delayed');
 });

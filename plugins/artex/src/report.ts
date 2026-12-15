@@ -164,6 +164,16 @@ export function renderReport(result: RunResult): string {
   ];
   if (result.telemetry) lines.push(...telemetryLines(result.telemetry, result.host));
   else lines.push('', 'XC telemetry: not requested.');
+  if (result.apiEnforcementEvidence) {
+    const evidence = result.apiEnforcementEvidence;
+    lines.push(
+      '',
+      '## API enforcement proof',
+      '',
+      `Safe GET \`${evidence.path}\` returned HTTP ${evidence.responseCode}; XC request \`${evidence.xcRequestId}\` recorded \`${evidence.responseDetail}\` / \`${evidence.requestStatus}\` at ${evidence.xcObservedAt}.`,
+      'This request-specific OpenAPI block is independent of the mixed fixed-suite verdict above.',
+    );
+  }
   lines.push('', `ARTEX: ${result.artexUrl}`);
   const notes = result.rows.filter((row) => row.note);
   if (notes.length) {

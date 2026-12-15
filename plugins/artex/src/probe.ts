@@ -2,7 +2,7 @@
 // take effect yet". It reuses the catalog payload the suite is built around, so
 // the probe and the verification ask the same question.
 
-import { PAYLOADS, type PayloadSpec, type SuiteKey } from './catalog/v2';
+import { PAYLOADS, type PayloadSpec, type SuiteKey } from './catalog/v3';
 import type { ArtexClient } from './client';
 import { type Baseline, classify, type Sample, type Verdict } from './verify';
 
@@ -30,7 +30,7 @@ export function probePayload(suite: SuiteKey): PayloadSpec | undefined {
   const id = PROBE_PAYLOAD_IDS[suite];
   if (!id) return undefined;
   const found = PAYLOADS.find((payload) => payload.id === id);
-  if (!found) throw new Error(`probe payload ${id} is not in catalog v2`);
+  if (!found) throw new Error(`probe payload ${id} is not in catalog v3`);
   return found;
 }
 

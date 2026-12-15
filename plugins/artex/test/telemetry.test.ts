@@ -2,6 +2,7 @@ import { expect, test } from 'bun:test';
 import {
   buildLogRequest,
   collectTelemetry,
+  correlateApiProbe,
   extractResponseCode,
   extractResponseReason,
   LOG_DELIVERY_MARGIN_MS,
@@ -146,6 +147,36 @@ test('a successful query reports the histogram and suspicious-user cross-check',
   expect((at(calls, 0).init.headers as Record<string, string>).authorization).toBe('APIToken token');
   expect(at(calls, 1).url).toContain('/app_security/suspicious_user_logs');
   expect(JSON.parse(String(at(calls, 0).init.body))).not.toHaveProperty('query');
+});
+
+test('a captured API probe matches only its own OpenAPI violation record', () => {
+  const probe = { path: '/httpbin/bytes/not-an-int', method: 'GET' as const, exchangeAt: '2026-12-14T20:08:02Z' };
+  const row = {
+    domain: 'lab.example',
+    method: 'GET',
+    req_path: probe.path,
+    '@timestamp': '2026-12-14T20:08:03.847Z',
+    req_id: 'request-1',
+    rsp_code: '403',
+    rsp_code_details: 'oas_error',
+    oas_req_status: 'OpenAPIViolation',
+  };
+  expect(correlateApiProbe([JSON.stringify(row)], 'lab.example', probe)).toMatchObject({
+    xcRequestId: 'request-1',
+    responseDetail: 'oas_error',
+  });
+  for (const changed of [
+    { ...row, domain: 'other.example' },
+    { ...row, method: 'POST' },
+    { ...row, req_path: '/httpbin/get' },
+    { ...row, '@timestamp': '2026-12-14T20:09:03Z' },
+    { ...row, rsp_code_details: 'blocked_by_waf' },
+    { ...row, oas_req_status: 'Allowed' },
+    { ...row, req_id: '' },
+  ])
+    expect(correlateApiProbe([changed], 'lab.example', probe)).toBeUndefined();
+  expect(correlateApiProbe([row, row], 'lab.example', probe)).toBeUndefined();
+  expect(correlateApiProbe([row], 'lab.example', { ...probe, exchangeAt: 'invalid' })).toBeUndefined();
 });
 
 test('a rejected query degrades with the service message', async () => {

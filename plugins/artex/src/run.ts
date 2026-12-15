@@ -1,9 +1,21 @@
-import { CATALOG_VERSION, type ExpectedVerdict, type PayloadSpec, type SuiteKey } from './catalog/v2';
+import {
+  API_INTEGER_PATH_PROBE_ID,
+  CATALOG_VERSION,
+  type ExpectedVerdict,
+  type PayloadSpec,
+  type SuiteKey,
+} from './catalog/v3';
 import type { ArtexClient, FetchLike, TrafficExchange } from './client';
 import type { Environment } from './env';
 import { type Attribution, attributeLayer } from './layers';
 import { makeRunId } from './runs';
-import { collectTelemetry, type TelemetryResult, telemetryWindow } from './telemetry';
+import {
+  type ApiProbe,
+  type ApiProbeEvidence,
+  collectTelemetry,
+  type TelemetryResult,
+  telemetryWindow,
+} from './telemetry';
 import {
   type Baseline,
   type ClassifiedRow,
@@ -84,6 +96,8 @@ export interface RunResult {
   rows: PayloadRun[];
   requestCount: number;
   telemetry?: TelemetryResult;
+  /** A safe captured request tied to its own XC OpenAPI violation record. */
+  apiEnforcementEvidence?: ApiProbeEvidence;
   /** Layer the telemetry named for this run's blocks, when one was named. */
   attribution?: Attribution;
   /** One verdict per suite, with the layer that acted and why. */
@@ -203,12 +217,14 @@ export async function runVerification(options: RunOptions): Promise<RunResult> {
   }
 
   let traffic: TrafficBinding = { available: false, reason: 'traffic capture not queried', bound: 0, recorded: 0 };
+  let capturedExchanges: TrafficExchange[] = [];
   try {
     const page = await client.traffic(host, 500);
     if (!page.enabled) {
       traffic = { available: false, reason: 'traffic capture is disabled in ARTEX', bound: 0, recorded: page.count };
     } else {
       const exchanges = Array.isArray(page.exchanges) ? page.exchanges : [];
+      capturedExchanges = exchanges;
       traffic = {
         available: true,
         bound: bindTraffic(exchanges, rows, host),
@@ -244,18 +260,51 @@ export async function runVerification(options: RunOptions): Promise<RunResult> {
     artexUrl: client.baseUrl,
   };
 
+  const probeRow = rows.find((row) => row.payload.id === API_INTEGER_PATH_PROBE_ID);
+  let apiProbe: ApiProbe | undefined;
+  if (traffic.available && probeRow?.verdict === 'blocked' && probeRow.samples[0]?.status === 403) {
+    const matches = capturedExchanges.filter((exchange) => {
+      const exchangeMs = Date.parse(exchange.ts);
+      return (
+        exchange.host === host &&
+        exchange.method === 'GET' &&
+        exchange.status === 403 &&
+        normalizeExchangeUrl(exchange.url) === normalizeExchangeUrl(probeRow.url) &&
+        Number.isFinite(exchangeMs) &&
+        exchangeMs >= started.getTime() - 2_000 &&
+        exchangeMs <= finished.getTime() + 2_000
+      );
+    });
+    if (matches.length === 1 && matches[0])
+      apiProbe = { path: probeRow.payload.path, method: 'GET', exchangeAt: matches[0].ts };
+  }
+
   if (options.xcTelemetry) {
-    result.telemetry = await collectTelemetry({
+    const telemetryOptions = {
       environment: options.environment,
       host,
       window: telemetryWindow(started, finished),
       ...(options.namespace ? { namespace: options.namespace } : {}),
       ...(options.vhName ? { vhName: options.vhName } : {}),
-      suspicious: options.suites.includes('malicious_user'),
-      events: true,
+      ...(apiProbe ? { apiProbe } : {}),
       ...(options.fetchImpl ? { fetchImpl: options.fetchImpl } : {}),
       ...(options.telemetryTimeoutMs === undefined ? {} : { timeoutMs: options.telemetryTimeoutMs }),
+    };
+    result.telemetry = await collectTelemetry({
+      ...telemetryOptions,
+      suspicious: options.suites.includes('malicious_user'),
+      events: true,
     });
+    if (apiProbe && result.telemetry.available && !result.telemetry.incomplete && !result.telemetry.apiProbeLogSeen) {
+      for (let attempt = 0; attempt < 24; attempt += 1) {
+        await sleep(5_000);
+        const refreshed = await collectTelemetry(telemetryOptions);
+        if (!refreshed.available || refreshed.incomplete) break;
+        if (refreshed.apiProbeEvidence) result.telemetry.apiProbeEvidence = refreshed.apiProbeEvidence;
+        if (refreshed.apiProbeLogSeen) break;
+      }
+    }
+    if (result.telemetry.apiProbeEvidence) result.apiEnforcementEvidence = result.telemetry.apiProbeEvidence;
     result.attribution = attributeLayer({
       reasons: result.telemetry.reasons,
       events: result.telemetry.events?.types ?? {},

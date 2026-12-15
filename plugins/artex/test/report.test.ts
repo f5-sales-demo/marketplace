@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { PAYLOADS, type PayloadSpec } from '../src/catalog/v2';
+import { PAYLOADS, type PayloadSpec } from '../src/catalog/v3';
 import { renderReport, verdictCounts } from '../src/report';
 import type { PayloadRun, RunResult } from '../src/run';
 
@@ -156,4 +156,30 @@ test('counts cover every verdict exactly once', () => {
   expect(counts.blocked).toBe(1);
   expect(counts.altered).toBe(1);
   expect(counts.passed).toBe(0);
+});
+
+test('the report shows request-specific API proof separately from mixed suite coverage', () => {
+  const markdown = renderReport(
+    result({
+      catalogVersion: '3',
+      suites: ['api'],
+      rows: [row('api-integer-path-type', 'blocked', true, 'exchange-1')],
+      requestCount: 1,
+      apiEnforcementEvidence: {
+        path: '/httpbin/bytes/not-an-int',
+        method: 'GET' as const,
+        exchangeAt: '2026-12-14T20:08:02Z',
+        xcRequestId: 'xc-request-1',
+        xcObservedAt: '2026-12-14T20:08:03.847Z',
+        responseCode: '403' as const,
+        responseDetail: 'oas_error' as const,
+        requestStatus: 'OpenAPIViolation' as const,
+      },
+    }),
+  );
+  expect(markdown).toContain('catalog v3');
+  expect(markdown).toContain('## API enforcement proof');
+  expect(markdown).toContain('oas_error');
+  expect(markdown).toContain('OpenAPIViolation');
+  expect(markdown).toContain('xc-request-1');
 });

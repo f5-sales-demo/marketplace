@@ -1,6 +1,6 @@
 import type { PresentationAPI } from '@f5-sales-demo/xcsh/presentation';
 import { registerCampaignTools } from './campaign-tools';
-import { ALL_SUITES, PAYLOADS, SUITE_KEYS, type SuiteKey, selectedSuites } from './catalog/v2';
+import { ALL_SUITES, PAYLOADS, SUITE_KEYS, type SuiteKey, selectedSuites } from './catalog/v3';
 import { ArtexClient, ArtexError, resolveCredentials } from './client';
 import { type Environment, resolveEnvironment } from './env';
 import { presentTool as enrichTool } from './presentation';

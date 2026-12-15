@@ -2,7 +2,8 @@ import { expect, test } from 'bun:test';
 import { mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { CAMPAIGN_TRAFFIC_PAUSE, CampaignController, CampaignStore } from '../src/campaign';
+import { CAMPAIGN_TRAFFIC_PAUSE, CampaignController, CampaignStore, campaignPayloads } from '../src/campaign';
+import { API_INTEGER_PATH_PROBE_ID } from '../src/catalog/v3';
 import { ArtexClient } from '../src/client';
 import type { RunResult } from '../src/run';
 import { XcClient } from '../src/xc';
@@ -20,6 +21,9 @@ function fixture() {
     { apiUrl: 'https://tenant.example', token: 'private', namespace, source: 'context' },
     { fetchImpl: xcStub.fetchImpl },
   );
+  let afterEvidence: RunResult['apiEnforcementEvidence'];
+  let afterVerdict: RunResult['suiteVerdicts'][number] | undefined;
+  let verifyCalls = 0;
   let trafficCount = 0;
   let trafficTimestamp: string | undefined;
   let paused = 0;
@@ -93,11 +97,16 @@ function fixture() {
           paths: { '/get': { get: { responses: { 200: { description: 'OK' } } } } },
         }),
       ),
-    verify: async () =>
-      ({
+    verify: async () => {
+      verifyCalls += 1;
+      return {
         runId: '01K00000000000000000000000',
-        suiteVerdicts: [{ suite: 'api', verdict: 'passed', basis: 'fixture' }],
-      }) as unknown as RunResult,
+        suiteVerdicts: [
+          verifyCalls > 1 && afterVerdict ? afterVerdict : { suite: 'api', verdict: 'passed', basis: 'fixture' },
+        ],
+        ...(verifyCalls > 1 && afterEvidence ? { apiEnforcementEvidence: afterEvidence } : {}),
+      } as unknown as RunResult;
+    },
   };
   const controller = (now?: () => Date) =>
     new CampaignController(artex, xc, {}, { ...options, ...(now ? { now } : {}) });
@@ -110,6 +119,12 @@ function fixture() {
     get paused() {
       return paused;
     },
+    set afterEvidence(value: RunResult['apiEnforcementEvidence']) {
+      afterEvidence = value;
+    },
+    set afterVerdict(value: RunResult['suiteVerdicts'][number]) {
+      afterVerdict = value;
+    },
     set trafficCount(value: number) {
       trafficCount = value;
     },
@@ -118,6 +133,30 @@ function fixture() {
     },
   };
 }
+
+test('guided API probe requires a reviewed integer-path contract', () => {
+  expect(campaignPayloads('api', []).some((item) => item.id === API_INTEGER_PATH_PROBE_ID)).toBe(false);
+  const document = {
+    name: 'contract',
+    prefix: '/httpbin',
+    source: `${target}/httpbin/spec.json`,
+    document: {
+      openapi: '3.0.3',
+      info: { title: 'lab' },
+      servers: [{ url: target }],
+      paths: {
+        '/httpbin/bytes/{n}': {
+          get: { parameters: [{ name: 'n', in: 'path', required: true, schema: { type: 'integer' } }] },
+        },
+      },
+    },
+  };
+  expect(campaignPayloads('api', [document]).some((item) => item.id === API_INTEGER_PATH_PROBE_ID)).toBe(true);
+  const parameter = document.document.paths['/httpbin/bytes/{n}'].get.parameters[0];
+  if (!parameter) throw new Error('missing integer parameter');
+  parameter.schema.type = 'string';
+  expect(campaignPayloads('api', [document]).some((item) => item.id === API_INTEGER_PATH_PROBE_ID)).toBe(false);
+});
 
 test('start binds exact host/LB, target gate, quiet profile, private state and resumes', async () => {
   const f = fixture();
@@ -282,6 +321,61 @@ test('rollback preserves a campaign API definition with changed group identity',
     firstGroup.name = 'external-group';
     await expect(f.controller().rollback(campaign.id)).rejects.toThrow('api_definitions');
     expect(f.store.load(campaign.id).receipt?.state).toBe('drift');
+  } finally {
+    rmSync(f.root, { recursive: true, force: true });
+  }
+});
+
+test('campaign receipt distinguishes request-specific API proof from mixed suite verdicts', async () => {
+  const f = fixture();
+  try {
+    const campaign = await f.controller().start({ target, goal: 'Assess' });
+    const proposal = await f.controller().propose(campaign.id, {
+      kind: 'api',
+      reason: 'API coverage gap',
+      contracts: [{ url: `${target}/vampi/openapi.json`, prefix: '/vampi' }],
+    });
+    f.afterEvidence = {
+      path: '/httpbin/bytes/not-an-int',
+      method: 'GET',
+      exchangeAt: '2026-12-14T20:08:02Z',
+      xcRequestId: 'request-1',
+      xcObservedAt: '2026-12-14T20:08:03.847Z',
+      responseCode: '403',
+      responseDetail: 'oas_error',
+      requestStatus: 'OpenAPIViolation',
+    };
+    const receipt = await f.controller().apply(campaign.id, proposal.id, true);
+    expect(receipt.state).toBe('applied');
+    expect(receipt.afterVerdicts?.[0]?.verdict).toBe('passed');
+    expect(receipt.enforcement).toBe('verified');
+    expect(receipt.enforcementEvidence?.xcRequestId).toBe('request-1');
+  } finally {
+    rmSync(f.root, { recursive: true, force: true });
+  }
+});
+
+test('an aggregate API verdict alone cannot verify campaign enforcement', async () => {
+  const f = fixture();
+  try {
+    const campaign = await f.controller().start({ target, goal: 'Assess' });
+    const proposal = await f.controller().propose(campaign.id, {
+      kind: 'api',
+      reason: 'API coverage gap',
+      contracts: [{ url: `${target}/vampi/openapi.json`, prefix: '/vampi' }],
+    });
+    f.afterVerdict = {
+      suite: 'api',
+      verdict: 'blocked',
+      actingLayer: 'api',
+      matched: 1,
+      total: 1,
+      basis: 'aggregate XC reason without request-specific proof',
+    };
+    const receipt = await f.controller().apply(campaign.id, proposal.id, true);
+    expect(receipt.afterVerdicts?.[0]?.verdict).toBe('blocked');
+    expect(receipt.enforcement).toBe('unverified');
+    expect(receipt.enforcementEvidence).toBeUndefined();
   } finally {
     rmSync(f.root, { recursive: true, force: true });
   }

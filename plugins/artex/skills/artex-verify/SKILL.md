@@ -33,6 +33,12 @@ complete picture:
 | Does repeated failed authentication reach the detection policy? | `malicious_user` |
 | Is malware protection acting on the EICAR signature?            | `malware`        |
 
+For API enforcement, keep the mixed suite verdict separate from the safe
+integer-path proof. A 403 alone is insufficient: the run must bind its captured
+GET to one XC access record for the same host, path, method and request time
+with `oas_error` and `OpenAPIViolation`. Missing capture, an origin error or a
+WAF reason leaves that proof unverified. Do not use VAmPI mutation routes.
+
 ## Run it
 
 Use `artex_verify` with `target` and `suite`. Leave `xc_telemetry` on unless the

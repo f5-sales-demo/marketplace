@@ -9,12 +9,12 @@ import {
   loadMappedContracts,
   type MappedContract,
 } from './campaign-contracts';
-import { PAYLOADS } from './catalog/v2';
+import { API_INTEGER_PATH_PROBE_ID, PAYLOADS, type PayloadSpec } from './catalog/v3';
 import type { ArtexClient, FetchLike, TrafficExchange } from './client';
 import type { Environment } from './env';
 import { apiSpecification, storeSwaggerObject } from './rules';
 import { parseTarget, runVerification } from './run';
-import { collectTelemetry, type TelemetryResult, telemetryWindow } from './telemetry';
+import { type ApiProbeEvidence, collectTelemetry, type TelemetryResult, telemetryWindow } from './telemetry';
 import type { SuiteVerdict } from './verify';
 import { hostOnly, resolveLoadBalancer, type XcClient, type XcObject } from './xc';
 
@@ -63,6 +63,22 @@ export interface CampaignProposal {
   beforeVerdicts: SuiteVerdict[];
   createdAt: string;
 }
+/** Only run the constrained-path probe when the reviewed contract actually declares it. */
+export function campaignPayloads(kind: 'waf' | 'api', documents?: CampaignProposal['documents']): PayloadSpec[] {
+  const selected = PAYLOADS.filter((payload) => payload.suite === kind);
+  if (kind !== 'api') return selected;
+  const constrained = documents?.some((entry) =>
+    entry.document.paths['/httpbin/bytes/{n}']?.get?.parameters?.some(
+      (parameter) =>
+        parameter.name === 'n' &&
+        parameter.in === 'path' &&
+        parameter.required === true &&
+        record(parameter.schema).type === 'integer',
+    ),
+  );
+  return constrained ? selected : selected.filter((payload) => payload.id !== API_INTEGER_PATH_PROBE_ID);
+}
+
 export interface CampaignReceipt {
   createdAt: string;
   proposalId: string;
@@ -81,6 +97,8 @@ export interface CampaignReceipt {
   afterRunId?: string;
   afterVerdicts?: SuiteVerdict[];
   enforcement: 'verified' | 'unverified';
+  /** Independent safe GET and its request-specific XC OpenAPI violation. */
+  enforcementEvidence?: ApiProbeEvidence;
 }
 export interface Campaign {
   version: 1;
@@ -641,7 +659,7 @@ export class CampaignController {
         XCSH_NAMESPACE: campaign.namespace,
       },
       target: campaign.origin,
-      payloads: PAYLOADS.filter((item) => item.suite === input.kind),
+      payloads: campaignPayloads(input.kind, proposal.documents),
       suites: [input.kind],
       namespace: campaign.namespace,
       vhName: `ves-io-http-loadbalancer-${campaign.lb.name}`,
@@ -848,7 +866,7 @@ export class CampaignController {
           XCSH_NAMESPACE: campaign.namespace,
         },
         target: campaign.origin,
-        payloads: PAYLOADS.filter((item) => item.suite === proposal.kind),
+        payloads: campaignPayloads(proposal.kind, proposal.documents),
         suites: [proposal.kind],
         namespace: campaign.namespace,
         vhName: `ves-io-http-loadbalancer-${campaign.lb.name}`,
@@ -856,12 +874,17 @@ export class CampaignController {
       });
       receipt.afterRunId = after.runId;
       receipt.afterVerdicts = after.suiteVerdicts;
-      receipt.enforcement = after.suiteVerdicts.some(
-        (verdict) =>
-          verdict.suite === proposal.kind && verdict.verdict === 'blocked' && verdict.actingLayer === proposal.kind,
-      )
-        ? 'verified'
-        : 'unverified';
+      if (after.apiEnforcementEvidence) receipt.enforcementEvidence = after.apiEnforcementEvidence;
+      const layerVerified =
+        proposal.kind === 'api'
+          ? Boolean(after.apiEnforcementEvidence)
+          : after.suiteVerdicts.some(
+              (verdict) =>
+                verdict.suite === proposal.kind &&
+                verdict.verdict === 'blocked' &&
+                verdict.actingLayer === proposal.kind,
+            );
+      receipt.enforcement = layerVerified ? 'verified' : 'unverified';
       receipt.state = 'applied';
       this.store.save(campaign);
       await this.observe(id);

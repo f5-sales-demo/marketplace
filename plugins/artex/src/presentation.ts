@@ -52,6 +52,19 @@ function reportSections(details: Record<string, unknown>, p: PresentationAPI) {
     basis: text(verdict.basis) ?? '',
   }));
   const sections: Section[] = [p.fields(scope, 'Verification')];
+  const apiEvidence = record(details.apiEnforcementEvidence);
+  if (Object.keys(apiEvidence).length)
+    sections.push(
+      p.fields(
+        {
+          path: text(apiEvidence.path),
+          result: `HTTP ${apiEvidence.responseCode}`,
+          XC: `${apiEvidence.responseDetail} / ${apiEvidence.requestStatus}`,
+          request: text(apiEvidence.xcRequestId),
+        },
+        'API enforcement proof',
+      ),
+    );
   if (suiteRows.length)
     sections.push({
       ...p.table(

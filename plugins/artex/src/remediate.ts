@@ -2,12 +2,12 @@
 // caller names. The receipt is written before the first mutation, so a run that
 // is interrupted can still be rolled back.
 
-import { PAYLOADS, type PayloadSpec, type SuiteKey } from './catalog/v2';
+import { PAYLOADS, type PayloadSpec, type SuiteKey } from './catalog/v3';
 import type { ArtexClient, FetchLike } from './client';
 import { type ConvergencePolicy, type ConvergenceResult, converge } from './converge';
 import type { Environment, SettingsLike } from './env';
 import { MASKABLE } from './layers';
-import { probeSuite, probeSuites, targetVerdict } from './probe';
+import { probeSuite, probeSuites } from './probe';
 import { type Receipt, ReceiptStore, type SuiteOutcome, type TouchedObject } from './receipts';
 import { confirms, names, RULE_GROUPS, RULES, type RuleApplication } from './rules';
 import { parseTarget as parseOrigin, parseTarget, type RunResult, runVerification } from './run';
