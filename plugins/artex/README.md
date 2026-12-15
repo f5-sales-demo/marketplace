@@ -128,6 +128,12 @@ for XC credentials the context wins over the environment.
 | `artex_attack`         | Autonomous ARTEX assessment task; only on an explicit human request                           |
 | `artex_results`        | Task status, outcome, and findings, labelled `evidence: autonomous`                           |
 
+Verification runs and remediation receipts can contain raw response and XC
+configuration evidence. They are written atomically under
+`~/.xcsh/state/artex/runs` and `~/.xcsh/state/artex/receipts` with private
+directory (0700) and file (0600) permissions. Retain them only while review or
+rollback needs them.
+
 Campaign tools:
 
 - `artex_campaign_start` binds an authorized host and XC load balancer.

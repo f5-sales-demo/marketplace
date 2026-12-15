@@ -3,9 +3,10 @@
 // traffic and the window that produced it.
 
 import { randomBytes } from 'node:crypto';
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
+import { ensurePrivateDirectory, writePrivateJson } from './private-state';
 import type { RunResult } from './run';
 import type { SuiteVerdict } from './verify';
 
@@ -56,10 +57,8 @@ export class RunStore {
   }
 
   save(run: StoredRun): string {
-    mkdirSync(this.root, { recursive: true });
-    const file = this.file(run.runId);
-    writeFileSync(file, `${JSON.stringify(run, null, 2)}\n`, 'utf8');
-    return file;
+    if (!RUN_ID_PATTERN.test(run.runId)) throw new Error('invalid ARTEX run id');
+    return writePrivateJson(this.root, `${run.runId}.json`, run);
   }
 
   /** Read a stored run. An unknown id names the id and the directory searched. */
@@ -70,11 +69,13 @@ export class RunStore {
     }
     const file = this.file(id);
     if (!existsSync(file)) throw new Error(`no stored run ${id} under ${this.root}`);
+    ensurePrivateDirectory(this.root);
     return JSON.parse(readFileSync(file, 'utf8')) as StoredRun;
   }
 
   list(): string[] {
     if (!existsSync(this.root)) return [];
+    ensurePrivateDirectory(this.root);
     return readdirSync(this.root)
       .filter((name) => name.endsWith('.json'))
       .map((name) => name.slice(0, -'.json'.length))

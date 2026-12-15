@@ -2,10 +2,10 @@
 // replaced. It is evidence of the change, not a restore contract: the plugin is
 // prototype-stage and moves forward.
 
-import { mkdirSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import type { SuiteKey } from './catalog/v3';
+import { writePrivateJson } from './private-state';
 import type { SuiteVerdict } from './verify';
 import type { XcObject } from './xc';
 
@@ -67,10 +67,7 @@ export class ReceiptStore {
 
   /** Persist a receipt. Called before any mutation so a crash still leaves one. */
   save(receipt: Receipt): string {
-    mkdirSync(this.root, { recursive: true });
-    const file = this.file(receipt.runId);
-    writeFileSync(file, `${JSON.stringify(receipt, null, 2)}\n`, 'utf8');
-    return file;
+    return writePrivateJson(this.root, `${receipt.runId}.json`, receipt);
   }
 }
 

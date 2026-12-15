@@ -15,7 +15,7 @@ and this project adheres to
 
 ## [Unreleased]
 
-- **`artex`** bumped to v0.7.8
+- **`artex`** bumped to v0.7.9
 
 - **`artex`** v0.7.1 continues interactive installation into setup, offers a one-time generated admin password or a confirmed masked custom one, and authenticates campaign tools from the private stored credential. (#2019)
 
