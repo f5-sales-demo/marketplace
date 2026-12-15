@@ -28,6 +28,11 @@ For `artex-uat-r20261211a.bankexample.com`, use the Swagger 2.0 document at
 `/vampi/openapi.json` with prefix `/vampi`. Missing contracts for other
 discovered APIs are coverage gaps.
 
+The API retest adds a safe integer-path GET only when the reviewed contract
+declares that integer parameter. Report its request-specific XC OpenAPI proof
+separately from the fixed suite verdict; an unrelated WAF event or aggregate
+log reason cannot verify API enforcement.
+
 In guided mode, call `artex_campaign_apply` or `artex_campaign_next_round` with
 `operator_command: true` only after the operator explicitly commands that
 proposal or round. Autonomous mode may continue within the campaign limits.

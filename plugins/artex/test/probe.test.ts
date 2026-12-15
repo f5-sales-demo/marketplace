@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { PAYLOADS, SUITE_KEYS, type SuiteKey } from '../src/catalog/v2';
+import { PAYLOADS, SUITE_KEYS, type SuiteKey } from '../src/catalog/v3';
 import type { ArtexClient, ToolObservation } from '../src/client';
 import { PROBE_PAYLOAD_IDS, probePayload, probeSuite, probeSuites, targetVerdict } from '../src/probe';
 

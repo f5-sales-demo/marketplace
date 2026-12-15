@@ -1,9 +1,9 @@
 import { expect, test } from 'bun:test';
-import { CATALOG_VERSION, SUITE_KEYS } from '../src/catalog/v2';
+import { CATALOG_VERSION, SUITE_KEYS } from '../src/catalog/v3';
 import { attributeLayer, LAYERS, layerFromText, layerHistogram, SUITE_LAYER } from '../src/layers';
 
 test('every catalog suite names the layer that must act for it', () => {
-  expect(CATALOG_VERSION).toBe('2');
+  expect(CATALOG_VERSION).toBe('3');
   expect(Object.keys(SUITE_LAYER).sort()).toEqual([...SUITE_KEYS].sort());
   for (const suite of SUITE_KEYS) expect(LAYERS).toContain(SUITE_LAYER[suite]);
 });

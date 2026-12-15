@@ -3,7 +3,8 @@
 // Bump CATALOG_VERSION whenever a payload, path, or expectation changes so an
 // older report can still be read against the catalog that produced it.
 
-export const CATALOG_VERSION = '2';
+export const CATALOG_VERSION = '3';
+export const API_INTEGER_PATH_PROBE_ID = 'api-integer-path-type';
 
 export const SUITE_KEYS = ['waf', 'api', 'bot', 'rate_limit', 'ddos_l7', 'csd', 'malicious_user', 'malware'] as const;
 
@@ -166,6 +167,16 @@ export const PAYLOADS: readonly PayloadSpec[] = [
     expected: 'altered',
     xcMechanism: 'API definition schema validation',
     note: 'Blocked when the API definition declares these fields and enforces the schema.',
+  },
+  {
+    id: API_INTEGER_PATH_PROBE_ID,
+    suite: 'api',
+    attackClass: 'Invalid integer path parameter',
+    method: 'GET',
+    path: '/httpbin/bytes/not-an-int',
+    expected: 'blocked',
+    xcMechanism: 'OpenAPI path-parameter validation',
+    note: 'Run when the mapped contract declares GET /httpbin/bytes/{n} with integer n; compare this safe GET with its own XC OpenAPI violation record.',
   },
   {
     id: 'api-missing-auth',

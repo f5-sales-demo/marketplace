@@ -206,6 +206,58 @@ export interface SecurityEventsSummary {
   types: Record<string, number>;
 }
 
+export interface ApiProbe {
+  path: string;
+  method: 'GET';
+  /** Timestamp from the recorded ARTEX exchange, not the caller clock. */
+  exchangeAt: string;
+}
+
+export interface ApiProbeEvidence extends ApiProbe {
+  xcRequestId: string;
+  xcObservedAt: string;
+  responseCode: '403';
+  responseDetail: 'oas_error';
+  requestStatus: 'OpenAPIViolation';
+}
+
+/** Bind one captured probe to one host/path/method/time-matched XC access record. */
+export function correlateApiProbe(
+  logs: readonly unknown[],
+  host: string,
+  probe: ApiProbe,
+): ApiProbeEvidence | undefined {
+  const exchangeMs = Date.parse(probe.exchangeAt);
+  if (!Number.isFinite(exchangeMs)) return undefined;
+  const candidates = logs.map(asRecord).filter((row): row is Record<string, unknown> => {
+    if (!row || !recordMatchesHost(row, host) || row.req_path !== probe.path || row.method !== probe.method)
+      return false;
+    const observedAt = readString(row, ['@timestamp', 'time']);
+    const observedMs = observedAt ? Date.parse(observedAt) : NaN;
+    return Number.isFinite(observedMs) && Math.abs(observedMs - exchangeMs) <= 10_000;
+  });
+  if (candidates.length !== 1) return undefined;
+  const row = candidates[0];
+  if (
+    !row ||
+    extractResponseCode(row) !== '403' ||
+    extractResponseReason(row) !== 'oas_error' ||
+    readString(row, ['oas_req_status']) !== 'OpenAPIViolation'
+  )
+    return undefined;
+  const xcRequestId = readString(row, ['req_id']);
+  const xcObservedAt = readString(row, ['@timestamp', 'time']);
+  if (!xcRequestId || !xcObservedAt) return undefined;
+  return {
+    ...probe,
+    xcRequestId,
+    xcObservedAt,
+    responseCode: '403',
+    responseDetail: 'oas_error',
+    requestStatus: 'OpenAPIViolation',
+  };
+}
+
 export interface TelemetryResult {
   available: boolean;
   reason?: string;
@@ -225,6 +277,7 @@ export interface TelemetryResult {
   suspicious?: SuspiciousUserSummary;
   /** Second attribution signal, used when a response detail names no layer. */
   events?: SecurityEventsSummary;
+  apiProbeEvidence?: ApiProbeEvidence;
 }
 
 export interface TelemetryOptions {
@@ -238,6 +291,7 @@ export interface TelemetryOptions {
   suspicious?: boolean;
   /** Also read security events; used to attribute a block to a layer. */
   events?: boolean;
+  apiProbe?: ApiProbe;
   fetchImpl?: FetchLike;
   timeoutMs?: number;
 }
@@ -345,6 +399,9 @@ export async function collectTelemetry(options: TelemetryOptions): Promise<Telem
     undecoded: undecodedCount(logs),
     ...(access.totalHits ? { totalHits: access.totalHits } : {}),
     ...(access.incomplete ? { incomplete: true } : {}),
+    ...(!access.incomplete && options.apiProbe
+      ? { apiProbeEvidence: correlateApiProbe(logs, host, options.apiProbe) }
+      : {}),
   };
 
   /** Suspicious-user logs: the malicious-user suite's own cross-check. */

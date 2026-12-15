@@ -67,7 +67,7 @@ test_setup_plan_and_credentials_are_declared() {
 test_catalog_covers_every_layer() {
   local missing=0
   for suite in waf api bot rate_limit ddos_l7 csd malicious_user malware; do
-    grep -q "suite: '$suite'" "$plugin_root/src/catalog/v2.ts" || {
+    grep -q "suite: '$suite'" "$plugin_root/src/catalog/v3.ts" || {
       echo "catalog has no payload for suite $suite"
       missing=1
     }

@@ -1,4 +1,4 @@
-import { BLOCK_PAGE_SIGNATURE, type ExpectedVerdict, type PayloadSpec, type SuiteKey } from './catalog/v2';
+import { BLOCK_PAGE_SIGNATURE, type ExpectedVerdict, type PayloadSpec, type SuiteKey } from './catalog/v3';
 import { type Attribution, MASKABLE, SUITE_LAYER } from './layers';
 
 /**

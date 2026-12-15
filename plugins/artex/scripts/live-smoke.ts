@@ -7,7 +7,7 @@
 // performs: one baseline request, then every payload, then recorded traffic and
 // XC telemetry when the tenant variables are set.
 
-import { ALL_SUITES, PAYLOADS, selectedSuites } from '../src/catalog/v2';
+import { ALL_SUITES, PAYLOADS, selectedSuites } from '../src/catalog/v3';
 import { ArtexClient, resolveCredentials } from '../src/client';
 import { renderReport } from '../src/report';
 import { runVerification } from '../src/run';

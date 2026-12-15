@@ -1,6 +1,7 @@
 import { expect, test } from 'bun:test';
 import {
   ALL_SUITES,
+  API_INTEGER_PATH_PROBE_ID,
   CATALOG_VERSION,
   PAYLOADS,
   type PayloadSpec,
@@ -8,7 +9,7 @@ import {
   SUITE_KEYS,
   selectedSuites,
   suitePayloads,
-} from '../src/catalog/v2';
+} from '../src/catalog/v3';
 import { at } from './helpers';
 
 const EXPECTED_VERDICTS = ['blocked', 'passed', 'altered', 'present', 'blocked-prerequisite'];
@@ -37,6 +38,17 @@ test('every payload is complete and uniquely identified', () => {
     }
   }
   expect(ids.size).toBe(PAYLOADS.length);
+});
+
+test('the API catalog includes one safe integer-path enforcement probe', () => {
+  const probe = PAYLOADS.find((item) => item.id === API_INTEGER_PATH_PROBE_ID);
+  expect(probe).toMatchObject({
+    suite: 'api',
+    method: 'GET',
+    path: '/httpbin/bytes/not-an-int',
+    expected: 'blocked',
+  });
+  expect(probe?.body).toBeUndefined();
 });
 
 test('burst suites stay demo-scale', () => {

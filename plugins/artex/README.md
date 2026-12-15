@@ -175,13 +175,20 @@ coverage or an exhaustive security assessment.
 ## Suites
 
 `waf`, `api`, `bot`, `rate_limit`, `ddos_l7`, `csd`, `malicious_user`,
-`malware`, or `all`. The catalog lives in `src/catalog/v2.ts` with a version
+`malware`, or `all`. The catalog lives in `src/catalog/v3.ts` with a version
 constant; bump that version when a payload, path, or expectation changes, so an
 older report stays readable against the catalog that produced it.
 
 Repeats are part of the catalog: the rate burst sends 50 requests, the L7 burst
 200 as fast as the recording proxy allows, and the failed-login sequence 10 attempts. Every payload
 is read-only or demo-scale.
+
+The API suite includes a safe GET with a noninteger value on a documented
+integer path. A campaign includes that probe only when its reviewed contract
+declares the operation. ARTEX reports API enforcement proof only when the
+probe has a recorded exchange and its own XC access record shows HTTP 403,
+`oas_error`, and `OpenAPIViolation`. The overall suite verdict stays separate;
+other payloads can still be masked by WAF.
 
 ## Verdicts
 
