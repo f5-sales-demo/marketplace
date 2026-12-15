@@ -3,7 +3,7 @@
 // spec rather than a fixed body, so a remediation preserves what is already
 // configured.
 
-import type { PayloadSpec, SuiteKey } from './catalog/v2';
+import type { PayloadSpec, SuiteKey } from './catalog/v3';
 import { type TouchedObject, touched } from './receipts';
 import type { XcClient, XcObject } from './xc';
 

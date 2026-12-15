@@ -227,7 +227,7 @@ export function registerCampaignTools(pi: ExtensionApi): void {
           );
           return answer(
             'artex_campaign_apply',
-            `Proposal ${receipt.proposalId}: ${receipt.state}; XC layer enforcement ${receipt.enforcement}. Retest run ${receipt.afterRunId ?? 'unavailable'}: ${JSON.stringify(receipt.afterVerdicts ?? [])}. Prior state and written objects are in the private campaign receipt.`,
+            `Proposal ${receipt.proposalId}: ${receipt.state}; XC layer enforcement ${receipt.enforcement}. ${receipt.enforcementEvidence ? `Safe GET ${receipt.enforcementEvidence.path} returned 403; XC request ${receipt.enforcementEvidence.xcRequestId} recorded ${receipt.enforcementEvidence.responseDetail}/${receipt.enforcementEvidence.requestStatus}.` : 'No request-specific OpenAPI block was confirmed.'} Retest run ${receipt.afterRunId ?? 'unavailable'}: ${JSON.stringify(receipt.afterVerdicts ?? [])}. Prior state and written objects are in the private campaign receipt.`,
             { receipt },
           );
         } catch (error) {
