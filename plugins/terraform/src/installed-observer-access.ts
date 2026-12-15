@@ -5,7 +5,7 @@ import { closeOriginalGcpObserverCampaignKey, openOriginalGcpObserverCampaignKey
 import { openGcpObserverClientAbi } from './gcp-observer-client-abi';
 import {
   closeOriginalGcpObserverClientAbiCommand,
-  openOriginalGcpObserverClientAbiCommand,
+  startOriginalGcpObserverClientAbiPreparation,
 } from './gcp-observer-client-abi-command';
 import { openGcpObserverClientAbiRenewal } from './gcp-observer-client-abi-renewal';
 import {
@@ -17,7 +17,6 @@ import {
   closeOriginalGcpObserverClientInstallation,
   type OriginalGcpObserverClientInstallation,
   openGcpObserverClientDelivery,
-  openOriginalGcpObserverClientInstallation,
   readOriginalGcpObserverClientInstallation,
 } from './gcp-observer-client-delivery';
 import {
@@ -285,19 +284,18 @@ export async function openInstalledGcpObserverAccess(input: InstalledGcpObserver
       );
       clientDeliveryAttempted = true;
       const delivery = await measure('delivery', () => deliveryReader.deliver());
+      const preparation = startOriginalGcpObserverClientAbiPreparation(delivery, callback);
       const [, abiCommand] = await prepareInstalledObserverInputs(
         async () => {
           // Preserve original installed bytes even if independent ABI qualification fails.
-          installation = await measure('installation-evidence', () =>
-            openOriginalGcpObserverClientInstallation(delivery),
-          );
+          installation = await measure('installation-evidence', () => preparation.installation);
           await measure('retain-installed', () => retain('installed'));
           await check('abi-preparation');
         },
         async () =>
           ownReference(
             'abi-command',
-            await measure('abi-command', () => openOriginalGcpObserverClientAbiCommand(delivery, callback)),
+            await measure('abi-command', () => preparation.command),
             closeOriginalGcpObserverClientAbiCommand,
           ),
         'Original observer ABI preparation failed',

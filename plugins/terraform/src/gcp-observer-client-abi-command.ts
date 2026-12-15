@@ -2,7 +2,10 @@ import { randomBytes } from 'node:crypto';
 import { mkdir, open } from 'node:fs/promises';
 import { join } from 'node:path';
 import pins from './gcp-observer-client-abi-pins.json';
-import { assertOriginalGcpObserverClientDeliveryContext } from './gcp-observer-client-delivery';
+import {
+  assertOriginalGcpObserverClientDeliveryContext,
+  startOriginalGcpObserverClientDeliveryPreparation,
+} from './gcp-observer-client-delivery';
 import {
   assertOriginalGcpObserverClientDeliveryIdentity,
   assertOriginalGcpObserverClientDeliveryInputs,
@@ -83,6 +86,25 @@ export async function openOriginalGcpObserverClientAbiCommand(
   callback: OriginalApplyCallbackContext,
 ) {
   const delivered = await assertOriginalGcpObserverClientDeliveryContext(delivery, callback);
+  return buildOriginalGcpObserverClientAbiCommand(delivery, callback, delivered);
+}
+
+export function startOriginalGcpObserverClientAbiPreparation(
+  delivery: unknown,
+  callback: OriginalApplyCallbackContext,
+) {
+  const { verification, installation } = startOriginalGcpObserverClientDeliveryPreparation(delivery, callback);
+  return {
+    installation,
+    command: verification.then((delivered) => buildOriginalGcpObserverClientAbiCommand(delivery, callback, delivered)),
+  };
+}
+
+async function buildOriginalGcpObserverClientAbiCommand(
+  delivery: unknown,
+  callback: OriginalApplyCallbackContext,
+  delivered: Awaited<ReturnType<typeof assertOriginalGcpObserverClientDeliveryContext>>,
+) {
   const peer = delivered.verifiedPeer;
   const source = peer.commandView;
   const helper = await readOwnedInstalledInput(join(import.meta.dir, '../scripts/gcp_observer_client_abi.py'));

@@ -3971,7 +3971,7 @@ function createInstalledApplyController(original, worker, hooks) {
         await original.assertInputs();
         if (!closureInputs) throw new Error('Original acknowledged output input leases required');
         await closureInputs.assertOriginal();
-        const { assertRecordedProcessGroupAbsent } = await import('./chunk-knsa1bm8.js');
+        const { assertRecordedProcessGroupAbsent } = await import('./chunk-t4fkxpgg.js');
         await assertRecordedProcessGroupAbsent(execution.identity);
         await original.assertInputs();
         await closureInputs.assertOriginal();
@@ -9833,6 +9833,13 @@ async function assertOriginalGcpObserverClientDeliveryContext(value, callback) {
     throw new Error('Original observer delivery and actual callback required');
   return origin.read();
 }
+function startOriginalGcpObserverClientDeliveryPreparation(value, callback) {
+  const origin = value && typeof value === 'object' ? origins7.get(value) : undefined;
+  if (!origin || origin.callback !== callback)
+    throw new Error('Original observer delivery and actual callback required');
+  const verification = origin.read();
+  return { verification, installation: origin.installation(verification) };
+}
 async function openGcpObserverClientDelivery(command) {
   const original = await inspectOriginalGcpObserverClientDeliveryCommand(command);
   const root = join18(original.callback.original.executionDirectory, `gcp-observer-client-captures-${randomUUID9()}`);
@@ -10052,10 +10059,10 @@ async function openGcpObserverClientDelivery(command) {
         guestClientQualified: false,
       });
       let installationPending;
-      const installation = () => {
+      const installation = (verification) => {
         if (!installationPending)
           installationPending = (async () => {
-            await read();
+            await (verification ?? read());
             const originalReceipts = Object.fromEntries(retained.map((input, index) => [String(index), input]));
             const monitor = await monitorOriginalInputs2(originalReceipts);
             let installationRetired = false;
@@ -10251,6 +10258,16 @@ function closeOriginalGcpObserverClientAbiCommand2(value) {
 }
 async function openOriginalGcpObserverClientAbiCommand2(delivery, callback) {
   const delivered = await assertOriginalGcpObserverClientDeliveryContext(delivery, callback);
+  return buildOriginalGcpObserverClientAbiCommand(delivery, callback, delivered);
+}
+function startOriginalGcpObserverClientAbiPreparation(delivery, callback) {
+  const { verification, installation } = startOriginalGcpObserverClientDeliveryPreparation(delivery, callback);
+  return {
+    installation,
+    command: verification.then((delivered) => buildOriginalGcpObserverClientAbiCommand(delivery, callback, delivered)),
+  };
+}
+async function buildOriginalGcpObserverClientAbiCommand(delivery, callback, delivered) {
   const peer = delivered.verifiedPeer;
   const source = peer.commandView;
   const helper = await owned(join19(import.meta.dir, '../scripts/gcp_observer_client_abi.py'));
@@ -27639,6 +27656,7 @@ export {
   signalFreeBootstrapSource,
   signalFreeFinalGuestWorkerExecutor,
   signalFreeTerraformExecutor,
+  startOriginalGcpObserverClientAbiPreparation,
   TerraformApplyHookParser2,
   validateIntent,
 };

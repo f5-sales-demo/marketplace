@@ -260,12 +260,33 @@ try {
       assert.equal(view.verifiedPeer.command, sshCommand);
       assert.equal(view.verifiedPeer.peer.instanceId, instanceId);
       assert.equal(await delivery.readOriginalGcpObserverClientDelivery(proof), view.delivery);
-      status = 'changed';
-      await assert.rejects(
-        delivery.assertOriginalGcpObserverClientDeliveryContext(proof, callback),
-        /peer identity differs/,
+      const abi = await import('../../src/gcp-observer-client-abi-command');
+      const beforePreparation = peerReads;
+      assert.throws(() => abi.startOriginalGcpObserverClientAbiPreparation(proof, { ...callback }), /actual callback/);
+      assert.throws(() => abi.startOriginalGcpObserverClientAbiPreparation({ ...proof }, callback), /Original/);
+      const { installation: retained, command: pendingCommand } = abi.startOriginalGcpObserverClientAbiPreparation(
+        proof,
+        callback,
       );
-      await assert.rejects(delivery.readOriginalGcpObserverClientDelivery(proof), /retired/);
+      const [installation, prepared] = await Promise.all([retained, pendingCommand]);
+      try {
+        assert.equal(peerReads - beforePreparation, 1, 'paired preparation must verify the peer once');
+        assert.equal(
+          (await delivery.readOriginalGcpObserverClientInstallation(installation)).originalOutputSha256,
+          completion.stdout.sha256,
+        );
+        assert.equal(
+          (await abi.inspectOriginalGcpObserverClientAbiCommand(prepared)).request.deliveryReceiptSha256,
+          hash(outputBytes),
+        );
+        status = 'changed';
+        await assert.rejects(abi.checkoutOriginalGcpObserverClientAbiCommand(prepared), /peer identity differs/);
+        await assert.rejects(abi.checkoutOriginalGcpObserverClientAbiCommand(prepared), /single-use/);
+        await assert.rejects(delivery.readOriginalGcpObserverClientDelivery(proof), /retired/);
+      } finally {
+        abi.closeOriginalGcpObserverClientAbiCommand(prepared);
+        delivery.closeOriginalGcpObserverClientInstallation(installation);
+      }
     } finally {
       await reader.close();
     }

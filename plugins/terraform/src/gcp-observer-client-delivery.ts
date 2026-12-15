@@ -182,7 +182,7 @@ const origins = new WeakMap<
   {
     readonly callback: OriginalApplyCallbackContext;
     read(): Promise<Readonly<DeliveryContext>>;
-    installation(): Promise<OriginalGcpObserverClientInstallation>;
+    installation(verification?: Promise<Readonly<DeliveryContext>>): Promise<OriginalGcpObserverClientInstallation>;
   }
 >();
 export async function readOriginalGcpObserverClientDelivery(value: unknown) {
@@ -203,6 +203,20 @@ export async function assertOriginalGcpObserverClientDeliveryContext(
     throw new Error('Original observer delivery and actual callback required');
   return origin.read();
 }
+
+/** Start one current delivery check for the paired installation and ABI preparation. */
+export function startOriginalGcpObserverClientDeliveryPreparation(
+  value: unknown,
+  callback: OriginalApplyCallbackContext,
+) {
+  const origin =
+    value && typeof value === 'object' ? origins.get(value as OriginalGcpObserverClientDelivery) : undefined;
+  if (!origin || origin.callback !== callback)
+    throw new Error('Original observer delivery and actual callback required');
+  const verification = origin.read();
+  return { verification, installation: origin.installation(verification) };
+}
+
 /** Real original native SSH execution/output only. No executor or reply override. */
 export async function openGcpObserverClientDelivery(command: unknown) {
   const original = await inspectOriginalGcpObserverClientDeliveryCommand(command);
@@ -425,11 +439,11 @@ export async function openGcpObserverClientDelivery(command: unknown) {
         guestClientQualified: false,
       });
       let installationPending: Promise<OriginalGcpObserverClientInstallation> | undefined;
-      const installation = () => {
+      const installation = (verification?: Promise<Readonly<DeliveryContext>>) => {
         if (!installationPending)
           installationPending = (async () => {
             // Mint once while the original native delivery and peer are fresh.
-            await read();
+            await (verification ?? read());
             const originalReceipts = Object.fromEntries(retained.map((input, index) => [String(index), input]));
             const monitor = await monitorOriginalInputs(originalReceipts);
             let installationRetired = false;

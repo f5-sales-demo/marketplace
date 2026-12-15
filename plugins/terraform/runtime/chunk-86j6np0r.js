@@ -104,10 +104,8 @@ import {
   openOriginalGcpCeKeyScanCommand2,
   openOriginalGcpCeSliTarget2,
   openOriginalGcpObserverCampaignKey,
-  openOriginalGcpObserverClientAbiCommand2,
   openOriginalGcpObserverClientAbiRenewalCommand2,
   openOriginalGcpObserverClientDeliveryCommand,
-  openOriginalGcpObserverClientInstallation2,
   openOriginalGcpObserverClientPayload,
   openOriginalGcpObserverSshCommand,
   openOriginalGcpObserverSshInputLease,
@@ -154,9 +152,10 @@ import {
   signalFreeBootstrapSource,
   signalFreeFinalGuestWorkerExecutor,
   signalFreeTerraformExecutor,
+  startOriginalGcpObserverClientAbiPreparation,
   TerraformApplyHookParser2,
   validateIntent,
-} from './chunk-fda3ndnq.js';
+} from './chunk-1xd2mxac.js';
 
 var hash = (value) => createHash('sha256').update(value).digest('hex');
 var auditReasonPrefix = Buffer.from('f2e4b2c0062f1a2d', 'hex');
@@ -2052,18 +2051,17 @@ async function openInstalledGcpObserverAccess(input) {
       );
       clientDeliveryAttempted = true;
       const delivery = await measure('delivery', () => deliveryReader.deliver());
+      const preparation = startOriginalGcpObserverClientAbiPreparation(delivery, callback);
       const [, abiCommand] = await prepareInstalledObserverInputs(
         async () => {
-          installation = await measure('installation-evidence', () =>
-            openOriginalGcpObserverClientInstallation2(delivery),
-          );
+          installation = await measure('installation-evidence', () => preparation.installation);
           await measure('retain-installed', () => retain('installed'));
           await check('abi-preparation');
         },
         async () =>
           ownReference(
             'abi-command',
-            await measure('abi-command', () => openOriginalGcpObserverClientAbiCommand2(delivery, callback)),
+            await measure('abi-command', () => preparation.command),
             closeOriginalGcpObserverClientAbiCommand2,
           ),
         'Original observer ABI preparation failed',
