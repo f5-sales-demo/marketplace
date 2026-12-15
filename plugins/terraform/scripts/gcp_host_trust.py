@@ -113,7 +113,7 @@ NOBLE_JOURNAL_REPEAT_SUMMARY = re.compile(
 SYSLOG_HEADER = re.compile(
     r"<14>(?P<month>Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) "
     r"(?P<day> [1-9]|[12][0-9]|3[01]) "
-    r"(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9] "
+    r"(?P<clock>(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9]) "
     r"cloud-init: (?P<payload>[^\x00-\x1f\x7f]*)\r?"
 )
 MONTH_DAYS = {
@@ -371,8 +371,43 @@ def _host_key_listing(
     return fingerprints, finish + 1
 
 
+def _check_noble_randomart_printout(rows: list[str], hostname: str) -> None:
+    """Check ordered syslog rows within one second, including at midnight."""
+    message = "Incomplete or changed host-key sections in mirrored generation"
+    previous = first = None
+    for index, row in enumerate(rows):
+        header = SYSLOG_HEADER.fullmatch(row)
+        if header is None or int(header["day"]) > MONTH_DAYS[header["month"]]:
+            raise ValueError(message)
+        month = tuple(MONTH_DAYS).index(header["month"]) + 1
+        # Syslog omits the year. A leap year preserves every possible date.
+        year = 2001 if first and first.month == len(MONTH_DAYS) and month == 1 else 2000
+        hour, minute, second = map(int, header["clock"].split(":"))
+        stamp = datetime.datetime(
+            year, month, int(header["day"]), hour, minute, second, tzinfo=datetime.UTC
+        )
+        if first is None:
+            first = stamp
+        if (previous is not None and stamp < previous) or (
+            stamp - first > datetime.timedelta(seconds=1)
+        ):
+            raise ValueError(message)
+        previous = stamp
+        if index == len(rows) - 1 and header["payload"] != HOST_KEY_SEPARATOR:
+            raise ValueError(message)
+        if index in range(2, 2 + len(ALGORITHMS)):
+            fingerprint = FINGERPRINT_ROW.fullmatch(header["payload"])
+            if fingerprint is None or fingerprint["comment"] != f"root@{hostname}":
+                raise ValueError(message)
+
+
 def _split_noble_mirror(
-    rows: list[str], start: int, hostname: str, *, reattach: bool = True
+    rows: list[str],
+    start: int,
+    hostname: str,
+    *,
+    reattach: bool = True,
+    split_randomart: bool = False,
 ) -> int:
     """Validate the final host-key printout and locate the next serial row."""
     keys_start = start + len(ALGORITHMS) + 4
@@ -383,8 +418,13 @@ def _split_noble_mirror(
         keys_start >= len(rows)
         or header is None
         or header["payload"] != HOST_KEY_SEPARATOR
-        or rows[keys_start - 1] != priority + separator
     ):
+        raise ValueError(message)
+    if split_randomart:
+        _check_noble_randomart_printout(
+            [priority + separator, *rows[start + 1 : keys_start]], hostname
+        )
+    elif rows[keys_start - 1] != priority + separator:
         raise ValueError(message)
     fingerprints, following = _host_key_listing(rows, keys_start, hostname)
     if reattach and following + GENERATION_ROWS > len(rows):
@@ -424,21 +464,32 @@ def _noble_boot_journal_row(
 
 
 def _noble_mirror_journal_row(
-    rows: list[str], index: int, hostname: str
+    rows: list[str], index: int, hostname: str, expected_payload: str
 ) -> tuple[re.Match[str] | None, int]:
-    """Read a journal row across a verified host-key printout in a kernel message."""
+    """Read a kernel or exact randomart row interrupted by the host-key printout."""
     prefix, separator, _ = rows[index].partition("<14>")
-    if (
-        separator
-        and (kernel := NOBLE_BOOT_JOURNAL_ENVELOPE.fullmatch(prefix))
-        and kernel["pid"] is None
-        and kernel["hostname"] == hostname
-    ):
+    journal = NOBLE_BOOT_JOURNAL_ENVELOPE.fullmatch(prefix) if separator else None
+    if journal is None or journal["hostname"] != hostname:
+        return _noble_boot_journal_row(rows, index)
+    if journal["pid"] is None:
         following = _split_noble_mirror(rows, index, hostname, reattach=False)
         suffix = rows[following]
         if NOBLE_BOOT_JOURNAL_ENVELOPE.fullmatch(suffix):
-            return kernel, following
+            return journal, following
         return NOBLE_BOOT_JOURNAL_ENVELOPE.fullmatch(prefix + suffix), following + 1
+    fragment = journal["payload"]
+    if (
+        expected_payload.startswith("|")
+        and fragment.startswith("|")
+        and len(fragment) < len(expected_payload)
+        and expected_payload.startswith(fragment)
+    ):
+        following = _split_noble_mirror(
+            rows, index, hostname, reattach=False, split_randomart=True
+        )
+        return GENERATION_JOURNAL_ENVELOPE.fullmatch(
+            prefix + rows[following]
+        ), following + 1
     return _noble_boot_journal_row(rows, index)
 
 
@@ -515,7 +566,9 @@ def _split_journal_mirror_indices(
             repeats_left -= 1
             continue
         while index < end:
-            row, following = _noble_mirror_journal_row(rows, index, hostname)
+            row, following = _noble_mirror_journal_row(
+                rows, index, hostname, block[position]
+            )
             if following > end:
                 msg = "Incomplete bounded mirrored cloud-init generation evidence"
                 raise ValueError(msg)

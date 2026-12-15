@@ -553,6 +553,10 @@ class WindowSamplingState:
             value["presentAtLastSample"] = False
 
 
+class ExecutorClosedBeforeReadinessError(Exception):
+    """The exact executor group was verified absent before readiness."""
+
+
 def capture_stderr_window(
     monitor: OriginalProviderCandidates,
     *,
@@ -573,6 +577,10 @@ def capture_stderr_window(
     available, closed = False, False
     try:
         verify()
+        if inspect_executor(dict(monitor.parent)) == (False, True):
+            raise ExecutorClosedBeforeReadinessError  # noqa: TRY301 - normal startup closure.
+        if clock() >= ended:
+            reject("Original provider window budget exhausted")
         emit({"kind": "ready", "windowStartedMs": started, "windowDeadlineMs": ended})
         while clock() < ended:
             eligible_pids = read_eligible_pids() if read_eligible_pids else None
@@ -632,6 +640,8 @@ def capture_stderr_window(
         }
         result["verificationPolicy"] = "completed-before-window-end"
         result["boundaryAttempts"] = state.boundary_attempts
+    except ExecutorClosedBeforeReadinessError:
+        raise
     except Exception:
         emit(
             {
@@ -794,6 +804,25 @@ def record_stderr_window(
         request.get("applyPlanSha256"),
         executables["provider"]["path"],
     )
+
+    def record_startup_closure() -> None:
+        """Publish the verified original group closure without window evidence."""
+        verify()
+        observed = time.monotonic_ns() // 1000000
+        if observed >= deadline:
+            reject("Original provider capture budget exhausted")
+        transport.record(
+            root / "provider-closed-before-ready.private.json",
+            {
+                "schemaVersion": request["schemaVersion"],
+                "kind": "original-provider-executor-closed-before-readiness",
+                "requestSha256": sys.argv[4],
+                "executor": request["executor"],
+                "reader": reader,
+                "observedAtMs": observed,
+            },
+        )
+
     try:
         monitor = monitor_module.OriginalProviderCandidates(
             root / "provider-window-captures",
@@ -826,18 +855,7 @@ def record_stderr_window(
         verify()
         if inspect_executor(executor) != (False, True):
             raise
-        verify()
-        transport.record(
-            root / "provider-closed-before-ready.private.json",
-            {
-                "schemaVersion": request["schemaVersion"],
-                "kind": "original-provider-executor-closed-before-readiness",
-                "requestSha256": sys.argv[4],
-                "executor": request["executor"],
-                "reader": reader,
-                "observedAtMs": time.monotonic_ns() // 1000000,
-            },
-        )
+        record_startup_closure()
         return
 
     provenance = {
@@ -868,13 +886,17 @@ def record_stderr_window(
                 root / "provider-window-failed.private.json", {**value, **provenance}
             )
 
-    result = capture_stderr_window(
-        monitor,
-        deadline=deadline,
-        verify=verify,
-        emit=emit,
-        read_eligible_pids=read_eligible_pids,
-    )
+    try:
+        result = capture_stderr_window(
+            monitor,
+            deadline=deadline,
+            verify=verify,
+            emit=emit,
+            read_eligible_pids=read_eligible_pids,
+        )
+    except ExecutorClosedBeforeReadinessError:
+        record_startup_closure()
+        return
     verify()
     transport.record(
         root / "provider-result.private.json",

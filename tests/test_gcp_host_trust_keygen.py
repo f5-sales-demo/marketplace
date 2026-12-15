@@ -289,6 +289,10 @@ class KeyGenerationTrustTests(unittest.TestCase):
             self._assert_exact_split_journal_mirror()
         with self.subTest(case="Noble .3 kernel row split by final host keys"):
             self._assert_exact_split_journal_mirror(kernel_gap=True)
+        with self.subTest(
+            case="Noble .3 randomart split by a printout spanning two seconds"
+        ):
+            self._assert_split_randomart_printout()
         with self.subTest(case="Noble .3 split rows and kernel gap"):
             self._assert_noble_split_journal_mirror()
         with self.subTest(case="Noble .3 repeat summary for blank randomart rows"):
@@ -534,6 +538,34 @@ class KeyGenerationTrustTests(unittest.TestCase):
                 ),
             ):
                 self._verify(evidence, key=key)
+
+    def _assert_split_randomart_printout(self):
+        original = self._serial(version="26.2-0ubuntu1~24.04.3")
+        payloads = [line.split(b": ", 1)[1] for line in original.splitlines()[1:]]
+        index = next(i for i, row in enumerate(payloads) if row.startswith(b"|"))
+        host = self.expected["nodeName"].encode()
+        prefix = b"2026-10-26T12:00:01.000000+00:00 " + host + b" cloud-init[1198]: "
+        printout, final_keys = self._final_host_key_printout(host)
+        printout[3:] = [row.replace(b"12:00:02", b"12:00:03") for row in printout[3:]]
+        row = payloads[index]
+        middle = b"\r\n".join(
+            [prefix + row[:9] + printout[0], *printout[1:], row[9:], b""]
+        )
+        before = b"".join(prefix + row + b"\r\n" for row in payloads[:index])
+        after = b"".join(prefix + row + b"\r\n" for row in payloads[index + 1 :])
+        assert self._verify(original + before + middle + after) == self.fingerprint
+        for changed in (
+            middle.replace(prefix, prefix.replace(b"1198", b"1199"), 1),
+            middle.replace(b"12:00:03", b"12:00:04"),
+            middle.replace(b"12:00:03", b"12:00:01"),
+            middle.replace(final_keys[1], final_keys[0]),
+            middle.replace(b"\r\n" + row[9:], b"\r\n" + row[9:] + b" "),
+        ):
+            with (
+                self.subTest(case=changed[:31]),
+                pytest.raises(ValueError, match=r"generation|host fingerprint"),
+            ):
+                self._verify(original + before + changed + after)
 
     def _assert_exact_split_journal_mirror(self, *, kernel_gap=False):
         """Keep a displaced journal payload only with the original complete evidence."""

@@ -116,50 +116,70 @@ def original(tmp_path: Path):
             pipe(parent.stderr).close()
 
 
-def test_executor_exit_before_window_start_retains_only_closure(tmp_path, monkeypatch):
-    """A missing original parent can finish the attempt without issuing a sample."""
-    executable = str(Path(sys.executable).resolve())
+@pytest.mark.parametrize("after_monitor", [False, True])
+def test_executor_exit_before_window_start_retains_only_closure(
+    tmp_path, monkeypatch, after_monitor
+):
+    """A closed parent cannot produce readiness or a sampling interval."""
+    executable = Path(sys.executable).resolve()
+    digest = hashlib.sha256(executable.read_bytes()).hexdigest()
+    monkeypatch.setattr(reader, "PINS", dict.fromkeys(reader.PINS, digest))
     with subprocess.Popen(  # noqa: S603 - constant cooperative fixture.
-        [executable, "-I", "-B", "-c", "import sys; sys.stdin.buffer.read()"],
+        [str(executable), "-I", "-B", "-c", "import sys; sys.stdin.buffer.read()"],
         stdin=subprocess.PIPE,
         start_new_session=True,
     ) as parent:
-        try:
-            identity = pty.process_identity(parent.pid)
-        finally:
+        identity = pty.process_identity(parent.pid)
+
+        def close_parent():
             pipe(parent.stdin).close()
             assert parent.wait(timeout=15) == 0
-    root = tmp_path / "reader"
-    root.mkdir(mode=0o700)
-    (tmp_path / "apply-providers").mkdir(mode=0o700)
-    actor: dict[str, object] = dict(pty.process_identity(os.getpid()))
-    request = {
-        "schemaVersion": 4,
-        "executor": identity,
-        "applyPlanSha256": "a" * 64,
-        "executables": {
-            role: {"path": executable, "sha256": digest}
-            for role, digest in reader.PINS.items()
-        },
-    }
-    monkeypatch.setattr(
-        sys, "argv", ["reader", "--request", "fixture", "--sha256", "b" * 64]
-    )
-    reader.record_stderr_window(
-        module,
-        pty,
-        request,
-        root,
-        actor,
-        time.monotonic_ns() // 1000000 + 5000,
-        lambda: None,
-    )
-    (receipt,) = list(root.iterdir())
-    assert receipt.name == "provider-closed-before-ready.private.json"
-    value = json.loads(receipt.read_text())
-    assert value["executor"] == identity
-    assert value["reader"] == actor
-    assert value["requestSha256"] == "b" * 64
+
+        try:
+            if after_monitor:
+                original = module.OriginalProviderCandidates
+
+                def opened(*args, **kwargs):
+                    monitor = original(*args, **kwargs)
+                    close_parent()
+                    return monitor
+
+                monkeypatch.setattr(module, "OriginalProviderCandidates", opened)
+            else:
+                close_parent()
+            root = tmp_path / "reader"
+            root.mkdir(mode=0o700)
+            (tmp_path / "apply-providers").mkdir(mode=0o700)
+            actor: dict[str, object] = dict(pty.process_identity(os.getpid()))
+            request = {
+                "schemaVersion": 4,
+                "executor": identity,
+                "applyPlanSha256": "a" * 64,
+                "executables": {
+                    role: {"path": str(executable), "sha256": pin}
+                    for role, pin in reader.PINS.items()
+                },
+            }
+            monkeypatch.setattr(
+                sys, "argv", ["reader", "--request", "fixture", "--sha256", "b" * 64]
+            )
+            reader.record_stderr_window(
+                module,
+                pty,
+                request,
+                root,
+                actor,
+                time.monotonic_ns() // 1000000 + 5000,
+                lambda: None,
+            )
+            (receipt,) = [path for path in root.iterdir() if path.is_file()]
+            assert receipt.name == "provider-closed-before-ready.private.json"
+            value = json.loads(receipt.read_text())
+            assert value["executor"] == identity
+            assert value["reader"] == actor
+            assert value["requestSha256"] == "b" * 64
+        finally:
+            close_parent()
 
 
 def test_original_stderr_fifo_has_exact_provider_writer_and_parent_reader(original):
