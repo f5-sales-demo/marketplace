@@ -352,6 +352,40 @@ class KeyGenerationTrustTests(unittest.TestCase):
             with pytest.raises(ValueError, match=r"generation|init banner boundary"):
                 self._verify(original + changed)
 
+    def test_noble_mirror_resumes_after_original_tty_login_frame(self):
+        """A complete same-host console handoff can interrupt the original journal."""
+        original = self._serial(version="26.2-0ubuntu1~24.04.3")
+        payloads = [row.split(b": ", 1)[1] for row in original.splitlines()[1:]]
+        host = self.expected["nodeName"].encode()
+        stamp = b"2026-10-26T12:00:01.000000+00:00 " + host
+        journal = stamp + b" cloud-init[1198]: "
+        kernel = stamp + b" kernel: Reached target - Local Integrity "
+        frame = (
+            kernel
+            + b"\r\r\nUbuntu 24.04.5 LTS "
+            + host
+            + b".c.example-project.internal ttyS0\r\n\r\n"
+            + host
+            + b" login: Protected Volumes.\r\n"
+        )
+        mirror = [journal + row + b"\r\n" for row in payloads]
+        before = b"".join(mirror[:7]) + (kernel + b"Protected Volumes.\r\n") * 149
+        after = (kernel + b"Protected Volumes.\r\n") * 74 + b"".join(mirror[7:])
+        assert self._verify(original + before + frame + after) == self.fingerprint
+
+        for changed in (
+            b"",
+            frame + frame,
+            frame.replace(b"ttyS0", b"ttyS1"),
+            frame.replace(host + b" login: ", b"other-host login: "),
+            frame.replace(host + b".c.", b"other-host.c."),
+            frame.replace(b" kernel: ", b" cloud-init[1198]: "),
+            frame.replace(b"Protected Volumes.\r\n", b"\r\n"),
+            frame + (kernel + b"Protected Volumes.\r\n") * 32,
+        ):
+            with pytest.raises(ValueError, match="generation"):
+                self._verify(original + before + changed + after)
+
     def _assert_noble_repeat_summary(self):
         wire = b"\0\0\0\x0bssh-ed25519\0\0\0\x20" + (188).to_bytes(32, "big")
         key = "192.0.2.7 ssh-ed25519 " + base64.b64encode(wire).decode()

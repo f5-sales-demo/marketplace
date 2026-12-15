@@ -53,6 +53,7 @@ GENERATION_FORMAT = "cloud-init-24.4-keygen-ed25519-sha256-v1"
 NOBLE_SPLIT_JOURNAL_VERSION = "26.2-0ubuntu1~24.04.3"
 NOBLE_CLOUD_INIT_VERSIONS = ("26.2-0ubuntu1~24.04.2", NOBLE_SPLIT_JOURNAL_VERSION)
 NOBLE_JOURNAL_INTERLEAVED_ROW_LIMIT = 128
+NOBLE_CONSOLE_LOGIN_MIRROR_ROW_LIMIT = 256
 GENERATION_IDENTITY_MARKERS = (
     GENERATION_START,
     "ssh_host_ed25519_key",
@@ -463,6 +464,33 @@ def _noble_boot_journal_row(
     return None, index + 1
 
 
+def _noble_console_login_frame_end(
+    rows: list[str], index: int, hostname: str
+) -> int | None:
+    """Locate the end of a same-host kernel row interrupted by the ttyS0 login."""
+    if index + 3 >= len(rows) or not rows[index].endswith("\r\r"):
+        return None
+    prompt = hostname + " login: "
+    if (
+        rows[index + 2] != "\r"
+        or not rows[index + 3].startswith(prompt)
+        or not re.fullmatch(
+            rf"Ubuntu 24\.04\.[0-9]+ LTS {re.escape(hostname)}"
+            r"\.c\.[a-z][a-z0-9-]{4,28}[a-z0-9]\.internal ttyS0\r",
+            rows[index + 1],
+        )
+    ):
+        return None
+    continuation = rows[index + 3].removeprefix(prompt)
+    if not continuation.endswith("\r") or len(continuation) == 1:
+        return None
+    restored = rows[index][:-2] + continuation
+    journal = NOBLE_BOOT_JOURNAL_ENVELOPE.fullmatch(restored)
+    if journal is None or journal["hostname"] != hostname or journal["pid"] is not None:
+        return None
+    return index + 4
+
+
 def _noble_mirror_journal_row(
     rows: list[str], index: int, hostname: str, expected_payload: str
 ) -> tuple[re.Match[str] | None, int]:
@@ -558,14 +586,26 @@ def _split_journal_mirror_indices(
             row, hostname, producer, init_payload, None
         )
         removed.update(range(start, following))
-    end = min(len(rows), mirror + GENERATION_ROWS + NOBLE_JOURNAL_INTERLEAVED_ROW_LIMIT)
+    end = min(
+        len(rows), mirror + GENERATION_ROWS + NOBLE_CONSOLE_LOGIN_MIRROR_ROW_LIMIT
+    )
     index = mirror
     repeats_left = 0
+    console_login_seen = False
     for position, expected_payload in enumerate(block):
         if repeats_left:
             repeats_left -= 1
             continue
         while index < end:
+            if (
+                not console_login_seen
+                and (login_end := _noble_console_login_frame_end(rows, index, hostname))
+                is not None
+                and login_end <= end
+            ):
+                console_login_seen = True
+                index = login_end
+                continue
             row, following = _noble_mirror_journal_row(
                 rows, index, hostname, expected_payload
             )
@@ -587,6 +627,12 @@ def _split_journal_mirror_indices(
         else:
             msg = "Incomplete bounded mirrored cloud-init generation evidence"
             raise ValueError(msg)
+    if (
+        not console_login_seen
+        and index > mirror + GENERATION_ROWS + NOBLE_JOURNAL_INTERLEAVED_ROW_LIMIT
+    ):
+        msg = "Incomplete bounded mirrored cloud-init generation evidence"
+        raise ValueError(msg)
     return removed
 
 
