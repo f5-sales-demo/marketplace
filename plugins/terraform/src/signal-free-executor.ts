@@ -1695,26 +1695,6 @@ export async function signalFreeGcpObserverClientAbiExecutor(
           if (admission.stdin !== undefined) throw new Error('Original observer ABI stdin admission differs');
           await input.beforeRelease?.(admission);
         },
-        finalCapture: async (capture) => {
-          const failures: unknown[] = [];
-          try {
-            await assertOriginalGcpObserverClientAbiInputs(command);
-          } catch (error) {
-            failures.push(error);
-          }
-          try {
-            await input.finalCapture(capture);
-          } catch (error) {
-            failures.push(error);
-          }
-          try {
-            await assertOriginalGcpObserverClientAbiInputs(command);
-          } catch (error) {
-            failures.push(error);
-          }
-          if (failures.length)
-            throw new AggregateError(failures, 'Original observer ABI final capture or input retention failed');
-        },
       };
       let reserve: FinalReaderReserve | undefined;
       if (source.callback.phase === 'after') {
@@ -1722,8 +1702,8 @@ export async function signalFreeGcpObserverClientAbiExecutor(
         if (!reserve) throw new Error('Original final observer ABI reserve required');
         await assertFinalReaderReserve(reserve);
       }
-      // Full delivery checks bracket capture. The output reads keep the
-      // admitted command, SSH, and delivery identities under observation.
+      // The native executor runs assertFinalInputs on both sides of final
+      // capture. Output reads verify the admitted command, SSH and delivery identities.
       const execute = originalExecutor(
         { ...policy, assertFinalOutputIdentity: policy.assertOriginalIdentity },
         reserve,

@@ -3971,7 +3971,7 @@ function createInstalledApplyController(original, worker, hooks) {
         await original.assertInputs();
         if (!closureInputs) throw new Error('Original acknowledged output input leases required');
         await closureInputs.assertOriginal();
-        const { assertRecordedProcessGroupAbsent } = await import('./chunk-t4fkxpgg.js');
+        const { assertRecordedProcessGroupAbsent } = await import('./chunk-szc7xecj.js');
         await assertRecordedProcessGroupAbsent(execution.identity);
         await original.assertInputs();
         await closureInputs.assertOriginal();
@@ -20669,26 +20669,6 @@ async function signalFreeGcpObserverClientAbiExecutor(input, command) {
           await assertOriginalGcpObserverClientAbiIdentity(command);
           if (admission.stdin !== undefined) throw new Error('Original observer ABI stdin admission differs');
           await input.beforeRelease?.(admission);
-        },
-        finalCapture: async (capture) => {
-          const failures = [];
-          try {
-            await assertOriginalGcpObserverClientAbiInputs(command);
-          } catch (error) {
-            failures.push(error);
-          }
-          try {
-            await input.finalCapture(capture);
-          } catch (error) {
-            failures.push(error);
-          }
-          try {
-            await assertOriginalGcpObserverClientAbiInputs(command);
-          } catch (error) {
-            failures.push(error);
-          }
-          if (failures.length)
-            throw new AggregateError(failures, 'Original observer ABI final capture or input retention failed');
         },
       };
       let reserve;

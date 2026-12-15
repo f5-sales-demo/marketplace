@@ -155,7 +155,11 @@ try {
         'ABI output reads repeated full delivery input checks',
       );
       assert.ok(checksDuringOutput.deliveryIdentity > 0);
-      assert.ok(fullDeliveryChecks > checksDuringOutput.after);
+      assert.equal(
+        fullDeliveryChecks - checksDuringOutput.after,
+        2,
+        'ABI requires one check after capture and one after the native executor returns',
+      );
     }
     available = false;
     if (captureOutput) {
