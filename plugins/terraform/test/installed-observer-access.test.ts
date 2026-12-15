@@ -2,7 +2,7 @@
  * intentionally empty ELF keyscan source. No SSH or executor override. */
 import { expect, test } from 'bun:test';
 import { createHash } from 'node:crypto';
-import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, readdir, readFile, unlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fingerprint } from '../../gcloud/src/ce/discovery';
 import type { CeDeploymentStore } from '../../platform/src/ce/deployment-store';
@@ -172,9 +172,18 @@ test('observer access closes before initialization without submitting or adoptin
 }, 120000);
 
 test('empty original native wire output retains refusal and prevents replay and client delivery', async () => {
-  await withAccess(async (input) => {
+  await withAccess(async (input, cloud) => {
+    let instanceReads = 0;
+    let diskReads = 0;
+    cloud.run = (path) => {
+      if (path.includes('/instances/') && !path.includes('/serialPort')) instanceReads++;
+      if (path.includes('/disks/')) diskReads++;
+    };
     const access = await openInstalledGcpObserverAccess(input);
     await expect(access.initialize()).rejects.toThrow('One complete original VM wire key');
+    expect(instanceReads).toBeLessThan(18);
+    expect(diskReads).toBeLessThan(18);
+    cloud.run = undefined;
     expect(access.coverage().failed).toBe(true);
     expect(access.coverage().initialized).toBe(false);
     expect(access.coverage().clientDeliveryAttempted).toBe(false);
@@ -212,6 +221,24 @@ test('an explicit unavailable renewal never starts initial client delivery', asy
       ).rejects.toThrow('Original');
     }
     expect(await readdir(input.callback.original.executionDirectory)).toEqual(names);
+  });
+}, 120000);
+
+test('a missing campaign key settles wire preparation without starting a native reader', async () => {
+  await withAccess(async (input) => {
+    const access = await openInstalledGcpObserverAccess(input);
+    try {
+      await unlink(join(input.store.directory, 'gcp-campaign-access', 'observer_key'));
+      await expect(access.initialize()).rejects.toThrow();
+      const root = input.callback.original.executionDirectory;
+      const wire = (await readdir(root)).filter((name) => name.startsWith('gcp-wire-key-readers-'));
+      expect(wire).toHaveLength(1);
+      expect(await readdir(join(root, wire[0]))).not.toContain('executor-diagnostics');
+      expect(access.coverage().clientDeliveryAttempted).toBe(false);
+    } finally {
+      await access.close();
+      await access.closeOwnedInstallation();
+    }
   });
 }, 120000);
 

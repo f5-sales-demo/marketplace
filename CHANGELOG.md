@@ -19,6 +19,8 @@ and this project adheres to
 
 - **`gcloud`** v1.7.194 and **`platform`** v6.3.116 package the updated native reader closure and executor (#1559).
 
+- **`terraform`** v2.4.363 prepares the original observer serial and access alongside correspondence and reuses the verified key-scan view during reader setup (#1559).
+
 - **`terraform`** v2.4.362 shortens verified Google provider sampling so the reader can capture short RPC tails before process exit (#1559).
 
 - **`terraform`** v2.4.361 verifies the original Noble observer host-key mirror across a bounded Ubuntu serial login interruption (#1559).

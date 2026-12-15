@@ -51,11 +51,11 @@ export function closeOriginalGcpKeyScanCommand(value: unknown) {
   origin(value).close();
 }
 /** No caller address, authentication or SSH forwarding is accepted by this mapping. */
-export async function bindOriginalGcpObserverKeyScanCommand(
+export async function openOriginalGcpObserverKeyScanCommand(
   vm: unknown,
   callback: OriginalApplyCallbackContext,
   profile: OriginalGcpSshClientProfile,
-): Promise<OriginalGcpKeyScanCommand> {
+) {
   const assertCallback = () =>
     callback.phase === 'after' ? assertOriginalApplyCallback(callback) : assertOriginalApplyLifetime(callback);
   await assertCallback();
@@ -128,16 +128,19 @@ export async function bindOriginalGcpObserverKeyScanCommand(
       throw error;
     }
   };
-  try {
-    await read();
-  } catch (error) {
-    close();
-    throw error;
-  }
+  const view = await read();
   const ref: OriginalGcpKeyScanCommand = Object.freeze({
     schemaVersion: 1,
     kind: 'original-gcp-keyscan-command-reference',
   });
   origins.set(ref, { read, identity, inputs, close });
-  return ref;
+  return { command: ref, view };
+}
+
+export async function bindOriginalGcpObserverKeyScanCommand(
+  vm: unknown,
+  callback: OriginalApplyCallbackContext,
+  profile: OriginalGcpSshClientProfile,
+): Promise<OriginalGcpKeyScanCommand> {
+  return (await openOriginalGcpObserverKeyScanCommand(vm, callback, profile)).command;
 }

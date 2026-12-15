@@ -5,9 +5,9 @@ import { join } from 'node:path';
 import {
   assertOriginalGcpKeyScanIdentity,
   assertOriginalGcpKeyScanInputs,
-  bindOriginalGcpObserverKeyScanCommand,
   closeOriginalGcpKeyScanCommand,
   type OriginalGcpKeyScanCommand,
+  openOriginalGcpObserverKeyScanCommand,
   readOriginalGcpKeyScanCommand,
 } from './gcp-keyscan-command';
 import type { OriginalGcpSshClientProfile } from './gcp-ssh-client-profile';
@@ -97,29 +97,29 @@ export async function openGcpObserverWireKeyReader(
   options: GcpObserverWireKeyReaderOptions = {},
 ) {
   const executorFactory = options.executorFactory;
-  const command = await bindOriginalGcpObserverKeyScanCommand(vm, callback, profile);
+  const { command, view: original } = await openOriginalGcpObserverKeyScanCommand(vm, callback, profile);
   const root = join(callback.original.executionDirectory, `gcp-wire-key-readers-${randomUUID()}`);
-  const { original, directory } = await (async () => {
+  const { directory, recorder } = await (async () => {
     try {
-      const original = await readOriginalGcpKeyScanCommand(command);
       await mkdir(root, { mode: 0o700 });
-      return { original, directory: await lstat(root, { bigint: true }) };
+      const directory = await lstat(root, { bigint: true });
+      const recorder = await openOriginalAccessReaderCapture({
+        callback,
+        family: 'observer',
+        role: 'wire',
+        instanceId: original.vm.instanceId,
+        directory: root,
+        python: callback.original.inputs.python,
+        executable: original.executable,
+        args: original.args,
+        offline: !!executorFactory,
+      });
+      return { directory, recorder };
     } catch (error) {
       closeOriginalGcpKeyScanCommand(command);
       throw error;
     }
   })();
-  const recorder = await openOriginalAccessReaderCapture({
-    callback: callback,
-    family: 'observer',
-    role: 'wire',
-    instanceId: original.vm.instanceId,
-    directory: root,
-    python: callback.original.inputs.python,
-    executable: original.executable,
-    args: original.args,
-    offline: !!executorFactory,
-  });
   let retired = false;
   let once = false;
   let pending: Promise<OriginalGcpObserverWireKeys> | undefined;

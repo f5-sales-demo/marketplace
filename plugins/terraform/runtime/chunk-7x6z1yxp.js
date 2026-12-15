@@ -3971,7 +3971,7 @@ function createInstalledApplyController(original, worker, hooks) {
         await original.assertInputs();
         if (!closureInputs) throw new Error('Original acknowledged output input leases required');
         await closureInputs.assertOriginal();
-        const { assertRecordedProcessGroupAbsent } = await import('./chunk-v8vjkfzk.js');
+        const { assertRecordedProcessGroupAbsent } = await import('./chunk-s4b0st5d.js');
         await assertRecordedProcessGroupAbsent(execution.identity);
         await original.assertInputs();
         await closureInputs.assertOriginal();
@@ -7388,7 +7388,7 @@ async function assertOriginalGcpKeyScanInputs(value) {
 function closeOriginalGcpKeyScanCommand(value) {
   origin(value).close();
 }
-async function bindOriginalGcpObserverKeyScanCommand(vm, callback, profile) {
+async function openOriginalGcpObserverKeyScanCommand(vm, callback, profile) {
   const assertCallback = () =>
     callback.phase === 'after' ? assertOriginalApplyCallback(callback) : assertOriginalApplyLifetime(callback);
   await assertCallback();
@@ -7456,18 +7456,13 @@ async function bindOriginalGcpObserverKeyScanCommand(vm, callback, profile) {
       throw error;
     }
   };
-  try {
-    await read();
-  } catch (error) {
-    close();
-    throw error;
-  }
+  const view = await read();
   const ref = Object.freeze({
     schemaVersion: 1,
     kind: 'original-gcp-keyscan-command-reference',
   });
   origins3.set(ref, { read, identity, inputs, close });
-  return ref;
+  return { command: ref, view };
 }
 
 // plugins/terraform/src/gcp-observer-client-delivery-command.ts
@@ -15593,29 +15588,29 @@ async function assertOriginalGcpObserverWireKeysOrigin(value, vm, callback) {
 }
 async function openGcpObserverWireKeyReader2(vm, callback, profile, options = {}) {
   const executorFactory = options.executorFactory;
-  const command = await bindOriginalGcpObserverKeyScanCommand(vm, callback, profile);
+  const { command, view: original } = await openOriginalGcpObserverKeyScanCommand(vm, callback, profile);
   const root = join27(callback.original.executionDirectory, `gcp-wire-key-readers-${randomUUID14()}`);
-  const { original, directory } = await (async () => {
+  const { directory, recorder } = await (async () => {
     try {
-      const original = await readOriginalGcpKeyScanCommand(command);
       await mkdir16(root, { mode: 448 });
-      return { original, directory: await lstat19(root, { bigint: true }) };
+      const directory = await lstat19(root, { bigint: true });
+      const recorder = await openOriginalAccessReaderCapture({
+        callback,
+        family: 'observer',
+        role: 'wire',
+        instanceId: original.vm.instanceId,
+        directory: root,
+        python: callback.original.inputs.python,
+        executable: original.executable,
+        args: original.args,
+        offline: !!executorFactory,
+      });
+      return { directory, recorder };
     } catch (error) {
       closeOriginalGcpKeyScanCommand(command);
       throw error;
     }
   })();
-  const recorder = await openOriginalAccessReaderCapture({
-    callback,
-    family: 'observer',
-    role: 'wire',
-    instanceId: original.vm.instanceId,
-    directory: root,
-    python: callback.original.inputs.python,
-    executable: original.executable,
-    args: original.args,
-    offline: !!executorFactory,
-  });
   let retired = false;
   let once = false;
   let pending;

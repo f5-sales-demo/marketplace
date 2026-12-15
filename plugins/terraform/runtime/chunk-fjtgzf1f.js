@@ -155,7 +155,7 @@ import {
   startOriginalGcpObserverClientAbiPreparation,
   TerraformApplyHookParser2,
   validateIntent,
-} from './chunk-tkgay42h.js';
+} from './chunk-7x6z1yxp.js';
 
 var hash = (value) => createHash('sha256').update(value).digest('hex');
 var auditReasonPrefix = Buffer.from('f2e4b2c0062f1a2d', 'hex');
@@ -1989,13 +1989,17 @@ async function openInstalledGcpObserverAccess(input) {
     assertActive();
   };
   const initialize = async () => {
-    await check();
-    const key = ownReference(
-      'campaign-key',
-      await openOriginalGcpObserverCampaignKey(vm, callback, store),
-      closeOriginalGcpObserverCampaignKey,
+    await measure('before-wire-inputs', () => check());
+    const [key, wireReader] = await prepareInstalledObserverInputs(
+      async () =>
+        ownReference(
+          'campaign-key',
+          await measure('campaign-key', () => openOriginalGcpObserverCampaignKey(vm, callback, store)),
+          closeOriginalGcpObserverCampaignKey,
+        ),
+      async () => own('wire', await measure('wire-reader', () => openGcpObserverWireKeyReader2(vm, callback, profile))),
+      'Original observer key and wire preparation failed',
     );
-    const wireReader = own('wire', await openGcpObserverWireKeyReader2(vm, callback, profile));
     const wire = await measure('wire-scan', () => wireReader.scan());
     await measure('after-wire-inputs', () => check());
     const material = await measure('trust-material', () =>
@@ -6214,6 +6218,7 @@ function createInstalledGcpCaptureFactory2() {
         let before, after;
         let vm;
         let observer, finalObserver;
+        let finalObserverAdmission;
         let providerReader;
         const windows = [];
         const windowPromises = [];
@@ -6624,19 +6629,8 @@ function createInstalledGcpCaptureFactory2() {
             const results = await collectInstalledFinalGuestRounds({
               nodes,
               async openObserver() {
-                const serial = await originalVmStage.readSerialPacket(observerNode, callback);
-                const installation = observer?.coverage().clientDeliveryAttempted
-                  ? await observer.readInstallation()
-                  : undefined;
-                const access = await openInstalledGcpObserverAccess({
-                  vm: serial.vm,
-                  serial: serial.evidence,
-                  callback,
-                  store: originalStore,
-                  profile,
-                  ...(installation ? { installation } : {}),
-                });
-                finalObserver = access;
+                if (!finalObserverAdmission) throw new Error('Original final observer admission unavailable');
+                const access = await finalObserverAdmission;
                 return access.initialize();
               },
               async prepare(node) {
@@ -6757,7 +6751,27 @@ function createInstalledGcpCaptureFactory2() {
           async assertOriginal() {
             await context.assertInputs();
           },
-          async finalCapture() {},
+          async finalCapture(_capture, _reserve, callback) {
+            const source = vm;
+            if (!callback || !source) throw new Error('Original final observer admission sources unavailable');
+            finalObserverAdmission = (async () => {
+              const serial = await source.readSerialPacket(observerNode, callback);
+              const installation = observer?.coverage().clientDeliveryAttempted
+                ? await observer.readInstallation()
+                : undefined;
+              const access = await openInstalledGcpObserverAccess({
+                vm: serial.vm,
+                serial: serial.evidence,
+                callback,
+                store: originalStore,
+                profile,
+                ...(installation ? { installation } : {}),
+              });
+              finalObserver = access;
+              return access;
+            })();
+            await finalObserverAdmission;
+          },
           async closeAfterExecutorExit() {
             await closeOriginalCaptureSources([
               ...nodes.flatMap((node) => [
@@ -6909,8 +6923,8 @@ function createInstalledGcpCaptureFactory2() {
           { name: 'vm', worker: vmWorker, finalAfter: ['trace'], closeAfter: ['guest', 'access'] },
           { name: 'trace', worker: trace, closeAfter: ['correspondence', 'vm', 'guest'] },
           { name: 'correspondence', worker: correspondenceWorker, finalAfter: ['trace', 'provider', 'vm'] },
-          { name: 'access', worker: accessWorker, closeAfter: ['guest'] },
-          { name: 'guest', worker: guestWorker, finalAfter: ['vm', 'bootstrap', 'correspondence'] },
+          { name: 'access', worker: accessWorker, finalAfter: ['vm'], closeAfter: ['guest'] },
+          { name: 'guest', worker: guestWorker, finalAfter: ['vm', 'bootstrap', 'correspondence', 'access'] },
         ];
         await persist({
           phase: 'assembled',

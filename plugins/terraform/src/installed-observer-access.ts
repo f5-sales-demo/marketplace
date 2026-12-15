@@ -222,13 +222,17 @@ export async function openInstalledGcpObserverAccess(input: InstalledGcpObserver
     assertActive();
   };
   const initialize = async () => {
-    await check();
-    const key = ownReference(
-      'campaign-key',
-      await openOriginalGcpObserverCampaignKey(vm, callback, store),
-      closeOriginalGcpObserverCampaignKey,
+    await measure('before-wire-inputs', () => check());
+    const [key, wireReader] = await prepareInstalledObserverInputs(
+      async () =>
+        ownReference(
+          'campaign-key',
+          await measure('campaign-key', () => openOriginalGcpObserverCampaignKey(vm, callback, store)),
+          closeOriginalGcpObserverCampaignKey,
+        ),
+      async () => own('wire', await measure('wire-reader', () => openGcpObserverWireKeyReader(vm, callback, profile))),
+      'Original observer key and wire preparation failed',
     );
-    const wireReader = own('wire', await openGcpObserverWireKeyReader(vm, callback, profile));
     const wire = await measure('wire-scan', () => wireReader.scan());
     await measure('after-wire-inputs', () => check());
     const material = await measure('trust-material', () =>

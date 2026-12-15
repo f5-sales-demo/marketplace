@@ -288,6 +288,7 @@ export function createInstalledGcpCaptureFactory() {
         let before: OriginalApplyCallbackContext | undefined, after: OriginalApplyCallbackContext | undefined;
         let vm: VmCapture | undefined;
         let observer: Observer | undefined, finalObserver: Observer | undefined;
+        let finalObserverAdmission: Promise<Observer> | undefined;
         let providerReader: Awaited<ReturnType<typeof openInstalledProviderReader>> | undefined;
         const windows: InstalledProviderWindow[] = [];
         const windowPromises: Promise<InstalledProviderWindow>[] = [];
@@ -700,21 +701,8 @@ export function createInstalledGcpCaptureFactory() {
             const results = await collectInstalledFinalGuestRounds({
               nodes,
               async openObserver() {
-                const serial = await originalVmStage.readSerialPacket(observerNode, callback);
-                // An attempted delivery requires its exact durable installation;
-                // missing/truncated proof cannot select a second delivery.
-                const installation = observer?.coverage().clientDeliveryAttempted
-                  ? await observer.readInstallation()
-                  : undefined;
-                const access = await openInstalledGcpObserverAccess({
-                  vm: serial.vm,
-                  serial: serial.evidence,
-                  callback,
-                  store: originalStore,
-                  profile,
-                  ...(installation ? { installation } : {}),
-                });
-                finalObserver = access;
+                if (!finalObserverAdmission) throw new Error('Original final observer admission unavailable');
+                const access = await finalObserverAdmission;
                 // Initialization returns the view from its original publication guard.
                 // Later consumers still validate the capabilities at their own boundaries.
                 return access.initialize();
@@ -835,7 +823,30 @@ export function createInstalledGcpCaptureFactory() {
           async assertOriginal() {
             await context.assertInputs();
           },
-          async finalCapture() {},
+          async finalCapture(_capture, _reserve, callback) {
+            const source = vm;
+            if (!callback || !source) throw new Error('Original final observer admission sources unavailable');
+            // Admit the serial and local access inputs alongside correspondence.
+            // Only the guest stage can initialize the observer or submit wire work.
+            finalObserverAdmission = (async () => {
+              const serial = await source.readSerialPacket(observerNode, callback);
+              // An attempted delivery requires its exact durable installation.
+              const installation = observer?.coverage().clientDeliveryAttempted
+                ? await observer.readInstallation()
+                : undefined;
+              const access = await openInstalledGcpObserverAccess({
+                vm: serial.vm,
+                serial: serial.evidence,
+                callback,
+                store: originalStore,
+                profile,
+                ...(installation ? { installation } : {}),
+              });
+              finalObserver = access;
+              return access;
+            })();
+            await finalObserverAdmission;
+          },
           async closeAfterExecutorExit() {
             await closeOriginalCaptureSources([
               ...nodes.flatMap((node) => [
@@ -987,8 +998,8 @@ export function createInstalledGcpCaptureFactory() {
           { name: 'vm', worker: vmWorker, finalAfter: ['trace'], closeAfter: ['guest', 'access'] },
           { name: 'trace', worker: trace, closeAfter: ['correspondence', 'vm', 'guest'] },
           { name: 'correspondence', worker: correspondenceWorker, finalAfter: ['trace', 'provider', 'vm'] },
-          { name: 'access', worker: accessWorker, closeAfter: ['guest'] },
-          { name: 'guest', worker: guestWorker, finalAfter: ['vm', 'bootstrap', 'correspondence'] },
+          { name: 'access', worker: accessWorker, finalAfter: ['vm'], closeAfter: ['guest'] },
+          { name: 'guest', worker: guestWorker, finalAfter: ['vm', 'bootstrap', 'correspondence', 'access'] },
         ];
         await persist({
           phase: 'assembled',
