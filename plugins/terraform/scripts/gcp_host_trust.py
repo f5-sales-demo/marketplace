@@ -591,19 +591,18 @@ def _split_journal_mirror_indices(
     )
     index = mirror
     repeats_left = 0
-    console_login_seen = False
+    login_end = None
     for position, expected_payload in enumerate(block):
         if repeats_left:
             repeats_left -= 1
             continue
         while index < end:
             if (
-                not console_login_seen
+                login_end is None
+                and index + 4 <= end
                 and (login_end := _noble_console_login_frame_end(rows, index, hostname))
                 is not None
-                and login_end <= end
             ):
-                console_login_seen = True
                 index = login_end
                 continue
             row, following = _noble_mirror_journal_row(
@@ -628,7 +627,7 @@ def _split_journal_mirror_indices(
             msg = "Incomplete bounded mirrored cloud-init generation evidence"
             raise ValueError(msg)
     if (
-        not console_login_seen
+        login_end is None
         and index > mirror + GENERATION_ROWS + NOBLE_JOURNAL_INTERLEAVED_ROW_LIMIT
     ):
         msg = "Incomplete bounded mirrored cloud-init generation evidence"
