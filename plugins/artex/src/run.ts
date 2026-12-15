@@ -295,15 +295,13 @@ export async function runVerification(options: RunOptions): Promise<RunResult> {
       suspicious: options.suites.includes('malicious_user'),
       events: true,
     });
-    if (apiProbe && result.telemetry.available && !result.telemetry.apiProbeEvidence) {
-      for (let attempt = 0; attempt < 9; attempt += 1) {
+    if (apiProbe && result.telemetry.available && !result.telemetry.incomplete && !result.telemetry.apiProbeLogSeen) {
+      for (let attempt = 0; attempt < 24; attempt += 1) {
         await sleep(5_000);
         const refreshed = await collectTelemetry(telemetryOptions);
-        if (!refreshed.available) break;
-        if (refreshed.apiProbeEvidence) {
-          result.telemetry.apiProbeEvidence = refreshed.apiProbeEvidence;
-          break;
-        }
+        if (!refreshed.available || refreshed.incomplete) break;
+        if (refreshed.apiProbeEvidence) result.telemetry.apiProbeEvidence = refreshed.apiProbeEvidence;
+        if (refreshed.apiProbeLogSeen) break;
       }
     }
     if (result.telemetry.apiProbeEvidence) result.apiEnforcementEvidence = result.telemetry.apiProbeEvidence;
