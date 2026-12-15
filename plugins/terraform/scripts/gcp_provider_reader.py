@@ -1,5 +1,7 @@
 """One-shot original provider process reader for the compiled GCP controller."""
 
+# The installed runtime admits this standalone reader as one pinned source.
+# pylint: disable=too-many-lines
 from __future__ import annotations
 
 import hashlib
@@ -557,6 +559,16 @@ class ExecutorClosedBeforeReadinessError(Exception):
     """The exact executor group was verified absent before readiness."""
 
 
+def require_window_start(
+    monitor: OriginalProviderCandidates, clock: Callable[[], int], ended: int
+) -> None:
+    """Check the original group and deadline immediately before publishing readiness."""
+    if inspect_executor(dict(monitor.parent)) == (False, True):
+        raise ExecutorClosedBeforeReadinessError
+    if clock() >= ended:
+        reject("Original provider window budget exhausted")
+
+
 def capture_stderr_window(
     monitor: OriginalProviderCandidates,
     *,
@@ -577,10 +589,7 @@ def capture_stderr_window(
     available, closed = False, False
     try:
         verify()
-        if inspect_executor(dict(monitor.parent)) == (False, True):
-            raise ExecutorClosedBeforeReadinessError  # noqa: TRY301 - normal startup closure.
-        if clock() >= ended:
-            reject("Original provider window budget exhausted")
+        require_window_start(monitor, clock, ended)
         emit({"kind": "ready", "windowStartedMs": started, "windowDeadlineMs": ended})
         while clock() < ended:
             eligible_pids = read_eligible_pids() if read_eligible_pids else None

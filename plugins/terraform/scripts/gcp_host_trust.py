@@ -561,13 +561,13 @@ def _split_journal_mirror_indices(
     end = min(len(rows), mirror + GENERATION_ROWS + NOBLE_JOURNAL_INTERLEAVED_ROW_LIMIT)
     index = mirror
     repeats_left = 0
-    for position in range(len(block)):
+    for position, expected_payload in enumerate(block):
         if repeats_left:
             repeats_left -= 1
             continue
         while index < end:
             row, following = _noble_mirror_journal_row(
-                rows, index, hostname, block[position]
+                rows, index, hostname, expected_payload
             )
             if following > end:
                 msg = "Incomplete bounded mirrored cloud-init generation evidence"
