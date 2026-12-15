@@ -1,4 +1,4 @@
-import { type ArtexCredentials, resolveCredentials } from './client';
+import { ArtexClient, type ArtexClientOptions, type ArtexCredentials, resolveCredentials } from './client';
 import type { Environment } from './env';
 import { artexHome, resolvePassword } from './setup/credentials';
 import { resolveEndpoints } from './setup/readiness';
@@ -15,4 +15,12 @@ export async function resolveCampaignCredentials(environment: Environment): Prom
     url: endpoints.url,
     ...(authentication.password ? { password: authentication.password } : {}),
   };
+}
+
+/** All installed operational tools share setup's private credential and endpoint. */
+export async function createInstalledClient(
+  environment: Environment,
+  options: ArtexClientOptions = {},
+): Promise<ArtexClient> {
+  return new ArtexClient(await resolveCampaignCredentials(environment), options);
 }

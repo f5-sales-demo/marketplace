@@ -1,4 +1,5 @@
 import type { PresentationAPI } from '@f5-sales-demo/xcsh/presentation';
+import { createInstalledClient } from './campaign-auth';
 import { registerCampaignTools } from './campaign-tools';
 import { ALL_SUITES, PAYLOADS, SUITE_KEYS, type SuiteKey, selectedSuites } from './catalog/v3';
 import { ArtexClient, ArtexError, resolveCredentials } from './client';
@@ -484,7 +485,7 @@ const factory = async (pi: ExtensionApi) => {
           const suites = selectedSuites(params.suite ?? ALL_SUITES);
           const payloads = PAYLOADS.filter((payload) => suites.includes(payload.suite));
           const environment = resolveEnvironment(pi, ctx?.settings);
-          const client = new ArtexClient(resolveCredentials(environment));
+          const client = await createInstalledClient(environment);
           const result = await runVerification({
             client,
             environment,
@@ -600,7 +601,7 @@ const factory = async (pi: ExtensionApi) => {
       ) {
         try {
           const environment = resolveEnvironment(pi, ctx?.settings);
-          const client = new ArtexClient(resolveCredentials(environment));
+          const client = await createInstalledClient(environment);
           const requested = (params.suites ?? []).filter((suite): suite is SuiteKey =>
             (SUITE_KEYS as readonly string[]).includes(suite),
           );
@@ -661,7 +662,7 @@ const factory = async (pi: ExtensionApi) => {
       ) {
         try {
           const environment = resolveEnvironment(pi, ctx?.settings);
-          const client = new ArtexClient(resolveCredentials(environment));
+          const client = await createInstalledClient(environment);
           const task = await client.createTask({
             description: params.description ?? `ARTEX verification of ${params.target}`,
             goal: params.goal,
@@ -693,7 +694,7 @@ const factory = async (pi: ExtensionApi) => {
       async execute(_id: string, params: { task_id: string }, _signal: unknown, _update: unknown, ctx: ToolContext) {
         try {
           const environment = resolveEnvironment(pi, ctx?.settings);
-          const client = new ArtexClient(resolveCredentials(environment));
+          const client = await createInstalledClient(environment);
           const taskId = String(params.task_id).trim();
           if (!taskId) throw new ArtexError('task_id is required');
           const task = await client.task(taskId);
