@@ -326,10 +326,10 @@ def collect_cohort(
     *,
     assert_inputs: Callable[[], None] | None = None,
     closure_deadline_ms: int | None = None,
-    verify_available_result: bool = True,
+    verify_around_discovery: bool = True,
 ) -> tuple[bool, bool, tuple[ProviderCandidate, ...]]:
     """Accept an exit race only after independent original group absence."""
-    if assert_inputs is not None:
+    if assert_inputs is not None and verify_around_discovery:
         assert_inputs()
     available, closed = inspect_executor(executor)
     if not available and not closed and not original_exit_transition(executor):
@@ -366,7 +366,7 @@ def collect_cohort(
                 available, closed = inspect_executor(executor)
             if available or not closed:
                 raise
-    if assert_inputs is not None and (verify_available_result or not available):
+    if assert_inputs is not None and (verify_around_discovery or not available):
         assert_inputs()
     return available, closed, candidates
 
@@ -462,8 +462,9 @@ def collect_window_cohort(
         discover_joint,
         assert_inputs=verify,
         closure_deadline_ms=deadline,
-        # The admitted window verifies inputs after proposing each sample.
-        verify_available_result=eligible_pids is None,
+        # Joint acquisition checks the inputs on both sides of the live read.
+        # The admitted window checks them again before committing the sample.
+        verify_around_discovery=eligible_pids is None,
     )
     return available, closed, candidates, acquired
 

@@ -712,6 +712,7 @@ def test_verified_window_commits_only_completed_observations_and_preserves_late_
             stage[0] = 1
 
     monkeypatch.setattr(reader.WindowSamplingState, "propose", propose)
+    monkeypatch.setattr(monitor, "assert_inputs", verify)
     result = reader.capture_stderr_window(
         monitor,
         deadline=100000,

@@ -2,7 +2,7 @@
 
 import hashlib
 import json
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 import pytest
@@ -356,7 +356,7 @@ def test_original_window_retains_a_sample_after_a_short_rpc_tail(
         assert len(list(root.glob("prospective-*.private.json"))) == 1
 
 
-def test_original_window_observes_seven_ms_tail_before_cooperative_exit(
+def test_original_window_observes_tail_before_cooperative_exit(
     original, monkeypatch
 ):
     """Keep the last verified FIFO read when the original provider closes."""
@@ -401,15 +401,26 @@ def test_original_window_observes_seven_ms_tail_before_cooperative_exit(
     assert len(observations) == 1
     observation = observations[0]
     assert not live
-    assert observation["firstObservedMs"] == 1004
-    assert observation["lastObservedMs"] == 1011
+    assert observation["firstObservedMs"] == 1001
+    assert observation["lastObservedMs"] == 1013
+
+
+@dataclass(frozen=True)
+class TailTiming:
+    """Verify a modeled RPC response and cooperative provider exit."""
+
+    input_check_ms: int
+    wrapper_check_ms: int
+    served_offset: int
+    exit_offset: int
 
 
 @pytest.mark.parametrize(
-    ("input_check_ms", "served_offset", "exit_offset"), [(2, 11, 13), (1, 3, 5)]
+    "timing",
+    [TailTiming(2, 0, 11, 13), TailTiming(1, 0, 3, 5), TailTiming(1, 1, 2, 6)],
 )
 def test_original_window_covers_short_rpc_before_cooperative_exit(
-    original, monkeypatch, input_check_ms, served_offset, exit_offset
+    original, monkeypatch, timing
 ):
     """Cover the response with a live FIFO witness before the provider exits."""
     monitor, command, row, _ = original
@@ -422,9 +433,13 @@ def test_original_window_covers_short_rpc_before_cooperative_exit(
     def timed_check():
         nonlocal tick
         module.OriginalProviderCandidates.check_inputs(monitor)
-        tick += input_check_ms
+        tick += timing.input_check_ms
 
     def timed_inspect(candidate, observe):
+        nonlocal tick
+        if tail_start is not None:
+            tick += timing.wrapper_check_ms
+
         def stamp():
             observe()
             stamps.append(tick)
@@ -435,13 +450,17 @@ def test_original_window_covers_short_rpc_before_cooperative_exit(
 
     def close_provider_if_due():
         nonlocal live
-        if tail_start is not None and live and tick >= tail_start + exit_offset:
+        if tail_start is not None and live and tick >= tail_start + timing.exit_offset:
             command("zombie")
             live = False
 
     def timed_identity(pid, check_parent):
         close_provider_if_due()
         return inspect(pid, check_parent)
+
+    def timed_wrapper_check():
+        nonlocal tick
+        tick += timing.wrapper_check_ms
 
     def emit(event):
         nonlocal tail_start, tick
@@ -458,25 +477,25 @@ def test_original_window_covers_short_rpc_before_cooperative_exit(
     monkeypatch.setattr(monitor, "check_inputs", timed_check)
     monkeypatch.setattr(monitor, "inspect_prospective_stderr", timed_inspect)
     monkeypatch.setattr(monitor, "_inspect_candidate", timed_identity)
-    result = reader.capture_stderr_window(
+    observations = reader.capture_stderr_window(
         monitor,
         deadline=61000,
-        verify=lambda: None,
+        verify=timed_wrapper_check,
         emit=emit,
         read_eligible_pids=lambda: frozenset({row["child"]}),
         clock=lambda: tick,
-    )
-    assert len(result["observations"]) == 1
-    observation = result["observations"][0]
+    )["observations"]
+    assert len(observations) == 1
+    observation = observations[0]
     assert tail_start is not None
     assert not live
     assert observation["candidate"]["pid"] == row["child"]
     assert observation["firstObservedMs"] == stamps[0]
     # Neither the logged response time nor terminal evidence is a live sample.
     assert (
-        tail_start + served_offset
+        tail_start + timing.served_offset
         <= observation["lastObservedMs"]
-        < tail_start + exit_offset
+        < tail_start + timing.exit_offset
     )
     assert observation["lastObservedMs"] in stamps
 

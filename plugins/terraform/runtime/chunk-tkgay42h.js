@@ -18,8 +18,8 @@ var gcp_capture_source_pins_default = {
     'guest_worker.py': 'b333a4288e3ce0522864099e5956b4647a3b11e7002eae3cb6bac842eb2dce3f',
     'guest_final_budget.py': 'cdc8265b79abf561cae68b345557733a72f7b7d10c5527c22800daf93be066c9',
     'guest_entrypoint.py': '2f87c6ca08ffd3709d7facd891c05c6747fb87e7ca6ceb4f301bc305468b5a5a',
-    'gcp_provider_process.py': 'b21bc33d1475519ae1b32912aae976f90db1e860b8ee182b8e87a824b626d7a7',
-    'gcp_provider_reader.py': '1bf00f7a753eb5e2bdb4518a07f105a853a30531804e6ada7721656cd1092602',
+    'gcp_provider_process.py': '28b1b8a1de7cbb88be417aa1f1fcb9f2208b8c4c4a6f0c28ee7d3c8d3aa91d97',
+    'gcp_provider_reader.py': 'ef1bcffd0a2f66d2956b9e102e1e6ffa1d08187c96860a6b6ee7a32f4ed7a371',
     'xcsh_creation_observer.py': 'ebe3a37df02490aa754212b527aefaf6ef64808072ecaf60813219626d363672',
     'xcsh_creation_reader.py': '6002507e68f9f57872ce32ee61b4521072721d7ab069c8688a05d61060c852f7',
     'publish_bootstrap_grant.py': '6309afaebcd31730e750d14fb03d12afff5b83e3b9f06f765f1c1178d156ab9a',
@@ -3971,7 +3971,7 @@ function createInstalledApplyController(original, worker, hooks) {
         await original.assertInputs();
         if (!closureInputs) throw new Error('Original acknowledged output input leases required');
         await closureInputs.assertOriginal();
-        const { assertRecordedProcessGroupAbsent } = await import('./chunk-k7kc44pv.js');
+        const { assertRecordedProcessGroupAbsent } = await import('./chunk-v8vjkfzk.js');
         await assertRecordedProcessGroupAbsent(execution.identity);
         await original.assertInputs();
         await closureInputs.assertOriginal();

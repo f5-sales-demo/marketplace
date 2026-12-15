@@ -893,9 +893,10 @@ class OriginalProviderCandidates:
         )
         try:
             # Only new or changed witnesses write before the final cohort check.
+            # Repeated live witnesses use acquire_stderr's final parent check.
             if not same:
                 self.check_inputs()
-            self.require_parent()
+                self.require_parent()
         except Exception:
             if original is not None:
                 self._retain_prospect(prospective)
