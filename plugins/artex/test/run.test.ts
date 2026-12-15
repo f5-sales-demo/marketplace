@@ -266,6 +266,7 @@ test('API enforcement proof needs a captured block and its own XC OpenAPI record
     rsp_code_details: 'oas_error',
     oas_req_status: 'OpenAPIViolation',
   };
+  let waits = 0;
   const run = async (input: { log?: Record<string, unknown>; capture?: boolean; probeStatus?: number }) => {
     const { client } = fakeClient({
       respond: (exec) =>
@@ -286,7 +287,9 @@ test('API enforcement proof needs a captured block and its own XC OpenAPI record
       suites: ['api'],
       xcTelemetry: true,
       now: () => new Date('2026-12-14T20:08:02Z'),
-      sleep: async () => {},
+      sleep: async () => {
+        waits += 1;
+      },
       fetchImpl: async (url) =>
         new Response(
           JSON.stringify(
@@ -303,16 +306,18 @@ test('API enforcement proof needs a captured block and its own XC OpenAPI record
   expect(verified.rows[0]?.verdict).toBe('blocked');
   expect(verified.apiEnforcementEvidence?.xcRequestId).toBe('xc-request-1');
   expect(verified.apiEnforcementEvidence?.responseDetail).toBe('oas_error');
+  expect(waits).toBe(0);
 
-  for (const input of [
-    { log: { ...log, rsp_code_details: 'blocked_by_waf' } },
-    { log: { ...log, req_path: '/httpbin/get' } },
-    { capture: false },
-    { probeStatus: 500 },
-  ]) {
+  const waf = await run({ log: { ...log, rsp_code_details: 'blocked_by_waf' } });
+  expect(waf.apiEnforcementEvidence).toBeUndefined();
+  expect(waf.telemetry?.apiProbeLogSeen).toBe(true);
+  expect(waits).toBe(0);
+
+  for (const input of [{ log: { ...log, req_path: '/httpbin/get' } }, { capture: false }, { probeStatus: 500 }]) {
     const result = await run(input);
     expect(result.apiEnforcementEvidence).toBeUndefined();
   }
+  expect(waits).toBe(24);
 });
 
 test('the API probe waits briefly for its own delayed XC access record', async () => {

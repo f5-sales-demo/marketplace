@@ -221,21 +221,25 @@ export interface ApiProbeEvidence extends ApiProbe {
   requestStatus: 'OpenAPIViolation';
 }
 
-/** Bind one captured probe to one host/path/method/time-matched XC access record. */
-export function correlateApiProbe(
-  logs: readonly unknown[],
-  host: string,
-  probe: ApiProbe,
-): ApiProbeEvidence | undefined {
+function matchingApiProbeLogs(logs: readonly unknown[], host: string, probe: ApiProbe): Record<string, unknown>[] {
   const exchangeMs = Date.parse(probe.exchangeAt);
-  if (!Number.isFinite(exchangeMs)) return undefined;
-  const candidates = logs.map(asRecord).filter((row): row is Record<string, unknown> => {
+  if (!Number.isFinite(exchangeMs)) return [];
+  return logs.map(asRecord).filter((row): row is Record<string, unknown> => {
     if (!row || !recordMatchesHost(row, host) || row.req_path !== probe.path || row.method !== probe.method)
       return false;
     const observedAt = readString(row, ['@timestamp', 'time']);
     const observedMs = observedAt ? Date.parse(observedAt) : NaN;
     return Number.isFinite(observedMs) && Math.abs(observedMs - exchangeMs) <= 10_000;
   });
+}
+
+/** Bind one captured probe to one host/path/method/time-matched XC access record. */
+export function correlateApiProbe(
+  logs: readonly unknown[],
+  host: string,
+  probe: ApiProbe,
+): ApiProbeEvidence | undefined {
+  const candidates = matchingApiProbeLogs(logs, host, probe);
   if (candidates.length !== 1) return undefined;
   const row = candidates[0];
   if (
@@ -278,6 +282,8 @@ export interface TelemetryResult {
   /** Second attribution signal, used when a response detail names no layer. */
   events?: SecurityEventsSummary;
   apiProbeEvidence?: ApiProbeEvidence;
+  /** A matching log arrived, even if it attributes the response to another layer. */
+  apiProbeLogSeen?: boolean;
 }
 
 export interface TelemetryOptions {
@@ -400,7 +406,10 @@ export async function collectTelemetry(options: TelemetryOptions): Promise<Telem
     ...(access.totalHits ? { totalHits: access.totalHits } : {}),
     ...(access.incomplete ? { incomplete: true } : {}),
     ...(!access.incomplete && options.apiProbe
-      ? { apiProbeEvidence: correlateApiProbe(logs, host, options.apiProbe) }
+      ? {
+          apiProbeEvidence: correlateApiProbe(logs, host, options.apiProbe),
+          apiProbeLogSeen: matchingApiProbeLogs(logs, host, options.apiProbe).length > 0,
+        }
       : {}),
   };
 
