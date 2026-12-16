@@ -1,7 +1,7 @@
 {
   "name": "terraform",
   "description": "Senior DevOps Infrastructure-as-Code plugin providing HashiCorp Registry proactive version checks, HCL authoring, testing frameworks, and troubleshooting playbooks.",
-  "version": "2.3.2",
+  "version": "2.4.365",
   "homepage": "https://github.com/f5-sales-demo/marketplace/tree/main/plugins/terraform",
   "license": "Apache-2.0",
   "author": {
@@ -64,5 +64,6 @@
       }
     ]
   },
-  "minimumRuntimeVersion": "23.5.1"
+  "minimumRuntimeVersion": "25.2.6",
+  "extensions": ["extensions/integration.ts", "runtime/index.js"]
 }

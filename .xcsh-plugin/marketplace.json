@@ -289,13 +289,16 @@
     {
       "name": "platform",
       "description": "Provider-neutral F5 Distributed Cloud Secure Mesh Site v2 capabilities, configuration, bootstrap, and status tools",
-      "version": "6.2.3",
+      "version": "6.3.116",
       "homepage": "https://github.com/f5-sales-demo/marketplace/tree/main/plugins/platform",
       "license": "Apache-2.0",
       "author": {
         "name": "f5-sales-demo"
       },
-      "minimumRuntimeVersion": "23.5.1",
+      "minimumRuntimeVersion": "25.2.6",
+      "extensions": [
+        "runtime/index.js"
+      ],
       "source": "./plugins/platform",
       "category": "productivity",
       "keywords": [
@@ -488,7 +491,7 @@
     {
       "name": "salesforce",
       "description": "Salesforce pipeline intelligence with shared lifecycle setup, account discovery, context, and reporting tools",
-      "version": "3.2.2",
+      "version": "3.2.3",
       "author": {
         "name": "f5-sales-demo"
       },
@@ -768,7 +771,7 @@
     {
       "name": "aws",
       "description": "AWS CLI integration and deterministic F5 Secure Mesh Site v2 Customer Edge discovery, planning, lifecycle, and diagnostics",
-      "version": "2.3.5",
+      "version": "2.3.6",
       "homepage": "https://github.com/f5-sales-demo/marketplace/tree/main/plugins/aws",
       "license": "Apache-2.0",
       "author": {
@@ -978,14 +981,17 @@
     },
     {
       "name": "gcloud",
-      "description": "Google Cloud authentication and CLI tools with gated Customer Edge discovery and lifecycle readiness planning",
-      "version": "1.6.4",
+      "description": "Google Cloud authentication and Customer Edge saved-plan deployment, recovery and owned cleanup",
+      "version": "1.7.194",
       "homepage": "https://github.com/f5-sales-demo/marketplace/tree/main/plugins/gcloud",
       "license": "Apache-2.0",
       "author": {
         "name": "f5-sales-demo"
       },
-      "minimumRuntimeVersion": "23.8.0",
+      "minimumRuntimeVersion": "25.2.6",
+      "extensions": [
+        "runtime/index.js"
+      ],
       "source": "./plugins/gcloud",
       "category": "development",
       "keywords": [
@@ -1016,7 +1022,9 @@
         "collectedData": [
           "accounts"
         ],
-        "pluginDependencies": [],
+        "pluginDependencies": [
+          "platform"
+        ],
         "readiness": {
           "kind": "integration",
           "id": "gcloud",
@@ -1515,13 +1523,17 @@
     {
       "name": "terraform",
       "description": "Senior DevOps Infrastructure-as-Code plugin providing HashiCorp Registry proactive version checks, HCL authoring, testing frameworks, and troubleshooting playbooks.",
-      "version": "2.3.2",
+      "version": "2.4.365",
       "homepage": "https://github.com/f5-sales-demo/marketplace/tree/main/plugins/terraform",
       "license": "Apache-2.0",
       "author": {
         "name": "f5-sales-demo"
       },
-      "minimumRuntimeVersion": "23.5.1",
+      "minimumRuntimeVersion": "25.2.6",
+      "extensions": [
+        "extensions/integration.ts",
+        "runtime/index.js"
+      ],
       "source": "./plugins/terraform",
       "category": "development",
       "keywords": [
