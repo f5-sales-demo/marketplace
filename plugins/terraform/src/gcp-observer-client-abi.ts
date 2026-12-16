@@ -362,7 +362,8 @@ export async function openGcpObserverClientAbi(command: unknown) {
       } finally {
         recorder.finished(execute);
       }
-      await assertOriginalGcpObserverClientAbiInputs(command);
+      // The executor checks the command on both sides of final capture.
+      // The issuer rechecks it after retaining the ABI proof.
       if (
         result.code !== 0 ||
         !capture ||

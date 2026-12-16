@@ -155,7 +155,7 @@ import {
   startOriginalGcpObserverClientAbiPreparation,
   TerraformApplyHookParser2,
   validateIntent,
-} from './chunk-y3be1mhm.js';
+} from './chunk-m8bk7zd5.js';
 
 var hash = (value) => createHash('sha256').update(value).digest('hex');
 var auditReasonPrefix = Buffer.from('f2e4b2c0062f1a2d', 'hex');
@@ -2074,10 +2074,6 @@ async function openInstalledGcpObserverAccess(input) {
       clients = await measure('abi-verification', () => abiReader.verify());
     }
     assertActive();
-    await measure('post-abi:qualified-clients', () =>
-      assertOriginalQualifiedGcpObserverClientsContext2(clients, callback),
-    );
-    await measure('post-abi:ssh-inputs', () => localInputs.assertOriginal());
     const published = Object.freeze({
       callback,
       vm,
@@ -2091,7 +2087,18 @@ async function openInstalledGcpObserverAccess(input) {
       executionAuthorized: false,
     });
     await measure('retain-initialized', () => retain('initialized'));
-    await check('publication');
+    await prepareInstalledObserverInputs(
+      () => check('publication'),
+      async () => {
+        await measure('publication:qualified-clients', () =>
+          assertOriginalQualifiedGcpObserverClientsContext2(clients, callback),
+        );
+        await measure('publication:ssh-inputs', () => localInputs.assertOriginal());
+      },
+      'Original observer publication sources failed',
+    );
+    await measure('publication:lifetime', lifetime);
+    assertActive();
     value = published;
     accessViews2.set(published, {
       callback,

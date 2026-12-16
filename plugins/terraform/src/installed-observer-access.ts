@@ -308,10 +308,6 @@ export async function openInstalledGcpObserverAccess(input: InstalledGcpObserver
       clients = await measure('abi-verification', () => abiReader.verify());
     }
     assertActive();
-    await measure('post-abi:qualified-clients', () =>
-      assertOriginalQualifiedGcpObserverClientsContext(clients, callback),
-    );
-    await measure('post-abi:ssh-inputs', () => localInputs.assertOriginal());
     const published: AccessView = Object.freeze({
       callback,
       vm,
@@ -325,9 +321,20 @@ export async function openInstalledGcpObserverAccess(input: InstalledGcpObserver
       executionAuthorized: false,
     });
     await measure('retain-initialized', () => retain('initialized'));
-    // Check the current access sources after writing the receipt and before
-    // issuing the view. The ABI and SSH checks above bind the client proof.
-    await check('publication');
+    // Recheck each original source after the receipt is retained. Both must
+    // settle within the same callback before the view can be issued.
+    await prepareInstalledObserverInputs(
+      () => check('publication'),
+      async () => {
+        await measure('publication:qualified-clients', () =>
+          assertOriginalQualifiedGcpObserverClientsContext(clients, callback),
+        );
+        await measure('publication:ssh-inputs', () => localInputs.assertOriginal());
+      },
+      'Original observer publication sources failed',
+    );
+    await measure('publication:lifetime', lifetime);
+    assertActive();
     value = published;
     accessViews.set(published, {
       callback,

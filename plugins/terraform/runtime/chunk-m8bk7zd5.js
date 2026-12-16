@@ -3971,7 +3971,7 @@ function createInstalledApplyController(original, worker, hooks) {
         await original.assertInputs();
         if (!closureInputs) throw new Error('Original acknowledged output input leases required');
         await closureInputs.assertOriginal();
-        const { assertRecordedProcessGroupAbsent } = await import('./chunk-1dfa6vd2.js');
+        const { assertRecordedProcessGroupAbsent } = await import('./chunk-pgxqw2e7.js');
         await assertRecordedProcessGroupAbsent(execution.identity);
         await original.assertInputs();
         await closureInputs.assertOriginal();
@@ -10806,7 +10806,6 @@ async function openGcpObserverClientAbi2(command) {
       } finally {
         recorder.finished(execute);
       }
-      await assertOriginalGcpObserverClientAbiInputs(command);
       if (
         result.code !== 0 ||
         !capture ||
