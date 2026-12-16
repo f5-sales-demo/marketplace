@@ -29,6 +29,10 @@ and the last setup error; quote that rather than guessing.
 
 ## Choose the mode
 
+Use the [ARTEX operations skill](../artex-operations/SKILL.md) for reviewing
+completed findings, making scoped XC changes with receipts, and checking
+ordinary traffic and saved telemetry in the TUI.
+
 Use `artex_campaign_start` for a multi-round **test → observe → propose → apply
 → retest** workflow. Guided mode is the default and requires an operator
 command for every XC change and new round. See `skills/artex-campaign/SKILL.md`
