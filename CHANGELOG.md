@@ -15,7 +15,8 @@ and this project adheres to
 
 ## [Unreleased]
 
-- **`artex`** bumped to v0.7.9
+- **`artex`** v0.8.0 adds TUI conversations for reviewing saved findings and
+  verifying scoped XC control changes with ordinary fixture traffic and rollback receipts. (#2040)
 
 - **`artex`** v0.7.1 continues interactive installation into setup, offers a one-time generated admin password or a confirmed masked custom one, and authenticates campaign tools from the private stored credential. (#2019)
 

@@ -70,6 +70,7 @@ test('skills and commands carry the frontmatter the marketplace validates', () =
   expect(skills.sort()).toEqual([
     'skills/artex-campaign/SKILL.md',
     'skills/artex-index/SKILL.md',
+    'skills/artex-operations/SKILL.md',
     'skills/artex-pentest/SKILL.md',
     'skills/artex-verify/SKILL.md',
   ]);
@@ -80,6 +81,21 @@ test('skills and commands carry the frontmatter the marketplace validates', () =
   }
   for (const path of ['commands/verify.md', 'commands/remediate.md', 'commands/pentest.md', 'commands/campaign.md'])
     expect(read(path).split('---')[1] ?? '').toMatch(/^description:\s*\S+/m);
+});
+
+test('the operations skill ships every conversation with a matching evaluation section', () => {
+  const folder = 'skills/artex-operations/references';
+  const conversations = read(`${folder}/conversations.md`);
+  const evaluation = read(`${folder}/evaluation.md`);
+  const headings = (markdown: string) => Array.from(markdown.matchAll(/^## (.+)$/gm), (match) => match[1]);
+  const groups = conversations.split(/^## /m).slice(1);
+
+  expect(groups).toHaveLength(8);
+  expect(headings(evaluation)).toEqual(headings(conversations));
+  for (const group of groups) expect(group.match(/^```text$/gm)).toHaveLength(3);
+  for (const filename of ['conversations.md', 'evaluation.md', 'fixture.md']) {
+    expect(read('skills/artex-operations/SKILL.md')).toContain(`(references/${filename})`);
+  }
 });
 
 test('the shipped guidance sends pentests to an explicit human request', () => {

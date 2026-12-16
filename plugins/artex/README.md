@@ -144,6 +144,15 @@ Campaign tools:
 - `artex_campaign_stop` pauses the task and closes the campaign.
 - `artex_campaign_rollback` restores a write only while XC matches its receipt.
 
+## Security operations prompt pack
+
+Use the [operator conversations](skills/artex-operations/references/conversations.md)
+to inspect completed ARTEX findings and qualify XC controls with ordinary lab
+traffic. The [fixture recipe](skills/artex-operations/references/fixture.md)
+covers scope, supported controls, receipts and teardown. The
+[evaluator checklists](skills/artex-operations/references/evaluation.md)
+define what each turn needs to prove.
+
 ## Bounded campaigns
 
 Use `/campaign` for a multi-round **test → observe → propose → apply → retest**
