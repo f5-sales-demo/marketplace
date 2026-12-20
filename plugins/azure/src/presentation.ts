@@ -200,20 +200,26 @@ export function presentTool<T extends { name: string; label?: string }>(tool: T,
           expandedEvidence: 'provided' as const,
           sections: [...base, ...(options.expanded ? p.data(details, 'Complete safe CE evidence') : ce)],
         };
-      if (tool.name === 'az_exec' && typeof details.fullOutput === 'string') {
-        try {
-          return {
-            expandedEvidence: 'provided' as const,
-            sections: [...base, ...p.data(JSON.parse(details.fullOutput), 'CLI result')],
-            warnings: details.modelPreviewTruncated
-              ? ['Model preview was truncated; complete CLI output is shown.']
-              : [],
-          };
-        } catch {
-          return {
-            sections: [...base, { kind: 'code' as const, title: 'Complete CLI output', text: details.fullOutput }],
-          };
-        }
+      if (
+        tool.name === 'az_exec' &&
+        typeof details.fullOutput === 'string' &&
+        (details.modelPreviewTruncated === true || result.content.some((block) => block.text === details.fullOutput))
+      ) {
+        const { fullOutput, ...metadata } = details;
+        const completeOutput = () => {
+          try {
+            return p.data(JSON.parse(fullOutput), 'Complete CLI result');
+          } catch {
+            return [{ kind: 'code' as const, title: 'Complete CLI output', text: fullOutput }];
+          }
+        };
+        return {
+          expandedEvidence: 'provided' as const,
+          sections: [...base, ...completeOutput(), ...(options.expanded ? p.data(metadata, 'Metadata') : [])],
+          warnings: details.modelPreviewTruncated
+            ? ['Model preview was truncated; complete CLI output is available.']
+            : [],
+        };
       }
       if (tool.name === 'az_help' && texts.some((b) => /^(?:Group|Command|Arguments|Examples|usage:)/m.test(b.text)))
         return { expandedEvidence: 'provided' as const, sections: [...base, ...texts] };

@@ -15,6 +15,10 @@ and this project adheres to
 
 ## [Unreleased]
 
+- **`gcloud`** bumped to v1.6.5
+
+- **`azure`** bumped to v4.6.6
+
 - **`artex`** v0.8.0 adds TUI conversations for reviewing saved findings and
   verifying scoped XC control changes with ordinary fixture traffic and rollback receipts. (#2040)
 
