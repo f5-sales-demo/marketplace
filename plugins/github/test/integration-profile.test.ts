@@ -1,5 +1,11 @@
 import { describe, expect, it, spyOn } from 'bun:test';
-import { githubEmailProfile, githubUserProfile, githubVerifiedEmails, probeGitHubUser } from '../src/index';
+import {
+  githubEmailProfile,
+  githubUserProfile,
+  githubVerifiedEmails,
+  probeGitHubEmails,
+  probeGitHubUser,
+} from '../src/index';
 
 const spawnResult = (exitCode: number, stdout = '', stderr = '') =>
   ({ exitCode, stdout: Buffer.from(stdout), stderr: Buffer.from(stderr) }) as ReturnType<typeof Bun.spawnSync>;
@@ -50,6 +56,22 @@ describe('GitHub person-profile contributions', () => {
         [{ email: 'second@example.com', verified: true }],
       ]),
     ).toEqual(['verified@example.com', 'second@example.com']);
+  });
+
+  it.each([
+    [
+      'Not Found (HTTP 404)\nTo request access, run: gh auth refresh',
+      { state: 'unavailable', reason: 'permission_denied' },
+    ],
+    ['Not Found (HTTP 404)', { state: 'degraded', reason: 'invalid_response' }],
+  ])('classifies the associated-email probe error %s', (stderr, expected) => {
+    const spawn = spyOn(Bun, 'spawnSync').mockReturnValueOnce(spawnResult(1, '', stderr));
+    try {
+      expect(probeGitHubEmails()).toEqual(expected);
+      expect(spawn).toHaveBeenCalledWith(['gh', 'api', '--paginate', '--slurp', 'user/emails']);
+    } finally {
+      spawn.mockRestore();
+    }
   });
 
   it('repeats ready checks without invoking installation or login commands', () => {
