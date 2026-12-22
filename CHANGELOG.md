@@ -15,6 +15,8 @@ and this project adheres to
 
 ## [Unreleased]
 
+- **`github`** v3.3.4 reports missing authorization for the associated-email collector when GitHub CLI supplies a credential-scope hint. (#2047)
+
 - **`gcloud`** bumped to v1.6.5
 
 - **`azure`** bumped to v4.6.6

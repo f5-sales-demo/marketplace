@@ -92,6 +92,29 @@ export function probeGitHubUser() {
   }
 }
 
+export function probeGitHubEmails() {
+  const result = Bun.spawnSync(['gh', 'api', '--paginate', '--slurp', 'user/emails']);
+  if (result.exitCode !== 0) {
+    const rawError = new TextDecoder().decode(result.stderr);
+    const error = rawError.toLowerCase();
+    if (error.includes('rate limit') || error.includes('429'))
+      return { state: 'rate_limited', reason: 'rate_limited', retryAfterMs: retryAfterMsFromHeaders(rawError) };
+    const authorizationHint = error.includes('http 404') && error.includes('gh auth refresh');
+    if (error.includes('403') || error.includes('forbidden') || authorizationHint)
+      return { state: 'unavailable', reason: 'permission_denied' };
+    return { state: 'degraded', reason: 'invalid_response' };
+  }
+  try {
+    const pages = JSON.parse(new TextDecoder().decode(result.stdout)) as Array<
+      Array<{ email?: string; verified?: boolean }>
+    >;
+    const value = githubVerifiedEmails(pages);
+    return { state: 'ready', value };
+  } catch {
+    return { state: 'error', reason: 'invalid_response' };
+  }
+}
+
 const factory: ExtensionFactory = async (pi) => {
   const presentTool = <T extends { name: string; label?: string }>(tool: T) => enrichTool(tool, pi.presentation);
   pi.setLabel('GitHub');
@@ -152,25 +175,7 @@ const factory: ExtensionFactory = async (pi) => {
     dependencies: ['github'],
     successTtlMs: 24 * 60 * 60_000,
     async probe() {
-      const result = Bun.spawnSync(['gh', 'api', '--paginate', '--slurp', 'user/emails']);
-      if (result.exitCode !== 0) {
-        const rawError = new TextDecoder().decode(result.stderr);
-        const error = rawError.toLowerCase();
-        if (error.includes('rate limit') || error.includes('429'))
-          return { state: 'rate_limited', reason: 'rate_limited', retryAfterMs: retryAfterMsFromHeaders(rawError) };
-        if (error.includes('403') || error.includes('forbidden'))
-          return { state: 'unavailable', reason: 'permission_denied' };
-        return { state: 'degraded', reason: 'invalid_response' };
-      }
-      try {
-        const pages = JSON.parse(new TextDecoder().decode(result.stdout)) as Array<
-          Array<{ email?: string; verified?: boolean }>
-        >;
-        const value = githubVerifiedEmails(pages);
-        return { state: 'ready', value };
-      } catch {
-        return { state: 'error', reason: 'invalid_response' };
-      }
+      return probeGitHubEmails();
     },
     profile: githubEmailProfile,
   });
