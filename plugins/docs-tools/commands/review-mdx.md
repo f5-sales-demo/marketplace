@@ -18,11 +18,15 @@ Pass that scope explicitly to the skill. Do not replace it with changed-file
 selection. If no files match, report zero files reviewed and the unmatched
 scope; do not imply a successful content review.
 
+Check document links and images independently in every matched file.
+Carry both sets of findings into the report. Mark the review incomplete
+when a required check cannot be completed.
+
 Report findings grouped by severity:
 
 - **ERROR**: Will cause a build failure (bare `<`, unescaped `{}`,
   missing `title` frontmatter, undefined Code variables)
-- **WARNING**: Likely issues (missing alt text, broken image refs,
+- **WARNING**: Likely issues (missing alt text, broken document links and image refs,
   unknown imports, missing `sidebar.order`)
 - **INFO**: Style suggestions (missing `sidebar.label`, unused
   imports)
