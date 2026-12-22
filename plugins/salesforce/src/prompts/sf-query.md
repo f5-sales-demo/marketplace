@@ -18,6 +18,8 @@ Use `sf_describe` to confirm object and field names, types, picklists, relations
 
 Common standard Opportunity fields include Id, Name, OwnerId, AccountId, Amount, IsClosed, IsWon, StageName, ForecastCategoryName and CloseDate. Their availability and picklist values still depend on the selected org. Do not assume stage, forecast, product, account-type or renewal values from another org.
 
+Before using GROUP BY, use `sf_describe` in the selected org to confirm that each grouping field is groupable. When a display field cannot be grouped, aggregate by a verified groupable key and fetch labels separately. Keep product IDs and currency distinct.
+
 ## Account investigation
 
 When the user asks to analyze project files and find a customer account:

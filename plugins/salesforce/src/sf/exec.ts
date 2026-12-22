@@ -4,9 +4,15 @@ import type { SfJsonResult, SfRawResult } from './types';
 
 export type { SfRawResult } from './types';
 
-export class SfNotFoundError extends Error {
+export class SfProcessNotStartedError extends Error {}
+
+export class SfNotFoundError extends SfProcessNotStartedError {
   constructor() {
-    super('Salesforce CLI (sf) is not installed. Run: xcsh plugin setup salesforce');
+    super(
+      'Salesforce CLI (sf) is unavailable in this xcsh session. Run sf --help in the launch shell. ' +
+        'Restart xcsh from that shell if PATH changed, or use /reload-plugins if sf is now on the current PATH. ' +
+        'For installation, run xcsh plugin setup salesforce.',
+    );
     this.name = 'SfNotFoundError';
   }
 }
@@ -59,12 +65,18 @@ const DESCRIBE_HINT =
  *
  * The original block is retained after the hint; nothing is discarded, only reordered.
  */
+const GROUPING_REJECTION = /\bcan ?not be grouped\b/i;
+const GROUPING_HINT =
+  'Use sf_describe on the object containing the rejected field in the same org. ' +
+  'Use fields whose metadata has groupable: true in GROUP BY. To group by a label, choose a verified groupable key and fetch labels separately.';
+
 function formatQueryError(raw: string): string {
   const detail = raw.trim();
   const locator = QUERY_ERROR_LOCATOR.exec(detail);
   const explanation = locator ? detail.slice(locator.index + locator[0].length).trim() : '';
-  if (!locator || !explanation) return `${detail}\n\n${DESCRIBE_HINT}`;
-  return `${explanation} [${locator[0]}]\n\n${DESCRIBE_HINT}\n\n${detail}`;
+  const hint = GROUPING_REJECTION.test(explanation || detail) ? GROUPING_HINT : DESCRIBE_HINT;
+  if (!locator || !explanation) return `${detail}\n\n${hint}`;
+  return `${explanation} [${locator[0]}]\n\n${hint}\n\n${detail}`;
 }
 
 export class SfQueryError extends SfExecError {
@@ -107,7 +119,10 @@ export function detectSfError(message: string, exitCode: number, query?: string,
     return new SfAuthError();
   }
   const isQueryError =
-    QUERY_ERROR_CODES.has(code) || lower.includes('malformed_query') || lower.includes('invalid_field');
+    QUERY_ERROR_CODES.has(code) ||
+    lower.includes('malformed_query') ||
+    lower.includes('invalid_field') ||
+    GROUPING_REJECTION.test(message);
   if (isQueryError && query !== undefined) {
     return new SfQueryError(message, query);
   }
@@ -132,8 +147,6 @@ export interface SfExecApi {
   readonly recordsCommands?: boolean;
   exec(command: string, args: string[], options?: { signal?: AbortSignal; stdin?: string }): Promise<SfRawResult>;
 }
-
-export class SfProcessNotStartedError extends Error {}
 
 export async function execSfJson(
   api: SfExecApi,

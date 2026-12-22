@@ -34,8 +34,21 @@ describe('withErrorType', () => {
     expect(result.details?.errorType).toBe('invalid_query');
   });
 
+  it('classifies a missing CLI and offers shell help and reload guidance', async () => {
+    const wrapped = withErrorType(fakeTool('sf_help', new SfNotFoundError()));
+    const result = (await wrapped.execute()) as {
+      isError?: boolean;
+      details?: { errorType?: string };
+      content: { text: string }[];
+    };
+    expect(result.isError).toBe(true);
+    expect(result.details?.errorType).toBe('cli_missing');
+    expect(result.content[0].text).toContain('sf --help');
+    expect(result.content[0].text).toContain('/reload-plugins');
+  });
+
   it('maps a generic/unknown Sf error to errorType exec_error', async () => {
-    const wrapped = withErrorType(fakeTool('sf_setup', new SfNotFoundError()));
+    const wrapped = withErrorType(fakeTool('sf_help', new Error('Unexpected CLI failure')));
     const result = (await wrapped.execute()) as { isError?: boolean; details?: { errorType?: string } };
     expect(result.isError).toBe(true);
     expect(result.details?.errorType).toBe('exec_error');
