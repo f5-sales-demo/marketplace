@@ -15,6 +15,8 @@ and this project adheres to
 
 ## [Unreleased]
 
+- **`salesforce`** v3.2.3 gives specific recovery guidance when the CLI is unavailable or Salesforce rejects a grouping field. (#2053)
+
 - **`docs-tools`** v1.3.3 checks local document links alongside images and reports references it could not verify. (#2049)
 
 - **`github`** v3.3.4 reports missing authorization for the associated-email collector when GitHub CLI supplies a credential-scope hint. (#2047)
