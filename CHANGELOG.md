@@ -19,6 +19,7 @@ and this project adheres to
 
 - **`docs-tools`** v1.3.3 checks local document links alongside images and reports references it could not verify. (#2049)
 
+- **`github`** v3.3.5 requests the email scope during setup and refreshes existing authorization only when GitHub reports a missing scope. (#2061)
 - **`github`** v3.3.4 reports missing authorization for the associated-email collector when GitHub CLI supplies a credential-scope hint. (#2047)
 
 - **`gcloud`** bumped to v1.6.5

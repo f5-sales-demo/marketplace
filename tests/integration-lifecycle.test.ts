@@ -1422,8 +1422,8 @@ describe('provider integration lifecycle', () => {
   });
 
   it('discloses every GitHub person-profile category in its setup plan', async () => {
-    const [github] = await definitionsFor('github');
-    expect(github.setup?.profileFields).toEqual(['accounts', 'email', 'identifiers', 'sameAs']);
+    const [, email] = await definitionsFor('github');
+    expect(email.setup?.profileFields).toEqual(['accounts', 'email', 'identifiers', 'sameAs']);
   });
 
   it('routes Platform setup to the native xcsh context wizard', async () => {
@@ -1437,19 +1437,26 @@ describe('provider integration lifecycle', () => {
   });
 
   it('does not request package-manager privileges when GitHub CLI is already installed', async () => {
-    const [github] = await definitionsFor('github', true);
-    expect(github.setup?.steps).toMatchObject([
+    const [, email] = await definitionsFor('github', true);
+    expect(email.setup?.steps).toMatchObject([
       {
         kind: 'login',
-        argv: ['gh', 'auth', 'login'],
+        argv: ['gh', 'auth', 'login', '--scopes', 'user:email'],
+        timeoutMs: 300000,
+        stdin: 'inherit',
+        isSatisfied: expect.any(Function),
+      },
+      {
+        kind: 'login',
+        argv: ['gh', 'auth', 'refresh', '--scopes', 'user:email'],
         timeoutMs: 300000,
         stdin: 'inherit',
         isSatisfied: expect.any(Function),
       },
     ]);
 
-    const [missingCli] = await definitionsFor('github');
-    expect(missingCli.setup?.steps.map((step) => step.kind)).toEqual(['install', 'login']);
+    const [, missingCli] = await definitionsFor('github');
+    expect(missingCli.setup?.steps.map((step) => step.kind)).toEqual(['install', 'login', 'login']);
     expect(missingCli.setup?.steps[0]?.argv).toContain('gh');
   });
 
