@@ -1215,7 +1215,7 @@
     {
       "name": "github",
       "description": "GitHub and Git operations with typed lifecycle stages, normalized evidence, and advisory governance",
-      "version": "3.3.4",
+      "version": "3.3.5",
       "author": {
         "name": "f5-sales-demo"
       },
@@ -1265,9 +1265,9 @@
         "pluginDependencies": [],
         "readiness": {
           "kind": "integration",
-          "id": "github",
+          "id": "github_email",
           "action": "setup",
-          "check": "Read the GitHub account from gh api user"
+          "check": "Verify GitHub account and associated email access"
         },
         "hosts": [
           "Linux",
@@ -1284,7 +1284,8 @@
         ],
         "persistentChanges": [],
         "setupNotes": [
-          "Linux package installation requires sudo and an apt repository carrying the CLI."
+          "Linux package installation requires sudo and an apt repository carrying the CLI.",
+          "Setup requests user:email for associated email access and refreshes existing authorization only when needed."
         ],
         "setupEffects": [
           {
@@ -1325,12 +1326,27 @@
             "platform": "win32"
           },
           {
-            "description": "Sign in to github",
+            "description": "Sign in to GitHub with associated email access",
             "kind": "login",
             "argv": [
               "gh",
               "auth",
-              "login"
+              "login",
+              "--scopes",
+              "user:email"
+            ],
+            "persists": "GitHub CLI authentication",
+            "stdin": "inherit"
+          },
+          {
+            "description": "Refresh GitHub authorization for associated email access when needed",
+            "kind": "login",
+            "argv": [
+              "gh",
+              "auth",
+              "refresh",
+              "--scopes",
+              "user:email"
             ],
             "persists": "GitHub CLI authentication",
             "stdin": "inherit"

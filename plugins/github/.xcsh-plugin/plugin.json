@@ -1,7 +1,7 @@
 {
   "name": "github",
   "description": "GitHub and Git operations with typed lifecycle stages, normalized evidence, and advisory governance",
-  "version": "3.3.4",
+  "version": "3.3.5",
   "author": {
     "name": "f5-sales-demo",
     "url": "https://github.com/f5-sales-demo"
@@ -47,15 +47,18 @@
     "pluginDependencies": [],
     "readiness": {
       "kind": "integration",
-      "id": "github",
+      "id": "github_email",
       "action": "setup",
-      "check": "Read the GitHub account from gh api user"
+      "check": "Verify GitHub account and associated email access"
     },
     "hosts": ["Linux", "macOS", "Windows"],
     "platforms": ["linux", "darwin", "win32"],
     "setupInput": ["GitHub account and interactive sign-in"],
     "persistentChanges": [],
-    "setupNotes": ["Linux package installation requires sudo and an apt repository carrying the CLI."],
+    "setupNotes": [
+      "Linux package installation requires sudo and an apt repository carrying the CLI.",
+      "Setup requests user:email for associated email access and refreshes existing authorization only when needed."
+    ],
     "setupEffects": [
       {
         "description": "Install GitHub CLI",
@@ -79,9 +82,16 @@
         "platform": "win32"
       },
       {
-        "description": "Sign in to github",
+        "description": "Sign in to GitHub with associated email access",
         "kind": "login",
-        "argv": ["gh", "auth", "login"],
+        "argv": ["gh", "auth", "login", "--scopes", "user:email"],
+        "persists": "GitHub CLI authentication",
+        "stdin": "inherit"
+      },
+      {
+        "description": "Refresh GitHub authorization for associated email access when needed",
+        "kind": "login",
+        "argv": ["gh", "auth", "refresh", "--scopes", "user:email"],
         "persists": "GitHub CLI authentication",
         "stdin": "inherit"
       }
