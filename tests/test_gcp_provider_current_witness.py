@@ -600,3 +600,37 @@ def test_changed_repeat_retains_original_and_current_joint_evidence(
     assert changed_outcome["originalWitness"]["inode"] == prior.inode
     assert changed_outcome["currentWitness"]["inode"] == prior.inode + 1
     assert monitor.retired
+
+
+@pytest.mark.parametrize("terminal", [True, False])
+def test_empty_verified_window_requires_original_group_closure(original, terminal):
+    """A ready window at parent exit retains closure without inventing a sample."""
+    monitor, command, _, _ = original
+    tick = 1000
+
+    def emit(event):
+        nonlocal tick
+        if event["kind"] == "ready" and terminal:
+            command("finish")
+        elif event["kind"] == "ready":
+            tick = 46000
+
+    def capture():
+        return reader.capture_stderr_window(
+            monitor,
+            deadline=61000,
+            verify=lambda: None,
+            emit=emit,
+            read_eligible_pids=frozenset,
+            clock=lambda: tick,
+        )
+
+    if not terminal:
+        with pytest.raises(ValueError, match="Original verified provider observation"):
+            capture()
+        return
+    result = capture()
+    assert result["observations"] == []
+    assert result["executorGroupClosed"]
+    assert result["samplingWindowComplete"]
+    assert not result["executorAvailable"]

@@ -266,6 +266,34 @@ test('a scheduled window that verifies executor closure before readiness keeps p
   await reader.close();
 });
 
+test('an empty terminal window carries no coverage and keeps prior observations readable', async () => {
+  const run = await fixture();
+  const reader = await openInstalledProviderReader(run.context, run.admission, {
+    executorFactory: run.factory,
+    clock: run.clock,
+  });
+  const first = reader.startStderrWindow();
+  await first.ready;
+  run.releaseWindow();
+  const issued = await first.complete;
+  expect(issued.observations.length).toBeGreaterThan(0);
+
+  run.mutate((result) => {
+    result.observations = [];
+    result.executorAvailable = false;
+    result.executorGroupClosed = true;
+  });
+  const terminal = reader.startStderrWindow();
+  await terminal.ready;
+  run.releaseWindow();
+  const closed = await terminal.complete;
+  expect(closed.observations).toEqual([]);
+  expect(closed.executorGroupClosed).toBe(true);
+  expect((await readOriginalInstalledProviderWindow(issued)).length).toBeGreaterThan(0);
+  expect(() => reader.startStderrWindow()).toThrow('closed');
+  await reader.close();
+});
+
 test('issued provider window retains its exact result file and rejects copied or replaced evidence', async () => {
   const run = await fixture();
   const reader = await openInstalledProviderReader(run.context, run.admission, {

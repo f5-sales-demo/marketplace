@@ -48,6 +48,8 @@ try {
   let status: 'available' | 'unavailable' | 'changed' = 'available';
   let peerReads = 0;
   let sshReads = 0;
+  let deferredPeer: (() => Promise<void>) | undefined;
+  let onPayloadRead: (() => void) | undefined;
 
   const originalSsh = await import('../../src/gcp-observer-ssh-command');
   const inspectSsh = async (value: unknown) => {
@@ -71,6 +73,7 @@ try {
       assert.equal(value, peer);
       assert.equal(supplied, callback);
       peerReads++;
+      await deferredPeer?.();
       if (status === 'unavailable') throw new Error('Original fixture peer is no longer current');
       return Object.freeze({
         command: sshCommand,
@@ -83,6 +86,7 @@ try {
     async assertOriginalGcpObserverClientPayloadContext(value: unknown, supplied: unknown) {
       assert.equal(value, payload);
       assert.equal(supplied, callback);
+      onPayloadRead?.();
       return Object.freeze({ input: archive });
     },
   }));
@@ -138,6 +142,33 @@ try {
     }
   }
   status = 'available';
+  instanceId = '126';
+  const concurrent = await command.openOriginalGcpObserverClientDeliveryCommand(peer, payload, callback);
+  try {
+    const started = Promise.withResolvers<void>();
+    const allowPeer = Promise.withResolvers<void>();
+    let payloadRead = false;
+    deferredPeer = async () => {
+      started.resolve();
+      await allowPeer.promise;
+    };
+    onPayloadRead = () => {
+      payloadRead = true;
+    };
+    const reading = command.readOriginalGcpObserverClientDeliveryCommand(concurrent);
+    try {
+      await Promise.race([started.promise, reading]);
+      assert.equal(payloadRead, true, 'the independent payload check must run while the peer is still pending');
+    } finally {
+      allowPeer.resolve();
+      await reading;
+      deferredPeer = undefined;
+      onPayloadRead = undefined;
+    }
+  } finally {
+    command.closeOriginalGcpObserverClientDeliveryCommand(concurrent);
+  }
+
   instanceId = '125';
   const identity = Object.freeze({ pid: 123, group: 123, start: '1', boot: clock.bootId });
   const hash = (bytes: Buffer) => createHash('sha256').update(bytes).digest('hex');

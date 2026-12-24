@@ -132,7 +132,7 @@ def sdk_actor_start_matches(sdk: psutil.Process, start: str) -> bool:
 
 
 def terminal_actor_snapshot(
-    pid: int, raw: object, *, issued_descriptor_denial: bool = False
+    pid: int, raw: object, *, issued_transition: bool = False
 ) -> Mapping[str, object] | None:
     """Read the owner of an observer's retained terminal kernel snapshot."""
     if not isinstance(raw, str):
@@ -141,15 +141,13 @@ def terminal_actor_snapshot(
     if len(fields) < PROC_STAT_MIN_FIELDS:
         return None
     # PF_EXITING is set before task state reaches Z or X in Linux sched.h.
-    exiting = (
-        issued_descriptor_denial and fields[6].isdecimal() and bool(int(fields[6]) & 4)
-    )
+    exiting = issued_transition and fields[6].isdecimal() and bool(int(fields[6]) & 4)
     if fields[0] not in ("Z", "X") and not exiting:
         return None
     try:
         uid = (Path("/proc") / str(pid)).stat().st_uid
     except (FileNotFoundError, ProcessLookupError):
-        if not issued_descriptor_denial:
+        if not issued_transition:
             return None
         uid = None
     snapshot = {"pid": pid, "uid": uid, "state": fields[0], "kernelStat": raw}

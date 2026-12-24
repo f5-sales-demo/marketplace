@@ -102,6 +102,10 @@ def original(tmp_path: Path):
             )
 
             def command(value: str):
+                if value == "finish":
+                    pipe(parent.stdin).close()
+                    assert parent.wait(timeout=15) == 0
+                    return None
                 pipe(parent.stdin).write((value + "\n").encode())
                 pipe(parent.stdin).flush()
                 assert select.select([pipe(parent.stdout)], [], [], 15)[0]
@@ -109,7 +113,8 @@ def original(tmp_path: Path):
 
             yield monitor, command, row, tmp_path / "evidence"
         finally:
-            pipe(parent.stdin).close()
+            if not pipe(parent.stdin).closed:
+                pipe(parent.stdin).close()
             assert parent.wait(timeout=15) == 0
             pipe(parent.stdout).close()
             pipe(parent.stderr).close()

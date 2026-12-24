@@ -573,3 +573,68 @@ def test_default_polling_observes_short_rpc_tail_before_original_exit(
     assert observation["lastObservedMs"] < 1220
     assert result["windowDeadlineMs"] == 46000
     assert result["samplingWindowComplete"]
+
+
+@pytest.mark.parametrize("terminal", [True, False])
+def test_issued_provider_executable_loss_during_exit_transition(
+    original, monkeypatch, terminal
+):
+    """Require exact issued ownership and independent termination after exe loss."""
+    monitor, command, row, root = original
+    pid = row["child"]
+    eligible = frozenset({pid})
+    witness = monitor.acquire_stderr(eligible).witnesses[0]
+    executable = Path("/proc") / str(pid) / "exe"
+    resolve_original = Path.resolve
+    read_original = Path.read_text
+    reads = 0
+    transient = 0
+
+    def resolve(path, strict=False):
+        nonlocal reads, transient
+        if path == executable and strict:
+            reads += 1
+            if reads == 3:
+                if terminal:
+                    command("zombie")
+                transient = 2
+                raise FileNotFoundError(
+                    errno.ENOENT, os.strerror(errno.ENOENT), str(path)
+                )
+        return resolve_original(path, strict=strict)
+
+    def read_text(path, *args, **kwargs):
+        nonlocal transient
+        raw = read_original(path, *args, **kwargs)
+        if path == executable.with_name("stat") and transient:
+            transient -= 1
+            head, fields = raw.rsplit(") ", 1)
+            fields = fields.split()
+            fields[0], fields[6] = "R", str(int(fields[6]) | 4)
+            return head + ") " + " ".join(fields)
+        return raw
+
+    monkeypatch.setattr(Path, "resolve", resolve)
+    monkeypatch.setattr(Path, "read_text", read_text)
+    if not terminal:
+        with pytest.raises(FileNotFoundError):
+            monitor.acquire_stderr(eligible, established={pid: witness})
+        assert monitor.retired
+        return
+    result = monitor.acquire_stderr(eligible, established={pid: witness})
+    assert result.ended_pids == (pid,)
+    assert not result.witnesses
+    assert not result.incomplete_pids
+    assert not monitor.retired
+    assert monitor.admitted[id(witness)] is witness
+    events = [
+        json.loads(path.read_text()) for path in root.glob("acquisition-*.private.json")
+    ]
+    (ending,) = [
+        event for event in events if event["outcome"] == "terminal-after-issuance"
+    ]
+    assert ending["identityFailure"]["exiting"]
+    assert not ending["samplingComplete"]
+    assert (
+        ending["terminalEvidence"]["independentSdkStatus"] == pty.psutil.STATUS_ZOMBIE
+    )

@@ -680,7 +680,7 @@ class OriginalProviderCandidates:
             denied = error.snapshot
             snapshot = (
                 terminal_actor_snapshot(
-                    pid, denied["actorStatAfterFailure"], issued_descriptor_denial=True
+                    pid, denied["actorStatAfterFailure"], issued_transition=True
                 )
                 if (denied["pid"], denied["descriptor"], denied["errno"])
                 == (pid, PROVIDER_STDERR_FD, errno.EACCES)
@@ -807,6 +807,39 @@ class OriginalProviderCandidates:
             else None
         )
 
+    def _retain_issued_executable_loss(
+        self,
+        original: ProviderStderrPipe,
+        discovered: list[str],
+        prospective: dict[str, object],
+        error: OSError,
+    ) -> bool:
+        """Allow executable loss only with new, independently corroborated closure."""
+        pid = original.provider.pid
+        folder = Path("/proc") / str(pid)
+        if self.admitted.get(id(original)) is not original or error.filename != str(
+            folder / "exe"
+        ):
+            return False
+        try:
+            raw = (folder / "stat").read_text()
+        except (FileNotFoundError, ProcessLookupError):
+            return False
+        snapshot = terminal_actor_snapshot(pid, raw, issued_transition=True)
+        if snapshot is None or not isinstance(uid := snapshot.get("uid"), int):
+            return False
+        failure = ActorIdentityUnavailableError(pid, raw, uid)
+        failure.snapshot = MappingProxyType(
+            {
+                **failure.snapshot,
+                "executableLost": True,
+                "exiting": snapshot.get("exiting", False),
+            }
+        )
+        return self._retain_terminal_issued_provider(
+            pid, discovered, prospective, failure
+        )
+
     def acquire_stderr(
         self,
         eligible_pids: frozenset[int] | None = None,
@@ -834,9 +867,14 @@ class OriginalProviderCandidates:
                     self._retain_prospect(prospective)
                 try:
                     witness, evidence = self._inspect_joint(pid, fields[19], clock)
-                except (FileNotFoundError, ProcessLookupError):
+                except (FileNotFoundError, ProcessLookupError) as error:
                     if original is not None:
                         self._retain_prospect(prospective)
+                        if self._retain_issued_executable_loss(
+                            original, fields, prospective, error
+                        ):
+                            ended.append(pid)
+                            continue
                     # An unrelated missing input must never excuse a live actor.
                     try:
                         folder.lstat()

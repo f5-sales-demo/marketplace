@@ -157,7 +157,7 @@ import {
   startOriginalGcpObserverClientAbiPreparation,
   TerraformApplyHookParser2,
   validateIntent,
-} from './chunk-69e1r986.js';
+} from './chunk-xvfd20bn.js';
 
 var hash = (value) => createHash('sha256').update(value).digest('hex');
 var auditReasonPrefix = Buffer.from('f2e4b2c0062f1a2d', 'hex');
@@ -6551,8 +6551,14 @@ function createInstalledGcpCaptureFactory2() {
             const startWindow = () => {
               if (!providerReader) throw new Error('Original provider source unavailable');
               const pending = providerReader.startStderrWindow();
-              const result = pending.complete.then((window) => {
-                windows.push(window);
+              const result = pending.complete.then(async (window) => {
+                if (window.observations.length) windows.push(window);
+                else
+                  await persist({
+                    phase: 'provider-window-empty-after-closure',
+                    windowSha256: window.evidenceSha256,
+                    executorGroupClosed: window.executorGroupClosed,
+                  });
                 return window;
               });
               result.catch((error) => {

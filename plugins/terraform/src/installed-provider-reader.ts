@@ -635,6 +635,8 @@ export async function openInstalledProviderReader(
             return Object.freeze(candidate) as unknown as InstalledProviderCandidate;
           };
           if (startup) {
+            const emptyAfterClosure =
+              !initialWindow && value.executorGroupClosed === true && value.boundaryAttempts === 0;
             const keys = [
               'schemaVersion',
               'kind',
@@ -668,7 +670,7 @@ export async function openInstalledProviderReader(
                   (value.boundaryAttempts as number) > 1 ||
                   (value.finishedMs as number) - windowReady.windowStartedMs >= 60000 ||
                   !Array.isArray(value.observations) ||
-                  value.observations.length === 0)) ||
+                  (value.observations.length === 0 && !emptyAfterClosure))) ||
               !Number.isSafeInteger(value.finishedMs) ||
               (value.finishedMs as number) < windowReady.windowStartedMs ||
               (value.finishedMs as number) > clock() ||

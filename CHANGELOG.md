@@ -15,6 +15,8 @@ and this project adheres to
 
 ## [Unreleased]
 
+- **`terraform`** v2.4.383 retains corroborated provider executable-loss and empty terminal window evidence, and overlaps independent original observer delivery release checks (#1559).
+
 - **`terraform`** v2.4.382 shares overlapping reads of the same final CE VM and bootstrap sources and begins independent CE wire and observer-client checks together (#1559).
 
 - **`terraform`** v2.4.381 separates contiguous and interrupted Noble journal verification and keeps the completion split regression with console framing tests (#1559).

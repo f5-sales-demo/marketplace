@@ -530,8 +530,14 @@ export function createInstalledGcpCaptureFactory() {
             const startWindow = () => {
               if (!providerReader) throw new Error('Original provider source unavailable');
               const pending = providerReader.startStderrWindow();
-              const result = pending.complete.then((window) => {
-                windows.push(window);
+              const result = pending.complete.then(async (window) => {
+                if (window.observations.length) windows.push(window);
+                else
+                  await persist({
+                    phase: 'provider-window-empty-after-closure',
+                    windowSha256: window.evidenceSha256,
+                    executorGroupClosed: window.executorGroupClosed,
+                  });
                 return window;
               });
               result.catch((error) => {

@@ -635,7 +635,9 @@ def capture_stderr_window(
             reject("Original executor unavailable while its group remains live")
         if clock() >= command_end:
             reject("Original provider command finalisation budget exhausted")
-        if not state.observations:
+        if not state.observations and not (
+            closed and read_eligible_pids is not None and not state.boundary_attempts
+        ):
             reject("Original verified provider observation required")
         if closed:
             state.closed()

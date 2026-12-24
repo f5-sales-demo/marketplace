@@ -14,6 +14,7 @@ import type { OriginalApplyCallbackContext } from './installed-apply-controller'
 import { readOwnedInstalledInput } from './installed-runtime';
 import { linuxMonotonicMs } from './linux-clock';
 import { monitorOriginalInputs } from './original-input-monitor';
+import { prepareOriginalInputs } from './original-input-pair';
 import { inspectFinalReaderReserve } from './reader-final-reserve';
 
 export function projectOriginalGcpGuestDeliveryDeadline(
@@ -215,10 +216,17 @@ export async function openOriginalGcpObserverClientDeliveryCommand(
   const read = async (): Promise<Readonly<CommandView>> => {
     try {
       assertAvailable();
-      await inputs();
+      const [, [currentPeer, currentPayload]] = await prepareOriginalInputs(
+        inputs,
+        () =>
+          prepareOriginalInputs(
+            () => assertOriginalVerifiedGcpObserverPeerContext(peer, callback),
+            () => assertOriginalGcpObserverClientPayloadContext(payload, callback),
+            'Original observer delivery peer and payload checks refused',
+          ),
+        'Original observer delivery release inputs refused',
+      );
       assertAvailable();
-      const currentPeer = await assertOriginalVerifiedGcpObserverPeerContext(peer, callback);
-      const currentPayload = await assertOriginalGcpObserverClientPayloadContext(payload, callback);
       await assertOriginalGcpObserverSshCommandInputs(originalPeer.command);
       if (
         currentPeer.command !== originalPeer.command ||
