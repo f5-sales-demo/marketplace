@@ -31,6 +31,7 @@ import {
 import type { InstalledCaptureContext } from './installed-capture-context';
 import { readOwnedInstalledInput } from './installed-runtime';
 import { assertSameOriginalInput } from './original-input-monitor';
+import { sharePendingOriginalRead } from './original-input-pair';
 
 type Json = Record<string, unknown>;
 const hash = (value: string) => createHash('sha256').update(value).digest('hex');
@@ -292,7 +293,7 @@ export async function joinOriginalFinalGcpBootstrapVm(input: {
   initialFinalBootstrapNodes.set(callback, claimed);
   let refused = false;
   let anchor: string | undefined;
-  const read = async (): Promise<FinalBootstrapView> => {
+  const read = sharePendingOriginalRead(async (): Promise<FinalBootstrapView> => {
     if (refused) throw new Error('Original first final bootstrap VM join was refused');
     try {
       const value = await readOriginalBootstrapVmJoin({
@@ -313,7 +314,7 @@ export async function joinOriginalFinalGcpBootstrapVm(input: {
       refused = true;
       throw error;
     }
-  };
+  });
   const initial = await read();
   anchor = initial.ownershipSha256;
   const ref: OriginalFinalGcpBootstrapVm = Object.freeze({
@@ -449,7 +450,7 @@ export async function joinOriginalEarlyGcpBootstrapVm(input: {
           callback: after,
           bootstrap: currentBootstrap,
           vm: input.vm,
-          async read() {
+          read: sharePendingOriginalRead(async () => {
             const view = await read();
             if (
               view.kind !== 'original-final-gcp-vm-cloud-candidate' ||
@@ -457,7 +458,7 @@ export async function joinOriginalEarlyGcpBootstrapVm(input: {
             )
               throw new Error('Original final bootstrap VM ownership changed');
             return view;
-          },
+          }),
         });
         return result;
       } catch (error) {

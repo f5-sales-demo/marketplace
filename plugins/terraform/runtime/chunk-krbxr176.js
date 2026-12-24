@@ -150,13 +150,14 @@ import {
   readOriginalInstalledXcshCreation2,
   readOriginalTerraformApplyHookSource2,
   resolveInstalledGcpVersionProfile,
+  sharePendingOriginalRead,
   signalFreeBootstrapSource,
   signalFreeFinalGuestWorkerExecutor,
   signalFreeTerraformExecutor,
   startOriginalGcpObserverClientAbiPreparation,
   TerraformApplyHookParser2,
   validateIntent,
-} from './chunk-sxytn47x.js';
+} from './chunk-69e1r986.js';
 
 var hash = (value) => createHash('sha256').update(value).digest('hex');
 var auditReasonPrefix = Buffer.from('f2e4b2c0062f1a2d', 'hex');
@@ -646,7 +647,7 @@ async function joinOriginalFinalGcpBootstrapVm(input) {
   initialFinalBootstrapNodes.set(callback, claimed);
   let refused = false;
   let anchor;
-  const read = async () => {
+  const read = sharePendingOriginalRead(async () => {
     if (refused) throw new Error('Original first final bootstrap VM join was refused');
     try {
       const value = await readOriginalBootstrapVmJoin({
@@ -667,7 +668,7 @@ async function joinOriginalFinalGcpBootstrapVm(input) {
       refused = true;
       throw error;
     }
-  };
+  });
   const initial = await read();
   anchor = initial.ownershipSha256;
   const ref = Object.freeze({
@@ -788,7 +789,7 @@ async function joinOriginalEarlyGcpBootstrapVm(input) {
           callback: after,
           bootstrap: currentBootstrap,
           vm: input.vm,
-          async read() {
+          read: sharePendingOriginalRead(async () => {
             const view = await read();
             if (
               view.kind !== 'original-final-gcp-vm-cloud-candidate' ||
@@ -796,7 +797,7 @@ async function joinOriginalEarlyGcpBootstrapVm(input) {
             )
               throw new Error('Original final bootstrap VM ownership changed');
             return view;
-          },
+          }),
         });
         return result;
       } catch (error) {
@@ -1749,10 +1750,14 @@ async function openInstalledGcpCeAccess(input) {
     }
   };
   const initialize = async (supplied) => {
-    await measureInitialization('observer-clients', () =>
-      assertOriginalQualifiedGcpObserverClientsContext2(supplied, callback),
+    await prepareOriginalInputs(
+      () =>
+        measureInitialization('observer-clients', () =>
+          assertOriginalQualifiedGcpObserverClientsContext2(supplied, callback),
+        ),
+      () => measureInitialization('before-wire-inputs', check),
+      'Original CE observer and wire inputs failed',
     );
-    await measureInitialization('before-wire-inputs', check);
     clients = supplied;
     const scanContext = await measureInitialization('scan-context', () =>
       bindOriginalQualifiedGcpCeObserverScanContext2(target, clients, callback),

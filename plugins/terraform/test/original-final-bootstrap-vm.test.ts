@@ -200,3 +200,22 @@ test('late ownership replacement remains refused after restoring the old VM fiel
     await expect(bindingSource.readOriginalFinalGcpBootstrapVm(final, request.callback)).rejects.toThrow('refused');
   });
 }, 60000);
+
+test('overlapping readers of the original final bootstrap VM settle from one fresh join', async () => {
+  await withFinalSources(async (request, state) => {
+    const final = await bindingSource.joinOriginalFinalGcpBootstrapVm(request);
+    const read = () => bindingSource.readOriginalFinalGcpBootstrapVm(final, request.callback);
+    const [first, second] = await Promise.all([
+      read(),
+      bindingSource.readOriginalGcpBootstrapVmSource(final, request.bootstrap, request.callback, request.vm),
+    ]);
+    if (second.kind !== 'original-final-gcp-vm-cloud-candidate')
+      throw new Error('Original final fixture view required');
+    expect(first).toBe(second);
+    const original = state.vm.id;
+    state.vm.id = '18446744073709551610';
+    await expect(read()).rejects.toThrow();
+    state.vm.id = original;
+    await expect(read()).rejects.toThrow('refused');
+  });
+}, 60000);

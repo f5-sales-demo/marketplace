@@ -3971,7 +3971,7 @@ function createInstalledApplyController(original, worker, hooks) {
         await original.assertInputs();
         if (!closureInputs) throw new Error('Original acknowledged output input leases required');
         await closureInputs.assertOriginal();
-        const { assertRecordedProcessGroupAbsent } = await import('./chunk-g67hy6yn.js');
+        const { assertRecordedProcessGroupAbsent } = await import('./chunk-7h20zste.js');
         await assertRecordedProcessGroupAbsent(execution.identity);
         await original.assertInputs();
         await closureInputs.assertOriginal();
@@ -14022,6 +14022,23 @@ async function collectOriginalGcpInsertWitnesses2(input) {
   return candidate;
 }
 
+// plugins/terraform/src/original-input-pair.ts
+async function prepareOriginalInputs(prepareFirst, prepareSecond, failureMessage) {
+  const [first, second] = await Promise.allSettled([prepareFirst(), prepareSecond()]);
+  if (first.status === 'rejected' && second.status === 'rejected')
+    throw new AggregateError([first.reason, second.reason], failureMessage);
+  if (first.status === 'rejected') throw first.reason;
+  if (second.status === 'rejected') throw second.reason;
+  return [first.value, second.value];
+}
+function sharePendingOriginalRead(read) {
+  let pending;
+  return () =>
+    (pending ??= read().finally(() => {
+      pending = undefined;
+    }));
+}
+
 // plugins/terraform/src/gcp-vm-evidence.ts
 var hash18 = (value) => createHash28('sha256').update(value).digest('hex');
 var object10 = (value) => {
@@ -14403,7 +14420,8 @@ function freshCloudEvidence(record) {
   )
     throw new Error('Fresh original scoped cloud evidence required');
 }
-function issueOriginalFinalGcpVmEvidence(candidate, final, reader, readFinal, refuse) {
+function issueOriginalFinalGcpVmEvidence(candidate, final, reader, verifyFinal, refuse) {
+  const readFinal = sharePendingOriginalRead(verifyFinal);
   const result = Object.freeze({
     schemaVersion: 1,
     kind: 'original-final-gcp-vm-evidence',
@@ -14851,7 +14869,7 @@ async function openOriginalGcpCeSliTarget2(vm, callback) {
   };
   const original = await project();
   let retired = false;
-  const read = async () => {
+  const read = sharePendingOriginalRead(async () => {
     if (retired) throw new Error('Original CE SLI target retired');
     try {
       const current = await project();
@@ -14862,7 +14880,7 @@ async function openOriginalGcpCeSliTarget2(vm, callback) {
       retired = true;
       throw error;
     }
-  };
+  });
   const ref = Object.freeze({ schemaVersion: 1, kind: 'original-gcp-ce-sli-target-reference' });
   origins12.set(ref, { callback, vm, read });
   await read();
@@ -14891,7 +14909,7 @@ async function bindOriginalQualifiedGcpCeObserverScanContext2(target, clients, c
   )
     throw new Error('Original qualified observer and distinct CE VM required');
   let retired = false;
-  const read = async () => {
+  const read = sharePendingOriginalRead(async () => {
     if (retired) throw new Error('Original qualified CE observer scan context retired');
     try {
       const currentTarget = await assertOriginalGcpCeSliTargetContext(target, callback);
@@ -14922,7 +14940,7 @@ async function bindOriginalQualifiedGcpCeObserverScanContext2(target, clients, c
       retired = true;
       throw error;
     }
-  };
+  });
   const ref = Object.freeze({
     schemaVersion: 1,
     kind: 'original-qualified-gcp-ce-observer-scan-context-reference',
@@ -16190,16 +16208,6 @@ async function sealOriginalTrustMaterial(family, callback, collect) {
   });
   origins16.set(reference, { read, callback, family });
   return reference;
-}
-
-// plugins/terraform/src/original-input-pair.ts
-async function prepareOriginalInputs(prepareFirst, prepareSecond, failureMessage) {
-  const [first, second] = await Promise.allSettled([prepareFirst(), prepareSecond()]);
-  if (first.status === 'rejected' && second.status === 'rejected')
-    throw new AggregateError([first.reason, second.reason], failureMessage);
-  if (first.status === 'rejected') throw first.reason;
-  if (second.status === 'rejected') throw second.reason;
-  return [first.value, second.value];
 }
 
 // plugins/terraform/src/gcp-observer-host-trust-reader.ts
@@ -27652,6 +27660,7 @@ export {
   registerCeTerraformService,
   requestPlatform,
   resolveInstalledGcpVersionProfile,
+  sharePendingOriginalRead,
   signalFreeBootstrapSource,
   signalFreeFinalGuestWorkerExecutor,
   signalFreeTerraformExecutor,

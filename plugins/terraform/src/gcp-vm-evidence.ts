@@ -30,6 +30,7 @@ import {
 } from './installed-initial-inventory';
 import { readOwnedInstalledInput } from './installed-runtime';
 import { assertSameOriginalInput, type OriginalInputBinding } from './original-input-monitor';
+import { sharePendingOriginalRead } from './original-input-pair';
 import { inspectFinalReaderReserve } from './reader-final-reserve';
 
 type Json = Record<string, unknown>;
@@ -560,9 +561,10 @@ function issueOriginalFinalGcpVmEvidence(
   candidate: OriginalEarlyGcpVmEvidence,
   final: OriginalApplyCallbackContext,
   reader: Reader,
-  readFinal: () => Promise<FinalVmView>,
+  verifyFinal: () => Promise<FinalVmView>,
   refuse: () => void,
 ): OriginalFinalGcpVmEvidence {
+  const readFinal = sharePendingOriginalRead(verifyFinal);
   const result: OriginalFinalGcpVmEvidence = Object.freeze({
     schemaVersion: 1,
     kind: 'original-final-gcp-vm-evidence',

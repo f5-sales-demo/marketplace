@@ -19,6 +19,7 @@ import {
 import type { OriginalApplyCallbackContext } from './installed-apply-controller';
 import { readOwnedInstalledInput } from './installed-runtime';
 import { assertSameOriginalInput } from './original-input-monitor';
+import { sharePendingOriginalRead } from './original-input-pair';
 
 export interface OriginalGcpCeSliTarget {
   readonly schemaVersion: 1;
@@ -146,7 +147,7 @@ export async function openOriginalGcpCeSliTarget(vm: unknown, callback: Original
   };
   const original = await project();
   let retired = false;
-  const read = async () => {
+  const read = sharePendingOriginalRead(async () => {
     if (retired) throw new Error('Original CE SLI target retired');
     try {
       const current = await project();
@@ -157,7 +158,7 @@ export async function openOriginalGcpCeSliTarget(vm: unknown, callback: Original
       retired = true;
       throw error;
     }
-  };
+  });
   const ref: OriginalGcpCeSliTarget = Object.freeze({ schemaVersion: 1, kind: 'original-gcp-ce-sli-target-reference' });
   origins.set(ref, { callback, vm, read });
   await read();
@@ -225,7 +226,7 @@ export async function bindOriginalQualifiedGcpCeObserverScanContext(
   )
     throw new Error('Original qualified observer and distinct CE VM required');
   let retired = false;
-  const read = async (): Promise<Readonly<QualifiedScanView>> => {
+  const read = sharePendingOriginalRead(async (): Promise<Readonly<QualifiedScanView>> => {
     if (retired) throw new Error('Original qualified CE observer scan context retired');
     try {
       const currentTarget = await assertOriginalGcpCeSliTargetContext(target, callback);
@@ -256,7 +257,7 @@ export async function bindOriginalQualifiedGcpCeObserverScanContext(
       retired = true;
       throw error;
     }
-  };
+  });
   const ref: OriginalQualifiedGcpCeObserverScanContext = Object.freeze({
     schemaVersion: 1,
     kind: 'original-qualified-gcp-ce-observer-scan-context-reference',

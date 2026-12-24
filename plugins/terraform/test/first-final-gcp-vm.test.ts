@@ -84,3 +84,29 @@ test('a first final VM absence is single-use and cannot become a later sample', 
     true,
   );
 }, 60000);
+
+test('overlapping reads of the same final VM share a refresh and a later read checks drift', async () => {
+  await withEarlyVmFixture(
+    async () => {},
+    async (input) => {
+      const packet = await collect(input);
+      expect(packet).not.toBeNull();
+      let reads = 0;
+      input.state.beforeVmRead = async () => {
+        reads++;
+      };
+      const read = () => evidence.readOriginalFinalGcpVmEvidence(packet, input.callback);
+      const [first, second, third] = await Promise.all([read(), read(), read()]);
+      expect(reads).toBe(1);
+      expect(second).toBe(first);
+      expect(third).toBe(first);
+      input.state.vm.id = '18446744073709551610';
+      await expect(read()).rejects.toThrow();
+      expect(reads).toBe(2);
+      input.state.vm.id = first.instanceId;
+      await expect(read()).rejects.toThrow('retired');
+    },
+    undefined,
+    true,
+  );
+}, 60000);
