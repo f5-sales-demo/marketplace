@@ -155,7 +155,7 @@ import {
   startOriginalGcpObserverClientAbiPreparation,
   TerraformApplyHookParser2,
   validateIntent,
-} from './chunk-187f8xkh.js';
+} from './chunk-pw6z3x0m.js';
 
 var hash = (value) => createHash('sha256').update(value).digest('hex');
 var auditReasonPrefix = Buffer.from('f2e4b2c0062f1a2d', 'hex');
@@ -6712,6 +6712,13 @@ function createInstalledGcpCaptureFactory2() {
                   worker: node.finalWorker.evidence(),
                 });
               },
+            }).catch(async (error) => {
+              try {
+                await persist({ phase: 'final-guest-preparation', preparationTimings });
+              } catch (retention) {
+                throw new AggregateError([error, retention], 'Original final guest preparation retention failed');
+              }
+              throw error;
             });
             await persist({
               phase: 'final-guest',

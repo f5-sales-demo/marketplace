@@ -15,6 +15,8 @@ and this project adheres to
 
 ## [Unreleased]
 
+- **`terraform`** v2.4.368 verifies Noble host-key evidence when the authorized keys heading interrupts a mirrored cloud-init row, and retains CE preparation timings when observer initialization fails (#1559).
+
 - **`terraform`** v2.4.367 aligns native capture annotations and failure handlers with both Ruff profiles and refreshes the bundled script pins (#1559).
 
 - **`salesforce`** bumped to v3.2.4

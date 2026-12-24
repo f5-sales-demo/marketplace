@@ -82,9 +82,15 @@ GENERATION_ENVELOPE = re.compile(
     r"\[ *(?P<uptime>[0-9]+(?:\.[0-9]+)?)\] cloud-init\["
     r"(?P<pid>[1-9][0-9]{0,9})\]: (?P<payload>[^\x00-\x1f\x7f]*)\r?"
 )
-JOURNAL_HEADER = (
+JOURNAL_TIMESTAMP = (
     r"(?P<stamp>[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\."
-    r"[0-9]{6}\+00:00) (?P<hostname>[A-Za-z0-9.-]{1,253}) "
+    r"[0-9]{6}\+00:00)"
+)
+JOURNAL_HEADER = JOURNAL_TIMESTAMP + r" (?P<hostname>[A-Za-z0-9.-]{1,253}) "
+NOBLE_AUTHORIZED_KEYS_INTERRUPTION = re.compile(
+    JOURNAL_TIMESTAMP
+    + r"ci-info: \+{31}Authorized keys from /home/ubuntu/\.ssh/authorized_keys"
+    + r" for user ubuntu\+{32}\r"
 )
 JOURNAL_PAYLOAD = r"(?P<payload>[^\x00-\x1f\x7f]*)\r?"
 GENERATION_JOURNAL_ENVELOPE = re.compile(
@@ -494,7 +500,16 @@ def _noble_console_login_frame_end(
 def _noble_mirror_journal_row(
     rows: list[str], index: int, hostname: str, expected_payload: str
 ) -> tuple[re.Match[str] | None, int]:
-    """Read a kernel or exact randomart row interrupted by the host-key printout."""
+    """Read a kernel or exact randomart row interrupted by console output."""
+    if expected_payload.startswith("|") and index + 1 < len(rows):
+        heading = NOBLE_AUTHORIZED_KEYS_INTERRUPTION.fullmatch(rows[index])
+        if heading is not None:
+            row = GENERATION_JOURNAL_ENVELOPE.fullmatch(
+                heading["stamp"] + rows[index + 1]
+            )
+            if row is not None and row["payload"] != expected_payload:
+                row = None
+            return row, index + 2
     prefix, separator, _ = rows[index].partition("<14>")
     journal = NOBLE_BOOT_JOURNAL_ENVELOPE.fullmatch(prefix) if separator else None
     if journal is None or journal["hostname"] != hostname:

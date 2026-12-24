@@ -786,6 +786,13 @@ export function createInstalledGcpCaptureFactory() {
                   worker: node.finalWorker.evidence(),
                 });
               },
+            }).catch(async (error: unknown) => {
+              try {
+                await persist({ phase: 'final-guest-preparation', preparationTimings });
+              } catch (retention) {
+                throw new AggregateError([error, retention], 'Original final guest preparation retention failed');
+              }
+              throw error;
             });
             await persist({
               phase: 'final-guest',

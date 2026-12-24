@@ -65,8 +65,8 @@ def test_noble_mirror_resumes_after_original_tty_login_frame(tmp_path: Path) -> 
         "ownershipSha256": "a" * 64,
     }
 
-    def verify(gap: bytes) -> str:
-        serial = original + before + gap + after
+    def verify(gap: bytes, following: bytes = after) -> str:
+        serial = original + before + gap + following
         return verify_pin(
             {**ownership, "address": "192.0.2.7"},
             {
@@ -97,3 +97,24 @@ def test_noble_mirror_resumes_after_original_tty_login_frame(tmp_path: Path) -> 
     ):
         with pytest.raises(ValueError, match="generation"):
             verify(changed)
+
+    timestamp, continuation = mirror[9].split(b" ", 1)
+    heading = (
+        timestamp
+        + b"ci-info: "
+        + b"+" * 31
+        + b"Authorized keys from /home/ubuntu/.ssh/authorized_keys for user ubuntu"
+        + b"+" * 32
+        + b"\r\n"
+    )
+    interrupted = heading + b" " + continuation
+    assert verify(frame, after.replace(mirror[9], interrupted, 1)) == fingerprint
+    for changed in (
+        interrupted.replace(b"for user ubuntu", b"for user root"),
+        interrupted.replace(host, b"foreign-observer"),
+        interrupted.replace(b"cloud-init[1198]", b"cloud-init[1199]"),
+        interrupted.replace(continuation, continuation.replace(b"|", b":", 1)),
+        interrupted.replace(continuation, b""),
+    ):
+        with pytest.raises(ValueError, match="generation"):
+            verify(frame, after.replace(mirror[9], changed, 1))
