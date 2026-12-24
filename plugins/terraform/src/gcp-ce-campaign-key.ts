@@ -14,6 +14,7 @@ import {
 } from './installed-apply-controller';
 import { readOwnedInstalledInput } from './installed-runtime';
 import { assertSameOriginalInput, monitorOriginalInputs, type OriginalInputBinding } from './original-input-monitor';
+import { prepareOriginalInputs } from './original-input-pair';
 
 export interface OriginalGcpCeCampaignKey {
   readonly schemaVersion: 1;
@@ -63,8 +64,11 @@ export async function openOriginalGcpCeCampaignKey(input: {
     callback.phase === 'after' ? assertOriginalApplyCallback(callback) : assertOriginalApplyLifetime(callback);
   const readVm = () => readOriginalGcpBootstrapVmSource(vm, bootstrap, callback);
   await lifetime();
-  const observed = await readVm();
-  const site = await readOriginalGcpPreapplySiteAccess(bootstrap, context);
+  const [observed, site] = await prepareOriginalInputs(
+    readVm,
+    () => readOriginalGcpPreapplySiteAccess(bootstrap, context),
+    'Original CE bootstrap VM and Site access checks failed',
+  );
   const binding = context.inputs['workspace:gcp-terraform-input-identity.json'];
   if (
     !binding ||
@@ -127,8 +131,11 @@ export async function openOriginalGcpCeCampaignKey(input: {
     try {
       await lifetime();
       await monitor.assertOriginal();
-      const currentVm = await readVm(),
-        currentSite = await readOriginalGcpPreapplySiteAccess(bootstrap, context);
+      const [currentVm, currentSite] = await prepareOriginalInputs(
+        readVm,
+        () => readOriginalGcpPreapplySiteAccess(bootstrap, context),
+        'Original CE bootstrap VM and Site access checks failed',
+      );
       const currentScope = await readIntent();
       const current = await readOriginalGcpCampaignAccess(store, scope.request, scope.intentSha256);
       if (

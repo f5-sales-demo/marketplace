@@ -155,7 +155,7 @@ import {
   startOriginalGcpObserverClientAbiPreparation,
   TerraformApplyHookParser2,
   validateIntent,
-} from './chunk-4tbpfk1j.js';
+} from './chunk-25phs4zf.js';
 
 var hash = (value) => createHash('sha256').update(value).digest('hex');
 var auditReasonPrefix = Buffer.from('f2e4b2c0062f1a2d', 'hex');
@@ -1366,6 +1366,17 @@ async function openInstalledBootstrapCapture2(input, options = {}) {
 import { createHash as createHash4 } from 'node:crypto';
 import { join } from 'node:path';
 
+// plugins/terraform/src/original-input-pair.ts
+async function prepareOriginalInputs(prepareFirst, prepareSecond, failureMessage) {
+  const [first, second] = await Promise.allSettled([prepareFirst(), prepareSecond()]);
+  if (first.status === 'rejected' && second.status === 'rejected')
+    throw new AggregateError([first.reason, second.reason], failureMessage);
+  if (first.status === 'rejected') throw first.reason;
+  if (second.status === 'rejected') throw second.reason;
+  return [first.value, second.value];
+}
+
+// plugins/terraform/src/gcp-ce-campaign-key.ts
 var origins = new WeakMap();
 async function readOriginalGcpCeCampaignKey(value, callback) {
   const origin = value && typeof value === 'object' ? origins.get(value) : undefined;
@@ -1384,8 +1395,11 @@ async function openOriginalGcpCeCampaignKey(input) {
     callback.phase === 'after' ? assertOriginalApplyCallback(callback) : assertOriginalApplyLifetime(callback);
   const readVm = () => readOriginalGcpBootstrapVmSource(vm, bootstrap, callback);
   await lifetime();
-  const observed = await readVm();
-  const site = await readOriginalGcpPreapplySiteAccess(bootstrap, context);
+  const [observed, site] = await prepareOriginalInputs(
+    readVm,
+    () => readOriginalGcpPreapplySiteAccess(bootstrap, context),
+    'Original CE bootstrap VM and Site access checks failed',
+  );
   const binding = context.inputs['workspace:gcp-terraform-input-identity.json'];
   if (
     !binding ||
@@ -1444,8 +1458,11 @@ async function openOriginalGcpCeCampaignKey(input) {
     try {
       await lifetime();
       await monitor.assertOriginal();
-      const currentVm = await readVm(),
-        currentSite = await readOriginalGcpPreapplySiteAccess(bootstrap, context);
+      const [currentVm, currentSite] = await prepareOriginalInputs(
+        readVm,
+        () => readOriginalGcpPreapplySiteAccess(bootstrap, context),
+        'Original CE bootstrap VM and Site access checks failed',
+      );
       const currentScope = await readIntent();
       const current = await readOriginalGcpCampaignAccess(store, scope.request, scope.intentSha256);
       if (
@@ -1616,17 +1633,6 @@ function createOriginalGuestFailureRetention() {
 // plugins/terraform/src/installed-ce-access.ts
 import { randomUUID as randomUUID2 } from 'node:crypto';
 
-// plugins/terraform/src/original-input-pair.ts
-async function prepareOriginalInputs(prepareFirst, prepareSecond, failureMessage) {
-  const [first, second] = await Promise.allSettled([prepareFirst(), prepareSecond()]);
-  if (first.status === 'rejected' && second.status === 'rejected')
-    throw new AggregateError([first.reason, second.reason], failureMessage);
-  if (first.status === 'rejected') throw first.reason;
-  if (second.status === 'rejected') throw second.reason;
-  return [first.value, second.value];
-}
-
-// plugins/terraform/src/installed-ce-access.ts
 var accessViews = new WeakMap();
 async function readOriginalInstalledGcpCeAccess(value, callback) {
   const origin = value && typeof value === 'object' ? accessViews.get(value) : undefined;
@@ -1640,17 +1646,31 @@ async function openInstalledGcpCeAccess(input) {
   const lifetime = () =>
     callback.phase === 'after' ? assertOriginalApplyCallback(callback) : assertOriginalApplyLifetime(callback);
   await lifetime();
-  const [originalVm, target] = await prepareOriginalInputs(
-    () => readOriginalGcpBootstrapVmSource(bootstrapVm, bootstrap, callback, vm),
-    () => openOriginalGcpCeSliTarget2(vm, callback),
-    'Original CE bootstrap VM and SLI target preparation failed',
-  );
-  const [originalTarget, originalSerial] = await prepareOriginalInputs(
-    () => readOriginalGcpCeSliTarget2(target),
-    () => readOriginalGcpCeSliSerialSource2(target, serial, callback),
-    'Original CE target and serial preparation failed',
-  );
-  const key = await openOriginalGcpCeCampaignKey({ vm: bootstrapVm, bootstrap, callback, store });
+  let preparedKey;
+  const [[originalVm, { target, originalTarget, originalSerial }], key] = await prepareOriginalInputs(
+    () =>
+      prepareOriginalInputs(
+        () => readOriginalGcpBootstrapVmSource(bootstrapVm, bootstrap, callback, vm),
+        async () => {
+          const target = await openOriginalGcpCeSliTarget2(vm, callback);
+          const [originalTarget, originalSerial] = await prepareOriginalInputs(
+            () => readOriginalGcpCeSliTarget2(target),
+            () => readOriginalGcpCeSliSerialSource2(target, serial, callback),
+            'Original CE target and serial preparation failed',
+          );
+          return { target, originalTarget, originalSerial };
+        },
+        'Original CE bootstrap VM and SLI target preparation failed',
+      ),
+    async () => {
+      preparedKey = await openOriginalGcpCeCampaignKey({ vm: bootstrapVm, bootstrap, callback, store });
+      return preparedKey;
+    },
+    'Original CE key and target preparation failed',
+  ).catch((error) => {
+    if (preparedKey) closeOriginalGcpCeCampaignKey(preparedKey);
+    throw error;
+  });
   const sources = [{ name: 'key', close: () => closeOriginalGcpCeCampaignKey(key) }];
   let claimed = false,
     initialized = false,
@@ -1685,14 +1705,18 @@ async function openInstalledGcpCeAccess(input) {
     await lifetime();
     await context.assertInputs();
     const [[currentVm, currentKey], [currentTarget, currentSerial]] = await prepareOriginalInputs(
-      async () => {
-        const boundVm = await readOriginalGcpBootstrapVmSource(bootstrapVm, bootstrap, callback, vm);
-        return [boundVm, await readOriginalGcpCeCampaignKey(key, callback)];
-      },
-      async () => {
-        const boundTarget = await readOriginalGcpCeSliTarget2(target);
-        return [boundTarget, await readOriginalGcpCeSliSerialSource2(target, serial, callback)];
-      },
+      () =>
+        prepareOriginalInputs(
+          () => readOriginalGcpBootstrapVmSource(bootstrapVm, bootstrap, callback, vm),
+          () => readOriginalGcpCeCampaignKey(key, callback),
+          'Original CE VM and campaign key checks failed',
+        ),
+      () =>
+        prepareOriginalInputs(
+          () => readOriginalGcpCeSliTarget2(target),
+          () => readOriginalGcpCeSliSerialSource2(target, serial, callback),
+          'Original CE SLI target and serial checks failed',
+        ),
       'Original CE access sources failed',
     );
     if (

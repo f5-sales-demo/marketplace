@@ -68,7 +68,7 @@ interface Lease {
 const preparations = new WeakMap<object, Promise<PreparedOriginalCreationScope>>();
 const leases = new WeakMap<object, Lease>();
 const hash = (raw: Uint8Array) => createHash('sha256').update(raw).digest('hex');
-const failure = () => new Error('Trusted original prepared creation scope required');
+const failure = (cause?: unknown) => new Error('Trusted original prepared creation scope required', { cause });
 function lease(value: unknown): Lease {
   const current = value && typeof value === 'object' ? leases.get(value) : undefined;
   if (!current || current.refused || current.closed) throw failure();
@@ -360,10 +360,10 @@ async function verifyPreparedCreationScopeInputs(current: Lease, requireLivePlan
       await current.monitor?.assertOriginal();
     }
     await current.context.assertInputs();
-  } catch {
+  } catch (error) {
     current.refused = true;
     current.authorized = false;
-    throw failure();
+    throw failure(error);
   }
 }
 /** Live source corroboration for final capture; closure cannot restore this authority. */

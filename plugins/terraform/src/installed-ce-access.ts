@@ -59,17 +59,31 @@ export async function openInstalledGcpCeAccess(input: InstalledGcpCeAccessInput)
   const lifetime = () =>
     callback.phase === 'after' ? assertOriginalApplyCallback(callback) : assertOriginalApplyLifetime(callback);
   await lifetime();
-  const [originalVm, target] = await prepareOriginalInputs(
-    () => readOriginalGcpBootstrapVmSource(bootstrapVm, bootstrap, callback, vm),
-    () => openOriginalGcpCeSliTarget(vm, callback),
-    'Original CE bootstrap VM and SLI target preparation failed',
-  );
-  const [originalTarget, originalSerial] = await prepareOriginalInputs(
-    () => readOriginalGcpCeSliTarget(target),
-    () => readOriginalGcpCeSliSerialSource(target, serial, callback),
-    'Original CE target and serial preparation failed',
-  );
-  const key = await openOriginalGcpCeCampaignKey({ vm: bootstrapVm, bootstrap, callback, store });
+  let preparedKey: Awaited<ReturnType<typeof openOriginalGcpCeCampaignKey>> | undefined;
+  const [[originalVm, { target, originalTarget, originalSerial }], key] = await prepareOriginalInputs(
+    () =>
+      prepareOriginalInputs(
+        () => readOriginalGcpBootstrapVmSource(bootstrapVm, bootstrap, callback, vm),
+        async () => {
+          const target = await openOriginalGcpCeSliTarget(vm, callback);
+          const [originalTarget, originalSerial] = await prepareOriginalInputs(
+            () => readOriginalGcpCeSliTarget(target),
+            () => readOriginalGcpCeSliSerialSource(target, serial, callback),
+            'Original CE target and serial preparation failed',
+          );
+          return { target, originalTarget, originalSerial };
+        },
+        'Original CE bootstrap VM and SLI target preparation failed',
+      ),
+    async () => {
+      preparedKey = await openOriginalGcpCeCampaignKey({ vm: bootstrapVm, bootstrap, callback, store });
+      return preparedKey;
+    },
+    'Original CE key and target preparation failed',
+  ).catch((error: unknown) => {
+    if (preparedKey) closeOriginalGcpCeCampaignKey(preparedKey);
+    throw error;
+  });
   const sources: Array<{ name: string; close(): void | Promise<void> }> = [
     { name: 'key', close: () => closeOriginalGcpCeCampaignKey(key) },
   ];
@@ -106,14 +120,18 @@ export async function openInstalledGcpCeAccess(input: InstalledGcpCeAccessInput)
     await lifetime();
     await context.assertInputs();
     const [[currentVm, currentKey], [currentTarget, currentSerial]] = await prepareOriginalInputs(
-      async () => {
-        const boundVm = await readOriginalGcpBootstrapVmSource(bootstrapVm, bootstrap, callback, vm);
-        return [boundVm, await readOriginalGcpCeCampaignKey(key, callback)] as const;
-      },
-      async () => {
-        const boundTarget = await readOriginalGcpCeSliTarget(target);
-        return [boundTarget, await readOriginalGcpCeSliSerialSource(target, serial, callback)] as const;
-      },
+      () =>
+        prepareOriginalInputs(
+          () => readOriginalGcpBootstrapVmSource(bootstrapVm, bootstrap, callback, vm),
+          () => readOriginalGcpCeCampaignKey(key, callback),
+          'Original CE VM and campaign key checks failed',
+        ),
+      () =>
+        prepareOriginalInputs(
+          () => readOriginalGcpCeSliTarget(target),
+          () => readOriginalGcpCeSliSerialSource(target, serial, callback),
+          'Original CE SLI target and serial checks failed',
+        ),
       'Original CE access sources failed',
     );
     if (

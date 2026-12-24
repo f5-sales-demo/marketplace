@@ -15,6 +15,8 @@ and this project adheres to
 
 ## [Unreleased]
 
+- **`terraform`** v2.4.375 overlaps independent CE access source checks and retains the cause of original creation-scope refusals (#1559).
+
 - **`terraform`** v2.4.374 reconstructs a Noble cloud-init mirror row interrupted by a complete host-key printout and verifies the joined row against the original generation (#1559).
 
 - **`terraform`** v2.4.373 simplifies the host-trust condition and runs the bare-closer regression alongside the existing Noble console tests (#1559).

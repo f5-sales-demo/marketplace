@@ -3971,7 +3971,7 @@ function createInstalledApplyController(original, worker, hooks) {
         await original.assertInputs();
         if (!closureInputs) throw new Error('Original acknowledged output input leases required');
         await closureInputs.assertOriginal();
-        const { assertRecordedProcessGroupAbsent } = await import('./chunk-8876xbbw.js');
+        const { assertRecordedProcessGroupAbsent } = await import('./chunk-0pa3t7w6.js');
         await assertRecordedProcessGroupAbsent(execution.identity);
         await original.assertInputs();
         await closureInputs.assertOriginal();
@@ -18490,7 +18490,7 @@ async function bindOriginalTerraformPlanInputs(context, plan, allowAppliedDestro
 var preparations2 = new WeakMap();
 var leases = new WeakMap();
 var hash26 = (raw) => createHash37('sha256').update(raw).digest('hex');
-var failure = () => new Error('Trusted original prepared creation scope required');
+var failure = (cause) => new Error('Trusted original prepared creation scope required', { cause });
 function lease(value) {
   const current = value && typeof value === 'object' ? leases.get(value) : undefined;
   if (!current || current.refused || current.closed) throw failure();
@@ -18769,10 +18769,10 @@ async function verifyPreparedCreationScopeInputs(current, requireLivePlan) {
       await current.monitor?.assertOriginal();
     }
     await current.context.assertInputs();
-  } catch {
+  } catch (error) {
     current.refused = true;
     current.authorized = false;
-    throw failure();
+    throw failure(error);
   }
 }
 async function assertPreparedCreationScopeInputs(packet) {

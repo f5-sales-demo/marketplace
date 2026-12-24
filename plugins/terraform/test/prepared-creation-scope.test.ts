@@ -350,7 +350,10 @@ for (const mutation of ['replacement', 'mode'] as const) {
         await rename(authorization.directory, `${authorization.directory}.retained`);
         await mkdir(authorization.directory, { mode: 0o700 });
       } else await chmod(authorization.directory, 0o755);
-      await expect(assertPreparedCreationScopeInputs(packet)).rejects.toThrow('Trusted');
+      await expect(assertPreparedCreationScopeInputs(packet)).rejects.toMatchObject({
+        message: 'Trusted original prepared creation scope required',
+        cause: expect.any(Error),
+      });
       await expect(prepareOriginalCreationScope(context)).rejects.toThrow('Trusted');
       expect(authorization.original_start_ms).toBe(context.budget.start);
       expect(authorization.original_deadline_ms).toBe(context.budget.deadline);
