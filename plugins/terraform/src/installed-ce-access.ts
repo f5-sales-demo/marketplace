@@ -24,6 +24,7 @@ import {
 } from './installed-apply-controller';
 import { linuxMonotonicMs } from './linux-clock';
 import { bindOriginalAccessReaderCollection } from './original-access-reader-source';
+import { prepareOriginalInputs } from './original-input-pair';
 import { inspectFinalReaderReserve } from './reader-final-reserve';
 
 type OriginalInstalledGcpCeAccessView = Awaited<
@@ -58,10 +59,16 @@ export async function openInstalledGcpCeAccess(input: InstalledGcpCeAccessInput)
   const lifetime = () =>
     callback.phase === 'after' ? assertOriginalApplyCallback(callback) : assertOriginalApplyLifetime(callback);
   await lifetime();
-  const originalVm = await readOriginalGcpBootstrapVmSource(bootstrapVm, bootstrap, callback, vm);
-  const target = await openOriginalGcpCeSliTarget(vm, callback);
-  const originalTarget = await readOriginalGcpCeSliTarget(target);
-  const originalSerial = await readOriginalGcpCeSliSerialSource(target, serial, callback);
+  const [originalVm, target] = await prepareOriginalInputs(
+    () => readOriginalGcpBootstrapVmSource(bootstrapVm, bootstrap, callback, vm),
+    () => openOriginalGcpCeSliTarget(vm, callback),
+    'Original CE bootstrap VM and SLI target preparation failed',
+  );
+  const [originalTarget, originalSerial] = await prepareOriginalInputs(
+    () => readOriginalGcpCeSliTarget(target),
+    () => readOriginalGcpCeSliSerialSource(target, serial, callback),
+    'Original CE target and serial preparation failed',
+  );
   const key = await openOriginalGcpCeCampaignKey({ vm: bootstrapVm, bootstrap, callback, store });
   const sources: Array<{ name: string; close(): void | Promise<void> }> = [
     { name: 'key', close: () => closeOriginalGcpCeCampaignKey(key) },
@@ -98,10 +105,17 @@ export async function openInstalledGcpCeAccess(input: InstalledGcpCeAccessInput)
   const guard = async () => {
     await lifetime();
     await context.assertInputs();
-    const currentVm = await readOriginalGcpBootstrapVmSource(bootstrapVm, bootstrap, callback, vm);
-    const currentTarget = await readOriginalGcpCeSliTarget(target);
-    const currentSerial = await readOriginalGcpCeSliSerialSource(target, serial, callback);
-    const currentKey = await readOriginalGcpCeCampaignKey(key, callback);
+    const [[currentVm, currentKey], [currentTarget, currentSerial]] = await prepareOriginalInputs(
+      async () => {
+        const boundVm = await readOriginalGcpBootstrapVmSource(bootstrapVm, bootstrap, callback, vm);
+        return [boundVm, await readOriginalGcpCeCampaignKey(key, callback)] as const;
+      },
+      async () => {
+        const boundTarget = await readOriginalGcpCeSliTarget(target);
+        return [boundTarget, await readOriginalGcpCeSliSerialSource(target, serial, callback)] as const;
+      },
+      'Original CE access sources failed',
+    );
     if (
       currentVm.instanceId !== originalVm.instanceId ||
       currentVm.ownershipSha256 !== originalVm.ownershipSha256 ||

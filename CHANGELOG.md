@@ -15,6 +15,8 @@ and this project adheres to
 
 ## [Unreleased]
 
+- **`terraform`** v2.4.370 overlaps independent original CE access source checks and settles each pair before publishing a reader (#1559).
+
 - **`terraform`** v2.4.369 generates the observer delivery script pins during packaging and avoids repeated VM reads when verifying retained final serial evidence (#1559).
 
 - **`terraform`** v2.4.368 verifies Noble host-key evidence when the authorized keys heading interrupts a mirrored cloud-init row, and retains CE preparation timings when observer initialization fails (#1559).

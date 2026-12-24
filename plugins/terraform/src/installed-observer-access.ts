@@ -44,6 +44,7 @@ import {
 } from './installed-apply-controller';
 import { linuxMonotonicMs } from './linux-clock';
 import { bindOriginalAccessReaderCollection } from './original-access-reader-source';
+import { prepareOriginalInputs } from './original-input-pair';
 import { hasFinalReaderReserveExpired, inspectFinalReaderReserve } from './reader-final-reserve';
 
 type OriginalInstalledGcpObserverAccessView = Awaited<
@@ -72,20 +73,6 @@ export interface InstalledGcpObserverAccessInput {
   /** Explicit durable original installation selects read-only ABI renewal;
    * a failed or expired renewal never falls back to delivery. */
   readonly installation?: OriginalGcpObserverClientInstallation;
-}
-
-/** Settle both operations before a dependent command can start or its owner can close sources. */
-export async function prepareInstalledObserverInputs<First, Second>(
-  prepareFirst: () => Promise<First>,
-  prepareSecond: () => Promise<Second>,
-  failureMessage: string,
-): Promise<readonly [First, Second]> {
-  const [first, second] = await Promise.allSettled([prepareFirst(), prepareSecond()]);
-  if (first.status === 'rejected' && second.status === 'rejected')
-    throw new AggregateError([first.reason, second.reason], failureMessage);
-  if (first.status === 'rejected') throw first.reason;
-  if (second.status === 'rejected') throw second.reason;
-  return [first.value, second.value];
 }
 
 /** Concrete source composition only. Every command, trust record and reply is
@@ -180,7 +167,7 @@ export async function openInstalledGcpObserverAccess(input: InstalledGcpObserver
       stage ? measure(`${stage}:${step}`, operation) : operation();
     await verify('callback-before', lifetime);
     await verify('original-inputs', () => context.assertInputs());
-    await prepareInstalledObserverInputs(
+    await prepareOriginalInputs(
       () =>
         verify('vm-serial', async () => {
           const { vm: current, serial: currentSerial } = await readOriginalGcpObserverVmAndSerial(vm, serial, callback);
@@ -223,7 +210,7 @@ export async function openInstalledGcpObserverAccess(input: InstalledGcpObserver
   };
   const initialize = async () => {
     await measure('before-wire-inputs', () => check());
-    const [key, wireReader] = await prepareInstalledObserverInputs(
+    const [key, wireReader] = await prepareOriginalInputs(
       async () =>
         ownReference(
           'campaign-key',
@@ -256,7 +243,7 @@ export async function openInstalledGcpObserverAccess(input: InstalledGcpObserver
     const peerReader = own('peer', await measure('peer-reader', () => openGcpObserverSshPeer(command)));
     const [peer, payload] = renewal
       ? ([await measure('peer-probe', () => peerReader.probe()), undefined] as const)
-      : await prepareInstalledObserverInputs(
+      : await prepareOriginalInputs(
           () => measure('peer-probe', () => peerReader.probe()),
           async () =>
             ownReference(
@@ -289,7 +276,7 @@ export async function openInstalledGcpObserverAccess(input: InstalledGcpObserver
       clientDeliveryAttempted = true;
       const delivery = await measure('delivery', () => deliveryReader.deliver());
       const preparation = startOriginalGcpObserverClientAbiPreparation(delivery, callback);
-      const [, abiCommand] = await prepareInstalledObserverInputs(
+      const [, abiCommand] = await prepareOriginalInputs(
         async () => {
           // Preserve original installed bytes even if independent ABI qualification fails.
           installation = await measure('installation-evidence', () => preparation.installation);
@@ -323,7 +310,7 @@ export async function openInstalledGcpObserverAccess(input: InstalledGcpObserver
     await measure('retain-initialized', () => retain('initialized'));
     // Recheck each original source after the receipt is retained. Both must
     // settle within the same callback before the view can be issued.
-    await prepareInstalledObserverInputs(
+    await prepareOriginalInputs(
       () => check('publication'),
       async () => {
         await measure('publication:qualified-clients', () =>

@@ -1616,6 +1616,17 @@ function createOriginalGuestFailureRetention() {
 // plugins/terraform/src/installed-ce-access.ts
 import { randomUUID as randomUUID2 } from 'node:crypto';
 
+// plugins/terraform/src/original-input-pair.ts
+async function prepareOriginalInputs(prepareFirst, prepareSecond, failureMessage) {
+  const [first, second] = await Promise.allSettled([prepareFirst(), prepareSecond()]);
+  if (first.status === 'rejected' && second.status === 'rejected')
+    throw new AggregateError([first.reason, second.reason], failureMessage);
+  if (first.status === 'rejected') throw first.reason;
+  if (second.status === 'rejected') throw second.reason;
+  return [first.value, second.value];
+}
+
+// plugins/terraform/src/installed-ce-access.ts
 var accessViews = new WeakMap();
 async function readOriginalInstalledGcpCeAccess(value, callback) {
   const origin = value && typeof value === 'object' ? accessViews.get(value) : undefined;
@@ -1629,10 +1640,16 @@ async function openInstalledGcpCeAccess(input) {
   const lifetime = () =>
     callback.phase === 'after' ? assertOriginalApplyCallback(callback) : assertOriginalApplyLifetime(callback);
   await lifetime();
-  const originalVm = await readOriginalGcpBootstrapVmSource(bootstrapVm, bootstrap, callback, vm);
-  const target = await openOriginalGcpCeSliTarget2(vm, callback);
-  const originalTarget = await readOriginalGcpCeSliTarget2(target);
-  const originalSerial = await readOriginalGcpCeSliSerialSource2(target, serial, callback);
+  const [originalVm, target] = await prepareOriginalInputs(
+    () => readOriginalGcpBootstrapVmSource(bootstrapVm, bootstrap, callback, vm),
+    () => openOriginalGcpCeSliTarget2(vm, callback),
+    'Original CE bootstrap VM and SLI target preparation failed',
+  );
+  const [originalTarget, originalSerial] = await prepareOriginalInputs(
+    () => readOriginalGcpCeSliTarget2(target),
+    () => readOriginalGcpCeSliSerialSource2(target, serial, callback),
+    'Original CE target and serial preparation failed',
+  );
   const key = await openOriginalGcpCeCampaignKey({ vm: bootstrapVm, bootstrap, callback, store });
   const sources = [{ name: 'key', close: () => closeOriginalGcpCeCampaignKey(key) }];
   let claimed = false,
@@ -1667,10 +1684,17 @@ async function openInstalledGcpCeAccess(input) {
   const guard = async () => {
     await lifetime();
     await context.assertInputs();
-    const currentVm = await readOriginalGcpBootstrapVmSource(bootstrapVm, bootstrap, callback, vm);
-    const currentTarget = await readOriginalGcpCeSliTarget2(target);
-    const currentSerial = await readOriginalGcpCeSliSerialSource2(target, serial, callback);
-    const currentKey = await readOriginalGcpCeCampaignKey(key, callback);
+    const [[currentVm, currentKey], [currentTarget, currentSerial]] = await prepareOriginalInputs(
+      async () => {
+        const boundVm = await readOriginalGcpBootstrapVmSource(bootstrapVm, bootstrap, callback, vm);
+        return [boundVm, await readOriginalGcpCeCampaignKey(key, callback)];
+      },
+      async () => {
+        const boundTarget = await readOriginalGcpCeSliTarget2(target);
+        return [boundTarget, await readOriginalGcpCeSliSerialSource2(target, serial, callback)];
+      },
+      'Original CE access sources failed',
+    );
     if (
       currentVm.instanceId !== originalVm.instanceId ||
       currentVm.ownershipSha256 !== originalVm.ownershipSha256 ||
@@ -1870,14 +1894,6 @@ async function readOriginalInstalledGcpObserverAccess(value, callback) {
   await origin.check();
   return value;
 }
-async function prepareInstalledObserverInputs(prepareFirst, prepareSecond, failureMessage) {
-  const [first, second] = await Promise.allSettled([prepareFirst(), prepareSecond()]);
-  if (first.status === 'rejected' && second.status === 'rejected')
-    throw new AggregateError([first.reason, second.reason], failureMessage);
-  if (first.status === 'rejected') throw first.reason;
-  if (second.status === 'rejected') throw second.reason;
-  return [first.value, second.value];
-}
 async function openInstalledGcpObserverAccess(input) {
   const { vm, serial, callback, store, profile } = input;
   const context = callback.original;
@@ -1945,7 +1961,7 @@ async function openInstalledGcpObserverAccess(input) {
     const verify = (step, operation) => (stage ? measure(`${stage}:${step}`, operation) : operation());
     await verify('callback-before', lifetime);
     await verify('original-inputs', () => context.assertInputs());
-    await prepareInstalledObserverInputs(
+    await prepareOriginalInputs(
       () =>
         verify('vm-serial', async () => {
           const { vm: current, serial: currentSerial } = await readOriginalGcpObserverVmAndSerial(vm, serial, callback);
@@ -1988,7 +2004,7 @@ async function openInstalledGcpObserverAccess(input) {
   };
   const initialize = async () => {
     await measure('before-wire-inputs', () => check());
-    const [key, wireReader] = await prepareInstalledObserverInputs(
+    const [key, wireReader] = await prepareOriginalInputs(
       async () =>
         ownReference(
           'campaign-key',
@@ -2021,7 +2037,7 @@ async function openInstalledGcpObserverAccess(input) {
     const peerReader = own('peer', await measure('peer-reader', () => openGcpObserverSshPeer(command)));
     const [peer, payload] = renewal
       ? [await measure('peer-probe', () => peerReader.probe()), undefined]
-      : await prepareInstalledObserverInputs(
+      : await prepareOriginalInputs(
           () => measure('peer-probe', () => peerReader.probe()),
           async () =>
             ownReference(
@@ -2054,7 +2070,7 @@ async function openInstalledGcpObserverAccess(input) {
       clientDeliveryAttempted = true;
       const delivery = await measure('delivery', () => deliveryReader.deliver());
       const preparation = startOriginalGcpObserverClientAbiPreparation(delivery, callback);
-      const [, abiCommand] = await prepareInstalledObserverInputs(
+      const [, abiCommand] = await prepareOriginalInputs(
         async () => {
           installation = await measure('installation-evidence', () => preparation.installation);
           await measure('retain-installed', () => retain('installed'));
@@ -2085,7 +2101,7 @@ async function openInstalledGcpObserverAccess(input) {
       executionAuthorized: false,
     });
     await measure('retain-initialized', () => retain('initialized'));
-    await prepareInstalledObserverInputs(
+    await prepareOriginalInputs(
       () => check('publication'),
       async () => {
         await measure('publication:qualified-clients', () =>

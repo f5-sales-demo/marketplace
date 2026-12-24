@@ -14,8 +14,9 @@ import {
 } from '../src/gcp-observer-insert-evidence';
 import { closeOriginalGcpSshClientProfile, openGcpSshClientProfile } from '../src/gcp-ssh-client-profile';
 import { assertOriginalApplyCallback, type OriginalApplyCallbackContext } from '../src/installed-apply-controller';
-import { openInstalledGcpObserverAccess, prepareInstalledObserverInputs } from '../src/installed-observer-access';
+import { openInstalledGcpObserverAccess } from '../src/installed-observer-access';
 import { linuxMonotonicMs } from '../src/linux-clock';
+import { prepareOriginalInputs } from '../src/original-input-pair';
 import { inspectFinalReaderReserve } from '../src/reader-final-reserve';
 import { type ObserverInsertFixtureInput, withObserverInsert } from './fixtures/observer-insert.fixture';
 
@@ -29,7 +30,7 @@ test('observer ABI preparation overlaps installation retention and waits for it 
   const command = Promise.withResolvers<object>();
   let preparing = false;
   let ready = false;
-  const operation = prepareInstalledObserverInputs(
+  const operation = prepareOriginalInputs(
     () => installation.promise,
     () => {
       preparing = true;
@@ -53,7 +54,7 @@ test('observer ABI preparation drains the command when installation retention re
   const command = Promise.withResolvers<object>();
   const refusal = new Error('Original installation retention refused');
   let settled = false;
-  const operation = prepareInstalledObserverInputs(
+  const operation = prepareOriginalInputs(
     async () => {
       throw refusal;
     },
@@ -73,7 +74,7 @@ test('observer payload preparation overlaps the peer probe and retains both orig
   const peer = Promise.withResolvers<object>();
   const archive = {};
   let started = false;
-  const operation = prepareInstalledObserverInputs(
+  const operation = prepareOriginalInputs(
     () => peer.promise,
     async () => {
       started = true;
