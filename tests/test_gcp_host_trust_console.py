@@ -226,3 +226,43 @@ def test_noble_completion_splits_opening_generation_mirror_row(tmp_path: Path) -
             _verify_serial(original + changed + tail, wire, ownership)
     with pytest.raises(ValueError, match="generation"):
         _verify_serial(original + split + tail[: -len(mirror[-1])], wire, ownership)
+
+
+def test_noble_authorized_keys_divider_splits_mirrored_randomart(
+    tmp_path: Path,
+) -> None:
+    """Reassemble the exact original row across a supported GCE console divider."""
+    generated, wire = _console_key(tmp_path)
+    original = _noble_generation(generated)
+    ownership = {
+        "campaign": "guest-offline-v15",
+        "nodeName": "gcp-ce-offline-v15-a",
+        "instanceId": "12345",
+        "ownershipSha256": "a" * 64,
+    }
+    stamp = b"2026-10-26T12:00:01.000000+00:00 "
+    host = ownership["nodeName"].encode()
+    journal = stamp + host + b" cloud-init[1198]: "
+    rows = [journal + line.encode() + b"\r\n" for line in generated]
+    position = next(i for i, line in enumerate(generated) if line.startswith("|"))
+    target = rows[position]
+    split_at = len(journal) + 4
+    separator = (
+        b"ci-info: +" + b"+".join(b"-" * width for width in (13, 97, 9, 9)) + b"+\r\n"
+    )
+    split = target[:split_at] + separator + target[split_at:]
+    before, after = b"".join(rows[:position]), b"".join(rows[position + 1 :])
+    assert (
+        _verify_serial(original + before + split + after, wire, ownership)
+        == generated[4].split()[0]
+    )
+    for changed in (
+        split.replace(b"-" * 97, b"-" * 96, 1),
+        split.replace(b"ci-info:", b"other-info:", 1),
+        split.replace(host, b"another-observer", 1),
+        split.replace(b"cloud-init[1198]", b"cloud-init[1199]", 1),
+        split.replace(b"12:00:01", b"12:00:00", 1),
+        split[: split_at + len(separator)] + b" " + split[split_at + len(separator) :],
+    ):
+        with pytest.raises(ValueError, match="generation"):
+            _verify_serial(original + before + changed + after, wire, ownership)

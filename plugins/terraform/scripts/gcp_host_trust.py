@@ -92,6 +92,7 @@ NOBLE_AUTHORIZED_KEYS_INTERRUPTION = re.compile(
     + r"ci-info: \+{31}Authorized keys from /home/ubuntu/\.ssh/authorized_keys"
     + r" for user ubuntu\+{32}\r"
 )
+NOBLE_AUTHORIZED_KEYS_DIVIDER = re.compile(r"\+-{13}\+-{97}\+-{9}\+-{9}\+\r")
 JOURNAL_PAYLOAD = r"(?P<payload>[^\x00-\x1f\x7f]*)\r?"
 GENERATION_JOURNAL_ENVELOPE = re.compile(
     JOURNAL_HEADER + r"cloud-init\[(?P<pid>[1-9][0-9]{0,9})\]: " + JOURNAL_PAYLOAD
@@ -504,19 +505,32 @@ def _noble_console_login_frame_end(
     return index + 4
 
 
+def _noble_authorized_keys_row(
+    rows: list[str], index: int, expected_payload: str
+) -> tuple[re.Match[str] | None, int] | None:
+    """Join the original randomart row across the supported console printouts."""
+    if not expected_payload.startswith("|") or index + 1 >= len(rows):
+        return None
+    heading = NOBLE_AUTHORIZED_KEYS_INTERRUPTION.fullmatch(rows[index])
+    if heading is not None:
+        prefix = heading["stamp"]
+    else:
+        prefix, marker, divider = rows[index].partition("ci-info: ")
+        if not marker or NOBLE_AUTHORIZED_KEYS_DIVIDER.fullmatch(divider) is None:
+            return None
+    row = GENERATION_JOURNAL_ENVELOPE.fullmatch(prefix + rows[index + 1])
+    if row is not None and row["payload"] != expected_payload:
+        row = None
+    return row, index + 2
+
+
 def _noble_mirror_journal_row(
     rows: list[str], index: int, hostname: str, expected_payload: str
 ) -> tuple[re.Match[str] | None, int]:
     """Read a kernel or original generation row interrupted by console output."""
-    if expected_payload.startswith("|") and index + 1 < len(rows):
-        heading = NOBLE_AUTHORIZED_KEYS_INTERRUPTION.fullmatch(rows[index])
-        if heading is not None:
-            row = GENERATION_JOURNAL_ENVELOPE.fullmatch(
-                heading["stamp"] + rows[index + 1]
-            )
-            if row is not None and row["payload"] != expected_payload:
-                row = None
-            return row, index + 2
+    authorized = _noble_authorized_keys_row(rows, index, expected_payload)
+    if authorized is not None:
+        return authorized
     prefix, separator, _ = rows[index].partition("<14>")
     journal = NOBLE_BOOT_JOURNAL_ENVELOPE.fullmatch(prefix) if separator else None
     if journal is None or journal["hostname"] != hostname:
