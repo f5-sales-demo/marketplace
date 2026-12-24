@@ -3971,7 +3971,7 @@ function createInstalledApplyController(original, worker, hooks) {
         await original.assertInputs();
         if (!closureInputs) throw new Error('Original acknowledged output input leases required');
         await closureInputs.assertOriginal();
-        const { assertRecordedProcessGroupAbsent } = await import('./chunk-gpykarhs.js');
+        const { assertRecordedProcessGroupAbsent } = await import('./chunk-qnf29tbt.js');
         await assertRecordedProcessGroupAbsent(execution.identity);
         await original.assertInputs();
         await closureInputs.assertOriginal();
@@ -6733,16 +6733,6 @@ async function collectOriginalGcpObserverInsertIdentity2(input) {
   let finalImage = admittedAfter
     ? { callback: admittedAfter, reader: imageReader, evidence: Promise.resolve(image) }
     : undefined;
-  const expiry = (error) => {
-    const seen = new Set();
-    let current = error;
-    for (let depth = 0; depth < 8 && current && typeof current === 'object' && !seen.has(current); depth++) {
-      if (isOriginalApplyLifetimeEnd(current, callback)) return true;
-      seen.add(current);
-      current = current instanceof Error ? current.cause : undefined;
-    }
-    return false;
-  };
   const verify = async (final) => {
     if (refused) throw new Error('Original observer insertion reference retired', { cause: refusedCause });
     if (admittedAfter && final !== admittedAfter)
@@ -6898,7 +6888,7 @@ async function collectOriginalGcpObserverInsertIdentity2(input) {
         originalInsertQualified: false,
       });
     } catch (error) {
-      if (!final && expiry(error)) {
+      if (!final && isOriginalApplyLifetimeEndCause(error, callback)) {
         beforeEnded = true;
         beforeEndCause ??= error;
         beforeExpired ||= isOriginalApplyLifetimeExpiry(error, callback);

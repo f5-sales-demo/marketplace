@@ -1,7 +1,7 @@
 /** Real original callback/baseline/image issuers with offline HTTP replies. */
 import { expect, test } from 'bun:test';
 import { openInstalledGcpCloudSerialReader } from '../src/gcp-cloud-serial-reader';
-import { openInstalledGcpObserverImageReader } from '../src/gcp-observer-image';
+import { captureOriginalGcpObserverImage, openInstalledGcpObserverImageReader } from '../src/gcp-observer-image';
 import {
   bindOriginalGcpObserverFinalImage,
   collectOriginalGcpObserverInsertIdentity,
@@ -9,7 +9,7 @@ import {
   readOriginalGcpObserverInsertIdentity,
   readOriginalGcpObserverVmEvidence,
 } from '../src/gcp-observer-insert-evidence';
-import { isOriginalApplyLifetimeExpiry } from '../src/installed-apply-controller';
+import { isOriginalApplyLifetimeEndCause, isOriginalApplyLifetimeExpiry } from '../src/installed-apply-controller';
 import { linuxMonotonicMs } from '../src/linux-clock';
 import { withObserverInsert } from './fixtures/observer-insert.fixture';
 import { retainOwnedTestCapture } from './retained-test-capture';
@@ -97,6 +97,57 @@ test('fresh final image preserves original before expiry and never revives its r
     { current: true, factoryImageGuard: true, operationRemainingMs: 12000, completeTraceBeforeExit: true },
   );
   expect(completed).toBe(true);
+}, 60000);
+
+test('final image binding survives a before image read retired inside a Compute error', async () => {
+  const entered = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  let original: Parameters<Parameters<typeof withObserverInsert>[0]>[0] | undefined;
+  let identity: Awaited<ReturnType<typeof collectOriginalGcpObserverInsertIdentity>> | undefined;
+  let beforeRead: Promise<unknown> | undefined;
+  let holdImage = false;
+  try {
+    await withObserverInsert(
+      async (input) => {
+        original = input;
+        const fetcher = (async (url: string | URL | Request, init?: RequestInit) => {
+          if (holdImage && new URL(String(url)).pathname.includes('/images/')) {
+            entered.resolve();
+            await release.promise;
+          }
+          return input.imageFetcher(url, init);
+        }) as typeof fetch;
+        const imageReader = await openInstalledGcpObserverImageReader(input.callback.original, input.callback, fetcher);
+        const image = await captureOriginalGcpObserverImage(imageReader);
+        identity = await collectOriginalGcpObserverInsertIdentity({ ...input, imageReader, image });
+        holdImage = true;
+        beforeRead = readOriginalGcpObserverInsertIdentity(identity).catch((error: unknown) => error);
+        await Promise.race([
+          entered.promise,
+          beforeRead.then(() => {
+            throw new Error('Original before image read never reached its fetch');
+          }),
+        ]);
+      },
+      undefined,
+      async (final) => {
+        release.resolve();
+        if (!original || !beforeRead) throw new Error('Original in-flight before image read required');
+        const failure = await beforeRead;
+        expect(failure).toBeInstanceOf(AggregateError);
+        expect(isOriginalApplyLifetimeEndCause(failure, original.callback)).toBe(true);
+        const reader = await openInstalledGcpObserverImageReader(final.original, final, original.imageFetcher);
+        await bindOriginalGcpObserverFinalImage(identity, final, reader);
+        expect((await readOriginalGcpObserverInsertIdentity(identity, final)).finalImageSourceBound).toBe(true);
+      },
+      undefined,
+      true,
+      { current: true, factoryImageGuard: true, completeTraceBeforeExit: true },
+    );
+  } finally {
+    release.resolve();
+    await beforeRead;
+  }
 }, 60000);
 
 test('final image binding refuses copied sources and competing valid readers without poisoning the selected source', async () => {

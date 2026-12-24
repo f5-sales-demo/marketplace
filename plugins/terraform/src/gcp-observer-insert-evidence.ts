@@ -24,7 +24,7 @@ import { GCP_OBSERVER_IMAGE_PIN } from './gcp-observer-image-pin';
 import { inspectGcpSerialTextFidelity } from './gcp-serial-text-fidelity';
 import type { OriginalGcpSerialSource } from './gcp-vm-evidence';
 import type { OriginalApplyCallbackContext } from './installed-apply-controller';
-import { isOriginalApplyLifetimeEnd, isOriginalApplyLifetimeExpiry } from './installed-apply-controller';
+import { isOriginalApplyLifetimeEndCause, isOriginalApplyLifetimeExpiry } from './installed-apply-controller';
 import {
   assertOriginalApplyGcpInventoryCallback,
   type OriginalApplyGcpInventory,
@@ -278,16 +278,6 @@ export async function collectOriginalGcpObserverInsertIdentity(input: OriginalGc
     | undefined = admittedAfter
     ? { callback: admittedAfter, reader: imageReader, evidence: Promise.resolve(image) }
     : undefined;
-  const expiry = (error: unknown) => {
-    const seen = new Set<object>();
-    let current = error;
-    for (let depth = 0; depth < 8 && current && typeof current === 'object' && !seen.has(current); depth++) {
-      if (isOriginalApplyLifetimeEnd(current, callback)) return true;
-      seen.add(current);
-      current = current instanceof Error ? current.cause : undefined;
-    }
-    return false;
-  };
   const verify = async (final?: OriginalApplyCallbackContext): Promise<Readonly<ObserverView>> => {
     if (refused) throw new Error('Original observer insertion reference retired', { cause: refusedCause });
     if (admittedAfter && final !== admittedAfter)
@@ -447,7 +437,7 @@ export async function collectOriginalGcpObserverInsertIdentity(input: OriginalGc
         originalInsertQualified: false,
       });
     } catch (error) {
-      if (!final && expiry(error)) {
+      if (!final && isOriginalApplyLifetimeEndCause(error, callback)) {
         beforeEnded = true;
         beforeEndCause ??= error;
         beforeExpired ||= isOriginalApplyLifetimeExpiry(error, callback);
