@@ -15,6 +15,8 @@ and this project adheres to
 
 ## [Unreleased]
 
+- **`terraform`** v2.4.378 removes repeated CE keyscan checks, records final guest startup timings, and timestamps provider observations inside the final FIFO identity check (#1559).
+
 - **`terraform`** v2.4.377 serializes original before-apply VM admission and observation, including callback revalidation when queued work begins (#1559).
 
 - **`terraform`** v2.4.376 retains observer clock proof inside the guarded native capture and removes repeated source reads before peer publication (#1559).

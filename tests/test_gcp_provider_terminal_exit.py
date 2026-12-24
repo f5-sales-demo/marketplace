@@ -473,7 +473,7 @@ def test_established_stderr_denial_requires_original_provider_exit(
     writer_reads = 0
     denied = False
 
-    def deny_descriptor(actor, descriptor):
+    def deny_descriptor(actor, descriptor, *args):
         nonlocal writer_reads, denied
         if (actor, descriptor) == (pid, 2):
             writer_reads += 1
@@ -507,7 +507,7 @@ def test_established_stderr_denial_requires_original_provider_exit(
             if denial == "reaped-provider":
                 assert command("replace")["child"] != pid
             raise failure from error
-        return inspect(actor, descriptor)
+        return inspect(actor, descriptor, *args)
 
     monkeypatch.setattr(monitor, "descriptor", deny_descriptor)
     if denial in ("exiting-unconfirmed", "live-provider", "parent"):

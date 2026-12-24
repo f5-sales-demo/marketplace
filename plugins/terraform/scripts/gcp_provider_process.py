@@ -433,7 +433,9 @@ class OriginalProviderCandidates:
             raise
 
     @staticmethod
-    def _inspect_descriptor(pid: int, descriptor: int) -> tuple[int, int, int]:
+    def _inspect_descriptor(
+        pid: int, descriptor: int, observe: Callable[[], None] | None = None
+    ) -> tuple[int, int, int]:
         """Read kernel FIFO and fdinfo identities without consuming stream bytes."""
         root = Path("/proc") / str(pid)
         path = root / "fd" / str(descriptor)
@@ -455,6 +457,8 @@ class OriginalProviderCandidates:
             or inodes != [str(first.st_ino)]
         ):
             _reject("Original provider stderr descriptor information differs")
+        if observe is not None:
+            observe()
         second = path.stat()
         if (first.st_dev, first.st_ino, first.st_mode) != (
             second.st_dev,
@@ -465,18 +469,25 @@ class OriginalProviderCandidates:
         return (first.st_dev, first.st_ino, int(flags[0], 8))
 
     @staticmethod
-    def descriptor(pid: int, descriptor: int) -> tuple[int, int, int]:
+    def descriptor(
+        pid: int, descriptor: int, observe: Callable[[], None] | None = None
+    ) -> tuple[int, int, int]:
         """Stop on denied inspection and retain a distinct later actor snapshot."""
         started_ms = time.monotonic_ns() // 1000000
         try:
-            return OriginalProviderCandidates._inspect_descriptor(pid, descriptor)
+            return OriginalProviderCandidates._inspect_descriptor(
+                pid, descriptor, observe
+            )
         except PermissionError as error:
             raise ProviderDescriptorAccessDeniedError(
                 pid, descriptor, error, started_ms
             ) from error
 
     def inspect_pipe(
-        self, candidate: ProviderCandidate, require_candidate: Callable[[], None]
+        self,
+        candidate: ProviderCandidate,
+        require_candidate: Callable[[], None],
+        observe: Callable[[], None] | None = None,
     ) -> ProviderStderrPipe:
         """Corroborate the verified actor's fd2 and recheck it before the writer reread."""
         writer = self.descriptor(candidate.pid, PROVIDER_STDERR_FD)
@@ -508,7 +519,9 @@ class OriginalProviderCandidates:
         if self.descriptor(candidate.parent, parent_fd) != reader:
             _reject("Original provider stderr pipe changed during capture")
         require_candidate()
-        if self.descriptor(candidate.pid, PROVIDER_STDERR_FD) != writer:
+        # The original writer's flag/inode read and confirming stat bracket
+        # the live observation. The later input checks do not advance it.
+        if self.descriptor(candidate.pid, PROVIDER_STDERR_FD, observe) != writer:
             _reject("Original provider stderr pipe changed during capture")
         return ProviderStderrPipe(candidate, parent_fd, *writer, reader[2])
 
@@ -531,9 +544,8 @@ class OriginalProviderCandidates:
                 )
             if vars(current) != vars(candidate):
                 _reject("Prospective original provider identity changed")
-            observe()
 
-        return self.inspect_pipe(candidate, require_candidate)
+        return self.inspect_pipe(candidate, require_candidate, observe)
 
     def _terminal_prospect(
         self, pid: int, discovered: list[str], error: ActorIdentityUnavailableError

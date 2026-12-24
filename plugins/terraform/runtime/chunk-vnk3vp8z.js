@@ -18,7 +18,7 @@ var gcp_capture_source_pins_default = {
     'guest_worker.py': 'b333a4288e3ce0522864099e5956b4647a3b11e7002eae3cb6bac842eb2dce3f',
     'guest_final_budget.py': 'cdc8265b79abf561cae68b345557733a72f7b7d10c5527c22800daf93be066c9',
     'guest_entrypoint.py': '2f87c6ca08ffd3709d7facd891c05c6747fb87e7ca6ceb4f301bc305468b5a5a',
-    'gcp_provider_process.py': 'a144dabab8a92fd85d9d7d2090e62b0a6b63c0d415d1db73e6bf4bab2cde8b5f',
+    'gcp_provider_process.py': '61ba885cff9426b70dd0e448d462fa541f9a7530920f3f161982a24ae2da5f63',
     'gcp_provider_reader.py': 'ef1bcffd0a2f66d2956b9e102e1e6ffa1d08187c96860a6b6ee7a32f4ed7a371',
     'xcsh_creation_observer.py': 'ebe3a37df02490aa754212b527aefaf6ef64808072ecaf60813219626d363672',
     'xcsh_creation_reader.py': '6002507e68f9f57872ce32ee61b4521072721d7ab069c8688a05d61060c852f7',
@@ -3971,7 +3971,7 @@ function createInstalledApplyController(original, worker, hooks) {
         await original.assertInputs();
         if (!closureInputs) throw new Error('Original acknowledged output input leases required');
         await closureInputs.assertOriginal();
-        const { assertRecordedProcessGroupAbsent } = await import('./chunk-b0r1z8na.js');
+        const { assertRecordedProcessGroupAbsent } = await import('./chunk-1ga1esfh.js');
         await assertRecordedProcessGroupAbsent(execution.identity);
         await original.assertInputs();
         await closureInputs.assertOriginal();
@@ -15055,8 +15055,9 @@ print(json.dumps(result,sort_keys=True))
     if (closed) throw new Error('Original CE keyscan inputs closed');
     await monitor.assertOriginal();
     await sshInputs.assertOriginal();
-    await assertOriginalQualifiedGcpCeObserverScanContext(scanContext, callback);
+    const current = await assertOriginalQualifiedGcpCeObserverScanContext(scanContext, callback);
     await monitor.assertOriginal();
+    return current;
   };
   const identity = async () => {
     if (closed) throw new Error('Original CE keyscan inputs closed');
@@ -15066,10 +15067,9 @@ print(json.dumps(result,sort_keys=True))
   const read = async () => {
     if (retired) throw new Error('Original CE keyscan command retired');
     try {
-      await inputs();
+      const current = await inputs();
       if (linuxMonotonicMs() >= budget.sourceDeadlineMs)
         throw new Error('Original CE keyscan command deadline exhausted');
-      const current = await assertOriginalQualifiedGcpCeObserverScanContext(scanContext, callback);
       if (
         current.observerCommand !== context.observerCommand ||
         current.observerPeer !== context.observerPeer ||
@@ -15077,7 +15077,6 @@ print(json.dumps(result,sort_keys=True))
         current.clients.receiptSha256 !== request.abiReceiptSha256
       )
         throw new Error('Original CE keyscan target/observer/ABI binding changed');
-      await monitor.assertOriginal();
       return Object.freeze({
         callback,
         scanContext,

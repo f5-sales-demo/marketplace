@@ -155,7 +155,7 @@ import {
   startOriginalGcpObserverClientAbiPreparation,
   TerraformApplyHookParser2,
   validateIntent,
-} from './chunk-kw8v19fx.js';
+} from './chunk-vnk3vp8z.js';
 
 var hash = (value) => createHash('sha256').update(value).digest('hex');
 var auditReasonPrefix = Buffer.from('f2e4b2c0062f1a2d', 'hex');
@@ -1746,21 +1746,45 @@ async function openInstalledGcpCeAccess(input) {
     sources.push({ name, close: source.close.bind(source) });
     return source;
   };
+  const initializationTimings = [];
+  const measureInitialization = async (step, operation) => {
+    const startedMs = linuxMonotonicMs();
+    let outcome = 'refused';
+    try {
+      const result = await operation();
+      outcome = 'completed';
+      return result;
+    } finally {
+      initializationTimings.push({ step, startedMs, finishedMs: linuxMonotonicMs(), outcome });
+    }
+  };
   const initialize = async (supplied) => {
-    await assertOriginalQualifiedGcpObserverClientsContext2(supplied, callback);
-    await check();
+    await measureInitialization('observer-clients', () =>
+      assertOriginalQualifiedGcpObserverClientsContext2(supplied, callback),
+    );
+    await measureInitialization('before-wire-inputs', check);
     clients = supplied;
-    const scanContext = await bindOriginalQualifiedGcpCeObserverScanContext2(target, clients, callback);
-    const command = await openOriginalGcpCeKeyScanCommand2(scanContext, callback);
+    const scanContext = await measureInitialization('scan-context', () =>
+      bindOriginalQualifiedGcpCeObserverScanContext2(target, clients, callback),
+    );
+    const command = await measureInitialization('scan-command', () =>
+      openOriginalGcpCeKeyScanCommand2(scanContext, callback),
+    );
     sources.push({ name: 'command', close: () => closeOriginalGcpCeKeyScanCommand2(command) });
-    const wireReader = own('wire', await openGcpCeWireKeyReader2(command));
-    wire = await wireReader.scan();
-    await check();
-    const material = await compileOriginalGcpCeTrustMaterial2(scanContext, serial, wire, callback);
-    const hostReader = own('trust', await openGcpCeHostTrustReader2(material, callback));
-    trust = await hostReader.verify();
-    await check();
-    await retain('initialized');
+    const wireReader = own('wire', await measureInitialization('wire-reader', () => openGcpCeWireKeyReader2(command)));
+    const scanned = await measureInitialization('wire-scan', () => wireReader.scan());
+    wire = scanned;
+    await measureInitialization('after-wire-inputs', check);
+    const material = await measureInitialization('trust-material', () =>
+      compileOriginalGcpCeTrustMaterial2(scanContext, serial, scanned, callback),
+    );
+    const hostReader = own(
+      'trust',
+      await measureInitialization('trust-reader', () => openGcpCeHostTrustReader2(material, callback)),
+    );
+    trust = await measureInitialization('trust-verification', () => hostReader.verify());
+    await measureInitialization('publication-inputs', check);
+    await retain('initialized', { initializationTimings });
     initialized = true;
   };
   try {
@@ -1780,7 +1804,10 @@ async function openInstalledGcpCeAccess(input) {
       claimed = true;
       pending = initialize(supplied).catch(async (error) => {
         failure ??= error;
-        await retain('initialization-refused', { errorType: error instanceof Error ? error.name : typeof error });
+        await retain('initialization-refused', {
+          errorType: error instanceof Error ? error.name : typeof error,
+          initializationTimings,
+        });
         throw error;
       });
       return pending;
@@ -5154,7 +5181,7 @@ async function collectInstalledFinalGuestRounds(input) {
   const observer = input.openObserver();
   const captures = input.nodes.map(async (node, index) => {
     const access = await input.prepare(node, index);
-    await input.capture(node, access, await observer);
+    await input.capture(node, access, await observer, index);
   });
   const [observerResult, ...results] = await Promise.allSettled([observer, ...captures]);
   if (observerResult.status === 'rejected') throw observerResult.reason;
@@ -6695,6 +6722,17 @@ function createInstalledGcpCaptureFactory2() {
               nodeName: node.nodeName,
               steps: [],
             }));
+            const measure = async (index, step, operation) => {
+              const startedMs = linuxMonotonicMs();
+              let outcome = 'refused';
+              try {
+                const result = await operation();
+                outcome = 'completed';
+                return result;
+              } finally {
+                preparationTimings[index].steps.push({ step, startedMs, finishedMs: linuxMonotonicMs(), outcome });
+              }
+            };
             const results = await collectInstalledFinalGuestRounds({
               nodes,
               async openObserver() {
@@ -6703,35 +6741,23 @@ function createInstalledGcpCaptureFactory2() {
                 return access.initialize();
               },
               async prepare(node, index) {
-                const steps = preparationTimings[index].steps;
-                const measure = async (step, operation) => {
-                  const startedMs = linuxMonotonicMs();
-                  let outcome = 'refused';
-                  try {
-                    const result = await operation();
-                    outcome = 'completed';
-                    return result;
-                  } finally {
-                    steps.push({ step, startedMs, finishedMs: linuxMonotonicMs(), outcome });
-                  }
-                };
                 const identity = node.identity;
                 if (!identity) throw new Error('Original inserted guest identity unavailable');
                 const beforeRound = node.round;
                 if (beforeRound)
-                  await measure('before-round', () =>
+                  await measure(index, 'before-round', () =>
                     beforeRound.catch(() => {
                       return;
                     }),
                   );
-                const packet = await measure('serial-packet', () =>
+                const packet = await measure(index, 'serial-packet', () =>
                   originalVmStage.readSerialPacket(node.nodeName, callback),
                 );
-                const token = await measure('bootstrap-refresh', () =>
+                const token = await measure(index, 'bootstrap-refresh', () =>
                   bootstrap.refreshBootstrap(node.nodeName, callback),
                 );
                 const earlyBootstrap = node.bootstrapVm;
-                const coupled = await measure('bootstrap-vm', () =>
+                const coupled = await measure(index, 'bootstrap-vm', () =>
                   earlyBootstrap
                     ? handoffOriginalEarlyGcpBootstrapVm(earlyBootstrap, {
                         callback,
@@ -6746,7 +6772,7 @@ function createInstalledGcpCaptureFactory2() {
                         vm: packet.vm,
                       }),
                 );
-                const access = await measure('ce-access', () =>
+                const access = await measure(index, 'ce-access', () =>
                   openInstalledGcpCeAccess({
                     vm: packet.vm,
                     bootstrapVm: coupled,
@@ -6759,15 +6785,26 @@ function createInstalledGcpCaptureFactory2() {
                 node.finalAccess = access;
                 return access;
               },
-              async capture(node, access, observerView) {
-                await access.initialize(observerView.clients);
-                const finalSources = { ce: await access.read(), observer: observerView, callback };
-                if (node.binding) await node.binding.handoff(finalSources);
-                else node.binding = await openInstalledGcpGuestBinding2(finalSources);
+              async capture(node, access, observerView, index) {
+                await measure(index, 'ce-initialize', () => access.initialize(observerView.clients));
+                const ce = await measure(index, 'ce-view', () => access.read());
+                const finalSources = { ce, observer: observerView, callback };
+                const existing = node.binding;
+                const binding = await measure(index, 'guest-binding', async () => {
+                  if (!existing) return openInstalledGcpGuestBinding2(finalSources);
+                  await existing.handoff(finalSources);
+                  return existing;
+                });
+                node.binding = binding;
                 await node.worker?.dispose();
-                node.finalWorker = await openInstalledFinalGuestWorker2(node.binding, callback);
-                await node.finalWorker.initialize();
-                node.finalRound = await collectInstalledOriginalGuestRound2(node.finalWorker);
+                const worker = await measure(index, 'guest-worker', () =>
+                  openInstalledFinalGuestWorker2(binding, callback),
+                );
+                node.finalWorker = worker;
+                await measure(index, 'guest-initialize', () => worker.initialize());
+                node.finalRound = await measure(index, 'guest-round', () =>
+                  collectInstalledOriginalGuestRound2(worker),
+                );
                 await persist({
                   phase: 'final-round',
                   nodeName: node.nodeName,

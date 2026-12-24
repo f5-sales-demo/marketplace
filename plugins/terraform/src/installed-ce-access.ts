@@ -161,21 +161,50 @@ export async function openInstalledGcpCeAccess(input: InstalledGcpCeAccessInput)
     sources.push({ name, close: source.close.bind(source) });
     return source;
   };
+  const initializationTimings: Array<{
+    step: string;
+    startedMs: number;
+    finishedMs: number;
+    outcome: 'completed' | 'refused';
+  }> = [];
+  const measureInitialization = async <T>(step: string, operation: () => Promise<T>): Promise<T> => {
+    const startedMs = linuxMonotonicMs();
+    let outcome: 'completed' | 'refused' = 'refused';
+    try {
+      const result = await operation();
+      outcome = 'completed';
+      return result;
+    } finally {
+      initializationTimings.push({ step, startedMs, finishedMs: linuxMonotonicMs(), outcome });
+    }
+  };
   const initialize = async (supplied: unknown) => {
-    await assertOriginalQualifiedGcpObserverClientsContext(supplied, callback);
-    await check();
+    await measureInitialization('observer-clients', () =>
+      assertOriginalQualifiedGcpObserverClientsContext(supplied, callback),
+    );
+    await measureInitialization('before-wire-inputs', check);
     clients = supplied;
-    const scanContext = await bindOriginalQualifiedGcpCeObserverScanContext(target, clients, callback);
-    const command = await openOriginalGcpCeKeyScanCommand(scanContext, callback);
+    const scanContext = await measureInitialization('scan-context', () =>
+      bindOriginalQualifiedGcpCeObserverScanContext(target, clients, callback),
+    );
+    const command = await measureInitialization('scan-command', () =>
+      openOriginalGcpCeKeyScanCommand(scanContext, callback),
+    );
     sources.push({ name: 'command', close: () => closeOriginalGcpCeKeyScanCommand(command) });
-    const wireReader = own('wire', await openGcpCeWireKeyReader(command));
-    wire = await wireReader.scan();
-    await check();
-    const material = await compileOriginalGcpCeTrustMaterial(scanContext, serial, wire, callback);
-    const hostReader = own('trust', await openGcpCeHostTrustReader(material, callback));
-    trust = await hostReader.verify();
-    await check();
-    await retain('initialized');
+    const wireReader = own('wire', await measureInitialization('wire-reader', () => openGcpCeWireKeyReader(command)));
+    const scanned = await measureInitialization('wire-scan', () => wireReader.scan());
+    wire = scanned;
+    await measureInitialization('after-wire-inputs', check);
+    const material = await measureInitialization('trust-material', () =>
+      compileOriginalGcpCeTrustMaterial(scanContext, serial, scanned, callback),
+    );
+    const hostReader = own(
+      'trust',
+      await measureInitialization('trust-reader', () => openGcpCeHostTrustReader(material, callback)),
+    );
+    trust = await measureInitialization('trust-verification', () => hostReader.verify());
+    await measureInitialization('publication-inputs', check);
+    await retain('initialized', { initializationTimings });
     initialized = true;
   };
   try {
@@ -195,7 +224,10 @@ export async function openInstalledGcpCeAccess(input: InstalledGcpCeAccessInput)
       claimed = true;
       pending = initialize(supplied).catch(async (error) => {
         failure ??= error;
-        await retain('initialization-refused', { errorType: error instanceof Error ? error.name : typeof error });
+        await retain('initialization-refused', {
+          errorType: error instanceof Error ? error.name : typeof error,
+          initializationTimings,
+        });
         throw error;
       });
       return pending;

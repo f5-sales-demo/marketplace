@@ -31,7 +31,7 @@ const origins = new WeakMap<
   OriginalGcpCeKeyScanCommand,
   {
     read(): Promise<Readonly<CommandView>>;
-    inputs(): Promise<void>;
+    inputs(): ReturnType<typeof assertOriginalQualifiedGcpCeObserverScanContext>;
     identity(): Promise<void>;
     close(): void;
     used: boolean;
@@ -133,8 +133,9 @@ export async function openOriginalGcpCeKeyScanCommand(scanContext: unknown, call
     if (closed) throw new Error('Original CE keyscan inputs closed');
     await monitor.assertOriginal();
     await sshInputs.assertOriginal();
-    await assertOriginalQualifiedGcpCeObserverScanContext(scanContext, callback);
+    const current = await assertOriginalQualifiedGcpCeObserverScanContext(scanContext, callback);
     await monitor.assertOriginal();
+    return current;
   };
   const identity = async () => {
     if (closed) throw new Error('Original CE keyscan inputs closed');
@@ -144,10 +145,9 @@ export async function openOriginalGcpCeKeyScanCommand(scanContext: unknown, call
   const read = async (): Promise<Readonly<CommandView>> => {
     if (retired) throw new Error('Original CE keyscan command retired');
     try {
-      await inputs();
+      const current = await inputs();
       if (linuxMonotonicMs() >= budget.sourceDeadlineMs)
         throw new Error('Original CE keyscan command deadline exhausted');
-      const current = await assertOriginalQualifiedGcpCeObserverScanContext(scanContext, callback);
       if (
         current.observerCommand !== context.observerCommand ||
         current.observerPeer !== context.observerPeer ||
@@ -155,7 +155,6 @@ export async function openOriginalGcpCeKeyScanCommand(scanContext: unknown, call
         current.clients.receiptSha256 !== request.abiReceiptSha256
       )
         throw new Error('Original CE keyscan target/observer/ABI binding changed');
-      await monitor.assertOriginal();
       return Object.freeze({
         callback,
         scanContext,

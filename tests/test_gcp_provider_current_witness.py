@@ -49,25 +49,25 @@ def test_window_timestamps_live_acquisition_before_a_provider_is_reaped(
     acquire = monitor.acquire_stderr
     descriptor = monitor.descriptor
     inspect = monitor.candidate_inspector
-    observed_writer = False
+    writer_reads = 0
     parent_reads = 0
     identity_reads = 0
 
-    def first_writer_read(pid, fd):
-        nonlocal observed_writer, parent_reads
-        if pid == row["child"] and fd == 2 and not observed_writer:
-            observed_writer = True
+    def timed_descriptor(pid, fd, *args):
+        nonlocal writer_reads, parent_reads
+        if pid == row["child"] and fd == 2:
+            writer_reads += 1
             tick[0] += 2
         if pid == row["parent"]:
             parent_reads += 1
             if parent_reads == 2:
                 tick[0] += 7
-        return descriptor(pid, fd)
+        return descriptor(pid, fd, *args)
 
     def delayed_identity(pid, check_parent):
         nonlocal identity_reads
         identity_reads += 1
-        if observed_writer:
+        if writer_reads:
             tick[0] += 12
         return inspect(pid, check_parent)
 
@@ -79,7 +79,7 @@ def test_window_timestamps_live_acquisition_before_a_provider_is_reaped(
         return result
 
     monkeypatch.setattr(monitor, "acquire_stderr", reap_after_acquisition)
-    monkeypatch.setattr(monitor, "descriptor", first_writer_read)
+    monkeypatch.setattr(monitor, "descriptor", timed_descriptor)
     monkeypatch.setattr(monitor, "_inspect_candidate", delayed_identity)
     result = reader.capture_stderr_window(
         monitor,
@@ -92,7 +92,7 @@ def test_window_timestamps_live_acquisition_before_a_provider_is_reaped(
     assert len(result["observations"]) == 1
     observation = result["observations"][0]
     assert observation["candidate"]["pid"] == row["child"]
-    assert observation["firstObservedMs"] == observation["lastObservedMs"] == 1021
+    assert observation["firstObservedMs"] == observation["lastObservedMs"] == 1023
     assert identity_reads == 2
 
 
