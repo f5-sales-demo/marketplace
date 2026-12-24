@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import { createHash } from 'node:crypto';
-import { mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, readdir, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { translateGcpTerraformObserverSiteCompute } from '../../gcloud/src/ce/observer-plan';
@@ -334,8 +334,30 @@ for (const preparationMode of [
           if (preparationMode === 'assembled-retention-failure')
             await expect(capture.prepare?.(context)).rejects.toThrow('Synthetic assembled retention failure');
           else await capture.prepare?.(context);
-          if (preparationMode === 'complete')
+          if (preparationMode === 'complete') {
             await expect(capture.prepare?.({ ...context })).rejects.toThrow('Original');
+            const assemblies = await Promise.all(
+              (await readdir(store.directory))
+                .filter((name) => name.startsWith('gcp-complete-factory-'))
+                .map(
+                  (name) =>
+                    store.read(name) as Promise<{
+                      phase?: string;
+                      stages?: Array<{ name: string; finalAfter?: string[]; closeAfter?: string[] }>;
+                    }>,
+                ),
+            );
+            const assembled = assemblies.filter((event) => event.phase === 'assembled');
+            expect(assembled).toHaveLength(1);
+            const stages = assembled[0].stages ?? [];
+            expect(stages.find((stage) => stage.name === 'guest')?.finalAfter).toEqual(['vm', 'bootstrap', 'access']);
+            expect(stages.find((stage) => stage.name === 'correspondence')?.finalAfter).toEqual([
+              'trace',
+              'provider',
+              'vm',
+            ]);
+            expect(stages.find((stage) => stage.name === 'access')?.closeAfter).toEqual(['guest']);
+          }
           expect(calls.some((path) => path.endsWith('/images/ubuntu-2404-noble-amd64-v20261222'))).toBe(true);
           expect(
             calls.filter(

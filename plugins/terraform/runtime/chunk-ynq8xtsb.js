@@ -3971,7 +3971,7 @@ function createInstalledApplyController(original, worker, hooks) {
         await original.assertInputs();
         if (!closureInputs) throw new Error('Original acknowledged output input leases required');
         await closureInputs.assertOriginal();
-        const { assertRecordedProcessGroupAbsent } = await import('./chunk-1ga1esfh.js');
+        const { assertRecordedProcessGroupAbsent } = await import('./chunk-pwwhh7az.js');
         await assertRecordedProcessGroupAbsent(execution.identity);
         await original.assertInputs();
         await closureInputs.assertOriginal();
@@ -16192,6 +16192,16 @@ async function sealOriginalTrustMaterial(family, callback, collect) {
   return reference;
 }
 
+// plugins/terraform/src/original-input-pair.ts
+async function prepareOriginalInputs(prepareFirst, prepareSecond, failureMessage) {
+  const [first, second] = await Promise.allSettled([prepareFirst(), prepareSecond()]);
+  if (first.status === 'rejected' && second.status === 'rejected')
+    throw new AggregateError([first.reason, second.reason], failureMessage);
+  if (first.status === 'rejected') throw first.reason;
+  if (second.status === 'rejected') throw second.reason;
+  return [first.value, second.value];
+}
+
 // plugins/terraform/src/gcp-observer-host-trust-reader.ts
 var maximum4 = 65536;
 var hash22 = (value) => createHash33('sha256').update(value).digest('hex');
@@ -16278,7 +16288,6 @@ async function openOriginalHostTrustReader(family, material, callback, assertCon
     await assertLifetime();
   };
   const assertMaterial = async () => {
-    await assertInputs();
     const current = await assertContext(material, callback);
     if (
       !current.serial.equals(original.serial) ||
@@ -16288,7 +16297,6 @@ async function openOriginalHostTrustReader(family, material, callback, assertCon
       JSON.stringify(current.sources) !== JSON.stringify(original.sources)
     )
       throw new Error('Original host-trust material changed');
-    await assertInputs();
   };
   const persist = async (name, bytes) => {
     await assertRoot();
@@ -16431,7 +16439,9 @@ async function openOriginalHostTrustReader(family, material, callback, assertCon
       },
     };
     try {
+      await assertInputs();
       await assertMaterial();
+      await assertInputs();
       const execute = reserve ? signalFreeFinalReaderExecutor(policy, reserve) : signalFreeTerraformExecutor(policy);
       await recorder.begin(args);
       let result;
@@ -16482,9 +16492,18 @@ async function openOriginalHostTrustReader(family, material, callback, assertCon
         if (retired) throw new Error('Original observer host trust retired');
         try {
           await assertInputs();
-          for (const binding of Object.values(retained))
-            assertSameOriginalInput(binding, (await owned(binding.path, Math.max(4 * 1024 * 1024, maximum4))).binding);
-          await assertMaterial();
+          await prepareOriginalInputs(
+            async () => {
+              for (const binding of Object.values(retained))
+                assertSameOriginalInput(
+                  binding,
+                  (await owned(binding.path, Math.max(4 * 1024 * 1024, maximum4))).binding,
+                );
+            },
+            assertMaterial,
+            'Original host-trust publication sources changed',
+          );
+          await assertInputs();
           return value;
         } catch (error) {
           retired = true;
@@ -27576,6 +27595,7 @@ export {
   prepareOriginalCreationScope,
   prepareOriginalGcpCampaignAccess,
   prepareOriginalGcpInventoryScope2,
+  prepareOriginalInputs,
   privateExecutorFailure,
   publicTerraformCloudScope,
   publicTerraformPlatformScope,

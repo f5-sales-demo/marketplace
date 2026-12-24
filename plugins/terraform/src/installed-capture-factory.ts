@@ -1052,7 +1052,9 @@ export function createInstalledGcpCaptureFactory() {
           { name: 'trace', worker: trace, closeAfter: ['correspondence', 'vm', 'guest'] },
           { name: 'correspondence', worker: correspondenceWorker, finalAfter: ['trace', 'provider', 'vm'] },
           { name: 'access', worker: accessWorker, finalAfter: ['vm'], closeAfter: ['guest'] },
-          { name: 'guest', worker: guestWorker, finalAfter: ['vm', 'bootstrap', 'correspondence', 'access'] },
+          // Guest capture uses the original VM, bootstrap and access references.
+          // The coordinator still awaits and requires the independent correspondence capture.
+          { name: 'guest', worker: guestWorker, finalAfter: ['vm', 'bootstrap', 'access'] },
         ];
         await persist({
           phase: 'assembled',

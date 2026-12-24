@@ -113,6 +113,7 @@ import {
   persistOriginalReaderGroupSet2,
   prepareOriginalCreationScope,
   prepareOriginalGcpInventoryScope2,
+  prepareOriginalInputs,
   privateExecutorFailure,
   publicTerraformCloudScope,
   publicTerraformPlatformScope,
@@ -155,7 +156,7 @@ import {
   startOriginalGcpObserverClientAbiPreparation,
   TerraformApplyHookParser2,
   validateIntent,
-} from './chunk-vnk3vp8z.js';
+} from './chunk-ynq8xtsb.js';
 
 var hash = (value) => createHash('sha256').update(value).digest('hex');
 var auditReasonPrefix = Buffer.from('f2e4b2c0062f1a2d', 'hex');
@@ -1366,17 +1367,6 @@ async function openInstalledBootstrapCapture2(input, options = {}) {
 import { createHash as createHash4 } from 'node:crypto';
 import { join } from 'node:path';
 
-// plugins/terraform/src/original-input-pair.ts
-async function prepareOriginalInputs(prepareFirst, prepareSecond, failureMessage) {
-  const [first, second] = await Promise.allSettled([prepareFirst(), prepareSecond()]);
-  if (first.status === 'rejected' && second.status === 'rejected')
-    throw new AggregateError([first.reason, second.reason], failureMessage);
-  if (first.status === 'rejected') throw first.reason;
-  if (second.status === 'rejected') throw second.reason;
-  return [first.value, second.value];
-}
-
-// plugins/terraform/src/gcp-ce-campaign-key.ts
 var origins = new WeakMap();
 async function readOriginalGcpCeCampaignKey(value, callback) {
   const origin = value && typeof value === 'object' ? origins.get(value) : undefined;
@@ -2075,11 +2065,15 @@ async function openInstalledGcpObserverAccess(input) {
       await measure('trust-reader', () => openGcpObserverHostTrustReader2(material, callback)),
     );
     const trust = await measure('trust-verification', () => trustReader.verify());
-    await measure('after-trust-inputs', () => check());
-    const command = ownReference(
-      'ssh-command',
-      await measure('ssh-command', () => openOriginalGcpObserverSshCommand(trust, key, profile, callback)),
-      closeOriginalGcpObserverSshCommand,
+    const [, command] = await prepareOriginalInputs(
+      () => measure('after-trust-inputs', () => check()),
+      async () =>
+        ownReference(
+          'ssh-command',
+          await measure('ssh-command', () => openOriginalGcpObserverSshCommand(trust, key, profile, callback)),
+          closeOriginalGcpObserverSshCommand,
+        ),
+      'Original observer SSH command preparation failed',
     );
     const localInputs = own(
       'ssh-inputs',
@@ -2098,9 +2092,9 @@ async function openInstalledGcpObserverAccess(input) {
             ),
           'Original observer delivery preparation failed',
         );
-    await check('peer-handoff');
     let clients;
     if (!payload) {
+      await check('peer-handoff');
       const abiCommand = ownReference(
         'renewal-command',
         await openOriginalGcpObserverClientAbiRenewalCommand2(installation, peer, callback),
@@ -2109,10 +2103,17 @@ async function openInstalledGcpObserverAccess(input) {
       const abiReader = own('renewal', await openGcpObserverClientAbiRenewal2(abiCommand));
       clients = await abiReader.verify();
     } else {
-      const deliveryCommand = ownReference(
-        'delivery-command',
-        await measure('delivery-command', () => openOriginalGcpObserverClientDeliveryCommand(peer, payload, callback)),
-        closeOriginalGcpObserverClientDeliveryCommand,
+      const [, deliveryCommand] = await prepareOriginalInputs(
+        () => check('peer-handoff'),
+        async () =>
+          ownReference(
+            'delivery-command',
+            await measure('delivery-command', () =>
+              openOriginalGcpObserverClientDeliveryCommand(peer, payload, callback),
+            ),
+            closeOriginalGcpObserverClientDeliveryCommand,
+          ),
+        'Original observer delivery handoff failed',
       );
       const deliveryReader = own(
         'delivery',
@@ -7064,7 +7065,7 @@ function createInstalledGcpCaptureFactory2() {
           { name: 'trace', worker: trace, closeAfter: ['correspondence', 'vm', 'guest'] },
           { name: 'correspondence', worker: correspondenceWorker, finalAfter: ['trace', 'provider', 'vm'] },
           { name: 'access', worker: accessWorker, finalAfter: ['vm'], closeAfter: ['guest'] },
-          { name: 'guest', worker: guestWorker, finalAfter: ['vm', 'bootstrap', 'correspondence', 'access'] },
+          { name: 'guest', worker: guestWorker, finalAfter: ['vm', 'bootstrap', 'access'] },
         ];
         await persist({
           phase: 'assembled',

@@ -16,6 +16,7 @@ import {
 import { readOwnedInstalledInput } from './installed-runtime';
 import { bindOriginalAccessReaderCapture, openOriginalAccessReaderCapture } from './original-access-reader-source';
 import { assertSameOriginalInput, monitorOriginalInputs, type OriginalInputBinding } from './original-input-monitor';
+import { prepareOriginalInputs } from './original-input-pair';
 import {
   type OriginalOutputCompletion,
   readOriginalExecutionChunk,
@@ -156,7 +157,6 @@ async function openOriginalHostTrustReader<K extends TrustFamily>(
     await assertLifetime();
   };
   const assertMaterial = async () => {
-    await assertInputs();
     const current = await assertContext(material, callback);
     if (
       !current.serial.equals(original.serial) ||
@@ -166,7 +166,6 @@ async function openOriginalHostTrustReader<K extends TrustFamily>(
       JSON.stringify(current.sources) !== JSON.stringify(original.sources)
     )
       throw new Error('Original host-trust material changed');
-    await assertInputs();
   };
   const persist = async (name: string, bytes: Buffer) => {
     await assertRoot();
@@ -310,7 +309,9 @@ async function openOriginalHostTrustReader<K extends TrustFamily>(
       },
     };
     try {
+      await assertInputs();
       await assertMaterial();
+      await assertInputs();
       const execute = reserve ? signalFreeFinalReaderExecutor(policy, reserve) : signalFreeTerraformExecutor(policy);
       await recorder.begin(args);
       let result: Awaited<ReturnType<typeof execute>>;
@@ -361,12 +362,18 @@ async function openOriginalHostTrustReader<K extends TrustFamily>(
         if (retired) throw new Error('Original observer host trust retired');
         try {
           await assertInputs();
-          for (const binding of Object.values(retained))
-            assertSameOriginalInput(
-              binding,
-              (await readOwnedInstalledInput(binding.path, Math.max(4 * 1024 * 1024, maximum))).binding,
-            );
-          await assertMaterial();
+          await prepareOriginalInputs(
+            async () => {
+              for (const binding of Object.values(retained))
+                assertSameOriginalInput(
+                  binding,
+                  (await readOwnedInstalledInput(binding.path, Math.max(4 * 1024 * 1024, maximum))).binding,
+                );
+            },
+            assertMaterial,
+            'Original host-trust publication sources changed',
+          );
+          await assertInputs();
           return value;
         } catch (error) {
           retired = true;

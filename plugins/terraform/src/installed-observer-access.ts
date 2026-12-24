@@ -230,11 +230,15 @@ export async function openInstalledGcpObserverAccess(input: InstalledGcpObserver
       await measure('trust-reader', () => openGcpObserverHostTrustReader(material, callback)),
     );
     const trust = await measure('trust-verification', () => trustReader.verify());
-    await measure('after-trust-inputs', () => check());
-    const command = ownReference(
-      'ssh-command',
-      await measure('ssh-command', () => openOriginalGcpObserverSshCommand(trust, key, profile, callback)),
-      closeOriginalGcpObserverSshCommand,
+    const [, command] = await prepareOriginalInputs(
+      () => measure('after-trust-inputs', () => check()),
+      async () =>
+        ownReference(
+          'ssh-command',
+          await measure('ssh-command', () => openOriginalGcpObserverSshCommand(trust, key, profile, callback)),
+          closeOriginalGcpObserverSshCommand,
+        ),
+      'Original observer SSH command preparation failed',
     );
     const localInputs = own(
       'ssh-inputs',
@@ -253,9 +257,9 @@ export async function openInstalledGcpObserverAccess(input: InstalledGcpObserver
             ),
           'Original observer delivery preparation failed',
         );
-    await check('peer-handoff');
     let clients: AccessView['clients'];
     if (!payload) {
+      await check('peer-handoff');
       const abiCommand = ownReference(
         'renewal-command',
         await openOriginalGcpObserverClientAbiRenewalCommand(installation, peer, callback),
@@ -264,10 +268,17 @@ export async function openInstalledGcpObserverAccess(input: InstalledGcpObserver
       const abiReader = own('renewal', await openGcpObserverClientAbiRenewal(abiCommand));
       clients = await abiReader.verify();
     } else {
-      const deliveryCommand = ownReference(
-        'delivery-command',
-        await measure('delivery-command', () => openOriginalGcpObserverClientDeliveryCommand(peer, payload, callback)),
-        closeOriginalGcpObserverClientDeliveryCommand,
+      const [, deliveryCommand] = await prepareOriginalInputs(
+        () => check('peer-handoff'),
+        async () =>
+          ownReference(
+            'delivery-command',
+            await measure('delivery-command', () =>
+              openOriginalGcpObserverClientDeliveryCommand(peer, payload, callback),
+            ),
+            closeOriginalGcpObserverClientDeliveryCommand,
+          ),
+        'Original observer delivery handoff failed',
       );
       const deliveryReader = own(
         'delivery',
