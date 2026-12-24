@@ -3971,7 +3971,7 @@ function createInstalledApplyController(original, worker, hooks) {
         await original.assertInputs();
         if (!closureInputs) throw new Error('Original acknowledged output input leases required');
         await closureInputs.assertOriginal();
-        const { assertRecordedProcessGroupAbsent } = await import('./chunk-0pa3t7w6.js');
+        const { assertRecordedProcessGroupAbsent } = await import('./chunk-b0r1z8na.js');
         await assertRecordedProcessGroupAbsent(execution.identity);
         await original.assertInputs();
         await closureInputs.assertOriginal();
@@ -9517,6 +9517,8 @@ async function openGcpObserverSshPeer(command) {
     let admission, capture, completion;
     let stdout = Buffer.alloc(0),
       stderr = Buffer.alloc(0);
+    let clock;
+    let proofFailure;
     const policy = {
       python: original.python,
       executable: original.executable,
@@ -9600,6 +9602,33 @@ async function openGcpObserverSshPeer(command) {
           ...(failure ? { errorType: failure instanceof Error ? failure.name : typeof failure } : {}),
         });
         if (failure) throw failure;
+        if (value.submitted && value.actualExitCode === 0 && !value.reason) {
+          try {
+            clock = inspectGcpObserverPeerClock(stdout, {
+              challenge: original.challenge,
+              instanceId: original.instanceId,
+              sourceStartedMs: value.invocationStartedMs,
+              sourceFinishedMs: value.finishedMs,
+            });
+          } catch (cause) {
+            proofFailure = new Error('Original observer SSH peer not verified; clock diagnostics retained', { cause });
+          }
+          if (clock) {
+            try {
+              await persist('ssh-proof.private.json', {
+                schemaVersion: 1,
+                kind: 'original-observer-ssh-proof',
+                instanceId: original.instanceId,
+                stdoutSha256: hash10(stdout),
+                challengeMatched: true,
+                clock,
+                cloudOperationalQualified: false,
+              });
+            } catch (error) {
+              proofFailure = error;
+            }
+          }
+        }
       },
     };
     try {
@@ -9621,56 +9650,44 @@ async function openGcpObserverSshPeer(command) {
         !producerClosed
       )
         throw new Error('Original observer SSH peer not verified; private diagnostics retained');
-      let clock;
-      try {
-        clock = inspectGcpObserverPeerClock(stdout, {
-          challenge: original.challenge,
-          instanceId: original.instanceId,
-          sourceStartedMs: capture.invocationStartedMs,
-          sourceFinishedMs: capture.finishedMs,
-        });
-      } catch (cause) {
-        throw new Error('Original observer SSH peer not verified; clock diagnostics retained', { cause });
-      }
-      await persist('ssh-proof.private.json', {
-        schemaVersion: 1,
-        kind: 'original-observer-ssh-proof',
+      if (proofFailure) throw proofFailure;
+      if (!clock) throw new Error('Original observer SSH clock proof missing');
+      const peer = Object.freeze({
         instanceId: original.instanceId,
-        stdoutSha256: hash10(stdout),
         challengeMatched: true,
         clock,
         cloudOperationalQualified: false,
       });
+      const assertFresh = async () => {
+        await guard();
+        if (linuxMonotonicMs() - peer.clock.sourceStartedMs > 300000)
+          throw new Error('Original observer clock evidence is stale');
+      };
+      const checkProof = async () => {
+        await assertFresh();
+        for (const input of retained) assertSameOriginalInput(input, (await owned(input.path)).binding);
+      };
       const read = async () => {
         try {
-          await guard();
-          if (linuxMonotonicMs() - clock.sourceStartedMs > 300000)
-            throw new Error('Original observer clock evidence is stale');
-          for (const input of retained) assertSameOriginalInput(input, (await owned(input.path)).binding);
+          await checkProof();
           const current = await readOriginalGcpObserverSshCommand(command);
           if (current.callback !== original.callback || current.instanceId !== original.instanceId)
             throw new Error('Original verified observer command/callback join differs');
-          await guard();
-          if (linuxMonotonicMs() - clock.sourceStartedMs > 300000)
-            throw new Error('Original observer clock evidence is stale');
-          const peer = Object.freeze({
-            instanceId: original.instanceId,
-            challengeMatched: true,
-            clock,
-            cloudOperationalQualified: false,
-          });
+          await assertFresh();
           return Object.freeze({ peer, commandView: current });
         } catch (error) {
           retired = true;
           throw error;
         }
       };
+      await checkProof();
+      await assertOriginalGcpObserverSshCommandInputs(command);
+      await assertFresh();
       const reference = Object.freeze({
         schemaVersion: 1,
         kind: 'original-verified-gcp-observer-peer-reference',
       });
       origins6.set(reference, { read, command, callback: original.callback });
-      await read();
       return reference;
     } catch (error) {
       try {
@@ -16714,7 +16731,7 @@ async function openOriginalGcpObserverSshCommand(trust, key, clients, callback) 
       throw error;
     }
   };
-  await read();
+  await inputs();
   const reference = Object.freeze({
     schemaVersion: 1,
     kind: 'original-gcp-observer-ssh-probe-reference',

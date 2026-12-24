@@ -218,7 +218,9 @@ export async function openOriginalGcpObserverSshCommand(
       throw error;
     }
   };
-  await read();
+  // The original sources were read before constructing the command. Seal
+  // the local inputs here; native command admission still rereads the sources.
+  await inputs();
   const reference: OriginalGcpObserverSshCommand = Object.freeze({
     schemaVersion: 1,
     kind: 'original-gcp-observer-ssh-probe-reference',
