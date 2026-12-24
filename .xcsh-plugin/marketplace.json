@@ -13,7 +13,7 @@
     {
       "name": "docs-tools",
       "description": "MDX content validation and review tools for f5-sales-demo docs repos",
-      "version": "1.3.2",
+      "version": "1.3.3",
       "homepage": "https://github.com/f5-sales-demo/marketplace/tree/main/plugins/docs-tools",
       "license": "Apache-2.0",
       "author": {
@@ -491,7 +491,7 @@
     {
       "name": "salesforce",
       "description": "Salesforce pipeline intelligence with shared lifecycle setup, account discovery, context, and reporting tools",
-      "version": "3.2.3",
+      "version": "3.2.4",
       "author": {
         "name": "f5-sales-demo"
       },
@@ -641,7 +641,7 @@
     {
       "name": "azure",
       "description": "Azure CLI integration and deterministic F5 Customer Edge discovery, planning, lifecycle, and diagnostics",
-      "version": "4.6.5",
+      "version": "4.6.6",
       "homepage": "https://github.com/f5-sales-demo/marketplace/tree/main/plugins/azure",
       "license": "Apache-2.0",
       "author": {
@@ -982,7 +982,7 @@
     {
       "name": "gcloud",
       "description": "Google Cloud authentication and Customer Edge saved-plan deployment, recovery and owned cleanup",
-      "version": "1.7.195",
+      "version": "1.7.196",
       "homepage": "https://github.com/f5-sales-demo/marketplace/tree/main/plugins/gcloud",
       "license": "Apache-2.0",
       "author": {
@@ -1223,7 +1223,7 @@
     {
       "name": "github",
       "description": "GitHub and Git operations with typed lifecycle stages, normalized evidence, and advisory governance",
-      "version": "3.3.3",
+      "version": "3.3.5",
       "author": {
         "name": "f5-sales-demo"
       },
@@ -1273,9 +1273,9 @@
         "pluginDependencies": [],
         "readiness": {
           "kind": "integration",
-          "id": "github",
+          "id": "github_email",
           "action": "setup",
-          "check": "Read the GitHub account from gh api user"
+          "check": "Verify GitHub account and associated email access"
         },
         "hosts": [
           "Linux",
@@ -1292,7 +1292,8 @@
         ],
         "persistentChanges": [],
         "setupNotes": [
-          "Linux package installation requires sudo and an apt repository carrying the CLI."
+          "Linux package installation requires sudo and an apt repository carrying the CLI.",
+          "Setup requests user:email for associated email access and refreshes existing authorization only when needed."
         ],
         "setupEffects": [
           {
@@ -1333,12 +1334,27 @@
             "platform": "win32"
           },
           {
-            "description": "Sign in to github",
+            "description": "Sign in to GitHub with associated email access",
             "kind": "login",
             "argv": [
               "gh",
               "auth",
-              "login"
+              "login",
+              "--scopes",
+              "user:email"
+            ],
+            "persists": "GitHub CLI authentication",
+            "stdin": "inherit"
+          },
+          {
+            "description": "Refresh GitHub authorization for associated email access when needed",
+            "kind": "login",
+            "argv": [
+              "gh",
+              "auth",
+              "refresh",
+              "--scopes",
+              "user:email"
             ],
             "persists": "GitHub CLI authentication",
             "stdin": "inherit"
@@ -1920,7 +1936,7 @@
     {
       "name": "artex",
       "description": "Deterministic F5 Distributed Cloud security verification with curated ARTEX attack traffic and recorded evidence.",
-      "version": "0.7.9",
+      "version": "0.8.0",
       "author": {
         "name": "f5-sales-demo"
       },
@@ -1940,7 +1956,7 @@
       ],
       "xcsh": {
         "name": "ARTEX",
-        "version": "0.7.9"
+        "version": "0.8.0"
       },
       "minimumRuntimeVersion": "23.5.1",
       "source": "./plugins/artex",

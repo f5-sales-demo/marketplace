@@ -36,3 +36,15 @@ test_agent_uses_declared_tool_names() {
   grep -qF 'Use `find`' "$agent"
   grep -qF 'Use `grep`' "$agent"
 }
+
+test_reviewer_requires_both_reference_checks() {
+  local command="$PLUGIN_ROOT/commands/review-mdx.md"
+  grep -qF 'Check document links and images independently' "$command"
+  local reviewer
+  for reviewer in "$PLUGIN_ROOT/skills/content-reviewer/SKILL.md" "$PLUGIN_ROOT/agents/mdx-content-reviewer.md"; do
+    grep -qF '## Check 5: Image Reference Validation' "$reviewer"
+    grep -qF '## Check 6: Document Link Validation' "$reviewer"
+    grep -qF 'Destination pages' "$reviewer"
+    grep -qF 'Include findings from both checks' "$reviewer"
+  done
+}

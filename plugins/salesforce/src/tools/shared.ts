@@ -4,6 +4,7 @@ import {
   SfAuthError,
   type SfExecApi,
   SfNoDefaultOrgError,
+  SfNotFoundError,
   SfProcessNotStartedError,
   SfQueryError,
   SfSessionExpiredError,
@@ -16,7 +17,13 @@ import type { WriteReceipt } from './sf-write';
 // Shared types
 // ---------------------------------------------------------------------------
 
-export type SfErrorType = 'auth_required' | 'session_expired' | 'no_default_org' | 'invalid_query' | 'exec_error';
+export type SfErrorType =
+  | 'cli_missing'
+  | 'auth_required'
+  | 'session_expired'
+  | 'no_default_org'
+  | 'invalid_query'
+  | 'exec_error';
 
 export interface SfToolDetails {
   tool:
@@ -62,6 +69,7 @@ export function rethrowCancellation(err: unknown): void {
 }
 
 export function detectErrorType(err: unknown): SfErrorType {
+  if (err instanceof SfNotFoundError) return 'cli_missing';
   if (err instanceof SfAuthError) return 'auth_required';
   if (err instanceof SfSessionExpiredError) return 'session_expired';
   if (err instanceof SfNoDefaultOrgError) return 'no_default_org';
@@ -121,12 +129,14 @@ export function makeExecApi(
       // the run is still honored and cancels for real.
       const signal = options?.signal;
       const stdin = options?.stdin;
+      let executable = command;
       const timeout = AbortSignal.timeout(30_000);
       let child: Bun.Subprocess<'ignore' | Buffer, 'pipe', 'pipe'>;
       try {
         // Mutation calls must fail closed on an already cancelled tool signal.
         if (stdin !== undefined) signal?.throwIfAborted();
-        child = Bun.spawn([resolveExecutable(command) ?? command, ...args], {
+        executable = resolveExecutable(command) ?? command;
+        child = Bun.spawn([executable, ...args], {
           cwd,
           stdin: stdin === undefined ? 'ignore' : Buffer.from(stdin),
           stdout: 'pipe',
@@ -134,6 +144,14 @@ export function makeExecApi(
           signal: signal && !signal.aborted ? AbortSignal.any([signal, timeout]) : timeout,
         });
       } catch (error) {
+        if (
+          command === 'sf' &&
+          error instanceof Error &&
+          'code' in error &&
+          error.code === 'ENOENT' &&
+          !Bun.which(executable)
+        )
+          throw new SfNotFoundError();
         if (stdin !== undefined) throw new SfProcessNotStartedError();
         throw error;
       }

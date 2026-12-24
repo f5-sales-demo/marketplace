@@ -201,3 +201,24 @@ test('malformed CE envelopes retain automatic evidence and complete literal guid
     expect(JSON.stringify(view)).toContain('Run exactly: xcsh plugin setup azure');
   }
 });
+
+test.each(['[{"name":"last-row"}]', 'leading line\nlast-row'])(
+  'CLI expansion uses retained output and metadata without repeating the preview',
+  (fullOutput) => {
+    const tool = presentTool({ name: 'az_exec' }, presentation);
+    const view = tool.presentation.result(
+      {
+        content: [{ type: 'text', text: 'model-only-preview' }],
+        details: { fullOutput, modelPreviewTruncated: true, receipt: 'run-receipt' },
+      },
+      { expanded: true, isPartial: false },
+      { args: ['version'] },
+    );
+    expect(view.expandedEvidence).toBe('provided');
+    expect(view.warnings?.join(' ')).toContain('Model preview was truncated');
+    const evidence = JSON.stringify(view.sections);
+    expect(evidence.match(/last-row/g)).toHaveLength(1);
+    expect(evidence).toContain('run-receipt');
+    expect(evidence).not.toContain('model-only-preview');
+  },
+);

@@ -27,7 +27,7 @@ describe('error classes', () => {
   it('SfNotFoundError has correct name and message', () => {
     const err = new SfNotFoundError();
     expect(err.name).toBe('SfNotFoundError');
-    expect(err.message).toContain('not installed');
+    expect(err.message).toContain('xcsh plugin setup salesforce');
   });
 
   it('SfAuthError has correct name', () => {
@@ -120,6 +120,17 @@ describe('detectSfError', () => {
       'INVALID_FIELD',
     );
     expect(err.message).toContain('sf_describe');
+  });
+
+  it('gives grouping-specific recovery and preserves the original diagnostic', () => {
+    const query = 'SELECT Name, COUNT(Id) FROM OpportunityLineItem GROUP BY Name';
+    const detail = `${query}\n  ^\nERROR at Row:1:Column:60\nfield 'Name' can not be grouped in a query call`;
+    const err = detectSfError(detail, 1, query, 'MALFORMED_QUERY');
+    expect(err).toBeInstanceOf(SfQueryError);
+    expect(err.message).toContain('groupable');
+    expect(err.message).toContain('same org');
+    expect(err.message).toContain('fetch labels separately');
+    expect(err.message).toContain(detail);
   });
 
   it('still classifies from the message when no code is supplied', () => {

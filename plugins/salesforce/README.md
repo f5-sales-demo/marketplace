@@ -54,6 +54,9 @@ This is a synthetic mapping example, not a shipped product rule. Unmatched or am
 | `sf_exec` | Execute an allowlisted read-only command with exact arguments |
 
 Tools register when the CLI is available and can be discovered progressively.
+Use `sf_help` with a command path such as `data query` to see help from the
+resolved CLI. If the CLI becomes available after startup, run `/reload-plugins`.
+Restart xcsh from the shell where `sf --help` succeeds when the launch PATH changes.
 Authentication, permission and network failures remain visible errors.
 
 ## Create or update one record

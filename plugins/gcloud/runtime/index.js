@@ -24622,16 +24622,26 @@ function presentTool(tool, p) {
           warnings: ['Readiness plan is non-executable; no mutation or approval was attempted.'],
         };
       }
-      if (tool.name === 'gcloud_exec' && typeof details.fullOutput === 'string') {
-        try {
-          return {
-            expandedEvidence: 'provided',
-            sections: [...base, ...p.data(JSON.parse(details.fullOutput), 'Complete CLI result')],
-            warnings: details.modelPreviewTruncated
-              ? ['Model preview was truncated; complete CLI output is available.']
-              : [],
-          };
-        } catch {}
+      if (
+        tool.name === 'gcloud_exec' &&
+        typeof details.fullOutput === 'string' &&
+        (details.modelPreviewTruncated === true || result.content.some((block) => block.text === details.fullOutput))
+      ) {
+        const { fullOutput, ...metadata } = details;
+        const completeOutput = () => {
+          try {
+            return p.data(JSON.parse(fullOutput), 'Complete CLI result');
+          } catch {
+            return [{ kind: 'code', title: 'Complete CLI output', text: fullOutput }];
+          }
+        };
+        return {
+          expandedEvidence: 'provided',
+          sections: [...base, ...completeOutput(), ...(options.expanded ? p.data(metadata, 'Metadata') : [])],
+          warnings: details.modelPreviewTruncated
+            ? ['Model preview was truncated; complete CLI output is available.']
+            : [],
+        };
       }
       return { sections: [...base, ...texts] };
     },

@@ -1,6 +1,6 @@
 {
   "name": "docs-tools",
-  "version": "1.3.2",
+  "version": "1.3.3",
   "description": "MDX content validation and review tools",
   "license": "Apache-2.0"
 }

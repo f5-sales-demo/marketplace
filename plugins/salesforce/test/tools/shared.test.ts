@@ -1,5 +1,16 @@
 import { afterEach, describe, expect, it } from 'bun:test';
-import { SfAuthError, SfExecError, SfNoDefaultOrgError, SfQueryError, SfSessionExpiredError } from '../../src/sf/exec';
+import { mkdtemp, rmdir } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import {
+  SfAuthError,
+  SfExecError,
+  SfNoDefaultOrgError,
+  SfNotFoundError,
+  SfProcessNotStartedError,
+  SfQueryError,
+  SfSessionExpiredError,
+} from '../../src/sf/exec';
 import {
   collectAllOrgs,
   detectErrorType,
@@ -109,6 +120,28 @@ describe('makeExecApi forwards AbortSignal to Bun.spawn only while live', () => 
     expect(recordedOptions?.signal).toBeInstanceOf(AbortSignal);
     expect(recordedOptions?.signal?.aborted).toBe(false);
   });
+});
+
+it('reports a vanished sf executable without classifying a missing cwd as missing sf', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'sf-launch-test-'));
+  try {
+    const missing = makeExecApi(directory, () => join(directory, 'sf'));
+    const readFailure = missing.exec('sf', ['--help']);
+    await expect(readFailure).rejects.toBeInstanceOf(SfNotFoundError);
+    const writeFailure = missing.exec('sf', ['api', 'request'], { stdin: '{}' });
+    await expect(writeFailure).rejects.toBeInstanceOf(SfNotFoundError);
+    await expect(writeFailure).rejects.toBeInstanceOf(SfProcessNotStartedError);
+
+    const wrongCwd = makeExecApi(join(directory, 'missing-cwd'), () => process.execPath);
+    const error = await wrongCwd.exec('sf', ['--version']).then(
+      () => undefined,
+      (reason: unknown) => reason,
+    );
+    expect(error).toBeInstanceOf(Error);
+    expect(error).not.toBeInstanceOf(SfNotFoundError);
+  } finally {
+    await rmdir(directory);
+  }
 });
 
 describe('textResult', () => {

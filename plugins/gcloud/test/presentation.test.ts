@@ -168,3 +168,24 @@ test('generic execution retains classified authentication corrective guidance', 
   expect(outcome.details?.errorType).toBe('session_expired');
   expect(outcome.content[0].text).toContain('Run: xcsh plugin setup gcloud');
 });
+
+test.each(['[{"name":"last-row"}]', 'leading line\nlast-row'])(
+  'CLI expansion uses retained output and metadata without repeating the preview',
+  (fullOutput) => {
+    const tool = presentTool({ name: 'gcloud_exec' }, presentation);
+    const view = tool.presentation.result(
+      {
+        content: [{ type: 'text', text: 'model-only-preview' }],
+        details: { fullOutput, modelPreviewTruncated: true, receipt: 'run-receipt' },
+      },
+      { expanded: true, isPartial: false },
+      { args: ['version'] },
+    );
+    expect(view.expandedEvidence).toBe('provided');
+    expect(view.warnings?.join(' ')).toContain('Model preview was truncated');
+    const evidence = JSON.stringify(view.sections);
+    expect(evidence.match(/last-row/g)).toHaveLength(1);
+    expect(evidence).toContain('run-receipt');
+    expect(evidence).not.toContain('model-only-preview');
+  },
+);

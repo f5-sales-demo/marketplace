@@ -68,8 +68,8 @@ for (const declared of catalog.plugins) {
   if (lifecycle.readiness.kind === 'integration' && !registered.includes(lifecycle.readiness.id)) {
     throw new Error(`${entry.name}: readiness owner must be registered by the installed plugin`);
   }
-  if (entry.name === 'github' && lifecycle.readiness.id !== 'github') {
-    throw new Error('GitHub account readiness must be independent of the auxiliary email integration');
+  if (entry.name === 'github' && lifecycle.readiness.id !== 'github_email') {
+    throw new Error('GitHub setup must verify associated email access before reporting ready');
   }
   for (const effect of lifecycle.setupEffects ?? []) {
     for (const arg of effect.argv.filter((value) => value.startsWith('<plugin>/'))) {

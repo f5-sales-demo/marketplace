@@ -43,9 +43,10 @@ Astro/Starlight build failures:
    Aside, Code, LinkCard, and others
 5. **Image references** — verifies referenced images exist
    in `docs/images/`
-6. **Structure checks** — `docs/index.mdx` exists, image
+6. **Document links** — verifies local page destinations independently of image references
+7. **Structure checks** — `docs/index.mdx` exists, image
    dirs are clean
-7. **Export/Code block validation** — variables used in
+8. **Export/Code block validation** — variables used in
    `<Code code={var}>` have matching `export const`
 
 ## Commands

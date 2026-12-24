@@ -92,6 +92,40 @@ export function probeGitHubUser() {
   }
 }
 
+const githubEmailScope = 'user:email';
+
+function hasEnvironmentToken(): boolean {
+  const host = process.env.GH_HOST ?? 'github.com';
+  return host === 'github.com' || host.endsWith('.ghe.com')
+    ? Boolean(process.env.GH_TOKEN || process.env.GITHUB_TOKEN)
+    : Boolean(process.env.GH_ENTERPRISE_TOKEN || process.env.GITHUB_ENTERPRISE_TOKEN);
+}
+
+export function probeGitHubEmails() {
+  const result = Bun.spawnSync(['gh', 'api', '--paginate', '--slurp', 'user/emails']);
+  if (result.exitCode !== 0) {
+    const rawError = new TextDecoder().decode(result.stderr);
+    const error = rawError.toLowerCase();
+    if (error.includes('rate limit') || error.includes('429'))
+      return { state: 'rate_limited', reason: 'rate_limited', retryAfterMs: retryAfterMsFromHeaders(rawError) };
+    const denied = error.includes('403') || error.includes('forbidden');
+    if ((denied || error.includes('http 404')) && error.includes('gh auth refresh')) {
+      return { state: hasEnvironmentToken() ? 'unavailable' : 'setup_required', reason: 'permission_denied' };
+    }
+    if (denied) return { state: 'unavailable', reason: 'permission_denied' };
+    return { state: 'degraded', reason: 'invalid_response' };
+  }
+  try {
+    const pages = JSON.parse(new TextDecoder().decode(result.stdout)) as Array<
+      Array<{ email?: string; verified?: boolean }>
+    >;
+    const value = githubVerifiedEmails(pages);
+    return { state: 'ready', value };
+  } catch {
+    return { state: 'error', reason: 'invalid_response' };
+  }
+}
+
 const factory: ExtensionFactory = async (pi) => {
   const presentTool = <T extends { name: string; label?: string }>(tool: T) => enrichTool(tool, pi.presentation);
   pi.setLabel('GitHub');
@@ -108,6 +142,17 @@ const factory: ExtensionFactory = async (pi) => {
     name: 'GitHub',
     plugin: 'github',
     kind: 'network',
+    async probe() {
+      return probeGitHubUser();
+    },
+    profile: githubUserProfile,
+  });
+  integrations.register<string[]>({
+    id: 'github_email',
+    name: 'GitHub associated email',
+    plugin: 'github',
+    kind: 'network',
+    successTtlMs: 24 * 60 * 60_000,
     setup: {
       pluginDependencies: [],
       requiredEnvironment: [],
@@ -125,10 +170,11 @@ const factory: ExtensionFactory = async (pi) => {
             ]),
         {
           kind: 'login',
-          argv: ['gh', 'auth', 'login'],
+          argv: ['gh', 'auth', 'login', '--scopes', githubEmailScope],
           isSatisfied: async () => {
             const status = probeGitHubUser();
             if (status.state === 'ready') return true;
+            if (hasEnvironmentToken()) throw new Error('Update the GitHub credential supplied by the environment.');
             if (status.state !== 'setup_required')
               throw new Error('Authentication could not be checked. Retry readiness.');
             return false;
@@ -136,41 +182,30 @@ const factory: ExtensionFactory = async (pi) => {
           timeoutMs: 300_000,
           stdin: 'inherit',
         },
+        {
+          kind: 'login',
+          argv: ['gh', 'auth', 'refresh', '--scopes', githubEmailScope],
+          isSatisfied: async () => {
+            const status = probeGitHubEmails();
+            if (status.state === 'ready') return true;
+            if (hasEnvironmentToken()) throw new Error('Update the GitHub credential supplied by the environment.');
+            if (status.state !== 'setup_required')
+              throw new Error('GitHub email authorization could not be checked. Retry readiness.');
+            return false;
+          },
+          timeoutMs: 300_000,
+          stdin: 'inherit',
+        },
       ],
-      verification: [{ argv: ['gh', 'api', 'user'], timeoutMs: 30_000 }],
+      verification: [
+        { argv: ['gh', 'api', 'user', '--silent'], timeoutMs: 30_000 },
+        { argv: ['gh', 'api', 'user/emails', '--silent'], timeoutMs: 30_000 },
+      ],
     },
     async probe() {
-      return probeGitHubUser();
-    },
-    profile: githubUserProfile,
-  });
-  integrations.register<string[]>({
-    id: 'github_email',
-    name: 'GitHub associated email',
-    plugin: 'github',
-    kind: 'network',
-    dependencies: ['github'],
-    successTtlMs: 24 * 60 * 60_000,
-    async probe() {
-      const result = Bun.spawnSync(['gh', 'api', '--paginate', '--slurp', 'user/emails']);
-      if (result.exitCode !== 0) {
-        const rawError = new TextDecoder().decode(result.stderr);
-        const error = rawError.toLowerCase();
-        if (error.includes('rate limit') || error.includes('429'))
-          return { state: 'rate_limited', reason: 'rate_limited', retryAfterMs: retryAfterMsFromHeaders(rawError) };
-        if (error.includes('403') || error.includes('forbidden'))
-          return { state: 'unavailable', reason: 'permission_denied' };
-        return { state: 'degraded', reason: 'invalid_response' };
-      }
-      try {
-        const pages = JSON.parse(new TextDecoder().decode(result.stdout)) as Array<
-          Array<{ email?: string; verified?: boolean }>
-        >;
-        const value = githubVerifiedEmails(pages);
-        return { state: 'ready', value };
-      } catch {
-        return { state: 'error', reason: 'invalid_response' };
-      }
+      const account = probeGitHubUser();
+      if (account.state === 'ready') return probeGitHubEmails();
+      return { state: account.state, reason: account.reason, retryAfterMs: account.retryAfterMs };
     },
     profile: githubEmailProfile,
   });

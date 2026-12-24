@@ -15,7 +15,21 @@ and this project adheres to
 
 ## [Unreleased]
 
-- **`artex`** bumped to v0.7.9
+- **`salesforce`** bumped to v3.2.4
+
+- **`salesforce`** v3.2.3 gives specific recovery guidance when the CLI is unavailable or Salesforce rejects a grouping field. (#2053)
+
+- **`docs-tools`** v1.3.3 checks local document links alongside images and reports references it could not verify. (#2049)
+
+- **`github`** v3.3.5 requests the email scope during setup and refreshes existing authorization only when GitHub reports a missing scope. (#2061)
+- **`github`** v3.3.4 reports missing authorization for the associated-email collector when GitHub CLI supplies a credential-scope hint. (#2047)
+
+- **`gcloud`** bumped to v1.7.196
+
+- **`azure`** bumped to v4.6.6
+
+- **`artex`** v0.8.0 adds TUI conversations for reviewing saved findings and
+  verifying scoped XC control changes with ordinary fixture traffic and rollback receipts. (#2040)
 
 - **`gcloud`** v1.7.194 and **`platform`** v6.3.116 package the updated native reader closure and executor (#1559).
 

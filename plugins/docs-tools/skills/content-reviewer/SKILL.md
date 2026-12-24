@@ -2,7 +2,7 @@
 name: content-reviewer
 description: >-
   Review MDX content files for the f5-sales-demo documentation pipeline.
-  Checks for bare < characters, unescaped {}, broken image references,
+  Checks for bare < characters, unescaped {}, broken document links and image references,
   incomplete frontmatter, invalid imports, and component attribute issues.
   Use this skill when the user asks to review MDX, check docs, validate
   content, lint MDX files, mentions MDX errors or build failures, or wants
@@ -184,7 +184,30 @@ Glob pattern: docs/images/<filename>
 - Image file not found → WARNING
 - Image path not root-relative (missing leading `/`) → INFO
 
-## Check 6: Structure Checks
+## Check 6: Document Link Validation
+
+Check local page links independently of images. Inventory each static
+Markdown link, reference-style link, and literal page `href` in the
+reviewed MDX, with its source line and destination. Skip image syntax,
+external URLs, and examples inside fenced or inline code. Resolve
+fragment-only links against headings or explicit IDs in the current page.
+
+Resolve relative file links from the source file's directory. Resolve
+site-relative routes using the repository's configured base, content
+directory, and slug conventions. For conventional Starlight routes, look
+for the corresponding `.md` or `.mdx` page or directory index. Ignore a
+query string when locating the page and check a fragment only when the
+page and its heading or explicit ID can be resolved. Destination pages
+may sit outside the review scope. Check their existence without adding
+their content to the review.
+
+Use `find` or `read` to verify each local destination. Report a missing
+destination as a **WARNING** with the source file, line, literal target,
+and expected path or route. If a dynamic target, ambiguous routing rule,
+or tool error prevents verification, report that reference as unverified
+and the check as incomplete.
+
+## Check 7: Structure Checks
 
 1. **`docs/index.mdx` must exist** — Use Glob to check for
    `docs/index.mdx`. If missing → ERROR.
@@ -195,7 +218,7 @@ Glob pattern: docs/images/<filename>
 3. **No orphan MDX files outside `docs/`** — Glob for `*.mdx` in
    the repo root. Any matches → INFO.
 
-## Check 7: Export/Code Block Validation
+## Check 8: Export/Code Block Validation
 
 When a `<Code>` component uses a variable reference
 (`code={variableName}`), verify that a matching
@@ -211,6 +234,10 @@ string literals (template literals or quoted strings). Malformed
 exports will cause build failures.
 
 ## Output Format
+
+Before reporting completion, reconcile the document-link and image checks
+independently for every reviewed file. Report any unresolved checks with
+their reason. Include findings from both checks when both have defects.
 
 Lead with repository, effective scope, reviewed and skipped file counts,
 severity counts and completion (complete, empty or incomplete).
