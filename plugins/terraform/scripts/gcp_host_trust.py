@@ -110,6 +110,13 @@ INIT_BANNER = re.compile(
     r"(?P<hour>[0-9]{2}):(?P<minute>[0-9]{2}):(?P<second>[0-9]{2}) \+0000\. "
     r"Up (?P<uptime>[0-9]+(?:\.[0-9]+)?) seconds\."
 )
+NOBLE_GCE_COMPLETION = re.compile(
+    r"Cloud-init v\. "
+    + re.escape(NOBLE_SPLIT_JOURNAL_VERSION)
+    + r" finished at (?P<stamp>(?P<weekday>Mon|Tue|Wed|Thu|Fri|Sat|Sun), "
+    r"[0-9]{2} [A-Z][a-z]{2} [0-9]{4} [0-9]{2}:[0-9]{2}:[0-9]{2} \+0000)\. "
+    r"Datasource DataSourceGCELocal\.  Up (?P<uptime>[0-9]+(?:\.[0-9]+)?) seconds"
+)
 RANDOMART_SYMBOLS = " .o+=*BOX@%&#/^SE"
 EMPTY_RANDOMART_ROW = "|                 |"
 NOBLE_JOURNAL_REPEAT_SUMMARY = re.compile(
@@ -711,6 +718,46 @@ def _without_noble_late_init_echo(
     return [row for index, row in enumerate(rows) if index not in removed]
 
 
+def _noble_completion_split(
+    first: str, second: str, hostname: str
+) -> tuple[str, str, str, float] | None:
+    """Recover the opening journal row interrupted by the Noble GCE completion."""
+    prefix, bracket, tail = first.partition("[")
+    console = bracket + tail
+    if not prefix or not console.endswith("\r") or not second.endswith("\r"):
+        return None
+    row = GENERATION_ENVELOPE.fullmatch(console)
+    restored = prefix + second
+    mirror = GENERATION_JOURNAL_ENVELOPE.fullmatch(restored)
+    if row is None or mirror is None:
+        return None
+    banner = NOBLE_GCE_COMPLETION.fullmatch(row["payload"])
+    if (
+        banner is None
+        or mirror["hostname"] != hostname
+        or mirror["payload"] != GENERATION_START
+        or row["pid"] == mirror["pid"]
+    ):
+        return None
+    try:
+        finished = datetime.datetime.strptime(
+            banner["stamp"], "%a, %d %b %Y %H:%M:%S %z"
+        )
+        logged = datetime.datetime.fromisoformat(mirror["stamp"])
+    except ValueError:
+        return None
+    uptime = float(row["uptime"])
+    if (
+        not math.isfinite(uptime)
+        or not 0 <= float(banner["uptime"]) <= uptime
+        or finished < logged.replace(microsecond=0)
+        or ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")[finished.weekday()]
+        != banner["weekday"]
+    ):
+        return None
+    return console, restored, row["pid"], uptime
+
+
 def _without_noble_generation_mirror(rows: list[str], hostname: str) -> list[str]:
     """Remove only a payload-identical journal copy of the original producer output."""
     starts = [index for index, row in enumerate(rows) if GENERATION_START in row]
@@ -719,8 +766,11 @@ def _without_noble_generation_mirror(rows: list[str], hostname: str) -> list[str
     if len(starts) != GENERATION_MIRROR_PAIR:
         return rows
     original, mirror = starts
+    split = None
     if GENERATION_JOURNAL_ENVELOPE.fullmatch(rows[mirror]) is None:
-        return rows
+        split = _noble_completion_split(rows[mirror - 1], rows[mirror], hostname)
+        if split is None:
+            return rows
     banners = [i for i, row in enumerate(rows) if INIT_BANNER_CLAIM.match(row)]
     banner_echo = banners[1:]
     if (
@@ -736,9 +786,21 @@ def _without_noble_generation_mirror(rows: list[str], hostname: str) -> list[str
     if banner is None or banner["version"] not in NOBLE_CLOUD_INIT_VERSIONS:
         msg = "Unqualified mirrored cloud-init generation producer"
         raise ValueError(msg)
-    block, _, indices = _generation_frame(
+    block, times, indices = _generation_frame(
         rows, original, producer, uptime, banner["version"]
     )
+    if split is not None:
+        console, restored, finisher, completion_uptime = split
+        if (
+            banner["version"] != NOBLE_SPLIT_JOURNAL_VERSION
+            or finisher == producer
+            or completion_uptime < times[-1]
+            or max(indices) >= mirror - 1
+        ):
+            msg = "Foreign or unordered Noble completion in mirrored generation"
+            raise ValueError(msg)
+        rows = list(rows)
+        rows[mirror - 1], rows[mirror] = console, restored
     if max(indices) >= (banner_echo[0] if banner_echo else mirror):
         msg = "Overlapping original and mirrored cloud-init generation evidence"
         raise ValueError(msg)

@@ -15,6 +15,8 @@ and this project adheres to
 
 ## [Unreleased]
 
+- **`terraform`** v2.4.380 verifies the supported Noble GCE completion banner that can split a mirrored Ed25519 journal row during observer host trust (#1559).
+
 - **`terraform`** v2.4.379 overlaps final observer and guest preparation with provider correspondence, and overlaps independent trust and SSH input checks (#1559).
 
 - **`terraform`** v2.4.378 removes repeated CE keyscan checks, records final guest startup timings, and timestamps provider observations inside the final FIFO identity check (#1559).
