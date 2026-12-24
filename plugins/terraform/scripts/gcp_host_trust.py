@@ -378,7 +378,7 @@ def _host_key_listing(
     return fingerprints, finish + 1
 
 
-def _check_noble_randomart_printout(rows: list[str], hostname: str) -> None:
+def _check_noble_printout_timestamps(rows: list[str], hostname: str) -> None:
     """Check ordered syslog rows within one second, including at midnight."""
     message = "Incomplete or changed host-key sections in mirrored generation"
     previous = first = None
@@ -414,7 +414,7 @@ def _split_noble_mirror(
     hostname: str,
     *,
     reattach: bool = True,
-    split_randomart: bool = False,
+    validate_printout_timestamps: bool = False,
 ) -> int:
     """Validate the final host-key printout and locate the next serial row."""
     keys_start = start + len(ALGORITHMS) + 4
@@ -427,8 +427,8 @@ def _split_noble_mirror(
         or header["payload"] != HOST_KEY_SEPARATOR
     ):
         raise ValueError(message)
-    if split_randomart:
-        _check_noble_randomart_printout(
+    if validate_printout_timestamps:
+        _check_noble_printout_timestamps(
             [priority + separator, *rows[start + 1 : keys_start]], hostname
         )
     elif rows[keys_start - 1] != priority + separator:
@@ -500,7 +500,7 @@ def _noble_console_login_frame_end(
 def _noble_mirror_journal_row(
     rows: list[str], index: int, hostname: str, expected_payload: str
 ) -> tuple[re.Match[str] | None, int]:
-    """Read a kernel or exact randomart row interrupted by console output."""
+    """Read a kernel or original generation row interrupted by console output."""
     if expected_payload.startswith("|") and index + 1 < len(rows):
         heading = NOBLE_AUTHORIZED_KEYS_INTERRUPTION.fullmatch(rows[index])
         if heading is not None:
@@ -522,13 +522,12 @@ def _noble_mirror_journal_row(
         return NOBLE_BOOT_JOURNAL_ENVELOPE.fullmatch(prefix + suffix), following + 1
     fragment = journal["payload"]
     if (
-        expected_payload.startswith("|")
-        and fragment.startswith("|")
+        fragment
         and len(fragment) < len(expected_payload)
         and expected_payload.startswith(fragment)
     ):
         following = _split_noble_mirror(
-            rows, index, hostname, reattach=False, split_randomart=True
+            rows, index, hostname, reattach=False, validate_printout_timestamps=True
         )
         return GENERATION_JOURNAL_ENVELOPE.fullmatch(
             prefix + rows[following]

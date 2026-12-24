@@ -15,6 +15,8 @@ and this project adheres to
 
 ## [Unreleased]
 
+- **`terraform`** v2.4.374 reconstructs a Noble cloud-init mirror row interrupted by a complete host-key printout and verifies the joined row against the original generation (#1559).
+
 - **`terraform`** v2.4.373 simplifies the host-trust condition and runs the bare-closer regression alongside the existing Noble console tests (#1559).
 
 - **`terraform`** v2.4.372 recognizes the bare Noble host-key listing closer when the original Ed25519 generation and scanned key agree (#1559).
