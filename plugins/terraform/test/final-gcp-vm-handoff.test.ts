@@ -18,6 +18,16 @@ test('final VM and serial handoff retains one original incarnation through the a
       expect(view.originalInsertQualified).toBe(false);
       const serial = await evidence.collectOriginalFinalGcpSerialEvidence(packet, '0');
       expect(serial.instanceId).toBe(view.instanceId);
+      let vmReads = 0;
+      final.state.beforeVmRead = async () => {
+        vmReads++;
+      };
+      const retained = await evidence.readOriginalFinalGcpSerialSource(packet, serial);
+      expect(retained.instanceId).toBe(view.instanceId);
+      expect(retained.contents).toBe('original-node-serial\n');
+      expect(vmReads).toBe(4);
+      await expect(evidence.readOriginalFinalGcpSerialSource(packet, { ...serial })).rejects.toThrow('pairing');
+      expect(vmReads).toBe(4);
       await expect(evidence.readOriginalEarlyGcpVmEvidence(original)).rejects.toThrow('retired');
       expect(await evidence.handoffOriginalEarlyGcpVmEvidence(original, final)).toBe(packet);
       await expect(evidence.readOriginalFinalGcpVmEvidence({ ...packet })).rejects.toThrow('Original');

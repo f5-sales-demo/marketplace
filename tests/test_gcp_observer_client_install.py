@@ -31,6 +31,14 @@ IDENTITY = {
 }
 
 
+def test_observer_delivery_pins_match_shipped_sources() -> None:
+    path = ROOT / "plugins/terraform/src/gcp-observer-client-delivery-pins.json"
+    pins = json.loads(path.read_text())
+    assert pins["guestHelperSha256"] == hashlib.sha256(SCRIPT.read_bytes()).hexdigest()
+    assert pins["installerSha256"] == hashlib.sha256(INSTALLER).hexdigest()
+    assert pins["installerSha256"] == guest.INSTALLER_SHA256
+
+
 def request():
     return {
         "schemaVersion": 1,

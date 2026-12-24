@@ -413,7 +413,7 @@ type OriginalSerial = Awaited<ReturnType<Reader['serial']>>;
 async function projectSerialSource(
   reader: Reader,
   serial: OriginalSerial,
-  vm: EarlyVmView,
+  vm: Pick<EarlyVmView, 'project' | 'zone' | 'nodeName' | 'instanceId'>,
 ): Promise<OriginalGcpSerialSource> {
   const evidence = await reader.readEvidence(serial);
   freshOriginalSerial(serial);
@@ -559,6 +559,7 @@ function freshCloudEvidence(record: GcpCloudReadEvidence) {
 function issueOriginalFinalGcpVmEvidence(
   candidate: OriginalEarlyGcpVmEvidence,
   final: OriginalApplyCallbackContext,
+  reader: Reader,
   readFinal: () => Promise<FinalVmView>,
   refuse: () => void,
 ): OriginalFinalGcpVmEvidence {
@@ -574,9 +575,14 @@ function issueOriginalFinalGcpVmEvidence(
       if (!value || typeof value !== 'object' || !finalSerials.has(value as OriginalSerial))
         throw new Error('Original final VM and issued serial pairing required');
       try {
+        // The final issuer already binds this exact serial to the original
+        // candidate and reader. Keep the final VM checks around its byte read.
+        const vm = await readFinal();
+        const serial = value as OriginalSerial;
+        const source = await projectSerialSource(reader, serial, vm);
         await readFinal();
-        const source = await readOriginalEarlyGcpSerialSource(candidate, value);
-        await readFinal();
+        await reader.readEvidence(serial);
+        freshOriginalSerial(serial);
         return source;
       } catch (error) {
         refuse();
@@ -841,7 +847,7 @@ export async function collectOriginalEarlyGcpVmEvidence(input: OriginalEarlyGcpV
             }
           };
           await readFinal();
-          const result = issueOriginalFinalGcpVmEvidence(candidate, final, readFinal, () => {
+          const result = issueOriginalFinalGcpVmEvidence(candidate, final, finalReader, readFinal, () => {
             failed = true;
             refused = true;
           });
@@ -925,7 +931,7 @@ export async function collectOriginalFinalGcpVmEvidence(input: OriginalEarlyGcpV
       }
     };
     await readFinal();
-    return issueOriginalFinalGcpVmEvidence(candidate, callback, readFinal, () => {
+    return issueOriginalFinalGcpVmEvidence(candidate, callback, reader, readFinal, () => {
       refused = true;
     });
   })();

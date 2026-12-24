@@ -5,6 +5,10 @@ import { dirname, isAbsolute, join } from 'node:path';
 import { gcpOperationalSourceIdentity } from './gcp-operational-source-identity';
 
 const root = join(import.meta.dir, '..');
+const terraformScriptSha256 = async (name: string) =>
+  createHash('sha256')
+    .update(await readFile(join(root, 'plugins/terraform/scripts', name)))
+    .digest('hex');
 const captureScripts = [
   '__init__.py',
   'guest_pty.py',
@@ -27,15 +31,21 @@ await writeFile(
       schemaVersion: 1,
       kind: 'gcp-original-capture-sources',
       files: Object.fromEntries(
-        await Promise.all(
-          captureScripts.map(async (name) => [
-            name,
-            createHash('sha256')
-              .update(await readFile(join(root, 'plugins/terraform/scripts', name)))
-              .digest('hex'),
-          ]),
-        ),
+        await Promise.all(captureScripts.map(async (name) => [name, await terraformScriptSha256(name)])),
       ),
+    },
+    null,
+    2,
+  )}\n`,
+);
+await writeFile(
+  join(root, 'plugins/terraform/src/gcp-observer-client-delivery-pins.json'),
+  `${JSON.stringify(
+    {
+      schemaVersion: 1,
+      kind: 'original-gcp-observer-client-delivery-sources',
+      guestHelperSha256: await terraformScriptSha256('gcp_observer_client_install.py'),
+      installerSha256: await terraformScriptSha256('install_ssh_clients.py'),
     },
     null,
     2,

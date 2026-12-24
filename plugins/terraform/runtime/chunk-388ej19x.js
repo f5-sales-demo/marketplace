@@ -3971,7 +3971,7 @@ function createInstalledApplyController(original, worker, hooks) {
         await original.assertInputs();
         if (!closureInputs) throw new Error('Original acknowledged output input leases required');
         await closureInputs.assertOriginal();
-        const { assertRecordedProcessGroupAbsent } = await import('./chunk-2md33sbv.js');
+        const { assertRecordedProcessGroupAbsent } = await import('./chunk-gpykarhs.js');
         await assertRecordedProcessGroupAbsent(execution.identity);
         await original.assertInputs();
         await closureInputs.assertOriginal();
@@ -7474,7 +7474,7 @@ import { join as join30 } from 'node:path';
 var gcp_observer_client_delivery_pins_default = {
   schemaVersion: 1,
   kind: 'original-gcp-observer-client-delivery-sources',
-  guestHelperSha256: '399c6ee34406485450f517cc098926c062459f468441a67bd7f7c2047db635dc',
+  guestHelperSha256: 'a2faeb78c6a79ed093f266f6fb9d512d620554fd8941ffc2fd25332beb709208',
   installerSha256: '21f5cae7e24ee27935c1d004f6fbeec495786ae2af66f633ec1e390d2e2a8de9',
 };
 
@@ -14396,7 +14396,7 @@ function freshCloudEvidence(record) {
   )
     throw new Error('Fresh original scoped cloud evidence required');
 }
-function issueOriginalFinalGcpVmEvidence(candidate, final, readFinal, refuse) {
+function issueOriginalFinalGcpVmEvidence(candidate, final, reader, readFinal, refuse) {
   const result = Object.freeze({
     schemaVersion: 1,
     kind: 'original-final-gcp-vm-evidence',
@@ -14409,9 +14409,12 @@ function issueOriginalFinalGcpVmEvidence(candidate, final, readFinal, refuse) {
       if (!value || typeof value !== 'object' || !finalSerials.has(value))
         throw new Error('Original final VM and issued serial pairing required');
       try {
+        const vm = await readFinal();
+        const serial = value;
+        const source = await projectSerialSource(reader, serial, vm);
         await readFinal();
-        const source = await readOriginalEarlyGcpSerialSource2(candidate, value);
-        await readFinal();
+        await reader.readEvidence(serial);
+        freshOriginalSerial(serial);
         return source;
       } catch (error) {
         refuse();
@@ -14667,7 +14670,7 @@ async function collectOriginalEarlyGcpVmEvidence2(input) {
             }
           };
           await readFinal();
-          const result = issueOriginalFinalGcpVmEvidence(candidate, final, readFinal, () => {
+          const result = issueOriginalFinalGcpVmEvidence(candidate, final, finalReader, readFinal, () => {
             failed = true;
             refused = true;
           });
@@ -14738,7 +14741,7 @@ async function collectOriginalFinalGcpVmEvidence(input) {
       }
     };
     await readFinal();
-    return issueOriginalFinalGcpVmEvidence(candidate, callback, readFinal, () => {
+    return issueOriginalFinalGcpVmEvidence(candidate, callback, reader, readFinal, () => {
       refused = true;
     });
   })();
