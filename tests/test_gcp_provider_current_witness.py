@@ -630,7 +630,7 @@ def test_empty_verified_window_requires_original_group_closure(original, termina
             capture()
         return
     result = capture()
-    assert result["observations"] == []
+    assert not result["observations"]
     assert result["executorGroupClosed"]
     assert result["samplingWindowComplete"]
     assert not result["executorAvailable"]

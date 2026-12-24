@@ -608,10 +608,10 @@ def test_issued_provider_executable_loss_during_exit_transition(
         raw = read_original(path, *args, **kwargs)
         if path == executable.with_name("stat") and transient:
             transient -= 1
-            head, fields = raw.rsplit(") ", 1)
-            fields = fields.split()
+            start = raw.rfind(")") + 2
+            fields = raw[start:].split()
             fields[0], fields[6] = "R", str(int(fields[6]) | 4)
-            return head + ") " + " ".join(fields)
+            return raw[:start] + " ".join(fields)
         return raw
 
     monkeypatch.setattr(Path, "resolve", resolve)
