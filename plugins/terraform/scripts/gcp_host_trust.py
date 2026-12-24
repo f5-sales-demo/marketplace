@@ -881,6 +881,21 @@ def _legacy_fingerprints(text: str) -> dict[str, str]:
     return fingerprints
 
 
+def _standalone_key_listing_end(raw_text: str, normalized_text: str) -> bool:
+    """Recognize the bare Noble console closer without any surviving key claims."""
+    prefix, closer, _ = raw_text.partition(f"\n{KEYS_END}\r\n")
+    if not closer or GENERATION_START not in prefix:
+        return False
+    rest = normalized_text.replace(KEYS_END, "", 1)
+    return (
+        "SSH HOST KEY" not in rest
+        and HOST_KEY_SEPARATOR not in rest
+        and FINGERPRINT_CLAIM.search(rest) is None
+        and re.search(r"\b(?:ssh|ecdsa-sha2)-[a-z0-9-]+[ \t]+[A-Za-z0-9+/=]", rest)
+        is None
+    )
+
+
 def _companion_fingerprints(
     raw_text: str, normalized_text: str, hostname: str
 ) -> dict[str, str]:
@@ -1046,9 +1061,11 @@ def _verified_pin(
     fields, fingerprint = key_fields(key_line, address)
     legacy_text = ANSI.sub(b"", serial).decode("utf-8")
     hostname = str(expected["nodeName"])
-    if BEGIN not in legacy_text and (
+    companion = BEGIN not in legacy_text and (
         KEYS_BEGIN in legacy_text or KEYS_END in legacy_text
-    ):
+    )
+    standalone_end = companion and _standalone_key_listing_end(raw_text, legacy_text)
+    if companion and not standalone_end:
         listed = _companion_fingerprints(raw_text, legacy_text, hostname)
         generated, _, generation = _keygen_block(
             raw_text, hostname=hostname, require_host_comment=True
@@ -1092,8 +1109,17 @@ def _verified_pin(
                 raise ValueError(msg)
             metadata["corroboratingGeneration"] = generation
     else:
-        generated, _, metadata = _keygen_block(raw_text, hostname=hostname)
-        if fields[1] != "ssh-ed25519" or generated != fingerprint:
+        generated, _, metadata = _keygen_block(
+            raw_text, hostname=hostname, require_host_comment=standalone_end
+        )
+        if (
+            fields[1] != "ssh-ed25519"
+            or generated != fingerprint
+            or (
+                standalone_end
+                and metadata["cloudInitVersion"] != NOBLE_SPLIT_JOURNAL_VERSION
+            )
+        ):
             msg = "Missing, changed or ambiguous original Ed25519 wire key"
             raise ValueError(msg)
         metadata["wireKeyMatched"] = True

@@ -15,6 +15,8 @@ and this project adheres to
 
 ## [Unreleased]
 
+- **`terraform`** v2.4.372 recognizes the bare Noble host-key listing closer when the original Ed25519 generation and scanned key agree (#1559).
+
 - **`terraform`** v2.4.371 permits a fresh final observer image read after an original before callback retires inside an aggregated Compute read error (#1559).
 
 - **`terraform`** v2.4.370 overlaps independent original CE access source checks and settles each pair before publishing a reader (#1559).

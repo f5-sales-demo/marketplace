@@ -894,6 +894,46 @@ class KeyGenerationTrustTests(unittest.TestCase):
         )
         self._assert_companion_matches_original_ed25519()
 
+    def test_lone_noble_key_listing_end_requires_original_generation_and_wire(self):
+        original, _, keys = self._companion_trailer()
+        closing = candidate.KEYS_END.encode() + b"\r\n"
+        authorized_key_table = b"ci-info: | ssh-ed25519 | authorized user key |\r\n"
+        serial = original + authorized_key_table + closing + b"cloud-init finished\r\n"
+        assert self._verify(serial) == self.fingerprint
+
+        for label, evidence, wire in (
+            ("duplicate closing", original + closing * 2, self.key),
+            ("closing before generation", closing + original, self.key),
+            (
+                "unterminated closing",
+                original + closing.removesuffix(b"\r\n"),
+                self.key,
+            ),
+            ("unqualified producer", serial.replace(b"24.04.3", b"24.04.2"), self.key),
+            ("prefixed closing", original + b"console: " + closing, self.key),
+            (
+                "fingerprint claim",
+                original + self._legacy().splitlines()[1] + b"\r\n" + closing,
+                self.key,
+            ),
+            ("public key claim", original + keys[0] + b"\r\n" + closing, self.key),
+            ("foreign wire", serial, self.keys[1]),
+            (
+                "foreign generation comment",
+                original.replace(self.expected["nodeName"].encode(), b"foreign")
+                + closing,
+                self.key,
+            ),
+        ):
+            with (
+                self.subTest(label=label),
+                pytest.raises(
+                    ValueError,
+                    match=r"companion trailer|Ed25519 wire key|fingerprint row",
+                ),
+            ):
+                self._verify(evidence, key=wire)
+
     def test_conflicting_qualified_generation_cannot_hide_behind_legacy_section(self):
         with pytest.raises(
             ValueError,
