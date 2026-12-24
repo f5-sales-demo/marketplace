@@ -15,6 +15,8 @@ and this project adheres to
 
 ## [Unreleased]
 
+- **`terraform`** v2.4.367 aligns native capture annotations and failure handlers with both Ruff profiles and refreshes the bundled script pins (#1559).
+
 - **`salesforce`** bumped to v3.2.4
 
 - **`salesforce`** v3.2.3 gives specific recovery guidance when the CLI is unavailable or Salesforce rejects a grouping field. (#2053)

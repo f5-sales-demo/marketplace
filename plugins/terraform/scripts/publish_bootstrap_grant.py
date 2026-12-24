@@ -213,7 +213,7 @@ def main() -> None:
 if __name__ == "__main__":
     try:
         main()
-    except Exception as error:
+    except Exception as error:  # noqa: BLE001, RUF100 - emit only the public failure class and errno
         sys.stderr.write(
             json.dumps(
                 {

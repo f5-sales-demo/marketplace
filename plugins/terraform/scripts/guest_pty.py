@@ -494,7 +494,7 @@ class OriginalPtySession:
         except BaseException as error:
             try:
                 self._startup_failure(error)
-            except BaseException as persistence_error:
+            except BaseException as persistence_error:  # noqa: BLE001, RUF100 - preserve startup failure evidence even if retention is interrupted
                 message = "Original PTY startup and capture persistence failed"
                 raise BaseExceptionGroup(
                     message,

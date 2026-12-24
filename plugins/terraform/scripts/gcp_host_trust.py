@@ -979,7 +979,7 @@ def _original_context_address(
 
 
 def _original_serial_text(
-    receipt: Mapping[str, object], serial: bytes, now: int | float
+    receipt: Mapping[str, object], serial: bytes, now: float
 ) -> str:
     """Validate complete bounded original serial bytes and their fixed freshness."""
     if (
@@ -1024,7 +1024,7 @@ def _verified_pin(
     serial: bytes,
     key_line: str,
     *,
-    now: int | float,
+    now: float,
 ) -> tuple[str, dict[str, object]]:
     address = _original_context_address(expected, receipt)
     raw_text = _original_serial_text(receipt, serial, now)
@@ -1091,7 +1091,7 @@ def verify_pin(
     serial: bytes,
     key_line: str,
     *,
-    now: int | float,
+    now: float,
 ) -> str:
     """Verify consistency of supplied serial evidence and an untrusted wire key."""
     return _verified_pin(expected, receipt, serial, key_line, now=now)[0]
@@ -1104,7 +1104,7 @@ def write_pin(
     serial: bytes,
     key_line: str,
     *,
-    now: int | float,
+    now: float,
 ) -> Path:
     """Write a new private consistency artifact without replacing saved pins."""
     fingerprint, metadata = _verified_pin(expected, receipt, serial, key_line, now=now)

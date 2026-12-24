@@ -261,7 +261,7 @@ def retain_failure(journal: Path, phase: str, error: Exception, deadline: int) -
                 "guestClientQualified": False,
             },
         )
-    except Exception as retention:
+    except Exception as retention:  # noqa: BLE001, RUF100 - preserve the guest failure and the retention failure
         message = "Original guest failure and final retention both failed"
         raise ExceptionGroup(message, [error, retention]) from error
 

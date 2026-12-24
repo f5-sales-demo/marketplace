@@ -290,7 +290,7 @@ class OriginalProviderCandidates:
                     "signalsSent": False,
                 },
             )
-        except Exception as persistence_error:
+        except Exception as persistence_error:  # noqa: BLE001, RUF100 - preserve the capture failure and the retention failure
             message = "Original provider capture and persistence failed"
             raise ExceptionGroup(message, [error, persistence_error]) from None
 
@@ -581,7 +581,7 @@ class OriginalProviderCandidates:
                     "identityFailure": dict(error.snapshot),
                 },
             )
-        except Exception as persistence_error:
+        except Exception as persistence_error:  # noqa: BLE001, RUF100 - preserve the prospective identity and retention failures
             message = "Prospective identity failure and persistence failed"
             raise ExceptionGroup(message, [error, persistence_error]) from None
         if terminal:
@@ -698,7 +698,7 @@ class OriginalProviderCandidates:
                     **({"terminalEvidence": ending} if ending is not None else {}),
                 },
             )
-        except Exception as persistence_error:
+        except Exception as persistence_error:  # noqa: BLE001, RUF100 - preserve the terminal observation and retention failures
             message = "Issued terminal observation and persistence failed"
             raise ExceptionGroup(message, [error, persistence_error]) from None
         return ending is not None
