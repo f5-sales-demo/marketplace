@@ -28,6 +28,7 @@ import {
 } from './installed-apply-controller';
 import { type InstalledApplyTraceDispatch, openInstalledApplyTraceStage } from './installed-apply-trace-stage';
 import { scheduleInstalledBeforeGuestRound } from './installed-before-guest-round';
+import { createInstalledBeforeVmQueue } from './installed-before-vm-queue';
 import {
   collectInstalledOriginalBootstrapReaderSources,
   openInstalledBootstrapCapture,
@@ -304,9 +305,12 @@ export function createInstalledGcpCaptureFactory() {
           await assertOriginalApplyLifetime(before);
           return before;
         };
+        const runBeforeVm = createInstalledBeforeVmQueue();
         const admit = async (source: InstalledApplyTraceDispatch) => {
           if (!vm || !before || source.callback !== before || source.callback.phase !== 'before')
             throw new Error('Original factory insert before sources required');
+          const originalVm = vm;
+          const callback = before;
           if (source.target.name === observerNode) {
             const beforeImageReader = await openInstalledGcpObserverImageReader(context, before);
             const beforeImage = await captureOriginalGcpObserverImage(beforeImageReader);
@@ -321,23 +325,29 @@ export function createInstalledGcpCaptureFactory() {
               image: beforeImage,
             });
             observerIdentity = identity;
-            await vm.admitObserver(identity);
+            await runBeforeVm(callback, () => originalVm.admitObserver(identity));
             observerInserted = true;
           } else {
             const node = nodes.find((node) => node.nodeName === source.target.name);
             if (!node || node.identity) throw new Error('Original factory unique CE insert required');
-            node.identity = await collectOriginalEarlyGcpInsertIdentity({
+            const identity = await collectOriginalEarlyGcpInsertIdentity({
               originalPlan: plan,
               response: source.response,
               binding,
             });
-            await vm.admitCe(node.identity);
+            node.identity = identity;
+            await runBeforeVm(callback, () => originalVm.admitCe(identity));
           }
         };
         const observe = async () => {
           const callback = await useBefore();
           if (!vm) throw new Error('Original factory VM stage required');
           const originalVm = vm;
+          const readSerial = (name: string) =>
+            runBeforeVm(callback, async () => {
+              const view = await originalVm.reconcile(name);
+              return view ? originalVm.captureSerial(name, '0') : undefined;
+            });
           const baseline = await readOriginalApplyGcpInventory(await inventory.readBaseline(callback));
           const prepared = await Promise.allSettled([
             (async () => {
@@ -346,28 +356,23 @@ export function createInstalledGcpCaptureFactory() {
                 observerInserted &&
                 baseline.cloud.some((row) => row.role === 'observer' && row.target.kind === 'instance')
               ) {
-                const view = await originalVm.reconcile(observerNode);
-                if (view) {
-                  const serial = await originalVm.captureSerial(observerNode, '0');
-                  if (String(serial.source.contents ?? '').includes('SHA256:')) {
-                    observer = await openInstalledGcpObserverAccess({
-                      vm: serial.vm,
-                      serial: serial.evidence,
-                      callback,
-                      store: originalStore,
-                      profile,
-                    });
-                    await observer.initialize();
-                  }
+                const serial = await readSerial(observerNode);
+                if (serial && String(serial.source.contents ?? '').includes('SHA256:')) {
+                  observer = await openInstalledGcpObserverAccess({
+                    vm: serial.vm,
+                    serial: serial.evidence,
+                    callback,
+                    store: originalStore,
+                    profile,
+                  });
+                  await observer.initialize();
                 }
               }
             })(),
             ...nodes.map(async (node) => {
               if (!node.identity || node.access || node.failure) return;
-              const view = await originalVm.reconcile(node.nodeName);
-              if (!view) return;
-              const serial = await originalVm.captureSerial(node.nodeName, '0');
-              if (!String(serial.source.contents ?? '').includes('SHA256:')) return;
+              const serial = await readSerial(node.nodeName);
+              if (!serial || !String(serial.source.contents ?? '').includes('SHA256:')) return;
               await bootstrap.waitForGrants();
               const token = await bootstrap.refreshBootstrap(node.nodeName);
               node.bootstrapVm = await joinOriginalEarlyGcpBootstrapVm({
