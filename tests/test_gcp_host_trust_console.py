@@ -186,3 +186,43 @@ def test_lone_noble_key_listing_end_requires_original_generation_and_wire(
             _verify_serial(refused, wire, ownership)
     with pytest.raises(ValueError, match="Ed25519 wire key"):
         _verify_serial(serial, foreign_wire, ownership)
+
+
+def test_noble_completion_splits_opening_generation_mirror_row(tmp_path: Path) -> None:
+    """Join only the supported GCE completion and the complete original key mirror."""
+    generated, wire = _console_key(tmp_path)
+    original = _noble_generation(generated)
+    fingerprint = generated[4].split()[0]
+    ownership = {
+        "campaign": "guest-offline-v15",
+        "nodeName": "gcp-ce-offline-v15-a",
+        "instanceId": "12345",
+        "ownershipSha256": "a" * 64,
+    }
+    host = ownership["nodeName"].encode()
+    stamp = b"2026-10-26T12:00:01.000000+00:00 "
+    journal = stamp + host + b" cloud-init[1198]: "
+    finished = (
+        b"[   62.366556] cloud-init[2222]: Cloud-init v. 26.2-0ubuntu1~24.04.3 "
+        b"finished at Mon, 26 Oct 2026 12:00:08 +0000. "
+        b"Datasource DataSourceGCELocal.  Up 62.35 seconds\r\n"
+    )
+    mirror = [journal + row.encode() + b"\r\n" for row in generated]
+    cut = len(stamp) - 2
+    split = mirror[0][:cut] + finished + mirror[0][cut:]
+    tail = b"".join(mirror[1:])
+    assert _verify_serial(original + split + tail, wire, ownership) == fingerprint
+    for changed in (
+        split.replace(b"24.04.3", b"24.04.2", 1),
+        split.replace(b"GCELocal", b"NoCloud", 1),
+        split.replace(b"Mon,", b"Tue,", 1),
+        split.replace(b"12:00:08", b"12:00:00", 1),
+        split.replace(b"cloud-init[2222]", b"cloud-init[1198]", 1),
+        split.replace(b"Up 62.35", b"Up 72.35", 1),
+        split.replace(host, b"another-observer", 1),
+        split.replace(b"cloud-init[1198]", b"cloud-init[1199]", 1),
+    ):
+        with pytest.raises(ValueError, match="generation"):
+            _verify_serial(original + changed + tail, wire, ownership)
+    with pytest.raises(ValueError, match="generation"):
+        _verify_serial(original + split + tail[: -len(mirror[-1])], wire, ownership)

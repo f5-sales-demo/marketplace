@@ -719,15 +719,15 @@ def _without_noble_late_init_echo(
 
 
 def _noble_completion_split(
-    first: str, second: str, hostname: str
-) -> tuple[str, str, str, float] | None:
+    rows: list[str], opening: int, hostname: str
+) -> tuple[list[str], str, float] | None:
     """Recover the opening journal row interrupted by the Noble GCE completion."""
-    prefix, bracket, tail = first.partition("[")
+    prefix, bracket, tail = rows[opening - 1].partition("[")
     console = bracket + tail
-    if not prefix or not console.endswith("\r") or not second.endswith("\r"):
+    if not prefix or not console.endswith("\r") or not rows[opening].endswith("\r"):
         return None
     row = GENERATION_ENVELOPE.fullmatch(console)
-    restored = prefix + second
+    restored = prefix + rows[opening]
     mirror = GENERATION_JOURNAL_ENVELOPE.fullmatch(restored)
     if row is None or mirror is None:
         return None
@@ -755,7 +755,34 @@ def _noble_completion_split(
         != banner["weekday"]
     ):
         return None
-    return console, restored, row["pid"], uptime
+    recovered = list(rows)
+    recovered[opening - 1], recovered[opening] = console, restored
+    return recovered, row["pid"], uptime
+
+
+def _contiguous_noble_mirror_indices(
+    rows: list[str],
+    mirror: int,
+    banner_echo: list[int],
+    hostname: str,
+    producer: str,
+    payloads: list[str],
+) -> set[int]:
+    """Require the contiguous journal copy used by the earlier supported image."""
+    tail = mirror + 1
+    if GENERATION_JOURNAL_ENVELOPE.fullmatch(rows[tail]) is None:
+        tail = _split_noble_mirror(rows, tail, hostname)
+    indices = [*banner_echo, mirror, *range(tail, tail + GENERATION_ROWS - 1)]
+    previous: datetime.datetime | None = None
+    for index, payload in zip(indices, payloads, strict=True):
+        previous = _checked_mirror_timestamp(
+            GENERATION_JOURNAL_ENVELOPE.fullmatch(rows[index]),
+            hostname,
+            producer,
+            payload,
+            previous,
+        )
+    return set(indices)
 
 
 def _without_noble_generation_mirror(rows: list[str], hostname: str) -> list[str]:
@@ -768,7 +795,7 @@ def _without_noble_generation_mirror(rows: list[str], hostname: str) -> list[str
     original, mirror = starts
     split = None
     if GENERATION_JOURNAL_ENVELOPE.fullmatch(rows[mirror]) is None:
-        split = _noble_completion_split(rows[mirror - 1], rows[mirror], hostname)
+        split = _noble_completion_split(rows, mirror, hostname)
         if split is None:
             return rows
     banners = [i for i, row in enumerate(rows) if INIT_BANNER_CLAIM.match(row)]
@@ -790,7 +817,7 @@ def _without_noble_generation_mirror(rows: list[str], hostname: str) -> list[str
         rows, original, producer, uptime, banner["version"]
     )
     if split is not None:
-        console, restored, finisher, completion_uptime = split
+        rows, finisher, completion_uptime = split
         if (
             banner["version"] != NOBLE_SPLIT_JOURNAL_VERSION
             or finisher == producer
@@ -799,8 +826,6 @@ def _without_noble_generation_mirror(rows: list[str], hostname: str) -> list[str
         ):
             msg = "Foreign or unordered Noble completion in mirrored generation"
             raise ValueError(msg)
-        rows = list(rows)
-        rows[mirror - 1], rows[mirror] = console, restored
     if max(indices) >= (banner_echo[0] if banner_echo else mirror):
         msg = "Overlapping original and mirrored cloud-init generation evidence"
         raise ValueError(msg)
@@ -808,23 +833,16 @@ def _without_noble_generation_mirror(rows: list[str], hostname: str) -> list[str
         removed = _split_journal_mirror_indices(
             rows, mirror, banner_echo, hostname, producer, init_payload, block
         )
-        return [row for index, row in enumerate(rows) if index not in removed]
-    tail = mirror + 1
-    if GENERATION_JOURNAL_ENVELOPE.fullmatch(rows[tail]) is None:
-        tail = _split_noble_mirror(rows, tail, hostname)
-    mirror_indices = [*banner_echo, mirror, *range(tail, tail + GENERATION_ROWS - 1)]
-    previous: datetime.datetime | None = None
-    for index, payload in zip(
-        mirror_indices, [init_payload, *block] if banner_echo else block, strict=True
-    ):
-        previous = _checked_mirror_timestamp(
-            GENERATION_JOURNAL_ENVELOPE.fullmatch(rows[index]),
+    else:
+        removed = _contiguous_noble_mirror_indices(
+            rows,
+            mirror,
+            banner_echo,
             hostname,
             producer,
-            payload,
-            previous,
+            [init_payload, *block] if banner_echo else block,
         )
-    return [row for index, row in enumerate(rows) if index not in mirror_indices]
+    return [row for index, row in enumerate(rows) if index not in removed]
 
 
 def _keygen_block(

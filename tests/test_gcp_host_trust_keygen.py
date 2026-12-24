@@ -300,40 +300,6 @@ class KeyGenerationTrustTests(unittest.TestCase):
         with self.subTest(case="Noble .3 late init echo and randomart journal suffix"):
             self._assert_noble_late_init_echo()
 
-    def test_noble_completion_banner_split_mirror_start(self):
-        original = self._serial(version="26.2-0ubuntu1~24.04.3")
-        payloads = [line.split(b": ", 1)[1] for line in original.splitlines()][1:]
-        stamp = b"2026-10-26T12:00:01.000000+00:00 "
-        host = self.expected["nodeName"].encode()
-        journal = stamp + host + b" cloud-init[1198]: "
-        finished = (
-            b"[   62.366556] cloud-init[2222]: Cloud-init v. 26.2-0ubuntu1~24.04.3 "
-            b"finished at Mon, 26 Oct 2026 12:00:08 +0000. "
-            b"Datasource DataSourceGCELocal.  Up 62.35 seconds\r\n"
-        )
-        opening = journal + payloads[0] + b"\r\n"
-        cut = len(stamp) - 2
-        split = opening[:cut] + finished + opening[cut:]
-        tail = b"".join(journal + row + b"\r\n" for row in payloads[1:])
-
-        assert self._verify(original + split + tail) == self.fingerprint
-        for changed in (
-            split.replace(b"24.04.3", b"24.04.2", 1),
-            split.replace(b"GCELocal", b"NoCloud", 1),
-            split.replace(b"Mon,", b"Tue,", 1),
-            split.replace(b"12:00:08", b"12:00:00", 1),
-            split.replace(b"cloud-init[2222]", b"cloud-init[1198]", 1),
-            split.replace(b"Up 62.35", b"Up 72.35", 1),
-            split.replace(host, b"another-observer", 1),
-            split.replace(b"cloud-init[1198]", b"cloud-init[1199]", 1),
-        ):
-            with pytest.raises(ValueError, match="generation"):
-                self._verify(original + changed + tail)
-        with pytest.raises(ValueError, match="generation"):
-            self._verify(
-                original + split + tail[: -len(journal + payloads[-1] + b"\r\n")]
-            )
-
     def _assert_noble_late_init_echo(self):
         original = self._serial(version="26.2-0ubuntu1~24.04.3")
         payloads = [line.split(b": ", 1)[1] for line in original.splitlines()]
