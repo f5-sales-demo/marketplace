@@ -575,9 +575,9 @@ async function reviewedInspectionFixture() {
     schema_version: 0,
     values: {
       project: 'ubuntu-os-cloud',
-      name: 'ubuntu-2404-noble-amd64-v20261210',
-      image_id: '6947620443443865323',
-      id: 'projects/ubuntu-os-cloud/global/images/ubuntu-2404-noble-amd64-v20261210',
+      name: 'ubuntu-2404-noble-amd64-v20261222',
+      image_id: '2662590172755341454',
+      id: 'projects/ubuntu-os-cloud/global/images/ubuntu-2404-noble-amd64-v20261222',
     },
     sensitive_values: {},
   };

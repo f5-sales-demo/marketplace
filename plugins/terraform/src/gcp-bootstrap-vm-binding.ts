@@ -135,12 +135,11 @@ async function readOriginalBootstrapVmJoin(input: {
   await assertOriginalGcpPreapplyBootstrapContext(selectedBootstrap, context);
   if (selectedCallback.phase === 'after')
     await assertOriginalGcpPreapplyBootstrapCallback(selectedBootstrap, selectedCallback);
-  await assertOriginalGcpVmCaptureCallback(selectedVm, selectedCallback);
   const inserted = await readOriginalEarlyGcpInsertIdentity(identity);
   const observed =
     selectedCallback.phase === 'after'
-      ? await readOriginalFinalGcpVmEvidence(selectedVm)
-      : await readOriginalEarlyGcpVmEvidence(selectedVm);
+      ? await readOriginalFinalGcpVmEvidence(selectedVm, selectedCallback)
+      : await readOriginalEarlyGcpVmEvidence(selectedVm, selectedCallback);
   const base = selectedBootstrap.bootstrap;
   if (
     fingerprint(base.owner) !== fingerprint(context.owner) ||
@@ -286,8 +285,7 @@ export async function joinOriginalFinalGcpBootstrapVm(input: {
   await readOriginalEarlyGcpInsertIdentity(identity);
   if (initialFinalBootstrapVms.has(vm)) throw new Error('Original first final bootstrap VM already claimed');
   initialFinalBootstrapVms.add(vm);
-  await assertOriginalGcpVmCaptureCallback(vm, callback);
-  const observed = await readOriginalFinalGcpVmEvidence(vm);
+  const observed = await readOriginalFinalGcpVmEvidence(vm, callback);
   const claimed = initialFinalBootstrapNodes.get(callback) ?? new Set<string>();
   if (claimed.has(observed.nodeName)) throw new Error('Original first final bootstrap node already claimed');
   claimed.add(observed.nodeName);

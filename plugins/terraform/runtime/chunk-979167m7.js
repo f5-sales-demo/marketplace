@@ -312,8 +312,8 @@ function gcpSiteAccessSpec(intent, providerVersion) {
 // plugins/gcloud/src/ce/observer-scope.ts
 var GCP_TERRAFORM_OBSERVER_IMAGE = Object.freeze({
   project: 'ubuntu-os-cloud',
-  name: 'ubuntu-2404-noble-amd64-v20261210',
-  id: '6947620443443865323',
+  name: 'ubuntu-2404-noble-amd64-v20261222',
+  id: '2662590172755341454',
 });
 function assertGcpTerraformObserverScope(scope, intent) {
   if (
@@ -2797,12 +2797,12 @@ import { UserRefreshClient } from './google-auth-sdk-loader.js';
 // plugins/terraform/src/gcp-observer-image-pin.ts
 var GCP_OBSERVER_IMAGE_PIN = Object.freeze({
   project: 'ubuntu-os-cloud',
-  name: 'ubuntu-2404-noble-amd64-v20261210',
-  id: '6947620443443865323',
+  name: 'ubuntu-2404-noble-amd64-v20261222',
+  id: '2662590172755341454',
   architecture: 'X86_64',
   status: 'READY',
   selfLink:
-    'https://www.googleapis.com/compute/v1/projects/ubuntu-os-cloud/global/images/ubuntu-2404-noble-amd64-v20261210',
+    'https://www.googleapis.com/compute/v1/projects/ubuntu-os-cloud/global/images/ubuntu-2404-noble-amd64-v20261222',
 });
 
 // plugins/terraform/src/google-adc-authentication.ts
@@ -3971,7 +3971,7 @@ function createInstalledApplyController(original, worker, hooks) {
         await original.assertInputs();
         if (!closureInputs) throw new Error('Original acknowledged output input leases required');
         await closureInputs.assertOriginal();
-        const { assertRecordedProcessGroupAbsent } = await import('./chunk-pgxqw2e7.js');
+        const { assertRecordedProcessGroupAbsent } = await import('./chunk-hxfjxr2f.js');
         await assertRecordedProcessGroupAbsent(execution.identity);
         await original.assertInputs();
         await closureInputs.assertOriginal();
@@ -13685,7 +13685,7 @@ async function collectOriginalEarlyGcpInsertIdentity2(input) {
   });
   earlyBodyOrigins.set(candidate, async () => {
     await verify();
-    const bodies = Object.freeze({
+    return Object.freeze({
       httpRequestStartedAt: response.httpRequestStartedAt,
       httpResponseFinishedAt: response.httpResponseFinishedAt,
       requestBody: response.requestBody,
@@ -13694,8 +13694,6 @@ async function collectOriginalEarlyGcpInsertIdentity2(input) {
       responseBodySha256: response.responseBodySha256,
       executionAuthorized: false,
     });
-    await verify();
-    return bodies;
   });
   return candidate;
 }
@@ -14346,9 +14344,10 @@ async function handoffOriginalEarlyGcpVmEvidence2(original, input) {
   if (!source) throw new Error('Original early VM handoff source required');
   return source.handoff(input);
 }
-async function readOriginalFinalGcpVmEvidence2(value) {
+async function readOriginalFinalGcpVmEvidence2(value, callback) {
   const source = value && typeof value === 'object' ? finalVmOrigins.get(value) : undefined;
-  if (!source) throw new Error('Original final VM evidence required');
+  if (!source || (callback !== undefined && source.callback !== callback))
+    throw new Error('Original final VM evidence and matching capture callback required');
   return source.read();
 }
 async function collectOriginalFinalGcpSerialEvidence2(value, start) {
@@ -14356,9 +14355,10 @@ async function collectOriginalFinalGcpSerialEvidence2(value, start) {
   if (!source) throw new Error('Original final VM evidence required');
   return source.serial(start);
 }
-async function readOriginalEarlyGcpVmEvidence2(value) {
+async function readOriginalEarlyGcpVmEvidence2(value, callback) {
   const source = value && typeof value === 'object' ? earlyVmOrigins.get(value) : undefined;
-  if (!source) throw new Error('Original early VM evidence required');
+  if (!source || (callback !== undefined && source.callback !== callback))
+    throw new Error('Original early VM evidence and matching capture callback required');
   return source.read();
 }
 async function collectOriginalEarlyGcpSerialEvidence2(value, start) {
@@ -14770,19 +14770,17 @@ async function readOriginalGcpCeSliSerialSource2(value, serial, callback) {
   return source;
 }
 async function openOriginalGcpCeSliTarget2(vm, callback) {
-  await assertOriginalGcpVmCaptureCallback(vm, callback);
-  const binding = callback.original.inputs['workspace:gcp-terraform-input-identity.json'];
-  if (
-    !binding ||
-    binding.path !== join24(dirname11(callback.original.executionDirectory), 'gcp-terraform-input-identity.json')
-  )
-    throw new Error('Original reviewed CE intent binding required');
   const project = async () => {
-    await assertOriginalGcpVmCaptureCallback(vm, callback);
     const original =
       callback.phase === 'after'
-        ? await readOriginalFinalGcpVmEvidence2(vm)
-        : await readOriginalEarlyGcpVmEvidence2(vm);
+        ? await readOriginalFinalGcpVmEvidence2(vm, callback)
+        : await readOriginalEarlyGcpVmEvidence2(vm, callback);
+    const binding = callback.original.inputs['workspace:gcp-terraform-input-identity.json'];
+    if (
+      !binding ||
+      binding.path !== join24(dirname11(callback.original.executionDirectory), 'gcp-terraform-input-identity.json')
+    )
+      throw new Error('Original reviewed CE intent binding required');
     const input = await owned(binding.path);
     assertSameOriginalInput(binding, input.binding);
     const saved = decodeEvidenceObject(input.bytes),

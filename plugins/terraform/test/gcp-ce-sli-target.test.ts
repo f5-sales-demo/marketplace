@@ -8,8 +8,14 @@ import { withEarlyVmFixture } from './fixtures/early-gcp-vm.fixture';
 test('CE scan target joins the reviewed SLI role to the original numeric VM and rejects copied contexts', async () => {
   await withEarlyVmFixture(async (input) => {
     const vm = await ce.collectOriginalEarlyGcpVmEvidence(input);
+    let instanceReads = 0;
+    input.state.beforeVmRead = async () => {
+      instanceReads++;
+    };
     const ref = await target.openOriginalGcpCeSliTarget(vm, input.callback);
+    expect(instanceReads).toBe(4);
     const original = await target.readOriginalGcpCeSliTarget(ref);
+    expect(instanceReads).toBe(6);
     expect(original.address).toBe('10.2.0.2');
     expect(original.interfaceIndex).toBe(1);
     expect(original.role).toBe('sli');
@@ -73,8 +79,16 @@ test('final CE target uses the reserved original final callback and refuses an e
     },
     async (final) => {
       const vm = await ce.handoffOriginalEarlyGcpVmEvidence(early, final);
+      let instanceReads = 0;
+      final.state.beforeVmRead = async () => {
+        instanceReads++;
+      };
+      await expect(ce.readOriginalFinalGcpVmEvidence(vm, { ...final.callback })).rejects.toThrow('Original');
+      expect(instanceReads).toBe(0);
       const ref = await target.openOriginalGcpCeSliTarget(vm, final.callback);
+      expect(instanceReads).toBe(8);
       const original = await target.readOriginalGcpCeSliTarget(ref);
+      expect(instanceReads).toBe(12);
       expect(original.address).toBe('10.2.0.2');
       expect(original.callback).toBe(final.callback);
       const serial = await ce.collectOriginalFinalGcpSerialEvidence(vm, '0');

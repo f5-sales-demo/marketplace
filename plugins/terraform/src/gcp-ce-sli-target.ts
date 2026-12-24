@@ -75,17 +75,17 @@ export async function readOriginalGcpCeSliSerialSource(
  * issuer. An address or receipt supplied by a caller cannot mint this target.
  * This binding grants neither SSH trust nor execution authorization. */
 export async function openOriginalGcpCeSliTarget(vm: unknown, callback: OriginalApplyCallbackContext) {
-  await assertOriginalGcpVmCaptureCallback(vm, callback);
-  const binding = callback.original.inputs['workspace:gcp-terraform-input-identity.json'];
-  if (
-    !binding ||
-    binding.path !== join(dirname(callback.original.executionDirectory), 'gcp-terraform-input-identity.json')
-  )
-    throw new Error('Original reviewed CE intent binding required');
   const project = async (): Promise<Readonly<TargetView>> => {
-    await assertOriginalGcpVmCaptureCallback(vm, callback);
     const original =
-      callback.phase === 'after' ? await readOriginalFinalGcpVmEvidence(vm) : await readOriginalEarlyGcpVmEvidence(vm);
+      callback.phase === 'after'
+        ? await readOriginalFinalGcpVmEvidence(vm, callback)
+        : await readOriginalEarlyGcpVmEvidence(vm, callback);
+    const binding = callback.original.inputs['workspace:gcp-terraform-input-identity.json'];
+    if (
+      !binding ||
+      binding.path !== join(dirname(callback.original.executionDirectory), 'gcp-terraform-input-identity.json')
+    )
+      throw new Error('Original reviewed CE intent binding required');
     const input = await readOwnedInstalledInput(binding.path);
     assertSameOriginalInput(binding, input.binding);
     const saved = decodeEvidenceObject(input.bytes),

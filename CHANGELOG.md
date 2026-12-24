@@ -19,6 +19,10 @@ and this project adheres to
 
 - **`gcloud`** v1.7.194 and **`platform`** v6.3.116 package the updated native reader closure and executor (#1559).
 
+- **`gcloud`** v1.7.195, **`platform`** v6.3.117, and **`terraform`** v2.4.366 pin the supported Ubuntu Noble observer image published on December 22 (#1559).
+
+- **`terraform`** v2.4.366 combines original VM callback and evidence checks during CE access preparation and records per-node preparation timings (#1559).
+
 - **`terraform`** v2.4.365 checks original observer and qualified client sources concurrently before publishing access (#1559).
 
 - **`terraform`** v2.4.364 removes repeated observer peer and access reads around capture completion and publication (#1559).

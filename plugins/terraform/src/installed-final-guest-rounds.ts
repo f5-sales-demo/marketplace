@@ -3,12 +3,12 @@
 export async function collectInstalledFinalGuestRounds<Node, Observer, Access>(input: {
   readonly nodes: readonly Node[];
   openObserver(): Promise<Observer>;
-  prepare(node: Node): Promise<Access>;
+  prepare(node: Node, index: number): Promise<Access>;
   capture(node: Node, access: Access, observer: Observer): Promise<void>;
 }) {
   const observer = input.openObserver();
-  const captures = input.nodes.map(async (node) => {
-    const access = await input.prepare(node);
+  const captures = input.nodes.map(async (node, index) => {
+    const access = await input.prepare(node, index);
     await input.capture(node, access, await observer);
   });
   const [observerResult, ...results] = await Promise.allSettled([observer, ...captures] as const);

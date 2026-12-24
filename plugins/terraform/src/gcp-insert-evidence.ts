@@ -379,7 +379,7 @@ export async function collectOriginalEarlyGcpInsertIdentity(input: {
   });
   earlyBodyOrigins.set(candidate, async () => {
     await verify();
-    const bodies = Object.freeze({
+    return Object.freeze({
       httpRequestStartedAt: response.httpRequestStartedAt,
       httpResponseFinishedAt: response.httpResponseFinishedAt,
       requestBody: response.requestBody,
@@ -388,8 +388,6 @@ export async function collectOriginalEarlyGcpInsertIdentity(input: {
       responseBodySha256: response.responseBodySha256,
       executionAuthorized: false as const,
     });
-    await verify();
-    return bodies;
   });
   return candidate;
 }

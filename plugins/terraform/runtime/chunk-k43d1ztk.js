@@ -155,7 +155,7 @@ import {
   startOriginalGcpObserverClientAbiPreparation,
   TerraformApplyHookParser2,
   validateIntent,
-} from './chunk-m8bk7zd5.js';
+} from './chunk-979167m7.js';
 
 var hash = (value) => createHash('sha256').update(value).digest('hex');
 var auditReasonPrefix = Buffer.from('f2e4b2c0062f1a2d', 'hex');
@@ -501,12 +501,11 @@ async function readOriginalBootstrapVmJoin(input) {
   await assertOriginalGcpPreapplyBootstrapContext2(selectedBootstrap, context);
   if (selectedCallback.phase === 'after')
     await assertOriginalGcpPreapplyBootstrapCallback(selectedBootstrap, selectedCallback);
-  await assertOriginalGcpVmCaptureCallback(selectedVm, selectedCallback);
   const inserted = await readOriginalEarlyGcpInsertIdentity2(identity);
   const observed =
     selectedCallback.phase === 'after'
-      ? await readOriginalFinalGcpVmEvidence2(selectedVm)
-      : await readOriginalEarlyGcpVmEvidence2(selectedVm);
+      ? await readOriginalFinalGcpVmEvidence2(selectedVm, selectedCallback)
+      : await readOriginalEarlyGcpVmEvidence2(selectedVm, selectedCallback);
   const base = selectedBootstrap.bootstrap;
   if (
     fingerprint(base.owner) !== fingerprint(context.owner) ||
@@ -639,8 +638,7 @@ async function joinOriginalFinalGcpBootstrapVm(input) {
   await readOriginalEarlyGcpInsertIdentity2(identity);
   if (initialFinalBootstrapVms.has(vm)) throw new Error('Original first final bootstrap VM already claimed');
   initialFinalBootstrapVms.add(vm);
-  await assertOriginalGcpVmCaptureCallback(vm, callback);
-  const observed = await readOriginalFinalGcpVmEvidence2(vm);
+  const observed = await readOriginalFinalGcpVmEvidence2(vm, callback);
   const claimed = initialFinalBootstrapNodes.get(callback) ?? new Set();
   if (claimed.has(observed.nodeName)) throw new Error('Original first final bootstrap node already claimed');
   claimed.add(observed.nodeName);
@@ -5093,8 +5091,8 @@ async function openInstalledDeleteCapture2(input) {
 // plugins/terraform/src/installed-final-guest-rounds.ts
 async function collectInstalledFinalGuestRounds(input) {
   const observer = input.openObserver();
-  const captures = input.nodes.map(async (node) => {
-    const access = await input.prepare(node);
+  const captures = input.nodes.map(async (node, index) => {
+    const access = await input.prepare(node, index);
     await input.capture(node, access, await observer);
   });
   const [observerResult, ...results] = await Promise.allSettled([observer, ...captures]);
@@ -6628,6 +6626,10 @@ function createInstalledGcpCaptureFactory2() {
             after = callback;
             finishing = true;
             const originalVmStage = vm;
+            const preparationTimings = nodes.map((node) => ({
+              nodeName: node.nodeName,
+              steps: [],
+            }));
             const results = await collectInstalledFinalGuestRounds({
               nodes,
               async openObserver() {
@@ -6635,34 +6637,60 @@ function createInstalledGcpCaptureFactory2() {
                 const access = await finalObserverAdmission;
                 return access.initialize();
               },
-              async prepare(node) {
-                if (!node.identity) throw new Error('Original inserted guest identity unavailable');
-                await node.round?.catch(() => {
-                  return;
-                });
-                const packet = await originalVmStage.readSerialPacket(node.nodeName, callback);
-                const token = await bootstrap.refreshBootstrap(node.nodeName, callback);
-                const coupled = node.bootstrapVm
-                  ? await handoffOriginalEarlyGcpBootstrapVm(node.bootstrapVm, {
-                      callback,
-                      bootstrap: token,
-                      vm: packet.vm,
-                    })
-                  : await joinOriginalFinalGcpBootstrapVm({
-                      context,
-                      callback,
-                      bootstrap: token,
-                      identity: node.identity,
-                      vm: packet.vm,
-                    });
-                const access = await openInstalledGcpCeAccess({
-                  vm: packet.vm,
-                  bootstrapVm: coupled,
-                  bootstrap: token,
-                  serial: packet.evidence,
-                  callback,
-                  store: originalStore,
-                });
+              async prepare(node, index) {
+                const steps = preparationTimings[index].steps;
+                const measure = async (step, operation) => {
+                  const startedMs = linuxMonotonicMs();
+                  let outcome = 'refused';
+                  try {
+                    const result = await operation();
+                    outcome = 'completed';
+                    return result;
+                  } finally {
+                    steps.push({ step, startedMs, finishedMs: linuxMonotonicMs(), outcome });
+                  }
+                };
+                const identity = node.identity;
+                if (!identity) throw new Error('Original inserted guest identity unavailable');
+                const beforeRound = node.round;
+                if (beforeRound)
+                  await measure('before-round', () =>
+                    beforeRound.catch(() => {
+                      return;
+                    }),
+                  );
+                const packet = await measure('serial-packet', () =>
+                  originalVmStage.readSerialPacket(node.nodeName, callback),
+                );
+                const token = await measure('bootstrap-refresh', () =>
+                  bootstrap.refreshBootstrap(node.nodeName, callback),
+                );
+                const earlyBootstrap = node.bootstrapVm;
+                const coupled = await measure('bootstrap-vm', () =>
+                  earlyBootstrap
+                    ? handoffOriginalEarlyGcpBootstrapVm(earlyBootstrap, {
+                        callback,
+                        bootstrap: token,
+                        vm: packet.vm,
+                      })
+                    : joinOriginalFinalGcpBootstrapVm({
+                        context,
+                        callback,
+                        bootstrap: token,
+                        identity,
+                        vm: packet.vm,
+                      }),
+                );
+                const access = await measure('ce-access', () =>
+                  openInstalledGcpCeAccess({
+                    vm: packet.vm,
+                    bootstrapVm: coupled,
+                    bootstrap: token,
+                    serial: packet.evidence,
+                    callback,
+                    store: originalStore,
+                  }),
+                );
                 node.finalAccess = access;
                 return access;
               },
@@ -6692,6 +6720,7 @@ function createInstalledGcpCaptureFactory2() {
               beforeObservationFailed: !!observationFailure || !!observationBeforeEnd,
               beforeObservationLifetimeEndRetained: !!observationBeforeEnd,
               beforeGuestFailures: nodes.filter((node) => node.failure).length,
+              preparationTimings,
             });
             const failures = results.flatMap((result, index) =>
               result.status === 'rejected'

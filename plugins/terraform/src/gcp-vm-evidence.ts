@@ -487,10 +487,14 @@ export async function handoffOriginalEarlyGcpVmEvidence(original: unknown, input
   if (!source) throw new Error('Original early VM handoff source required');
   return source.handoff(input);
 }
-export async function readOriginalFinalGcpVmEvidence(value: unknown): Promise<FinalVmView> {
+export async function readOriginalFinalGcpVmEvidence(
+  value: unknown,
+  callback?: OriginalApplyCallbackContext,
+): Promise<FinalVmView> {
   const source =
     value && typeof value === 'object' ? finalVmOrigins.get(value as OriginalFinalGcpVmEvidence) : undefined;
-  if (!source) throw new Error('Original final VM evidence required');
+  if (!source || (callback !== undefined && source.callback !== callback))
+    throw new Error('Original final VM evidence and matching capture callback required');
   return source.read();
 }
 export async function collectOriginalFinalGcpSerialEvidence(value: unknown, start: string) {
@@ -500,10 +504,14 @@ export async function collectOriginalFinalGcpSerialEvidence(value: unknown, star
   return source.serial(start);
 }
 
-export async function readOriginalEarlyGcpVmEvidence(value: unknown): Promise<EarlyVmView> {
+export async function readOriginalEarlyGcpVmEvidence(
+  value: unknown,
+  callback?: OriginalApplyCallbackContext,
+): Promise<EarlyVmView> {
   const source =
     value && typeof value === 'object' ? earlyVmOrigins.get(value as OriginalEarlyGcpVmEvidence) : undefined;
-  if (!source) throw new Error('Original early VM evidence required');
+  if (!source || (callback !== undefined && source.callback !== callback))
+    throw new Error('Original early VM evidence and matching capture callback required');
   return source.read();
 }
 export async function collectOriginalEarlyGcpSerialEvidence(value: unknown, start: string) {
