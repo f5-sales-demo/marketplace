@@ -3,6 +3,7 @@
 import hashlib
 import os
 import subprocess
+from collections.abc import Callable
 from pathlib import Path
 
 import pytest
@@ -98,7 +99,19 @@ def test_noble_mirror_resumes_after_original_tty_login_frame(tmp_path: Path) -> 
         with pytest.raises(ValueError, match="generation"):
             verify(changed)
 
-    timestamp, continuation = mirror[9].split(b" ", 1)
+    _assert_authorized_keys_interruption(
+        after, mirror[9], host, fingerprint, lambda following: verify(frame, following)
+    )
+
+
+def _assert_authorized_keys_interruption(
+    after: bytes,
+    mirror_row: bytes,
+    host: bytes,
+    fingerprint: str,
+    verify: Callable[[bytes], str],
+) -> None:
+    timestamp, continuation = mirror_row.split(b" ", 1)
     heading = (
         timestamp
         + b"ci-info: "
@@ -108,7 +121,7 @@ def test_noble_mirror_resumes_after_original_tty_login_frame(tmp_path: Path) -> 
         + b"\r\n"
     )
     interrupted = heading + b" " + continuation
-    assert verify(frame, after.replace(mirror[9], interrupted, 1)) == fingerprint
+    assert verify(after.replace(mirror_row, interrupted, 1)) == fingerprint
     for changed in (
         interrupted.replace(b"for user ubuntu", b"for user root"),
         interrupted.replace(host, b"foreign-observer"),
@@ -117,4 +130,4 @@ def test_noble_mirror_resumes_after_original_tty_login_frame(tmp_path: Path) -> 
         interrupted.replace(continuation, b""),
     ):
         with pytest.raises(ValueError, match="generation"):
-            verify(frame, after.replace(mirror[9], changed, 1))
+            verify(after.replace(mirror_row, changed, 1))
