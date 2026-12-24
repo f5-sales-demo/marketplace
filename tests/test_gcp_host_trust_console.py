@@ -8,11 +8,10 @@ from pathlib import Path
 
 import pytest
 
-from plugins.terraform.scripts.gcp_host_trust import verify_pin
+from plugins.terraform.scripts.gcp_host_trust import KEYS_END, verify_pin
 
 
-def test_noble_mirror_resumes_after_original_tty_login_frame(tmp_path: Path) -> None:
-    """Require one bounded same-host console frame and the complete original mirror."""
+def _console_key(tmp_path: Path) -> tuple[list[str], str]:
     generated = subprocess.run(
         [
             "/usr/bin/ssh-keygen",
@@ -34,15 +33,25 @@ def test_noble_mirror_resumes_after_original_tty_login_frame(tmp_path: Path) -> 
     generated[1] = "Your identification has been saved in /etc/ssh/ssh_host_ed25519_key"
     generated[2] = "Your public key has been saved in /etc/ssh/ssh_host_ed25519_key.pub"
     key = "192.0.2.7 " + " ".join((tmp_path / "key.pub").read_text().split()[:2])
-    fingerprint = generated[4].split()[0]
+    return generated, key
+
+
+def _noble_generation(generated: list[str]) -> bytes:
     banner = (
         "Cloud-init v. 26.2-0ubuntu1~24.04.3 running 'init' at "
         "Mon, 26 Oct 2026 12:00:00 +0000. Up 54.0 seconds."
     )
-    original = "".join(
+    return "".join(
         f"[{54 + position / 100:12.6f}] cloud-init[1198]: {row}\r\n"
         for position, row in enumerate([banner, *generated])
     ).encode()
+
+
+def test_noble_mirror_resumes_after_original_tty_login_frame(tmp_path: Path) -> None:
+    """Require one bounded same-host console frame and the complete original mirror."""
+    generated, key = _console_key(tmp_path)
+    fingerprint = generated[4].split()[0]
+    original = _noble_generation(generated)
     host = b"gcp-ce-offline-v15-a"
     stamp = b"2026-10-26T12:00:01.000000+00:00 " + host
     journal = stamp + b" cloud-init[1198]: "
@@ -68,22 +77,7 @@ def test_noble_mirror_resumes_after_original_tty_login_frame(tmp_path: Path) -> 
 
     def verify(gap: bytes, following: bytes = after) -> str:
         serial = original + before + gap + following
-        return verify_pin(
-            {**ownership, "address": "192.0.2.7"},
-            {
-                **ownership,
-                "transport": "gcp-original-bound-serial-port-1",
-                "startedAtEpoch": 1000,
-                "finishedAtEpoch": 1001,
-                "exitCode": 0,
-                "truncated": False,
-                "retainedBytes": len(serial),
-                "sha256": hashlib.sha256(serial).hexdigest(),
-            },
-            serial,
-            key,
-            now=1002,
-        )
+        return _verify_serial(serial, key, ownership)
 
     assert verify(frame) == fingerprint
     for changed in (
@@ -131,3 +125,64 @@ def _assert_authorized_keys_interruption(
     ):
         with pytest.raises(ValueError, match="generation"):
             verify(after.replace(mirror_row, changed, 1))
+
+
+def _verify_serial(serial: bytes, key: str, ownership: dict[str, str]) -> str:
+    return verify_pin(
+        {**ownership, "address": "192.0.2.7"},
+        {
+            **ownership,
+            "transport": "gcp-original-bound-serial-port-1",
+            "startedAtEpoch": 1000,
+            "finishedAtEpoch": 1001,
+            "exitCode": 0,
+            "truncated": False,
+            "retainedBytes": len(serial),
+            "sha256": hashlib.sha256(serial).hexdigest(),
+        },
+        serial,
+        key,
+        now=1002,
+    )
+
+
+def test_lone_noble_key_listing_end_requires_original_generation_and_wire(
+    tmp_path: Path,
+) -> None:
+    """Require intact original generation and wire evidence with a bare closer."""
+    host = "fixture"
+    generated, wire = _console_key(tmp_path)
+    foreign = tmp_path / "other"
+    foreign.mkdir()
+    _, foreign_wire = _console_key(foreign)
+    original = _noble_generation(generated)
+    ownership = {
+        "campaign": "guest-offline-v15",
+        "nodeName": host,
+        "instanceId": "12345",
+        "ownershipSha256": "a" * 64,
+    }
+    closing = KEYS_END.encode() + b"\r\n"
+    fingerprint = generated[4].split()[0]
+    authorized_key_table = b"ci-info: | ssh-ed25519 | authorized user key |\r\n"
+    serial = original + authorized_key_table + closing + b"cloud-init finished\r\n"
+    assert _verify_serial(serial, wire, ownership) == fingerprint
+
+    public_claim = f"{wire.split(' ', 1)[1]} root@{host}\r\n".encode()
+    fingerprint_claim = f"256 {fingerprint} root@{host} (ED25519)\r\n".encode()
+    for refused in (
+        original + closing * 2,
+        closing + original,
+        original + closing.removesuffix(b"\r\n"),
+        serial.replace(b"24.04.3", b"24.04.2"),
+        original + b"console: " + closing,
+        original + fingerprint_claim + closing,
+        original + public_claim + closing,
+        original.replace(host.encode(), b"foreign") + closing,
+    ):
+        with pytest.raises(
+            ValueError, match=r"companion trailer|Ed25519 wire key|fingerprint row"
+        ):
+            _verify_serial(refused, wire, ownership)
+    with pytest.raises(ValueError, match="Ed25519 wire key"):
+        _verify_serial(serial, foreign_wire, ownership)

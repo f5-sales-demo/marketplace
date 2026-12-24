@@ -1061,11 +1061,14 @@ def _verified_pin(
     fields, fingerprint = key_fields(key_line, address)
     legacy_text = ANSI.sub(b"", serial).decode("utf-8")
     hostname = str(expected["nodeName"])
-    companion = BEGIN not in legacy_text and (
-        KEYS_BEGIN in legacy_text or KEYS_END in legacy_text
+    standalone_end = KEYS_END in legacy_text and _standalone_key_listing_end(
+        raw_text, legacy_text
     )
-    standalone_end = companion and _standalone_key_listing_end(raw_text, legacy_text)
-    if companion and not standalone_end:
+    if (
+        not standalone_end
+        and BEGIN not in legacy_text
+        and (KEYS_BEGIN in legacy_text or KEYS_END in legacy_text)
+    ):
         listed = _companion_fingerprints(raw_text, legacy_text, hostname)
         generated, _, generation = _keygen_block(
             raw_text, hostname=hostname, require_host_comment=True
