@@ -1,0 +1,14 @@
+{
+  "version": 1,
+  "entries": [
+    {
+      "id": "inventory",
+      "intent": "Read AWS resource inventory through the selected AWS connection",
+      "examples": ["list my AWS VPCs", "show AWS EC2 instances"],
+      "capability": {
+        "kind": "integration",
+        "name": "aws"
+      }
+    }
+  ]
+}

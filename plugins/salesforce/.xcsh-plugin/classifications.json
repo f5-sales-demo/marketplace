@@ -1,0 +1,14 @@
+{
+  "version": 1,
+  "entries": [
+    {
+      "id": "accounts",
+      "intent": "Look up Salesforce accounts and opportunity records",
+      "examples": ["show open Salesforce opportunities", "find the account in our CRM"],
+      "capability": {
+        "kind": "integration",
+        "name": "salesforce"
+      }
+    }
+  ]
+}

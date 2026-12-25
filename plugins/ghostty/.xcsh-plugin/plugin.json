@@ -1,6 +1,6 @@
 {
   "name": "ghostty",
-  "version": "1.2.3",
+  "version": "1.2.4",
   "description": "Curated Linux Ghostty setup for Xorg and Herdr terminal sessions",
   "license": "MIT",
   "author": {
@@ -53,7 +53,7 @@
   "extensions": ["extensions/integration.ts"],
   "xcsh": {
     "name": "Ghostty",
-    "version": "1.2.3"
+    "version": "1.2.4"
   },
   "minimumRuntimeVersion": "23.5.1"
 }

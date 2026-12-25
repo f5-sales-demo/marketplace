@@ -1,0 +1,14 @@
+{
+  "version": 1,
+  "entries": [
+    {
+      "id": "status",
+      "intent": "Inspect the local Zoom Workplace status",
+      "examples": ["check Zoom Workplace status", "show the current Zoom meeting state"],
+      "capability": {
+        "kind": "integration",
+        "name": "zoom"
+      }
+    }
+  ]
+}

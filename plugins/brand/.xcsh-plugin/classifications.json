@@ -1,0 +1,14 @@
+{
+  "version": 1,
+  "entries": [
+    {
+      "id": "review",
+      "intent": "Review content against the F5 visual identity standard",
+      "examples": ["check this slide for F5 branding", "review these colors against the F5 brand"],
+      "capability": {
+        "kind": "command",
+        "name": "review-brand"
+      }
+    }
+  ]
+}

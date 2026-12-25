@@ -1,0 +1,23 @@
+{
+  "version": 1,
+  "entries": [
+    {
+      "id": "issues",
+      "intent": "List issues in a GitLab project",
+      "examples": ["list open GitLab issues", "show the issues assigned to me in GitLab"],
+      "capability": {
+        "kind": "tool",
+        "name": "glab_issue_list"
+      }
+    },
+    {
+      "id": "issue-detail",
+      "intent": "Read an issue by number in a GitLab project",
+      "examples": ["find issue 12 in the GitLab project", "read GitLab issue 17"],
+      "capability": {
+        "kind": "tool",
+        "name": "glab_issue_view"
+      }
+    }
+  ]
+}

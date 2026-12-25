@@ -1,0 +1,14 @@
+{
+  "version": 1,
+  "entries": [
+    {
+      "id": "reference",
+      "intent": "Look up an Ansible module or validate a trusted playbook",
+      "examples": ["look up the Ansible copy module", "syntax-check this Ansible playbook"],
+      "capability": {
+        "kind": "skill",
+        "name": "ansible"
+      }
+    }
+  ]
+}

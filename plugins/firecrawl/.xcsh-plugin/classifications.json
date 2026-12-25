@@ -1,0 +1,17 @@
+{
+  "version": 1,
+  "entries": [
+    {
+      "id": "scrape",
+      "intent": "Extract content from a public documentation page through local Firecrawl",
+      "examples": [
+        "scrape this public documentation page with Firecrawl",
+        "convert this public web page to Markdown with Firecrawl"
+      ],
+      "capability": {
+        "kind": "command",
+        "name": "scrape"
+      }
+    }
+  ]
+}

@@ -1,0 +1,14 @@
+{
+  "version": 1,
+  "entries": [
+    {
+      "id": "presentation",
+      "intent": "Prepare an F5 demo presentation and speaker notes",
+      "examples": ["prepare speaker notes for my F5 demo", "rehearse the customer demo presentation"],
+      "capability": {
+        "kind": "skill",
+        "name": "presenter"
+      }
+    }
+  ]
+}

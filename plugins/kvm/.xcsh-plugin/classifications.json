@@ -1,0 +1,14 @@
+{
+  "version": 1,
+  "entries": [
+    {
+      "id": "site",
+      "intent": "Inspect KVM Secure Mesh Site host readiness",
+      "examples": ["check KVM site host readiness", "show the KVM Secure Mesh Site prerequisites"],
+      "capability": {
+        "kind": "skill",
+        "name": "kvm-smsv2"
+      }
+    }
+  ]
+}

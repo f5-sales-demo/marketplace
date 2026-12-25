@@ -1,0 +1,14 @@
+{
+  "version": 1,
+  "entries": [
+    {
+      "id": "preview",
+      "intent": "Preview a documentation workspace using its existing pipeline",
+      "examples": ["preview the docs site locally", "start the Starlight documentation preview"],
+      "capability": {
+        "kind": "command",
+        "name": "preview-docs"
+      }
+    }
+  ]
+}
