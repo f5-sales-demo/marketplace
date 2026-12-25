@@ -1,0 +1,14 @@
+{
+  "version": 1,
+  "entries": [
+    {
+      "id": "validate",
+      "intent": "Validate a BIG-IP ASM policy for migration",
+      "examples": ["validate this BIG-IP ASM policy", "check this ASM migration input"],
+      "capability": {
+        "kind": "command",
+        "name": "validate"
+      }
+    }
+  ]
+}

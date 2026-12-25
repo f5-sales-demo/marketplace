@@ -1,0 +1,14 @@
+{
+  "version": 1,
+  "entries": [
+    {
+      "id": "qualify",
+      "intent": "Qualify an enterprise deal against MEDDPICC evidence",
+      "examples": ["qualify this deal using MEDDPICC", "review our evidence for the economic buyer"],
+      "capability": {
+        "kind": "command",
+        "name": "qualify-deal"
+      }
+    }
+  ]
+}

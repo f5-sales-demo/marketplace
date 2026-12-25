@@ -1,0 +1,14 @@
+{
+  "version": 1,
+  "entries": [
+    {
+      "id": "inventory",
+      "intent": "Read Azure resource inventory through the selected Azure connection",
+      "examples": ["list Azure resource groups", "show my Azure subscriptions"],
+      "capability": {
+        "kind": "integration",
+        "name": "azure"
+      }
+    }
+  ]
+}

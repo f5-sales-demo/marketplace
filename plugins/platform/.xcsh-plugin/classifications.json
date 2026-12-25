@@ -1,0 +1,14 @@
+{
+  "version": 1,
+  "entries": [
+    {
+      "id": "status",
+      "intent": "Check the provider-neutral F5 XC platform integration",
+      "examples": ["check F5 XC platform connectivity", "show the platform integration status"],
+      "capability": {
+        "kind": "command",
+        "name": "platform-status"
+      }
+    }
+  ]
+}

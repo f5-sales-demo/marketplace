@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "entries": [
+    {
+      "id": "restricted",
+      "intent": "Restricted operation refusal fixture",
+      "examples": ["ARTEX restricted operation fixture"],
+      "restricted": true
+    }
+  ]
+}

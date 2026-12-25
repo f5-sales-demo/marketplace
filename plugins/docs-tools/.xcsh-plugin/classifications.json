@@ -1,0 +1,14 @@
+{
+  "version": 1,
+  "entries": [
+    {
+      "id": "review-mdx",
+      "intent": "Review MDX content for publishing errors",
+      "examples": ["review this MDX page", "check broken MDX links"],
+      "capability": {
+        "kind": "command",
+        "name": "review-mdx"
+      }
+    }
+  ]
+}

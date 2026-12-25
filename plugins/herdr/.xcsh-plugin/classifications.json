@@ -1,0 +1,14 @@
+{
+  "version": 1,
+  "entries": [
+    {
+      "id": "panes",
+      "intent": "Inspect local Herdr workspaces and terminal panes",
+      "examples": ["list my Herdr panes", "show open Herdr workspaces"],
+      "capability": {
+        "kind": "integration",
+        "name": "herdr"
+      }
+    }
+  ]
+}

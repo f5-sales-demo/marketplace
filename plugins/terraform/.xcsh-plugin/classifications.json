@@ -1,0 +1,18 @@
+{
+  "version": 1,
+  "entries": [
+    {
+      "id": "plan",
+      "intent": "Run or validate a Terraform plan for the selected configuration",
+      "examples": [
+        "run Terraform plan for Azure",
+        "validate these Terraform files",
+        "show the proposed Terraform changes"
+      ],
+      "capability": {
+        "kind": "skill",
+        "name": "terraform-test"
+      }
+    }
+  ]
+}

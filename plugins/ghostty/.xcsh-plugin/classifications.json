@@ -1,0 +1,14 @@
+{
+  "version": 1,
+  "entries": [
+    {
+      "id": "status",
+      "intent": "Inspect the local Ghostty terminal integration",
+      "examples": ["check Ghostty terminal readiness", "show the installed Ghostty status"],
+      "capability": {
+        "kind": "integration",
+        "name": "ghostty"
+      }
+    }
+  ]
+}
