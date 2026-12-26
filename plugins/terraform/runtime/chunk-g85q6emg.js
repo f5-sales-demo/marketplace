@@ -3971,7 +3971,7 @@ function createInstalledApplyController(original, worker, hooks) {
         await original.assertInputs();
         if (!closureInputs) throw new Error('Original acknowledged output input leases required');
         await closureInputs.assertOriginal();
-        const { assertRecordedProcessGroupAbsent } = await import('./chunk-zqrjr5zp.js');
+        const { assertRecordedProcessGroupAbsent } = await import('./chunk-s58hp9q4.js');
         await assertRecordedProcessGroupAbsent(execution.identity);
         await original.assertInputs();
         await closureInputs.assertOriginal();
@@ -14901,9 +14901,20 @@ async function assertOriginalQualifiedGcpCeObserverScanContext(value, callback) 
   return origin.read();
 }
 async function bindOriginalQualifiedGcpCeObserverScanContext2(target, clients, callback) {
-  const originalTarget = await assertOriginalGcpCeSliTargetContext(target, callback);
-  const originalClients = await assertOriginalQualifiedGcpObserverClientsContext2(clients, callback);
-  const originalPeer = await assertOriginalVerifiedGcpObserverPeerContext(originalClients.peer, callback);
+  const readSources = async () => {
+    const sources = await prepareOriginalInputs(
+      () => assertOriginalGcpCeSliTargetContext(target, callback),
+      async () => {
+        const qualified = await assertOriginalQualifiedGcpObserverClientsContext2(clients, callback);
+        const peer = await assertOriginalVerifiedGcpObserverPeerContext(qualified.peer, callback);
+        return { qualified, peer };
+      },
+      'Original CE and qualified observer scan inputs failed',
+    );
+    await assertOriginalApplyCallback(callback);
+    return sources;
+  };
+  const [originalTarget, { qualified: originalClients, peer: originalPeer }] = await readSources();
   if (
     originalTarget.instanceId === originalPeer.peer.instanceId ||
     originalClients.clients.instanceId !== originalPeer.peer.instanceId ||
@@ -14914,9 +14925,7 @@ async function bindOriginalQualifiedGcpCeObserverScanContext2(target, clients, c
   const read = sharePendingOriginalRead(async () => {
     if (retired) throw new Error('Original qualified CE observer scan context retired');
     try {
-      const currentTarget = await assertOriginalGcpCeSliTargetContext(target, callback);
-      const currentClients = await assertOriginalQualifiedGcpObserverClientsContext2(clients, callback);
-      const currentPeer = await assertOriginalVerifiedGcpObserverPeerContext(originalClients.peer, callback);
+      const [currentTarget, { qualified: currentClients, peer: currentPeer }] = await readSources();
       if (
         currentTarget !== originalTarget ||
         currentClients.peer !== originalClients.peer ||
@@ -14932,6 +14941,7 @@ async function bindOriginalQualifiedGcpCeObserverScanContext2(target, clients, c
         targetReference: target,
         observerCommand: originalPeer.command,
         observerPeer: originalClients.peer,
+        verifiedPeer: currentPeer,
         observerInstanceId: originalPeer.peer.instanceId,
         clients: currentClients.clients,
         abiSchemaVersion: currentClients.abiSchemaVersion,
@@ -14948,7 +14958,6 @@ async function bindOriginalQualifiedGcpCeObserverScanContext2(target, clients, c
     kind: 'original-qualified-gcp-ce-observer-scan-context-reference',
   });
   qualifiedScans.set(ref, { callback, read });
-  await read();
   return ref;
 }
 var _scans = new WeakMap();
@@ -15001,8 +15010,8 @@ function closeOriginalGcpCeKeyScanCommand2(value) {
 }
 async function openOriginalGcpCeKeyScanCommand2(scanContext, callback) {
   const context = await assertOriginalQualifiedGcpCeObserverScanContext(scanContext, callback);
-  const peer = await assertOriginalVerifiedGcpObserverPeerContext(context.observerPeer, callback);
-  const source = await readOriginalGcpObserverSshCommand(peer.command);
+  const peer = context.verifiedPeer;
+  const source = peer.commandView;
   const helper = await owned(join25(import.meta.dir, '../scripts/gcp_observer_ce_keyscan.py'));
   const abi = await owned(join25(import.meta.dir, '../scripts/gcp_observer_client_abi.py'));
   if (

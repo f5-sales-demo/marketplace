@@ -4,9 +4,8 @@ import { join } from 'node:path';
 import pins from './gcp-ce-keyscan-pins.json';
 import { assertOriginalQualifiedGcpCeObserverScanContext } from './gcp-ce-sli-target';
 import { projectOriginalGcpGuestDeliveryDeadline } from './gcp-observer-client-delivery-command';
-import { readOriginalGcpObserverSshCommand } from './gcp-observer-ssh-command';
+import type { readOriginalGcpObserverSshCommand } from './gcp-observer-ssh-command';
 import { openOriginalGcpObserverSshInputLease } from './gcp-observer-ssh-local-inputs';
-import { assertOriginalVerifiedGcpObserverPeerContext } from './gcp-observer-ssh-peer';
 import type { OriginalApplyCallbackContext } from './installed-apply-controller';
 import { readOwnedInstalledInput } from './installed-runtime';
 import { linuxMonotonicMs } from './linux-clock';
@@ -64,8 +63,8 @@ export function closeOriginalGcpCeKeyScanCommand(value: unknown) {
  * Caller commands, paths, targets, deadlines and replies have no override. */
 export async function openOriginalGcpCeKeyScanCommand(scanContext: unknown, callback: OriginalApplyCallbackContext) {
   const context = await assertOriginalQualifiedGcpCeObserverScanContext(scanContext, callback);
-  const peer = await assertOriginalVerifiedGcpObserverPeerContext(context.observerPeer, callback);
-  const source = await readOriginalGcpObserverSshCommand(peer.command);
+  const peer = context.verifiedPeer;
+  const source = peer.commandView;
   const helper = await readOwnedInstalledInput(join(import.meta.dir, '../scripts/gcp_observer_ce_keyscan.py'));
   const abi = await readOwnedInstalledInput(join(import.meta.dir, '../scripts/gcp_observer_client_abi.py'));
   if (

@@ -16,10 +16,10 @@ import {
   readOriginalFinalGcpSerialSource,
   readOriginalFinalGcpVmEvidence,
 } from './gcp-vm-evidence';
-import type { OriginalApplyCallbackContext } from './installed-apply-controller';
+import { assertOriginalApplyCallback, type OriginalApplyCallbackContext } from './installed-apply-controller';
 import { readOwnedInstalledInput } from './installed-runtime';
 import { assertSameOriginalInput } from './original-input-monitor';
-import { sharePendingOriginalRead } from './original-input-pair';
+import { prepareOriginalInputs, sharePendingOriginalRead } from './original-input-pair';
 
 export interface OriginalGcpCeSliTarget {
   readonly schemaVersion: 1;
@@ -175,6 +175,7 @@ interface QualifiedScanView {
   readonly targetReference: unknown;
   readonly observerCommand: unknown;
   readonly observerPeer: unknown;
+  readonly verifiedPeer: Awaited<ReturnType<typeof assertOriginalVerifiedGcpObserverPeerContext>>;
   readonly observerInstanceId: string;
   readonly clients: Readonly<QualifiedOriginalGcpObserverClients>;
   readonly abiSchemaVersion: 1 | 2;
@@ -216,9 +217,20 @@ export async function bindOriginalQualifiedGcpCeObserverScanContext(
   clients: unknown,
   callback: OriginalApplyCallbackContext,
 ) {
-  const originalTarget = await assertOriginalGcpCeSliTargetContext(target, callback);
-  const originalClients = await assertOriginalQualifiedGcpObserverClientsContext(clients, callback);
-  const originalPeer = await assertOriginalVerifiedGcpObserverPeerContext(originalClients.peer, callback);
+  const readSources = async () => {
+    const sources = await prepareOriginalInputs(
+      () => assertOriginalGcpCeSliTargetContext(target, callback),
+      async () => {
+        const qualified = await assertOriginalQualifiedGcpObserverClientsContext(clients, callback);
+        const peer = await assertOriginalVerifiedGcpObserverPeerContext(qualified.peer, callback);
+        return { qualified, peer };
+      },
+      'Original CE and qualified observer scan inputs failed',
+    );
+    await assertOriginalApplyCallback(callback);
+    return sources;
+  };
+  const [originalTarget, { qualified: originalClients, peer: originalPeer }] = await readSources();
   if (
     originalTarget.instanceId === originalPeer.peer.instanceId ||
     originalClients.clients.instanceId !== originalPeer.peer.instanceId ||
@@ -229,9 +241,7 @@ export async function bindOriginalQualifiedGcpCeObserverScanContext(
   const read = sharePendingOriginalRead(async (): Promise<Readonly<QualifiedScanView>> => {
     if (retired) throw new Error('Original qualified CE observer scan context retired');
     try {
-      const currentTarget = await assertOriginalGcpCeSliTargetContext(target, callback);
-      const currentClients = await assertOriginalQualifiedGcpObserverClientsContext(clients, callback);
-      const currentPeer = await assertOriginalVerifiedGcpObserverPeerContext(originalClients.peer, callback);
+      const [currentTarget, { qualified: currentClients, peer: currentPeer }] = await readSources();
       if (
         currentTarget !== originalTarget ||
         currentClients.peer !== originalClients.peer ||
@@ -247,6 +257,7 @@ export async function bindOriginalQualifiedGcpCeObserverScanContext(
         targetReference: target,
         observerCommand: originalPeer.command,
         observerPeer: originalClients.peer,
+        verifiedPeer: currentPeer,
         observerInstanceId: originalPeer.peer.instanceId,
         clients: currentClients.clients,
         abiSchemaVersion: currentClients.abiSchemaVersion,
@@ -263,7 +274,6 @@ export async function bindOriginalQualifiedGcpCeObserverScanContext(
     kind: 'original-qualified-gcp-ce-observer-scan-context-reference',
   });
   qualifiedScans.set(ref, { callback, read });
-  await read();
   return ref;
 }
 export interface OriginalGcpCeObserverScanContext {

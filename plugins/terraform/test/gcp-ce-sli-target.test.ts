@@ -117,3 +117,50 @@ test('invented observer peer context cannot release a command or borrow another 
     ),
   ).rejects.toThrow('Original verified observer');
 });
+
+test('observer scan preparation settles both sources while original CE verification is in flight', async () => {
+  await withEarlyVmFixture(async (input) => {
+    const vm = await ce.collectOriginalEarlyGcpVmEvidence(input);
+    const reference = await target.openOriginalGcpCeSliTarget(vm, input.callback);
+    let startRead = () => {};
+    let releaseRead = () => {};
+    const readStarted = new Promise<void>((resolve) => {
+      startRead = resolve;
+    });
+    const readRelease = new Promise<void>((resolve) => {
+      releaseRead = resolve;
+    });
+    input.state.beforeVmRead = async () => {
+      startRead();
+      await readRelease;
+    };
+    let clientChecks = 0;
+    let settled = false;
+    const fake = {
+      get schemaVersion() {
+        clientChecks++;
+        return 1;
+      },
+      kind: 'original-gcp-observer-client-abi-reference',
+    };
+    const joined = target.bindOriginalQualifiedGcpCeObserverScanContext(reference, fake, input.callback).then(
+      () => {
+        settled = true;
+        return new Error('Unexpected qualified observer context');
+      },
+      (error: Error) => {
+        settled = true;
+        return error;
+      },
+    );
+    try {
+      await readStarted;
+      expect(clientChecks).toBe(1);
+      expect(settled).toBe(false);
+    } finally {
+      releaseRead();
+      expect((await joined).message).toContain('Original observer ABI and actual callback required');
+    }
+    await target.readOriginalGcpCeSliTarget(reference);
+  });
+}, 60000);

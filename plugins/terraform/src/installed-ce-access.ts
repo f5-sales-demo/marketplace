@@ -179,18 +179,15 @@ export async function openInstalledGcpCeAccess(input: InstalledGcpCeAccessInput)
     }
   };
   const initialize = async (supplied: unknown) => {
-    await prepareOriginalInputs(
-      () =>
-        measureInitialization('observer-clients', () =>
-          assertOriginalQualifiedGcpObserverClientsContext(supplied, callback),
-        ),
+    const [, scanContext] = await prepareOriginalInputs(
       () => measureInitialization('before-wire-inputs', check),
+      () =>
+        measureInitialization('scan-context', () =>
+          bindOriginalQualifiedGcpCeObserverScanContext(target, supplied, callback),
+        ),
       'Original CE observer and wire inputs failed',
     );
     clients = supplied;
-    const scanContext = await measureInitialization('scan-context', () =>
-      bindOriginalQualifiedGcpCeObserverScanContext(target, clients, callback),
-    );
     const command = await measureInitialization('scan-command', () =>
       openOriginalGcpCeKeyScanCommand(scanContext, callback),
     );

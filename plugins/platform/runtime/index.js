@@ -2986,7 +2986,6 @@ var init_gcp_insert_evidence = __esm(() => {
   _earlyIdentityOrigins = new WeakMap();
   _originalWitnesses = new WeakMap();
 });
-
 // plugins/terraform/src/gcp-vm-evidence.ts
 var _earlyVmOrigins, _finalVmOrigins, _firstFinalVmSamples;
 var init_gcp_vm_evidence = __esm(() => {
@@ -3013,6 +3012,7 @@ var init_gcp_ce_sli_target = __esm(() => {
   init_gcp_observer_qualified_clients();
   init_gcp_observer_ssh_peer();
   init_gcp_vm_evidence();
+  init_installed_apply_controller();
   init_installed_runtime();
   init_original_input_monitor();
   _origins12 = new WeakMap();
@@ -3029,9 +3029,7 @@ var init_gcp_ce_keyscan_command = __esm(() => {
   init_gcp_ce_keyscan_pins();
   init_gcp_ce_sli_target();
   init_gcp_observer_client_delivery_command();
-  init_gcp_observer_ssh_command();
   init_gcp_observer_ssh_local_inputs();
-  init_gcp_observer_ssh_peer();
   init_installed_runtime();
   init_linux_clock();
   init_original_input_monitor();

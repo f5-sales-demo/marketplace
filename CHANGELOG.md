@@ -15,6 +15,12 @@ and this project adheres to
 
 ## [Unreleased]
 
+- **`terraform`** v2.4.387 overlaps original CE key-scan input checks and uses the verified observer command from the scan context (#1559).
+
+- **`gcloud`** v1.7.198 refreshes the bundled original CE key-scan source bindings (#1559).
+
+- **`platform`** v6.3.119 refreshes the bundled original CE key-scan source bindings (#1559).
+
 - **`salesforce`** bumped to v3.2.5
 
 - **`platform`** bumped to v6.3.118
