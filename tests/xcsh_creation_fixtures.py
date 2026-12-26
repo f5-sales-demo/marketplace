@@ -39,6 +39,7 @@ for target in scope["resources"]:
 print("ready",flush=True)
 for line in sys.stdin:
  if line.strip()=="closefd" and fd is not None:os.close(fd);fd=None
+ if line.strip()=="openfd" and fd is None:fd=os.open(root,os.O_RDONLY|os.O_DIRECTORY)
  print("ready",flush=True)
 if fd is not None:os.close(fd)
 """
@@ -143,7 +144,15 @@ def original(tmp_path, request):
             original_deadline_ms=clock[0] + 7200000,
             clock=lambda: clock[0],
         )
+
+        def send(command):
+            stdin.write((command + "\n").encode())
+            stdin.flush()
+            assert select.select([stdout], [], [], 15)[0]
+            return json.loads(stdout.readline())
+
         yield {
+            "request": send,
             "observer": observer,
             "parent": parent,
             "row": row,

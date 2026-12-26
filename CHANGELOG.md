@@ -15,6 +15,8 @@ and this project adheres to
 
 ## [Unreleased]
 
+- **`terraform`** v2.4.390 retains verified creation receipts across witness expiry and requires fresh witnesses for new targets (#1559).
+
 - **`terraform`** v2.4.389 discards an incomplete descriptor sample when the original provider is still live (#1559).
 
 - **`terraform`** v2.4.388 overlaps the original Site and Token body checks that feed bootstrap publisher verification (#1559).

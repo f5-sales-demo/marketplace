@@ -314,7 +314,8 @@ def test_complete_reader_publishes_final_original_targets(
             values[0]["original"] = "changed-source"
         return tuple(values)
 
-    def ready(_observer, _witnesses):
+    def ready(_observer, _witnesses, *, published_count):
+        assert published_count == 3
         phase[0] = True
         return tuple(receipts)
 

@@ -232,3 +232,87 @@ def test_original_capture_window_retains_target_before_full_scope_completion(
     assert result["targetCount"] == 2
     assert result["receipts"] == []
     assert observer.retired is False
+
+
+@pytest.mark.parametrize("original", ["two"], indirect=True)
+def test_already_published_site_survives_expiry_and_late_token_needs_fresh_witness(
+    original,
+):
+    observer = original["observer"]
+    token_receipt = next(
+        p
+        for p in observer.directory.glob("receipt-*.json")
+        if json.loads(p.read_text())["target"]["type_name"] == "xcsh_token"
+    )
+    raw_token = token_receipt.read_bytes()
+    token_receipt.unlink()
+    initial = observer.observe().witnesses[0]
+    witnesses = {initial.pid: initial}
+    root = observer.root / "reader-output"
+    root.mkdir(mode=0o700)
+    retained: dict[str, tuple[str, dict[str, str], bytes]] = {}
+    reader.retain_available_creation_receipts(
+        root, {}, observer, witnesses, guest_pty, retained
+    )
+    (site,) = root.glob("xcsh-target-*.private.json")
+    before = site.stat()
+    assert json.loads(site.read_text())["receipt"]["target"]["name"] == "example-site"
+
+    original["request"]("closefd")
+    original["clock"][0] += 300001
+    assert observer.observe().witnesses == ()
+    token_receipt.write_bytes(raw_token)
+    token_receipt.chmod(0o400)
+    reader.retain_available_creation_receipts(
+        root, {}, observer, witnesses, guest_pty, retained
+    )
+    assert list(root.glob("xcsh-target-*.private.json")) == [site]
+    assert site.stat().st_ino == before.st_ino
+    assert site.stat().st_mtime_ns == before.st_mtime_ns
+    assert reader.ready_creation_receipts(observer, witnesses) is None
+    assert observer.retired is False
+
+    original["request"]("openfd")
+    fresh = observer.observe().witnesses[0]
+    assert fresh.pid == initial.pid
+    assert fresh.captured_ms > initial.captured_ms
+    witnesses[fresh.pid] = fresh
+    reader.retain_available_creation_receipts(
+        root, {}, observer, witnesses, guest_pty, retained
+    )
+    ready = reader.ready_creation_receipts(observer, witnesses)
+    assert ready is not None
+    assert {row["target"]["name"] for row in ready} == {"example-site", "example-token"}
+    assert len(retained) == 2
+
+
+def test_receipt_joined_after_witness_expiry_is_not_available(original):
+    observer = original["observer"]
+    initial = observer.observe().witnesses[0]
+    original["clock"][0] += 300001
+    assert reader.available_creation_receipts(observer, {initial.pid: initial}) == ()
+    assert observer.retired is False
+
+
+def test_original_immutable_reservation_is_rechecked_after_witness_expiry(original):
+    observer = original["observer"]
+    initial = observer.observe().witnesses[0]
+    witnesses = {initial.pid: initial}
+    assert len(reader.available_creation_receipts(observer, witnesses)) == 1
+    original["clock"][0] += 300001
+    reservation = next(observer.directory.glob("identity-*.json"))
+    reservation.unlink()
+    with pytest.raises(ValueError, match="creation artifact is unavailable"):
+        reader.available_creation_receipts(observer, witnesses)
+    assert observer.retired
+
+
+def test_retained_receipt_cannot_extend_original_execution_budget(original):
+    observer = original["observer"]
+    initial = observer.observe().witnesses[0]
+    witnesses = {initial.pid: initial}
+    assert len(reader.available_creation_receipts(observer, witnesses)) == 1
+    original["clock"][0] = observer.deadline
+    with pytest.raises(ValueError, match="budget"):
+        reader.available_creation_receipts(observer, witnesses)
+    assert observer.retired

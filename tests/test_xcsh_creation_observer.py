@@ -3,7 +3,6 @@
 import copy
 import json
 import os
-import select
 import stat
 from collections.abc import Callable
 from dataclasses import replace
@@ -18,14 +17,6 @@ from plugins.terraform.scripts import (
 )
 
 pytest_plugins = ["tests.xcsh_creation_fixtures"]
-
-
-def request(original, command):
-    parent = original["parent"]
-    parent.stdin.write((command + "\n").encode())
-    parent.stdin.flush()
-    assert select.select([parent.stdout], [], [], 15)[0]
-    return json.loads(parent.stdout.readline())
 
 
 def witness(original):
@@ -55,7 +46,7 @@ def test_real_original_xcsh_process_sink_claim_and_receipt_join(original):
 
 
 def test_missing_sink_descriptor_is_incomplete_not_an_authenticated_witness(original):
-    request(original, "closefd")
+    original["request"]("closefd")
     result = original["observer"].observe()
     assert not result.witnesses
     assert result.incomplete_pids == (original["row"]["child"],)
@@ -70,7 +61,7 @@ def test_plain_json_and_copied_witness_do_not_grant_original_admission(original)
 
 def test_process_replacement_cannot_adopt_original_claims(original):
     witness(original)
-    request(original, "replace")
+    original["request"]("replace")
     with pytest.raises(ValueError, match="Original"):
         original["observer"].observe()
     assert list(original["observer"].root.glob("failure-*.private.json"))
@@ -455,7 +446,7 @@ def test_witnessed_provider_descriptor_closed_during_second_read(original):
         if self == path:
             descriptor_reads += 1
             if descriptor_reads == 2:
-                request(original, "closefd")
+                original["request"]("closefd")
                 observer.monitor.require(candidate)
         return original_stat(self, *args, **kwargs)
 

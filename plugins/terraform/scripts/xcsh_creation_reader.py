@@ -464,26 +464,12 @@ def retain_available_creation_receipts(
 
 
 def ready_creation_receipts(
-    observer: Any, witnesses: dict[int, Any]
+    observer: Any, witnesses: dict[int, Any], *, published_count: int | None = None
 ) -> tuple[dict[str, Any], ...] | None:
-    """Join only already-issued evidence, including after original group closure."""
-    observer.check_inputs()
-    for token in witnesses.values():
-        issued = observer.witnesses.get(id(token))
-        if issued is None or issued[0] is not token:
-            message = "An originally issued xcsh creation witness is required"
-            raise ValueError(message)
-    covered = {
-        claim.data["target"]["type_name"]
-        + ":"
-        + claim.data["target"]["namespace"]
-        + ":"
-        + claim.data["target"]["name"]
-        for token in witnesses.values()
-        for claim in observer.witnesses[id(token)][1]
-        if (observer.directory / ("receipt-" + claim.data["nonce"] + ".json")).exists()
-    }
-    if len(covered) != len(observer.targets):
+    """Complete only when each target has a validated original receipt."""
+    if published_count is None:
+        published_count = len(available_creation_receipts(observer, witnesses))
+    if published_count != len(observer.targets):
         return None
     return observer.complete(tuple(witnesses.values()))
 
@@ -611,7 +597,9 @@ def capture_creation_window(
             retain_available_creation_receipts(
                 root, base, observer, witnesses, transport, retained
             )
-            ready = ready_creation_receipts(observer, witnesses)
+            ready = ready_creation_receipts(
+                observer, witnesses, published_count=len(retained)
+            )
             if ready is not None:
                 receipts = ready
                 break
@@ -631,7 +619,9 @@ def capture_creation_window(
             retain_available_creation_receipts(
                 root, base, observer, witnesses, transport, retained
             )
-            ready = ready_creation_receipts(observer, witnesses)
+            ready = ready_creation_receipts(
+                observer, witnesses, published_count=len(retained)
+            )
             if ready is not None:
                 receipts = ready
                 break

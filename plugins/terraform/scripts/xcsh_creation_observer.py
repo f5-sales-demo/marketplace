@@ -312,6 +312,7 @@ class OriginalXcshCreationObserver:
         ] = {}
         self.actors: dict[int, dict[str, Any]] = {}
         self.artifacts: dict[Path, tuple[dict[str, str], bytes]] = {}
+        self._joined_claims: set[Path] = set()
         admitted_file = canonical(str(settings["scope_file"]))
         scope_raw = self.read_file(admitted_file)
         scope_identity = identity(admitted_file.lstat())
@@ -808,21 +809,32 @@ class OriginalXcshCreationObserver:
         """Join every retained claim without re-observing a new actor."""
         return self._join(token, allow_pending=False)
 
+    def _witness_age(self, witness: OriginalXcshCreationWitness) -> int:
+        now = self.clock()
+        if now >= self.deadline:
+            reject("Original xcsh observation budget exhausted")
+        age = now - witness.captured_ms
+        if age < 0:
+            reject("Original xcsh witness freshness exhausted")
+        return age
+
     def _join(
-        self, token: object, *, allow_pending: bool
+        self, token: object, *, allow_pending: bool, retain_joined: bool = False
     ) -> tuple[dict[str, Any], ...]:
-        """Validate original claims and only permit never-observed pending receipts."""
+        """Revalidate prior joins and require a fresh witness for every new join."""
         issued = self.witnesses.get(id(token))
         if issued is None or issued[0] is not token:
             reject("An originally issued xcsh creation witness is required")
         original, claims = issued
         try:
             self.check_inputs()
-            elapsed = self.clock() - original.captured_ms
-            if not 0 <= elapsed <= FRESHNESS_MS:
+            fresh = self._witness_age(original) <= FRESHNESS_MS
+            if not fresh and not retain_joined:
                 reject("Original xcsh witness freshness exhausted")
-            receipts = []
+            receipts: dict[Path, dict[str, Any]] = {}
             for claim in claims:
+                if not fresh and claim.path not in self._joined_claims:
+                    continue
                 if (
                     identity(claim.path.lstat()) != claim.file_identity
                     or self.read_artifact(claim.path) != claim.raw
@@ -856,9 +868,19 @@ class OriginalXcshCreationObserver:
                 ]
                 if duplicates:
                     reject()
-                receipts.append(data)
+                receipts[claim.path] = data
             self.check_inputs()
-            return tuple(receipts)
+            still_fresh = self._witness_age(original) <= FRESHNESS_MS
+            if not still_fresh and not retain_joined:
+                reject("Original xcsh witness freshness exhausted")
+            # The original artifact bindings are rechecked on every use.
+            if fresh and still_fresh:
+                self._joined_claims.update(receipts)
+            return tuple(
+                receipt
+                for path, receipt in receipts.items()
+                if path in self._joined_claims
+            )
         except Exception as error:
             self._retain_failure(error)
             raise
@@ -869,7 +891,9 @@ class OriginalXcshCreationObserver:
             self.check_inputs()
             results: dict[str, dict[str, Any]] = {}
             for token in tokens:
-                for receipt in self._join(token, allow_pending=True):
+                for receipt in self._join(
+                    token, allow_pending=True, retain_joined=True
+                ):
                     key = target_key(receipt["target"])
                     if key in results and results[key] != receipt:
                         reject("Original xcsh duplicate target evidence differs")
@@ -911,11 +935,10 @@ class OriginalXcshCreationObserver:
         try:
             self.check_inputs()
             results: dict[str, dict[str, Any]] = {}
-            issued = []
             for token in tokens:
-                receipts = self.join(token)
-                issued.append(self.witnesses[id(token)][0])
-                for receipt in receipts:
+                for receipt in self._join(
+                    token, allow_pending=False, retain_joined=True
+                ):
                     key = target_key(receipt["target"])
                     if key in results and results[key] != receipt:
                         reject("Original xcsh duplicate target evidence differs")
@@ -936,11 +959,8 @@ class OriginalXcshCreationObserver:
             if {p.name for p in self.directory.iterdir()} != expected:
                 reject("Original xcsh artifact inventory differs")
             self.check_inputs()
-            now = self.clock()
-            if any(
-                not 0 <= now - witness.captured_ms <= FRESHNESS_MS for witness in issued
-            ):
-                reject("Original xcsh witness freshness exhausted")
+            if self.clock() >= self.deadline:
+                reject("Original xcsh observation budget exhausted")
             output = tuple(results[key] for key in sorted(results))
             record(
                 self.root / ("complete-" + uuid4().hex + ".private.json"),
