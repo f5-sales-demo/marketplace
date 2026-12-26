@@ -15,6 +15,8 @@ and this project adheres to
 
 ## [Unreleased]
 
+- **`terraform`** v2.4.389 discards an incomplete descriptor sample when the original provider is still live (#1559).
+
 - **`terraform`** v2.4.388 overlaps the original Site and Token body checks that feed bootstrap publisher verification (#1559).
 
 - **`terraform`** v2.4.387 overlaps original CE key-scan input checks and uses the verified observer command from the scan context (#1559).

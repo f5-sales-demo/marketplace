@@ -574,14 +574,21 @@ class OriginalXcshCreationObserver:
                 or (first.st_dev, first.st_ino) != self.directory_identity[:2]
             ):
                 continue
-            rows = (proc / "fdinfo" / path.name).read_text().splitlines()
+            try:
+                rows = (proc / "fdinfo" / path.name).read_text().splitlines()
+                second = path.stat()
+                link = path.readlink()
+            except FileNotFoundError:
+                # A matching descriptor can close while the original process stays live.
+                # Discard this sample without issuing another witness.
+                self._require_observation_candidate(candidate)
+                return ()
             flags = [
                 row.split(":", 1)[1].strip() for row in rows if row.startswith("flags:")
             ]
             inodes = [
                 row.split(":", 1)[1].strip() for row in rows if row.startswith("ino:")
             ]
-            second = path.stat()
             if (
                 first.st_uid != os.getuid()
                 or stat.S_IMODE(first.st_mode) != PRIVATE_DIRECTORY_MODE
@@ -595,7 +602,7 @@ class OriginalXcshCreationObserver:
                 inodes != [str(first.st_ino)]
                 or (first.st_dev, first.st_ino, first.st_uid, first.st_mode)
                 != (second.st_dev, second.st_ino, second.st_uid, second.st_mode)
-                or str(path.readlink()) != str(self.directory)
+                or str(link) != str(self.directory)
             ):
                 reject()
             values.append(int(path.name))

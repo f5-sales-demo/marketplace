@@ -440,6 +440,35 @@ def test_observed_provider_exit_during_descriptor_scan_still_refuses(original):
     assert not list(observer.root.glob("candidate-unavailable-*.private.json"))
 
 
+def test_witnessed_provider_descriptor_closed_during_second_read(original):
+    observer = original["observer"]
+    prior = witness(original)
+    candidate = observer.monitor.discover()[0]
+    descriptors = observer.sink_descriptors(candidate)
+    assert len(descriptors) == 1
+    path = Path("/proc") / str(candidate.pid) / "fd" / str(descriptors[0])
+    original_stat = Path.stat
+    descriptor_reads = 0
+
+    def stat_with_cooperative_close(self, *args, **kwargs):
+        nonlocal descriptor_reads
+        if self == path:
+            descriptor_reads += 1
+            if descriptor_reads == 2:
+                request(original, "closefd")
+                observer.monitor.require(candidate)
+        return original_stat(self, *args, **kwargs)
+
+    with patch.object(Path, "stat", stat_with_cooperative_close):
+        observed = observer.observe()
+    assert descriptor_reads == 2
+    assert observed.witnesses == ()
+    assert observed.incomplete_pids == (candidate.pid,)
+    assert not observer.retired
+    observer.monitor.require(candidate)
+    assert observer.join(prior)
+
+
 def test_missing_sink_descriptor_of_live_candidate_still_refuses(original):
     observer = original["observer"]
     with (
