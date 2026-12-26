@@ -14,7 +14,7 @@ const catalog = JSON.parse(await readFile(join(root, '.xcsh-plugin', 'marketplac
 if (catalog.plugins.some((plugin) => Object.hasOwn(plugin, 'prerequisites'))) {
   throw new Error('marketplace catalog contains legacy executable prerequisites');
 }
-if (catalog.plugins.length !== 24) throw new Error('expected 24 first-party catalog entries');
+if (catalog.plugins.length !== 25) throw new Error('expected 25 first-party catalog entries');
 const expected = new Set([
   'artex', 'asm-migration', 'aws', 'azure', 'cloudstatus', 'firecrawl', 'gcloud', 'github',
   'gitlab', 'kvm', 'platform', 'salesforce', 'terraform', 'herdr',

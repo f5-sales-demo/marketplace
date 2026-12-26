@@ -1,0 +1,64 @@
+{
+  "name": "chrome",
+  "version": "1.0.0",
+  "description": "Open and inspect the read-only F5 Distributed Cloud Console in Chrome",
+  "license": "Apache-2.0",
+  "author": {
+    "name": "f5-sales-demo"
+  },
+  "marketplace": {
+    "order": 95,
+    "catalog": {
+      "source": "./plugins/chrome",
+      "category": "development",
+      "homepage": "https://github.com/f5-sales-demo/marketplace/tree/main/plugins/chrome",
+      "keywords": ["chrome", "console", "audit logs"],
+      "tags": ["f5xc", "browser", "read-only"],
+      "repository": "https://github.com/f5-sales-demo/marketplace"
+    }
+  },
+  "lifecycle": {
+    "mode": "integrated",
+    "integrations": ["chrome"],
+    "requirements": ["Google Chrome", "Xvfb and xauth on Ubuntu"],
+    "setupRequired": true,
+    "setupAuthorization": "install",
+    "collectedData": [],
+    "pluginDependencies": [],
+    "readiness": {
+      "kind": "integration",
+      "id": "chrome",
+      "action": "setup",
+      "check": "Launch sandboxed Chrome in a temporary profile on the default display."
+    },
+    "hosts": ["Ubuntu 24.04"],
+    "platforms": ["linux"],
+    "setupInput": [],
+    "persistentChanges": ["Only the Chrome and display packages selected for installation"],
+    "setupNotes": [
+      "Direct interactive installation continues into setup. Ubuntu dependency installation runs unattended with passwordless sudo. The launch check uses a private temporary profile."
+    ],
+    "setupEffects": [
+      {
+        "description": "Install Xvfb and xauth when missing",
+        "kind": "install",
+        "argv": ["/bin/bash", "<plugin>/scripts/setup-linux.sh", "display"],
+        "persists": "Ubuntu Xvfb and xauth packages",
+        "platform": "linux"
+      },
+      {
+        "description": "Install Google Chrome when missing",
+        "kind": "install",
+        "argv": ["/bin/bash", "<plugin>/scripts/setup-linux.sh", "chrome"],
+        "persists": "Vendor Google Chrome Debian package",
+        "platform": "linux"
+      }
+    ]
+  },
+  "extensions": ["src/index.ts"],
+  "xcsh": {
+    "name": "Chrome Console",
+    "version": "1.0.0"
+  },
+  "minimumRuntimeVersion": "29.0.0"
+}

@@ -15,6 +15,8 @@ and this project adheres to
 
 ## [Unreleased]
 
+- **`chrome`** v1.0.0 opens and inspects the read-only XC Console in an isolated Chrome profile. (#2065)
+
 - **`docs-tools`** v1.3.4 ships a versioned intent library for xcsh classification. (#2063)
 - **`sales-engineer`** v1.2.5 ships a versioned intent library for xcsh classification. (#2063)
 - **`docs-pipeline`** v1.2.3 ships a versioned intent library for xcsh classification. (#2063)
