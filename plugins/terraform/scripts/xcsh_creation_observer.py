@@ -275,6 +275,15 @@ class CreationObserverSettings(TypedDict):
     bootstrap: NotRequired[PinnedExecutable | None]
 
 
+@dataclass
+class _RetainedArtifact:
+    """Keep the original file binding and whether its claim was joined fresh."""
+
+    identity: dict[str, str]
+    raw: bytes
+    claim_joined: bool = False
+
+
 class OriginalXcshCreationObserver:
     """Bind the distinct xcsh family to an original executor and prepared scope."""
 
@@ -311,8 +320,7 @@ class OriginalXcshCreationObserver:
             int, tuple[OriginalXcshCreationWitness, tuple[ObservedClaim, ...]]
         ] = {}
         self.actors: dict[int, dict[str, Any]] = {}
-        self.artifacts: dict[Path, tuple[dict[str, str], bytes]] = {}
-        self._joined_claims: set[Path] = set()
+        self.artifacts: dict[Path, _RetainedArtifact] = {}
         admitted_file = canonical(str(settings["scope_file"]))
         scope_raw = self.read_file(admitted_file)
         scope_identity = identity(admitted_file.lstat())
@@ -452,10 +460,13 @@ class OriginalXcshCreationObserver:
             after = identity(path.lstat())
         except OSError as error:
             raise OriginalXcshArtifactUnavailableError(error) from error
-        binding = (before, raw)
-        if before != after or self.artifacts.get(path, binding) != binding:
+        binding = self.artifacts.get(path)
+        if before != after or (
+            binding is not None and (binding.identity != before or binding.raw != raw)
+        ):
             reject()
-        self.artifacts.setdefault(path, binding)
+        if binding is None:
+            self.artifacts[path] = _RetainedArtifact(before, raw)
         return raw
 
     def check_artifacts(self) -> None:
@@ -833,7 +844,7 @@ class OriginalXcshCreationObserver:
                 reject("Original xcsh witness freshness exhausted")
             receipts: dict[Path, dict[str, Any]] = {}
             for claim in claims:
-                if not fresh and claim.path not in self._joined_claims:
+                if not fresh and not self.artifacts[claim.path].claim_joined:
                     continue
                 if (
                     identity(claim.path.lstat()) != claim.file_identity
@@ -875,11 +886,12 @@ class OriginalXcshCreationObserver:
                 reject("Original xcsh witness freshness exhausted")
             # The original artifact bindings are rechecked on every use.
             if fresh and still_fresh:
-                self._joined_claims.update(receipts)
+                for path in receipts:
+                    self.artifacts[path].claim_joined = True
             return tuple(
                 receipt
                 for path, receipt in receipts.items()
-                if path in self._joined_claims
+                if self.artifacts[path].claim_joined
             )
         except Exception as error:
             self._retain_failure(error)

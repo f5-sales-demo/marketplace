@@ -15,7 +15,7 @@ and this project adheres to
 
 ## [Unreleased]
 
-- **`terraform`** v2.4.390 retains verified creation receipts across witness expiry and requires fresh witnesses for new targets (#1559).
+- **`terraform`** v2.4.391 retains verified creation receipts across witness expiry and requires fresh witnesses for new targets (#1559).
 
 - **`terraform`** v2.4.389 discards an incomplete descriptor sample when the original provider is still live (#1559).
 
