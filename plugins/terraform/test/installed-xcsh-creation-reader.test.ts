@@ -862,7 +862,43 @@ for (const providerVersion of ['15.17.16'] as const) {
                 tokenName: 'example-token',
               },
             };
-            const value = await module.collectOriginalGcpPreapplyBootstrap(input);
+            let siteStarted = () => {};
+            let releaseSite = () => {};
+            const siteChecking = new Promise<void>((resolve) => {
+              siteStarted = resolve;
+            });
+            const siteRelease = new Promise<void>((resolve) => {
+              releaseSite = resolve;
+            });
+            let tokenChecking = false;
+            let joined = false;
+            const candidate = module
+              .collectOriginalGcpPreapplyBootstrap({
+                ...input,
+                platform: {
+                  ...originalGcpBootstrapSource,
+                  async assertBody(body) {
+                    if (body.evidence.path.includes('/tokens/')) tokenChecking = true;
+                    else {
+                      siteStarted();
+                      await siteRelease;
+                    }
+                    await originalGcpBootstrapSource.assertBody(body);
+                  },
+                },
+              })
+              .finally(() => {
+                joined = true;
+              });
+            try {
+              await siteChecking;
+              expect(tokenChecking).toBe(true);
+              expect(joined).toBe(false);
+            } finally {
+              releaseSite();
+              await candidate;
+            }
+            const value = await candidate;
             await module.assertOriginalGcpPreapplyBootstrapContext(value, context);
             await expect(module.assertOriginalGcpPreapplyBootstrapContext(value, { ...context })).rejects.toThrow(
               'Original',

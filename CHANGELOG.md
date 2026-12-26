@@ -15,6 +15,8 @@ and this project adheres to
 
 ## [Unreleased]
 
+- **`terraform`** v2.4.388 overlaps the original Site and Token body checks that feed bootstrap publisher verification (#1559).
+
 - **`terraform`** v2.4.387 overlaps original CE key-scan input checks and uses the verified observer command from the scan context (#1559).
 
 - **`gcloud`** v1.7.198 refreshes the bundled original CE key-scan source bindings (#1559).

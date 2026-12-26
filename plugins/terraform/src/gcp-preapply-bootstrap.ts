@@ -12,6 +12,7 @@ import type { InstalledCaptureContext } from './installed-capture-context';
 import { readOwnedInstalledInput } from './installed-runtime';
 import { type InstalledGcpVersionProfile, isOriginalCreationScopeProfile } from './installed-version-profile';
 import { assertSameOriginalInput } from './original-input-monitor';
+import { prepareOriginalInputs } from './original-input-pair';
 import {
   assertOriginalXcshCreationBodyCallback,
   assertOriginalXcshCreationBodyContext,
@@ -131,11 +132,19 @@ export async function collectOriginalGcpPreapplyBootstrap(input: {
     )
       throw new Error('Original preapply bootstrap owned labels differ');
   };
+  const readBodies = () =>
+    prepareOriginalInputs(
+      () => readOriginalXcshCreationBody(site),
+      () => readOriginalXcshCreationBody(token),
+      'Original bootstrap Site and Token bodies unavailable',
+    );
   const verify = async () => {
-    const siteBody = await readOriginalXcshCreationBody(site),
-      tokenBody = await readOriginalXcshCreationBody(token);
-    await platform.assertBody(siteBody);
-    await platform.assertBody(tokenBody);
+    const [siteBody, tokenBody] = await readBodies();
+    await prepareOriginalInputs(
+      () => platform.assertBody(siteBody),
+      () => platform.assertBody(tokenBody),
+      'Original bootstrap Site and Token body checks failed',
+    );
     const siteValue = decodeEvidenceObject(siteBody.bytes),
       tokenValue = decodeEvidenceObject(tokenBody.bytes);
     labels(siteValue);
@@ -152,12 +161,14 @@ export async function collectOriginalGcpPreapplyBootstrap(input: {
       tokenUid = object(tokenValue.system_metadata).uid;
     if (typeof siteUid !== 'string' || typeof tokenUid !== 'string') throw new Error('Original creation UIDs required');
     const bootstrap = await platform.inspect(siteBody, tokenBody, { ...binding, siteUid, tokenUid });
-    await readOriginalXcshCreationBody(site);
-    await readOriginalXcshCreationBody(token);
+    await readBodies();
     return bootstrap;
   };
-  const siteProfile = await readOriginalXcshCreationBodyProviderProfile(site);
-  const tokenProfile = await readOriginalXcshCreationBodyProviderProfile(token);
+  const [siteProfile, tokenProfile] = await prepareOriginalInputs(
+    () => readOriginalXcshCreationBodyProviderProfile(site),
+    () => readOriginalXcshCreationBodyProviderProfile(token),
+    'Original bootstrap Site and Token provider profile checks failed',
+  );
   if (siteProfile !== tokenProfile) throw new Error('Original Site and Token provider profiles differ');
   const bootstrap = await verify();
   const value = Object.freeze({
@@ -176,12 +187,18 @@ export async function collectOriginalGcpPreapplyBootstrap(input: {
     bootstrapOwnershipQualified: false as const,
   });
   contextChecks.set(value, async (context) => {
-    await assertOriginalXcshCreationBodyContext(site, context);
-    await assertOriginalXcshCreationBodyContext(token, context);
+    await prepareOriginalInputs(
+      () => assertOriginalXcshCreationBodyContext(site, context),
+      () => assertOriginalXcshCreationBodyContext(token, context),
+      'Original bootstrap Site and Token context checks failed',
+    );
   });
   callbackChecks.set(value, async (callback) => {
-    await assertOriginalXcshCreationBodyCallback(site, callback);
-    await assertOriginalXcshCreationBodyCallback(token, callback);
+    await prepareOriginalInputs(
+      () => assertOriginalXcshCreationBodyCallback(site, callback),
+      () => assertOriginalXcshCreationBodyCallback(token, callback),
+      'Original bootstrap Site and Token callback checks failed',
+    );
   });
   let refused = false;
   issued.set(value, async () => {
