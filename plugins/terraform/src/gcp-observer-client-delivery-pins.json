@@ -1,0 +1,6 @@
+{
+  "schemaVersion": 1,
+  "kind": "original-gcp-observer-client-delivery-sources",
+  "guestHelperSha256": "a2faeb78c6a79ed093f266f6fb9d512d620554fd8941ffc2fd25332beb709208",
+  "installerSha256": "21f5cae7e24ee27935c1d004f6fbeec495786ae2af66f633ec1e390d2e2a8de9"
+}

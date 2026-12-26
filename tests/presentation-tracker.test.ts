@@ -127,3 +127,38 @@ test('retired appendix roundtrips all historical cells and stays out of active t
   expect(parseTasks(text)).toHaveLength(1);
   expect(parseRetiredTasks(text)).toEqual(retired);
 });
+
+test('repeated source invalidation stays bounded and preserves substantive blockers and receipts', () => {
+  let current = seedTasks(inventory, links);
+  current[4].blocker = 'Service unavailable; next action: restore verified access.';
+  current[4].evidence = 'original accepted evidence';
+  current[4].receipt = 'private:original-accepted';
+  const sizes: number[] = [];
+  for (let index = 0; index < 80; index++) {
+    const expected = current.map((task) => ({
+      ...task,
+      input: index.toString(16).padStart(64, '0'),
+    }));
+    current = reconcileTasks(expected, current);
+    sizes.push(current[4].blocker.length);
+    expect(current[4].receipt).toBe('private:original-accepted');
+    expect(current[4].evidence).toBe('original accepted evidence');
+    expect(current[4].blocker).toContain('Service unavailable; next action: restore verified access.');
+  }
+  expect(current[4].blocker.match(/Evidence invalidated/g)).toHaveLength(1);
+  expect(Math.max(...sizes)).toBeLessThan(400);
+  expect(reconcileTasks(current, current)).toEqual(current);
+});
+
+test('legacy repeated invalidation prefixes compact without changing user-authored blocker text', () => {
+  const current = seedTasks(inventory, links);
+  const human = 'Original failure retained. Prior input=literal. Keep this explanation.';
+  const prefix = `Evidence invalidated by source/runtime/scope change; next action: requalify this gate. Prior input=${'a'.repeat(64)}. `;
+  current[4].blocker = prefix.repeat(100) + human;
+  current[4].receipt = 'private:failure-original';
+  const expected = current.map((task) => ({ ...task, input: 'b'.repeat(64) }));
+  const result = reconcileTasks(expected, current);
+  expect(result[4].blocker).toContain(human);
+  expect(result[4].blocker.match(/Evidence invalidated/g)).toHaveLength(1);
+  expect(result[4].receipt).toBe(current[4].receipt);
+});

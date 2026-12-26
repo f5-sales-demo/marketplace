@@ -1,0 +1,19 @@
+{
+  "schemaVersion": 1,
+  "kind": "gcp-original-capture-sources",
+  "files": {
+    "__init__.py": "e15c038a408c0c4c10311bdec72a98327f2fb24b1d132132691fa2e69fd26fcb",
+    "guest_pty.py": "45e5708d6f1c85a7393026d6667ef8143da9d51003f581b3b8bd879a82145a9d",
+    "gcp_guest_session.py": "ca4d621aa9e4e0527351078206bab7ce8d2d29fe08491139cead6e89bed1e264",
+    "gcp_host_trust.py": "c22844689c19d1994c15c831c3d3bac640b15611ccb0ca758716f15674196bc2",
+    "guest_control.py": "6fee424ef312d2c42b5b5c594993d8ab3db9f75d1268a6173ff348fa5220de7d",
+    "guest_worker.py": "b333a4288e3ce0522864099e5956b4647a3b11e7002eae3cb6bac842eb2dce3f",
+    "guest_final_budget.py": "cdc8265b79abf561cae68b345557733a72f7b7d10c5527c22800daf93be066c9",
+    "guest_entrypoint.py": "2f87c6ca08ffd3709d7facd891c05c6747fb87e7ca6ceb4f301bc305468b5a5a",
+    "gcp_provider_process.py": "77c98aca395161de09d15b84f9585ec34fbdab4b9ae3594172e0824c70989293",
+    "gcp_provider_reader.py": "702189b29346f1bdde9cf6032a0dd745e847779b775bbfc963f35c7df8948be4",
+    "xcsh_creation_observer.py": "ebe3a37df02490aa754212b527aefaf6ef64808072ecaf60813219626d363672",
+    "xcsh_creation_reader.py": "6002507e68f9f57872ce32ee61b4521072721d7ab069c8688a05d61060c852f7",
+    "publish_bootstrap_grant.py": "ec6bbe07c740b32feb52ff9f89f8f27720b2242118af26705d7c48c805f70cdc"
+  }
+}

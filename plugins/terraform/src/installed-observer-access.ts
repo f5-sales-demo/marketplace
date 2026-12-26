@@ -1,0 +1,473 @@
+import { randomUUID } from 'node:crypto';
+import { join } from 'node:path';
+import type { CeDeploymentStore } from '../../platform/src/ce/deployment-store';
+import { closeOriginalGcpObserverCampaignKey, openOriginalGcpObserverCampaignKey } from './gcp-observer-campaign-key';
+import { openGcpObserverClientAbi } from './gcp-observer-client-abi';
+import {
+  closeOriginalGcpObserverClientAbiCommand,
+  startOriginalGcpObserverClientAbiPreparation,
+} from './gcp-observer-client-abi-command';
+import { openGcpObserverClientAbiRenewal } from './gcp-observer-client-abi-renewal';
+import {
+  closeOriginalGcpObserverClientAbiRenewalCommand,
+  openOriginalGcpObserverClientAbiRenewalCommand,
+} from './gcp-observer-client-abi-renewal-command';
+import {
+  assertOriginalGcpObserverClientInstallationContext,
+  closeOriginalGcpObserverClientInstallation,
+  type OriginalGcpObserverClientInstallation,
+  openGcpObserverClientDelivery,
+  readOriginalGcpObserverClientInstallation,
+} from './gcp-observer-client-delivery';
+import {
+  closeOriginalGcpObserverClientDeliveryCommand,
+  openOriginalGcpObserverClientDeliveryCommand,
+} from './gcp-observer-client-delivery-command';
+import {
+  closeOriginalGcpObserverClientPayload,
+  openOriginalGcpObserverClientPayload,
+} from './gcp-observer-client-payload';
+import { openGcpObserverHostTrustReader } from './gcp-observer-host-trust-reader';
+import { readOriginalGcpObserverVmAndSerial } from './gcp-observer-insert-evidence';
+import { assertOriginalQualifiedGcpObserverClientsContext } from './gcp-observer-qualified-clients';
+import { closeOriginalGcpObserverSshCommand, openOriginalGcpObserverSshCommand } from './gcp-observer-ssh-command';
+import { openOriginalGcpObserverSshInputLease } from './gcp-observer-ssh-local-inputs';
+import { openGcpObserverSshPeer } from './gcp-observer-ssh-peer';
+import { compileOriginalGcpObserverTrustMaterial } from './gcp-observer-trust-material';
+import { openGcpObserverWireKeyReader } from './gcp-observer-wire-key-reader';
+import { type OriginalGcpSshClientProfile, readOriginalGcpSshClientProfile } from './gcp-ssh-client-profile';
+import {
+  assertOriginalApplyCallback,
+  assertOriginalApplyGroupClosed,
+  assertOriginalApplyLifetime,
+  type OriginalApplyCallbackContext,
+} from './installed-apply-controller';
+import { linuxMonotonicMs } from './linux-clock';
+import { bindOriginalAccessReaderCollection } from './original-access-reader-source';
+import { prepareOriginalInputs } from './original-input-pair';
+import { hasFinalReaderReserveExpired, inspectFinalReaderReserve } from './reader-final-reserve';
+
+type OriginalInstalledGcpObserverAccessView = Awaited<
+  ReturnType<Awaited<ReturnType<typeof openInstalledGcpObserverAccess>>['read']>
+>;
+const accessViews = new WeakMap<object, { callback: OriginalApplyCallbackContext; check(): Promise<void> }>();
+/** Revalidate the actual factory view; a copied readiness packet cannot mint source authority. */
+export async function readOriginalInstalledGcpObserverAccess(
+  value: unknown,
+  callback: OriginalApplyCallbackContext,
+): Promise<OriginalInstalledGcpObserverAccessView> {
+  const origin = value && typeof value === 'object' ? accessViews.get(value) : undefined;
+  if (!origin || origin.callback !== callback)
+    throw new Error('Original observer access view and actual callback required');
+  await origin.check();
+  return value as OriginalInstalledGcpObserverAccessView;
+}
+
+export interface InstalledGcpObserverAccessInput {
+  readonly vm: unknown;
+  readonly serial: unknown;
+  readonly callback: OriginalApplyCallbackContext;
+  readonly store: CeDeploymentStore;
+  /** The enclosing installed factory opens the shipped profile without overrides. */
+  readonly profile: OriginalGcpSshClientProfile;
+  /** Explicit durable original installation selects read-only ABI renewal;
+   * a failed or expired renewal never falls back to delivery. */
+  readonly installation?: OriginalGcpObserverClientInstallation;
+}
+
+/** Concrete source composition only. Every command, trust record and reply is
+ * issued by the original production source; no executor, fetch or command seam.
+ * The owner keeps VM/serial/profile sources open through dependent settlement,
+ * and retires the durable installation only after final capture/cleanup. */
+export async function openInstalledGcpObserverAccess(input: InstalledGcpObserverAccessInput) {
+  const { vm, serial, callback, store, profile } = input;
+  const context = callback.original;
+  const renewal = input.installation !== undefined;
+  let installation = input.installation;
+  const lifetime = () =>
+    callback.phase === 'after' ? assertOriginalApplyCallback(callback) : assertOriginalApplyLifetime(callback);
+  await lifetime();
+  const { vm: original, serial: originalSerial } = await readOriginalGcpObserverVmAndSerial(vm, serial, callback);
+  await readOriginalGcpSshClientProfile(profile);
+  await store.verify();
+  if (
+    context.inputs['workspace:gcp-terraform-input-identity.json']?.path !==
+      join(store.directory, 'gcp-terraform-input-identity.json') ||
+    (['provider', 'engine', 'account', 'region', 'deploymentId'] as const).some(
+      (name) => store.owner[name] !== context.owner[name],
+    )
+  )
+    throw new Error('Original observer access store and context differ');
+  if (renewal) await assertOriginalGcpObserverClientInstallationContext(installation, callback);
+
+  let claimed = false,
+    initialized = false,
+    closing = false,
+    closed = false,
+    closureUnresolved = false;
+  let failure: unknown;
+  let clientDeliveryAttempted = false;
+  let pending: Promise<AccessView> | undefined, closure: Promise<void> | undefined;
+  const sources: Array<{ name: string; close(): void | Promise<void> }> = [];
+  type AccessView = Readonly<{
+    callback: OriginalApplyCallbackContext;
+    vm: unknown;
+    key: Awaited<ReturnType<typeof openOriginalGcpObserverCampaignKey>>;
+    trust: Awaited<ReturnType<Awaited<ReturnType<typeof openGcpObserverHostTrustReader>>['verify']>>;
+    peer: Awaited<ReturnType<Awaited<ReturnType<typeof openGcpObserverSshPeer>>['probe']>>;
+    clients:
+      | Awaited<ReturnType<Awaited<ReturnType<typeof openGcpObserverClientAbi>>['verify']>>
+      | Awaited<ReturnType<Awaited<ReturnType<typeof openGcpObserverClientAbiRenewal>>['verify']>>;
+    command: Awaited<ReturnType<typeof openOriginalGcpObserverSshCommand>>;
+    localInputs: Awaited<ReturnType<typeof openOriginalGcpObserverSshInputLease>>;
+    guestAcceptanceComplete: false;
+    executionAuthorized: false;
+  }>;
+  let value: AccessView | undefined;
+  const timings: Array<{
+    step: string;
+    startedMs: number;
+    finishedMs: number;
+    outcome: 'completed' | 'refused';
+  }> = [];
+  const measure = async <T>(step: string, operation: () => Promise<T>): Promise<T> => {
+    const startedMs = linuxMonotonicMs();
+    let outcome: 'completed' | 'refused' = 'refused';
+    try {
+      const result = await operation();
+      outcome = 'completed';
+      return result;
+    } finally {
+      timings.push({ step, startedMs, finishedMs: linuxMonotonicMs(), outcome });
+    }
+  };
+  let timingsRetained = false;
+  const retain = async (phase: string, extra: Record<string, unknown> = {}) => {
+    await store.verify();
+    const includeTimings =
+      timings.length > 0 && !timingsRetained && (phase === 'initialization-refused' || phase === 'closed');
+    await store.write(`gcp-observer-access-${randomUUID()}.json`, {
+      schemaVersion: 1,
+      kind: 'original-installed-gcp-observer-access-event',
+      phase,
+      owner: context.owner,
+      executor: callback.execution.identity,
+      instanceId: original.instanceId,
+      mode: renewal ? 'renewal' : 'initial',
+      originalBudget: context.budget,
+      ...extra,
+      ...(includeTimings ? { timings: [...timings] } : {}),
+      guestAcceptanceComplete: false,
+      executionAuthorized: false,
+    });
+    if (includeTimings) timingsRetained = true;
+  };
+  const guard = async (stage?: 'peer-handoff' | 'abi-preparation' | 'publication') => {
+    const verify = <T>(step: string, operation: () => Promise<T>) =>
+      stage ? measure(`${stage}:${step}`, operation) : operation();
+    await verify('callback-before', lifetime);
+    await verify('original-inputs', () => context.assertInputs());
+    await prepareOriginalInputs(
+      () =>
+        verify('vm-serial', async () => {
+          const { vm: current, serial: currentSerial } = await readOriginalGcpObserverVmAndSerial(vm, serial, callback);
+          if (
+            current.instanceId !== original.instanceId ||
+            JSON.stringify(currentSerial) !== JSON.stringify(originalSerial)
+          )
+            throw new Error('Original observer access VM or serial source changed');
+        }),
+      async () => {
+        await verify('client-profile', () => readOriginalGcpSshClientProfile(profile));
+        await verify('store', () => store.verify());
+        if (renewal || installation)
+          await verify('installation', () =>
+            assertOriginalGcpObserverClientInstallationContext(installation, callback),
+          );
+      },
+      'Original observer access guard failed',
+    );
+    await verify('callback-after', lifetime);
+  };
+  const assertActive = () => {
+    if (closing || closed) throw new Error('Original observer access retired');
+    if (failure) throw new Error('Original observer access refused; failure retained');
+  };
+  const nativeSources: Record<string, unknown> = {};
+  const own = <T extends { close(): void | Promise<void> }>(name: string, source: T): T => {
+    if (['wire', 'trust', 'peer', 'delivery', 'abi', 'renewal'].includes(name)) nativeSources[name] = source;
+    sources.push({ name, close: source.close.bind(source) });
+    return source;
+  };
+  const ownReference = <T>(name: string, reference: T, close: (value: T) => void): T => {
+    sources.push({ name, close: () => close(reference) });
+    return reference;
+  };
+  const check = async (stage?: Parameters<typeof guard>[0]) => {
+    assertActive();
+    await guard(stage);
+    assertActive();
+  };
+  const initialize = async () => {
+    await measure('before-wire-inputs', () => check());
+    const [key, wireReader] = await prepareOriginalInputs(
+      async () =>
+        ownReference(
+          'campaign-key',
+          await measure('campaign-key', () => openOriginalGcpObserverCampaignKey(vm, callback, store)),
+          closeOriginalGcpObserverCampaignKey,
+        ),
+      async () => own('wire', await measure('wire-reader', () => openGcpObserverWireKeyReader(vm, callback, profile))),
+      'Original observer key and wire preparation failed',
+    );
+    const wire = await measure('wire-scan', () => wireReader.scan());
+    await measure('after-wire-inputs', () => check());
+    const material = await measure('trust-material', () =>
+      compileOriginalGcpObserverTrustMaterial(vm, serial, wire, callback),
+    );
+    const trustReader = own(
+      'trust',
+      await measure('trust-reader', () => openGcpObserverHostTrustReader(material, callback)),
+    );
+    const trust = await measure('trust-verification', () => trustReader.verify());
+    const [, command] = await prepareOriginalInputs(
+      () => measure('after-trust-inputs', () => check()),
+      async () =>
+        ownReference(
+          'ssh-command',
+          await measure('ssh-command', () => openOriginalGcpObserverSshCommand(trust, key, profile, callback)),
+          closeOriginalGcpObserverSshCommand,
+        ),
+      'Original observer SSH command preparation failed',
+    );
+    const localInputs = own(
+      'ssh-inputs',
+      await measure('ssh-input-lease', () => openOriginalGcpObserverSshInputLease(command, callback)),
+    );
+    const peerReader = own('peer', await measure('peer-reader', () => openGcpObserverSshPeer(command)));
+    const [peer, payload] = renewal
+      ? ([await measure('peer-probe', () => peerReader.probe()), undefined] as const)
+      : await prepareOriginalInputs(
+          () => measure('peer-probe', () => peerReader.probe()),
+          async () =>
+            ownReference(
+              'payload',
+              await measure('delivery-payload', () => openOriginalGcpObserverClientPayload(profile, callback)),
+              closeOriginalGcpObserverClientPayload,
+            ),
+          'Original observer delivery preparation failed',
+        );
+    let clients: AccessView['clients'];
+    if (!payload) {
+      await check('peer-handoff');
+      const abiCommand = ownReference(
+        'renewal-command',
+        await openOriginalGcpObserverClientAbiRenewalCommand(installation, peer, callback),
+        closeOriginalGcpObserverClientAbiRenewalCommand,
+      );
+      const abiReader = own('renewal', await openGcpObserverClientAbiRenewal(abiCommand));
+      clients = await abiReader.verify();
+    } else {
+      const [, deliveryCommand] = await prepareOriginalInputs(
+        () => check('peer-handoff'),
+        async () =>
+          ownReference(
+            'delivery-command',
+            await measure('delivery-command', () =>
+              openOriginalGcpObserverClientDeliveryCommand(peer, payload, callback),
+            ),
+            closeOriginalGcpObserverClientDeliveryCommand,
+          ),
+        'Original observer delivery handoff failed',
+      );
+      const deliveryReader = own(
+        'delivery',
+        await measure('delivery-reader', () => openGcpObserverClientDelivery(deliveryCommand)),
+      );
+      clientDeliveryAttempted = true;
+      const delivery = await measure('delivery', () => deliveryReader.deliver());
+      const preparation = startOriginalGcpObserverClientAbiPreparation(delivery, callback);
+      const [, abiCommand] = await prepareOriginalInputs(
+        async () => {
+          // Preserve original installed bytes even if independent ABI qualification fails.
+          installation = await measure('installation-evidence', () => preparation.installation);
+          await measure('retain-installed', () => retain('installed'));
+          await check('abi-preparation');
+        },
+        async () =>
+          ownReference(
+            'abi-command',
+            await measure('abi-command', () => preparation.command),
+            closeOriginalGcpObserverClientAbiCommand,
+          ),
+        'Original observer ABI preparation failed',
+      );
+      const abiReader = own('abi', await measure('abi-reader', () => openGcpObserverClientAbi(abiCommand)));
+      clients = await measure('abi-verification', () => abiReader.verify());
+    }
+    assertActive();
+    const published: AccessView = Object.freeze({
+      callback,
+      vm,
+      key,
+      trust,
+      peer,
+      clients,
+      command,
+      localInputs,
+      guestAcceptanceComplete: false,
+      executionAuthorized: false,
+    });
+    await measure('retain-initialized', () => retain('initialized'));
+    // Recheck each original source after the receipt is retained. Both must
+    // settle within the same callback before the view can be issued.
+    await prepareOriginalInputs(
+      () => check('publication'),
+      async () => {
+        await measure('publication:qualified-clients', () =>
+          assertOriginalQualifiedGcpObserverClientsContext(clients, callback),
+        );
+        await measure('publication:ssh-inputs', () => localInputs.assertOriginal());
+      },
+      'Original observer publication sources failed',
+    );
+    await measure('publication:lifetime', lifetime);
+    assertActive();
+    value = published;
+    accessViews.set(published, {
+      callback,
+      check: async () => {
+        await check();
+        if (!initialized || !value) throw new Error('Original observer access view is not initialized');
+        await assertOriginalQualifiedGcpObserverClientsContext(value.clients, callback);
+        await value.localInputs.assertOriginal();
+        await check();
+      },
+    });
+    initialized = true;
+    return published;
+  };
+  await guard();
+  const readInstallation = async () => {
+    if (!installation) throw new Error('Original observer installation unavailable');
+    await readOriginalGcpObserverClientInstallation(installation);
+    return installation;
+  };
+  const port = Object.freeze({
+    initialize(): Promise<AccessView> {
+      try {
+        if (claimed) throw new Error('Original observer access initialization already claimed');
+        assertActive();
+      } catch (error) {
+        return Promise.reject(error);
+      }
+      claimed = true;
+      pending = initialize().catch(async (error) => {
+        failure ??= error;
+        await retain('initialization-refused', { errorType: error instanceof Error ? error.name : typeof error });
+        throw error;
+      });
+      return pending;
+    },
+    async read() {
+      assertActive();
+      if (!initialized || !value) throw new Error('Original observer access not initialized');
+      try {
+        await check();
+        await assertOriginalQualifiedGcpObserverClientsContext(value.clients, callback);
+        await value.localInputs.assertOriginal();
+        await check();
+        return value;
+      } catch (error) {
+        failure ??= error;
+        await retain('read-refused');
+        throw error;
+      }
+    },
+    /** This historical installation survives source closure for explicit renewal.
+     * Its owning campaign must retire it after all dependents settle. */
+    readInstallation,
+    async closeOwnedInstallation() {
+      if (!closed) throw new Error('Original observer access must close before installation retirement');
+      if (clientDeliveryAttempted) closeOriginalGcpObserverClientInstallation(await readInstallation());
+    },
+    close(finalCallback?: OriginalApplyCallbackContext): Promise<void> {
+      if (closure) return closure;
+      closing = true;
+      closure = (async () => {
+        let deadline = Math.min(context.budget.deadline + 300000, linuxMonotonicMs() + 300000);
+        if (finalCallback) {
+          if (
+            finalCallback.phase !== 'after' ||
+            !finalCallback.reserve ||
+            finalCallback.original !== context ||
+            finalCallback.nonce !== callback.nonce ||
+            finalCallback.execution.output !== callback.execution.output
+          )
+            throw new Error('Original observer final closure callback differs');
+          const reserve = finalCallback.reserve;
+          try {
+            await assertOriginalApplyCallback(finalCallback);
+          } catch (error) {
+            if (!hasFinalReaderReserveExpired(reserve)) throw error;
+          }
+          if (hasFinalReaderReserveExpired(reserve)) {
+            await assertOriginalApplyGroupClosed(finalCallback);
+            // Drain already-owned sources after proof of physical closure.
+            deadline = linuxMonotonicMs() + 300000;
+          } else deadline = inspectFinalReaderReserve(reserve).finalDeadlineMs;
+        }
+        let watching = true;
+        const watch = (async () => {
+          while (watching) {
+            if (linuxMonotonicMs() >= deadline)
+              throw new Error('Original observer source closure unresolved in final reserve');
+            await Bun.sleep(100);
+          }
+        })();
+        const failures: unknown[] = [];
+        try {
+          await Promise.race([pending?.catch(() => undefined) ?? Promise.resolve(), watch]);
+          for (const source of [...sources].reverse()) {
+            try {
+              await Promise.race([Promise.resolve().then(() => source.close()), watch]);
+            } catch (error) {
+              failures.push(error);
+              await retain('source-closure-refused', { source: source.name });
+              if (linuxMonotonicMs() >= deadline) throw error;
+            }
+          }
+          if (failures.length) throw new AggregateError(failures, 'Original observer source closure incomplete');
+          await retain('closed', { failureRetained: !!failure });
+          closed = true;
+        } finally {
+          watching = false;
+        }
+      })().catch(async (error) => {
+        closureUnresolved = true;
+        await retain('closure-unresolved');
+        throw error;
+      });
+      return closure;
+    },
+    coverage: () =>
+      Object.freeze({
+        initialized,
+        closed,
+        claimed,
+        failed: !!failure,
+        closureUnresolved,
+        clientDeliveryAttempted,
+        mode: renewal ? 'renewal' : 'initial',
+        guestAcceptanceComplete: false,
+        executionAuthorized: false,
+      }),
+  });
+  await bindOriginalAccessReaderCollection(port, {
+    callback,
+    family: 'observer',
+    instanceId: original.instanceId,
+    sources: () => ({ ...nativeSources }),
+  });
+  return port;
+}

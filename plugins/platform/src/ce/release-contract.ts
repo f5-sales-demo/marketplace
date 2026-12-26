@@ -1,25 +1,15 @@
 import { createHash } from 'node:crypto';
 
-const RELEASE_TAG = 'v7.0.9';
-const RELEASE_COMMIT = '1c4f4eb8dd6cd9c440c241b995a6c0ef1bcd23ab';
-const RELEASE_VERSION = '7.0.9';
-const OPENAPI_SHA256 = 'sha256:31a1b5ede0a12dae48b2e93373565bd0717ac56cafff5800c595475c7030b327';
-const REPOSITORY = 'f5-sales-demo/api-specs-enriched';
-const RELEASE_URL = `https://api.github.com/repos/f5-sales-demo/api-specs-enriched/releases/tags/${RELEASE_TAG}`;
-const TAG_URL = `https://api.github.com/repos/f5-sales-demo/api-specs-enriched/commits/${RELEASE_TAG}`;
-const REQUIRED_ASSETS = new Set([
-  'api-catalog.json',
-  'concurrency_contracts.json',
-  'f5xc-api-specs-v7.0.9.zip',
-  'index.json',
-  'minimal-export-defaults.json',
-  'openapi.json',
-  'smsv2-contract-manifest.json',
-  'smsv2-contract.json',
-  'smsv2-evidence-receipt.json',
-  'smsv2_parity_manifest.json',
-  'upstream-contract-removals.json',
-]);
+import { createSmsv2ReleaseFetch, SMSV2_RELEASE } from './release-publication';
+
+const RELEASE_TAG = SMSV2_RELEASE.tag;
+const RELEASE_COMMIT = SMSV2_RELEASE.commit;
+const RELEASE_VERSION = SMSV2_RELEASE.version;
+const OPENAPI_SHA256 = SMSV2_RELEASE.assets['openapi.json'];
+const REPOSITORY = SMSV2_RELEASE.repository;
+const RELEASE_URL = `https://api.github.com/repos/${REPOSITORY}/releases/tags/${RELEASE_TAG}`;
+const TAG_URL = `https://api.github.com/repos/${REPOSITORY}/commits/${RELEASE_TAG}`;
+const REQUIRED_ASSETS = new Set(Object.keys(SMSV2_RELEASE.assets));
 
 export interface Smsv2KvmImageResolution {
   id: 'site_uid_image_resolution';
@@ -237,8 +227,8 @@ export function parseKvmImageResolution(openapi: unknown): Omit<Smsv2KvmImageRes
 }
 
 export async function resolveSmsv2ReleaseContract(
-  fetcher: Fetcher = fetch,
-  expectedOpenapiDigest = OPENAPI_SHA256,
+  fetcher: Fetcher = createSmsv2ReleaseFetch(),
+  expectedOpenapiDigest: string = OPENAPI_SHA256,
 ): Promise<Smsv2ReleaseContract> {
   const release = await json(fetcher, RELEASE_URL);
   if (
@@ -286,7 +276,7 @@ export async function resolveSmsv2ReleaseContract(
   if (
     manifest.schema_version !== 1 ||
     manifest.contract_id !== 'f5xc-smsv2-api/v1' ||
-    manifest.contract_version !== '7.0.0' ||
+    manifest.contract_version !== SMSV2_RELEASE.contractVersion ||
     manifestRelease.tag !== RELEASE_TAG ||
     manifestRelease.commit !== tag.sha
   )
@@ -331,7 +321,7 @@ export async function resolveSmsv2ReleaseContract(
 
   if (
     contract.contract_id !== 'f5xc-smsv2-api/v1' ||
-    contract.version !== '7.0.0' ||
+    contract.version !== SMSV2_RELEASE.contractVersion ||
     aws.availability !== 'evidence_backed' ||
     bootstrap.mode !== 'site_bound_jwt_cloud_init' ||
     bootstrap.headless_checkout !== 'available' ||

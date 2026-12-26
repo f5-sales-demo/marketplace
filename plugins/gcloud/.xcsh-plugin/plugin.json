@@ -1,7 +1,7 @@
 {
   "name": "gcloud",
-  "description": "Google Cloud authentication and CLI tools with gated Customer Edge discovery and lifecycle readiness planning",
-  "version": "1.6.6",
+  "description": "Google Cloud authentication and Customer Edge saved-plan deployment, recovery and owned cleanup",
+  "version": "1.7.198",
   "homepage": "https://github.com/f5-sales-demo/marketplace/tree/main/plugins/gcloud",
   "license": "Apache-2.0",
   "author": {
@@ -29,7 +29,7 @@
     "requirements": ["Google Cloud CLI", "An authenticated Google Cloud account"],
     "setupRequired": true,
     "collectedData": ["accounts"],
-    "pluginDependencies": [],
+    "pluginDependencies": ["platform"],
     "readiness": {
       "kind": "integration",
       "id": "gcloud",
@@ -71,5 +71,6 @@
       }
     ]
   },
-  "minimumRuntimeVersion": "23.8.0"
+  "minimumRuntimeVersion": "25.2.6",
+  "extensions": ["runtime/index.js"]
 }
