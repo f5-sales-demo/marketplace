@@ -31,6 +31,7 @@ async function campaign(
   failedObservation = false,
   settlingObservation = false,
   retiringDelivery = false,
+  providerTraceBacklog = false,
 ) {
   let reason: ReturnType<typeof createGcpTerraformRequestReason> | undefined;
   let stage: Awaited<ReturnType<typeof openInstalledApplyTraceStage>> | undefined;
@@ -39,6 +40,7 @@ async function campaign(
   let originalOutput: OriginalExecutionOutput | undefined;
   const ceNames = new Set<string>();
   const observations: number[] = [];
+  const preProviderObservationOffsets: number[] = [];
   let expected = 0;
   let finalNow: number | undefined;
   let releaseDelivery: (() => void) | undefined;
@@ -213,6 +215,8 @@ async function campaign(
           if (failedObservation && !settlingObservation) throw new Error('Synthetic original observation refused');
           if (observations.some((count) => count > 0)) return;
           const prefix = await readOriginalExecutionPrefix(callback.execution.output);
+          if (providerTraceBacklog && !eligibleProviders.length && prefix.stderr.bytes > 0)
+            preProviderObservationOffsets.push(prefix.stderr.bytes);
           expect(source).toBe(originalPlan);
           expect(prefix.directory).toBe(context.executionDirectory);
           for (const response of responses) await readOriginalGoogleHttpResponseSource(response);
@@ -254,7 +258,11 @@ async function campaign(
       const ui = (type: string, extra: object = {}) =>
         row('original fixture UI', { type, ...extra }, 'terraform.ui', 'info');
       let stdout = ui('version', { terraform: '1.17.3', ui: '1.3' });
+      // Terraform's graph diagnostics can place the apply provider several megabytes into stderr.
+      const graphRow = row('x'.repeat(4096), {}, 'terraform.graph');
+      const backlog = providerTraceBacklog ? graphRow.repeat(Math.ceil(2_818_667 / graphRow.length)) : '';
       let stderr =
+        backlog +
         row('starting plugin', { path: providerPath, args: [providerPath] }) +
         row('plugin started', { path: providerPath, pid: 1234 }) +
         row('plugin process exited', { plugin: providerPath, id: '1234' }) +
@@ -367,6 +375,10 @@ async function campaign(
   );
   expect(delivered).toHaveLength(failedDelivery || unresolvedDelivery || retiringDelivery ? 1 : expected);
   expect(eligibleProviders).toEqual([3456]);
+  if (providerTraceBacklog) {
+    expect(preProviderObservationOffsets.length).toBeGreaterThan(0);
+    expect(preProviderObservationOffsets.length).toBeLessThan(12);
+  }
   return expected;
 }
 
@@ -389,6 +401,9 @@ function fixtureDeclarations(intent: GcpCeIntent) {
 
 test('one original output reader dispatches three early inserts before EOF and retains every parser issuer', async () => {
   expect(await campaign()).toBe(4);
+}, 60000);
+test('trace polling advances the original provider source through a multi-megabyte stderr backlog', async () => {
+  expect(await campaign(false, false, false, false, false, false, true)).toBe(4);
 }, 60000);
 test('failed early delivery is single-use and retains the original final transcript without acceptance', async () => {
   expect(await campaign(true)).toBe(4);

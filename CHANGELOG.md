@@ -15,6 +15,8 @@ and this project adheres to
 
 ## [Unreleased]
 
+- **`terraform`** v2.4.385 reads leading Terraform diagnostics in bounded batches before provider admission while retaining the original source and deadline checks (#1559).
+
 - **`terraform`** v2.4.384 verifies a mirrored Noble randomart row split by the supported cloud-init authorized-key table divider (#1559).
 
 - **`terraform`** v2.4.383 retains corroborated provider executable-loss and empty terminal window evidence, and overlaps independent original observer delivery release checks (#1559).

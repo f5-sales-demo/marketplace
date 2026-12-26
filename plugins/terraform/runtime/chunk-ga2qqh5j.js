@@ -4222,15 +4222,18 @@ async function openInstalledApplyTraceStage2(input) {
       }
     }
   };
+  const providerStartupReadBatch = 8;
   const readRound = async (callback) => {
     if (!actor) throw new Error('Original output actor required');
     let read = false;
+    let readStderr = false;
     for (const channel of ['stdout', 'stderr']) {
       const chunk = await actor.output.read(channel);
       if (!chunk) continue;
       read = true;
       if (channel === 'stdout') hooks.push(...ui.pushOriginal(actor.output, chunk));
       else {
+        readStderr = true;
         rpcs.push(...lifecycle.pushOriginal(actor.output, chunk));
         if (onApplyProvider && !finalStarted && !retired && !failure) {
           const provider = lifecycle.activeApplyProvider();
@@ -4246,7 +4249,7 @@ async function openInstalledApplyTraceStage2(input) {
         for (const selected of parsers) await dispatch(selected, callback);
       }
     }
-    return read;
+    return { read, readStderr };
   };
   const observe = async (callback) => {
     if (!onObservation || failure || finalStarted || retired) return;
@@ -4301,13 +4304,22 @@ async function openInstalledApplyTraceStage2(input) {
         if (finalStarted || retired) throw new Error('Original trace startup retired during verification');
         await retain('started');
         pending = (async () => {
+          let providerReads = 0;
           try {
             while (!finalStarted && !retired) {
               await inputs();
               if (finalStarted || retired) break;
               await context.assertWithinDeadline();
               if (finalStarted || retired) break;
-              const read = await readRound(callback);
+              const { read, readStderr } = await readRound(callback);
+              if (
+                readStderr &&
+                onApplyProvider &&
+                !publishedApplyProvider &&
+                ++providerReads < providerStartupReadBatch
+              )
+                continue;
+              providerReads = 0;
               await observe(callback);
               if (!read) await Bun.sleep(100);
             }
@@ -4378,7 +4390,7 @@ async function openInstalledApplyTraceStage2(input) {
       try {
         await inputs();
         await assertFinalReaderReserve(reserve);
-        while (await readRound(callback)) {
+        while ((await readRound(callback)).read) {
           await assertFinalReaderReserve(reserve);
           await inputs();
         }
