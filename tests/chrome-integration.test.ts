@@ -1,6 +1,6 @@
 import { expect, mock, spyOn, test } from 'bun:test';
 import type { ExtensionAPI, ExtensionContext, IntegrationDefinition, ToolDefinition } from '@f5-sales-demo/xcsh';
-import chromePlugin from '../src/index';
+import chromePlugin from '../plugins/chrome/src/index';
 
 type RunConsole = NonNullable<ExtensionContext['chromeConsole']>;
 
