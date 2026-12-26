@@ -29,6 +29,7 @@ fi
 
 info "Validating $MARKETPLACE"
 bash "$REPO_ROOT/tests/test-lifecycle-contract.sh"
+node "$REPO_ROOT/scripts/validate-classification-libraries.mjs"
 DISCONTINUED_ENV_PREFIX='F5''XC_'
 if rg -n --hidden --glob '!.git/**' --glob '!CHANGELOG.md' "$DISCONTINUED_ENV_PREFIX" "$REPO_ROOT"; then
   error "discontinued environment prefix remains outside release history"

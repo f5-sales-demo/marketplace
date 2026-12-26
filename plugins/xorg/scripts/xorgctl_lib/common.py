@@ -10,7 +10,7 @@ import socket
 import struct
 import subprocess
 
-VERSION = "1.3.2"
+VERSION = "1.3.3"
 ROOT = pathlib.Path(
     os.environ.get("XORGCTL_STATE", pathlib.Path.home() / ".local/state/xorgctl")
 )

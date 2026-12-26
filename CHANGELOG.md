@@ -15,7 +15,40 @@ and this project adheres to
 
 ## [Unreleased]
 
-- **`terraform`** v2.4.385 reads leading Terraform diagnostics in bounded batches before provider admission while retaining the original source and deadline checks (#1559).
+- **`salesforce`** bumped to v3.2.5
+
+- **`platform`** bumped to v6.3.118
+
+- **`gcloud`** bumped to v1.7.197
+
+- **`aws`** bumped to v2.3.7
+
+- **`terraform`** v2.4.386 reads leading Terraform diagnostics in bounded batches before provider admission while retaining the original source and deadline checks (#1559).
+
+- **`docs-tools`** v1.3.4 ships a versioned intent library for xcsh classification. (#2063)
+- **`sales-engineer`** v1.2.5 ships a versioned intent library for xcsh classification. (#2063)
+- **`docs-pipeline`** v1.2.3 ships a versioned intent library for xcsh classification. (#2063)
+- **`brand`** v1.2.3 ships a versioned intent library for xcsh classification. (#2063)
+- **`meddpicc`** v7.8.6 ships a versioned intent library for xcsh classification. (#2063)
+- **`platform`** v6.2.4 ships a versioned intent library for xcsh classification. (#2063)
+- **`osint-framework`** v1.2.3 ships a versioned intent library for xcsh classification. (#2063)
+- **`firecrawl`** v1.4.4 ships a versioned intent library for xcsh classification. (#2063)
+- **`salesforce`** v3.2.4 ships a versioned intent library for xcsh classification. (#2063)
+- **`cloudstatus`** v1.9.4 ships a versioned intent library for xcsh classification. (#2063)
+- **`azure`** v4.6.7 ships a versioned intent library for xcsh classification. (#2063)
+- **`aws`** v2.3.6 ships a versioned intent library for xcsh classification. (#2063)
+- **`kvm`** v3.2.4 ships a versioned intent library for xcsh classification. (#2063)
+- **`gcloud`** v1.6.6 ships a versioned intent library for xcsh classification. (#2063)
+- **`gitlab`** v1.5.6 ships a versioned intent library for xcsh classification. (#2063)
+- **`github`** v3.3.6 ships a versioned intent library for xcsh classification. (#2063)
+- **`herdr`** v1.3.6 ships a versioned intent library for xcsh classification. (#2063)
+- **`asm-migration`** v2.3.5 ships a versioned intent library for xcsh classification. (#2063)
+- **`terraform`** v2.3.3 ships a versioned intent library for xcsh classification. (#2063)
+- **`ansible`** v0.1.2 ships a versioned intent library for xcsh classification. (#2063)
+- **`xorg`** v1.3.3 ships a versioned intent library for xcsh classification. (#2063)
+- **`zoom`** v1.3.8 ships a versioned intent library for xcsh classification. (#2063)
+- **`ghostty`** v1.2.4 ships a versioned intent library for xcsh classification. (#2063)
+- **`artex`** v0.8.1 ships an inert restricted-operation fixture for xcsh classification. (#2063)
 
 - **`terraform`** v2.4.384 verifies a mirrored Noble randomart row split by the supported cloud-init authorized-key table divider (#1559).
 

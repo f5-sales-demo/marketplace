@@ -1,0 +1,14 @@
+{
+  "version": 1,
+  "entries": [
+    {
+      "id": "incidents",
+      "intent": "Check live public cloud service incidents and maintenance",
+      "examples": ["check AWS public service incidents", "show current cloud outages"],
+      "capability": {
+        "kind": "command",
+        "name": "cloud-status"
+      }
+    }
+  ]
+}

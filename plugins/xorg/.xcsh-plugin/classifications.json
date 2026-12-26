@@ -1,0 +1,14 @@
+{
+  "version": 1,
+  "entries": [
+    {
+      "id": "status",
+      "intent": "Inspect local Xorg display configuration",
+      "examples": ["show my Xorg display configuration", "list active Xorg monitors"],
+      "capability": {
+        "kind": "integration",
+        "name": "xorg"
+      }
+    }
+  ]
+}

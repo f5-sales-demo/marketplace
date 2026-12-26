@@ -1,0 +1,14 @@
+{
+  "version": 1,
+  "entries": [
+    {
+      "id": "inventory",
+      "intent": "Read Google Cloud inventory through the selected Google Cloud connection",
+      "examples": ["list my Google Cloud projects", "show GCP compute instances"],
+      "capability": {
+        "kind": "integration",
+        "name": "gcloud"
+      }
+    }
+  ]
+}

@@ -1,0 +1,17 @@
+{
+  "version": 1,
+  "entries": [
+    {
+      "id": "catalog",
+      "intent": "Find public documentation references in the OSINT catalog",
+      "examples": [
+        "show OSINT catalog references for web archives",
+        "find the public archive documentation in the OSINT catalog"
+      ],
+      "capability": {
+        "kind": "command",
+        "name": "osint-catalog"
+      }
+    }
+  ]
+}

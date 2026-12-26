@@ -1,6 +1,6 @@
 {
   "name": "ansible",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "Look up Ansible modules and validate, check, and run trusted playbooks",
   "homepage": "https://f5-sales-demo.github.io/ansible/en/quickstart/",
   "author": {
@@ -10,7 +10,7 @@
   "extensions": ["src/index.ts"],
   "xcsh": {
     "name": "Ansible",
-    "version": "0.1.1"
+    "version": "0.1.2"
   },
   "minimumRuntimeVersion": "25.2.3",
   "marketplace": {

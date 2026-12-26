@@ -1,0 +1,14 @@
+{
+  "version": 1,
+  "entries": [
+    {
+      "id": "pull-requests",
+      "intent": "Look up pull requests and checks from a GitHub repository",
+      "examples": ["show open GitHub pull requests", "list PR checks in this GitHub repository"],
+      "capability": {
+        "kind": "integration",
+        "name": "github"
+      }
+    }
+  ]
+}
