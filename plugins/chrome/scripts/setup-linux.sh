@@ -13,7 +13,7 @@ install_packages() {
     printf '%s\n' 'Chrome Console setup needs passwordless sudo for Ubuntu packages.' >&2
     exit 1
   fi
-  sudo -n env DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=l apt-get install --yes "$@" </dev/null
+  sudo -n env DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=l apt-get -o DPkg::Lock::Timeout=120 install --yes "$@" </dev/null
 }
 
 case "${1:-}" in
@@ -42,7 +42,7 @@ chrome)
   # The apt _apt sandbox needs to traverse the task directory for this local package.
   chmod 0755 "$scratch"
   chmod 0644 "$scratch/google-chrome-stable.deb"
-  install_packages "$scratch/google-chrome-stable.deb"
+  install_packages --no-install-recommends "$scratch/google-chrome-stable.deb"
   ;;
 verify)
   command -v Xvfb >/dev/null

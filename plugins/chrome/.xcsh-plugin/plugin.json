@@ -1,6 +1,6 @@
 {
   "name": "chrome",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Open and inspect the read-only F5 Distributed Cloud Console in Chrome",
   "license": "Apache-2.0",
   "author": {
@@ -58,7 +58,7 @@
   "extensions": ["src/index.ts"],
   "xcsh": {
     "name": "Chrome Console",
-    "version": "1.0.0"
+    "version": "1.0.1"
   },
   "minimumRuntimeVersion": "29.0.0"
 }

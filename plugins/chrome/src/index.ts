@@ -5,6 +5,7 @@ type RunConsole = NonNullable<ExtensionContext['chromeConsole']>;
 type ConsoleAction = Parameters<RunConsole>[0];
 type ConsoleResult = Awaited<ReturnType<RunConsole>>;
 const setupLinux = resolve(import.meta.dir, '../scripts/setup-linux.sh');
+const installTimeoutMs = 15 * 60_000;
 
 function parseCommand(args: string): ConsoleAction {
   const words = args.trim().split(/\s+/).filter(Boolean);
@@ -57,10 +58,18 @@ export default function chromePlugin(pi: ExtensionAPI) {
       const steps = [];
       if (process.platform === 'linux') {
         if (!Bun.which('Xvfb') || !Bun.which('xauth')) {
-          steps.push({ kind: 'install' as const, argv: ['/bin/bash', setupLinux, 'display'], timeoutMs: 300_000 });
+          steps.push({
+            kind: 'install' as const,
+            argv: ['/bin/bash', setupLinux, 'display'],
+            timeoutMs: installTimeoutMs,
+          });
         }
         if (missing.includes('Install Google Chrome.')) {
-          steps.push({ kind: 'install' as const, argv: ['/bin/bash', setupLinux, 'chrome'], timeoutMs: 300_000 });
+          steps.push({
+            kind: 'install' as const,
+            argv: ['/bin/bash', setupLinux, 'chrome'],
+            timeoutMs: installTimeoutMs,
+          });
         }
       }
       return {
