@@ -4,17 +4,18 @@ import type { ExtensionAPI, ExtensionContext, IntegrationSetupPlan } from '@f5-s
 type RunConsole = NonNullable<ExtensionContext['chromeConsole']>;
 type ConsoleAction = Parameters<RunConsole>[0];
 type ConsoleResult = Awaited<ReturnType<RunConsole>>;
+const macOS = process.platform === 'darwin';
 const setupLinux = resolve(import.meta.dir, '../scripts/setup-linux.sh');
 const installTimeoutMs = 15 * 60_000;
 
 function parseCommand(args: string): ConsoleAction {
   const words = args.trim().split(/\s+/).filter(Boolean);
-  let display: 'isolated' | 'xorg' | 'wayland' | undefined;
+  let display: Extract<ConsoleAction, { action: 'open' }>['display'];
   if (words.at(-2) === '--display') {
     const mode = words.pop();
     words.pop();
-    if (mode !== 'isolated' && mode !== 'xorg' && mode !== 'wayland') {
-      throw new Error('Use --display isolated, xorg, or wayland.');
+    if (mode !== 'isolated' && mode !== 'xorg' && mode !== 'wayland' && mode !== 'macos') {
+      throw new Error('Use --display macos on macOS or isolated, xorg, or wayland on Linux.');
     }
     display = mode;
   }
@@ -44,7 +45,9 @@ export default function chromePlugin(pi: ExtensionAPI) {
     requiredEnvironment: [],
     profileFields: [],
     steps: [],
-    verification: [{ argv: ['/bin/bash', setupLinux, 'verify'], timeoutMs: 10_000 }],
+    verification: macOS
+      ? [{ argv: ['xcsh', 'plugin', 'status', 'chrome'], timeoutMs: 30_000 }]
+      : [{ argv: ['/bin/bash', setupLinux, 'verify'], timeoutMs: 10_000 }],
   };
   pi.integrations.register<{ missing?: string[]; display?: string; next?: string }>({
     id: 'chrome',
@@ -77,6 +80,7 @@ export default function chromePlugin(pi: ExtensionAPI) {
         steps,
         notes: [
           ...missing,
+          ...(macOS ? ['Run xcsh from the signed-in macOS desktop with Google Chrome installed.'] : []),
           ...(steps.length === 0
             ? [
                 'If Chrome cannot launch, check that the default display is available and the Chrome sandbox is enabled.',
@@ -87,12 +91,12 @@ export default function chromePlugin(pi: ExtensionAPI) {
       };
     },
     async probe(signal) {
-      if (process.platform !== 'linux') return { state: 'unavailable', reason: 'unsupported_host' };
+      if (process.platform !== 'linux' && !macOS) return { state: 'unavailable', reason: 'unsupported_host' };
       const missing = host.requirements();
       if (missing.length) return { state: 'setup_required', reason: 'dependency_missing', value: { missing } };
       try {
         await host.verify(signal);
-        return { state: 'ready', value: { display: 'isolated' } };
+        return { state: 'ready', value: { display: macOS ? 'macos' : 'isolated' } };
       } catch (error) {
         if (signal?.aborted) throw error;
         return {

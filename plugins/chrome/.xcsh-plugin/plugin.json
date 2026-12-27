@@ -1,6 +1,6 @@
 {
   "name": "chrome",
-  "version": "1.0.1",
+  "version": "1.1.0",
   "description": "Open and inspect the read-only F5 Distributed Cloud Console in Chrome",
   "license": "Apache-2.0",
   "author": {
@@ -20,7 +20,7 @@
   "lifecycle": {
     "mode": "integrated",
     "integrations": ["chrome"],
-    "requirements": ["Google Chrome", "Xvfb and xauth on Ubuntu"],
+    "requirements": ["Google Chrome", "A macOS desktop session or Ubuntu with Xvfb and xauth"],
     "setupRequired": true,
     "setupAuthorization": "install",
     "collectedData": [],
@@ -31,12 +31,12 @@
       "action": "setup",
       "check": "Launch sandboxed Chrome in a temporary profile on the default display."
     },
-    "hosts": ["Ubuntu 24.04"],
-    "platforms": ["linux"],
+    "hosts": ["Ubuntu 24.04", "macOS desktop"],
+    "platforms": ["linux", "darwin"],
     "setupInput": [],
-    "persistentChanges": ["Only the Chrome and display packages selected for installation"],
+    "persistentChanges": ["Chrome and display packages selected for installation on Ubuntu"],
     "setupNotes": [
-      "Direct interactive installation continues into setup. Ubuntu dependency installation runs unattended with passwordless sudo. The launch check uses a private temporary profile."
+      "Direct interactive installation continues into setup. Ubuntu dependency installation runs unattended with passwordless sudo. On macOS, setup uses the existing Chrome installation and desktop. The launch check uses a private temporary profile."
     ],
     "setupEffects": [
       {
@@ -58,7 +58,7 @@
   "extensions": ["src/index.ts"],
   "xcsh": {
     "name": "Chrome Console",
-    "version": "1.0.1"
+    "version": "1.1.0"
   },
   "minimumRuntimeVersion": "29.0.0"
 }

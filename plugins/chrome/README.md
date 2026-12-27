@@ -6,19 +6,21 @@ managed tenant with `/context`. Changing the context closes the window.
 
 ```sh
 xcsh plugin install chrome@f5-sales-demo-marketplace
-xcsh plugin setup chrome
 xcsh plugin status chrome
 ```
 
-Ubuntu uses a private Xvfb display by default.
 An interactive install continues into setup through the Marketplace lifecycle.
-On Ubuntu 24.04, installing missing dependencies requires passwordless sudo.
-Package installers run unattended after the Marketplace presents the commands.
-Setup verifies a sandboxed Chrome launch and removes the test profile. Repeated
-setup verifies readiness and skips package installation.
+Setup verifies a sandboxed Chrome launch and removes the test profile.
+Run `xcsh plugin setup chrome --force` to check readiness again.
 
-On an existing Linux desktop, pass `--display xorg` or `--display wayland`
-to a Home or Audit Logs command to use that display.
+On macOS, run xcsh from your signed-in desktop session. Setup uses the
+existing Google Chrome app in `/Applications` or `~/Applications`. If Chrome
+is missing, install it through your approved software channel and rerun setup.
+
+Ubuntu 24.04 defaults to a private Xvfb display. Installing missing packages
+requires passwordless sudo. Package installers run unattended after the
+Marketplace presents the commands. On an existing Linux desktop, add
+`--display xorg` or `--display wayland` to a Home or Audit Logs command.
 
 | Command                            | Result                                                       |
 | ---------------------------------- | ------------------------------------------------------------ |
