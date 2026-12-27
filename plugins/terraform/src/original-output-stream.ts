@@ -10,6 +10,7 @@ type Metadata = BigIntStats;
 const stableKeys = ['dev', 'ino', 'uid', 'nlink', 'mode'] as const;
 const parentKeys = ['dev', 'ino', 'uid', 'mode'] as const;
 const maximumChunk = 65536;
+const maximumVerificationRead = 1024 * 1024;
 const maximumRetention = 64 * 1024 * 1024;
 const digest = (value: Uint8Array) => createHash('sha256').update(value).digest('hex');
 /** Linux include/linux/sched.h PF_EXITING (0x00000004) is set before the
@@ -349,22 +350,36 @@ export async function bindOriginalExecutionOutput(input: {
     }
     return current;
   };
-  const readAt = async (stream: Stream, offset: number, length: number) => {
+  const readAt = async (stream: Stream, offset: number, length: number, bytes = Buffer.allocUnsafe(length)) => {
     phase = 'retained-read';
-    const bytes = Buffer.allocUnsafe(length);
     let read = 0;
     while (read < length) {
       const result = await readDescriptor(() => stream.reader.read(bytes, read, length - read, offset + read));
       if (!result.bytesRead) throw new OutputRefusal('Original output retained bytes truncated');
       read += result.bytesRead;
     }
-    return bytes;
+    return bytes.subarray(0, length);
   };
-  const verifyPrefix = async (stream: Stream) => {
+  const verifyPrefix = async (stream: Stream, bound?: OriginalExecutionPrefix[Channel]) => {
     phase = 'retained-prefix';
+    if (bound && bound.bytes > stream.offset)
+      throw new OutputRefusal('Original prefix is ahead of its consumed output');
     const prefix = createHash('sha256');
-    for (let offset = 0; offset < stream.offset; offset += maximumChunk)
-      prefix.update(await readAt(stream, offset, Math.min(maximumChunk, stream.offset - offset)));
+    const buffer = Buffer.allocUnsafe(Math.min(maximumVerificationRead, stream.offset));
+    let offset = 0;
+    const hashTo = async (end: number) => {
+      while (offset < end) {
+        const length = Math.min(buffer.length, end - offset);
+        prefix.update(await readAt(stream, offset, length, buffer));
+        offset += length;
+      }
+    };
+    if (bound) {
+      await hashTo(bound.bytes);
+      if (prefix.copy().digest('hex') !== bound.sha256)
+        throw new OutputRefusal('Original issued output prefix changed');
+    }
+    await hashTo(stream.offset);
     if (prefix.digest('hex') !== stream.hash.copy().digest('hex')) {
       phase = 'retained-prefix';
       throw new OutputRefusal('Original output retained prefix changed');
@@ -550,15 +565,7 @@ export async function bindOriginalExecutionOutput(input: {
         for (const channel of ['stdout', 'stderr'] as const) {
           const stream = streams[channel];
           await guard(stream);
-          await verifyPrefix(stream);
-          const bound = expected?.[channel];
-          if (bound) {
-            if (bound.bytes > stream.offset) throw new OutputRefusal('Original prefix is ahead of its consumed output');
-            const hash = createHash('sha256');
-            for (let offset = 0; offset < bound.bytes; offset += maximumChunk)
-              hash.update(await readAt(stream, offset, Math.min(maximumChunk, bound.bytes - offset)));
-            if (hash.digest('hex') !== bound.sha256) throw new OutputRefusal('Original issued output prefix changed');
-          }
+          await verifyPrefix(stream, expected?.[channel]);
           await guard(stream);
           await verifyPrefix(stream);
           result[channel] = Object.freeze({ bytes: stream.offset, sha256: stream.hash.copy().digest('hex') });

@@ -2520,9 +2520,16 @@ var init_google_adc_authentication = __esm(() => {
 });
 
 // plugins/terraform/src/original-output-stream.ts
-var _maximumRetention, _prefixOrigins, _prefixReaders, _closedOutputInputs, _chunkOrigins, _completionOrigins;
+var _maximumVerificationRead,
+  _maximumRetention,
+  _prefixOrigins,
+  _prefixReaders,
+  _closedOutputInputs,
+  _chunkOrigins,
+  _completionOrigins;
 var init_original_output_stream = __esm(() => {
   init_linux_clock();
+  _maximumVerificationRead = 1024 * 1024;
   _maximumRetention = 64 * 1024 * 1024;
   _prefixOrigins = new WeakMap();
   _prefixReaders = new WeakMap();
@@ -2584,7 +2591,6 @@ var init_installed_version_profile = __esm(() => {
     xcProviderSha256: 'ef8038ddc741154e4c86bad594120299dad2b12ce386f5951e60858e9b8b89ca',
   });
 });
-
 // plugins/terraform/src/gcp-http-rpc-trace.ts
 var _responseOrigins, _bodyOrigins, _issuedBodies, _maximumLine, _maximumStream, _maximumDump;
 var init_gcp_http_rpc_trace = __esm(() => {
@@ -2986,6 +2992,7 @@ var init_gcp_insert_evidence = __esm(() => {
   _earlyIdentityOrigins = new WeakMap();
   _originalWitnesses = new WeakMap();
 });
+
 // plugins/terraform/src/gcp-vm-evidence.ts
 var _earlyVmOrigins, _finalVmOrigins, _firstFinalVmSamples;
 var init_gcp_vm_evidence = __esm(() => {

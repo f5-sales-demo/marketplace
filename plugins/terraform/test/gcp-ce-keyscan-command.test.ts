@@ -33,6 +33,7 @@ test('CE keyscan requires the original qualified observer context and actual cal
 
 test('serialized commands cannot select inputs, deadlines, targets or native executors', async () => {
   const fake = { schemaVersion: 1, kind: 'original-gcp-ce-keyscan-command-reference' };
+  expect(() => command.inspectOriginalGcpCeKeyScanCommand(fake)).toThrow('Original');
   await expect(command.readOriginalGcpCeKeyScanCommand(fake)).rejects.toThrow('Original');
   await expect(command.assertOriginalGcpCeKeyScanInputs(fake)).rejects.toThrow('Original');
   await expect(command.assertOriginalGcpCeKeyScanIdentity(fake)).rejects.toThrow('Original');

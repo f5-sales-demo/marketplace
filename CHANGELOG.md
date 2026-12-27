@@ -15,11 +15,15 @@ and this project adheres to
 
 ## [Unreleased]
 
+- **`terraform`** v2.4.397 reduces repeated CE key-scan input reads while preserving the original capture and release checks (#1559).
+
 - **`terraform`** v2.4.396 verifies the original observer host key when the final cloud-init fingerprint and public-key lists agree and a recognized console interruption damages only the echoed randomart (#1559).
 
 - **`terraform`** v2.4.393 records final VM admission and per-target verification on the original capture clock (#1559).
 
 - **`terraform`** v2.4.392 records each startup release check in native executor receipts (#1559).
+
+- **`gcloud`** v1.7.200 refreshes shared Terraform output verification in the bundled cleanup runtime (#1559).
 
 - **`gcloud`** v1.7.199 refreshes the bundled executor with startup release timings (#1559).
 
@@ -32,6 +36,8 @@ and this project adheres to
 - **`terraform`** v2.4.387 overlaps original CE key-scan input checks and uses the verified observer command from the scan context (#1559).
 
 - **`gcloud`** v1.7.198 refreshes the bundled original CE key-scan source bindings (#1559).
+
+- **`platform`** v6.3.120 refreshes the shared capture source in the bundled Platform runtime (#1559).
 
 - **`platform`** v6.3.119 refreshes the bundled original CE key-scan source bindings (#1559).
 

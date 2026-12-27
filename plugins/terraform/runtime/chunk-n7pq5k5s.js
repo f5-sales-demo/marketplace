@@ -3235,6 +3235,7 @@ import { dirname as dirname5, isAbsolute as isAbsolute5, join as join6, resolve 
 var stableKeys = ['dev', 'ino', 'uid', 'nlink', 'mode'];
 var parentKeys3 = ['dev', 'ino', 'uid', 'mode'];
 var maximumChunk = 65536;
+var maximumVerificationRead = 1024 * 1024;
 var maximumRetention = 64 * 1024 * 1024;
 var digest = (value) => createHash8('sha256').update(value).digest('hex');
 function originalLinuxLeaderIsExiting(state, flags) {
@@ -3484,22 +3485,36 @@ async function bindOriginalExecutionOutput(input) {
     }
     return current;
   };
-  const readAt = async (stream, offset, length) => {
+  const readAt = async (stream, offset, length, bytes = Buffer.allocUnsafe(length)) => {
     phase = 'retained-read';
-    const bytes = Buffer.allocUnsafe(length);
     let read = 0;
     while (read < length) {
       const result = await readDescriptor(() => stream.reader.read(bytes, read, length - read, offset + read));
       if (!result.bytesRead) throw new OutputRefusal('Original output retained bytes truncated');
       read += result.bytesRead;
     }
-    return bytes;
+    return bytes.subarray(0, length);
   };
-  const verifyPrefix = async (stream) => {
+  const verifyPrefix = async (stream, bound) => {
     phase = 'retained-prefix';
+    if (bound && bound.bytes > stream.offset)
+      throw new OutputRefusal('Original prefix is ahead of its consumed output');
     const prefix = createHash8('sha256');
-    for (let offset = 0; offset < stream.offset; offset += maximumChunk)
-      prefix.update(await readAt(stream, offset, Math.min(maximumChunk, stream.offset - offset)));
+    const buffer = Buffer.allocUnsafe(Math.min(maximumVerificationRead, stream.offset));
+    let offset = 0;
+    const hashTo = async (end) => {
+      while (offset < end) {
+        const length = Math.min(buffer.length, end - offset);
+        prefix.update(await readAt(stream, offset, length, buffer));
+        offset += length;
+      }
+    };
+    if (bound) {
+      await hashTo(bound.bytes);
+      if (prefix.copy().digest('hex') !== bound.sha256)
+        throw new OutputRefusal('Original issued output prefix changed');
+    }
+    await hashTo(stream.offset);
     if (prefix.digest('hex') !== stream.hash.copy().digest('hex')) {
       phase = 'retained-prefix';
       throw new OutputRefusal('Original output retained prefix changed');
@@ -3675,15 +3690,7 @@ async function bindOriginalExecutionOutput(input) {
         for (const channel of ['stdout', 'stderr']) {
           const stream = streams[channel];
           await guard(stream);
-          await verifyPrefix(stream);
-          const bound = expected?.[channel];
-          if (bound) {
-            if (bound.bytes > stream.offset) throw new OutputRefusal('Original prefix is ahead of its consumed output');
-            const hash = createHash8('sha256');
-            for (let offset = 0; offset < bound.bytes; offset += maximumChunk)
-              hash.update(await readAt(stream, offset, Math.min(maximumChunk, bound.bytes - offset)));
-            if (hash.digest('hex') !== bound.sha256) throw new OutputRefusal('Original issued output prefix changed');
-          }
+          await verifyPrefix(stream, expected?.[channel]);
           await guard(stream);
           await verifyPrefix(stream);
           result[channel] = Object.freeze({ bytes: stream.offset, sha256: stream.hash.copy().digest('hex') });
@@ -3974,7 +3981,7 @@ function createInstalledApplyController(original, worker, hooks) {
         await original.assertInputs();
         if (!closureInputs) throw new Error('Original acknowledged output input leases required');
         await closureInputs.assertOriginal();
-        const { assertRecordedProcessGroupAbsent } = await import('./chunk-knkm8n02.js');
+        const { assertRecordedProcessGroupAbsent } = await import('./chunk-ejtn74vw.js');
         await assertRecordedProcessGroupAbsent(execution.identity);
         await original.assertInputs();
         await closureInputs.assertOriginal();
@@ -5006,6 +5013,23 @@ function resolveInstalledXcshCreationExecutableProfile(terraformSha256, xcshSha2
   return CURRENT_INSTALLED_GCP_VERSION_PROFILE;
 }
 
+// plugins/terraform/src/original-input-pair.ts
+async function prepareOriginalInputs(prepareFirst, prepareSecond, failureMessage) {
+  const [first, second] = await Promise.allSettled([prepareFirst(), prepareSecond()]);
+  if (first.status === 'rejected' && second.status === 'rejected')
+    throw new AggregateError([first.reason, second.reason], failureMessage);
+  if (first.status === 'rejected') throw first.reason;
+  if (second.status === 'rejected') throw second.reason;
+  return [first.value, second.value];
+}
+function sharePendingOriginalRead(read) {
+  let pending;
+  return () =>
+    (pending ??= read().finally(() => {
+      pending = undefined;
+    }));
+}
+
 // plugins/terraform/src/gcp-http-rpc-trace.ts
 var responseOrigins = new WeakMap();
 async function readOriginalGoogleHttpResponseSource2(value) {
@@ -5414,42 +5438,45 @@ class GoogleHttpRpcTraceParser2 {
       originalInsertQualified: false,
     });
     let prefix;
-    responseOrigins.set(response, async () => {
-      if (this.#failed) throw new Error('Original HTTP response descriptor source failed');
-      try {
-        if (!prefix) {
-          const current = await readOriginalExecutionPrefix2(output);
-          if (
-            current.stderr.bytes !== this.#sourceEnd ||
-            current.stderr.sha256 !== this.#sourceHash.copy().digest('hex')
-          )
-            throw new Error('Original HTTP response descriptor prefix differs');
-          prefix = current;
-        } else await readOriginalExecutionPrefix2(output, prefix);
-        if (this.#failed) throw new Error('Original HTTP response descriptor source failed during verification');
-        return Object.freeze({
-          schemaVersion: 1,
-          kind: 'original-google-http-response-source',
-          httpRequestStartedAt: response.httpRequestStartedAt,
-          httpResponseFinishedAt: response.httpResponseFinishedAt,
-          executor: prefix.identity,
-          directory: prefix.directory,
-          planSha256: response.planSha256,
-          rpcRequestId: response.rpcRequestId,
-          stdoutBytes: prefix.stdout.bytes,
-          stdoutSha256: prefix.stdout.sha256,
-          stderrBytes: prefix.stderr.bytes,
-          stderrSha256: prefix.stderr.sha256,
-          rpcCompletionQualified: false,
-          applyRpcQualified: false,
-          originalInsertQualified: false,
-        });
-      } catch (error) {
-        this.#failed = true;
-        if (this.#releasedBody) issuedBodies.delete(this.#releasedBody);
-        throw error;
-      }
-    });
+    responseOrigins.set(
+      response,
+      sharePendingOriginalRead(async () => {
+        if (this.#failed) throw new Error('Original HTTP response descriptor source failed');
+        try {
+          if (!prefix) {
+            const current = await readOriginalExecutionPrefix2(output);
+            if (
+              current.stderr.bytes !== this.#sourceEnd ||
+              current.stderr.sha256 !== this.#sourceHash.copy().digest('hex')
+            )
+              throw new Error('Original HTTP response descriptor prefix differs');
+            prefix = current;
+          } else await readOriginalExecutionPrefix2(output, prefix);
+          if (this.#failed) throw new Error('Original HTTP response descriptor source failed during verification');
+          return Object.freeze({
+            schemaVersion: 1,
+            kind: 'original-google-http-response-source',
+            httpRequestStartedAt: response.httpRequestStartedAt,
+            httpResponseFinishedAt: response.httpResponseFinishedAt,
+            executor: prefix.identity,
+            directory: prefix.directory,
+            planSha256: response.planSha256,
+            rpcRequestId: response.rpcRequestId,
+            stdoutBytes: prefix.stdout.bytes,
+            stdoutSha256: prefix.stdout.sha256,
+            stderrBytes: prefix.stderr.bytes,
+            stderrSha256: prefix.stderr.sha256,
+            rpcCompletionQualified: false,
+            applyRpcQualified: false,
+            originalInsertQualified: false,
+          });
+        } catch (error) {
+          this.#failed = true;
+          if (this.#releasedBody) issuedBodies.delete(this.#releasedBody);
+          throw error;
+        }
+      }),
+    );
     this.#responses.push(response);
   }
   #completeDump(dump, finishedAt) {
@@ -9671,7 +9698,7 @@ async function openGcpObserverSshPeer(command) {
         await assertFresh();
         for (const input of retained) assertSameOriginalInput(input, (await owned(input.path)).binding);
       };
-      const read = async () => {
+      const read = sharePendingOriginalRead(async () => {
         try {
           await checkProof();
           const current = await readOriginalGcpObserverSshCommand(command);
@@ -9683,7 +9710,7 @@ async function openGcpObserverSshPeer(command) {
           retired = true;
           throw error;
         }
-      };
+      });
       await checkProof();
       await assertOriginalGcpObserverSshCommandInputs(command);
       await assertFresh();
@@ -10195,9 +10222,6 @@ async function openOriginalGcpObserverSshInputLease(command, callback) {
     if (failure) throw failure;
     try {
       await monitor.assertOriginal();
-      for (const original of Object.values(bindings))
-        assertSameOriginalInput(original, (await owned(original.path)).binding);
-      await monitor.assertOriginal();
     } catch (error) {
       failure = error;
       throw error;
@@ -10213,12 +10237,6 @@ async function openOriginalGcpObserverSshInputLease(command, callback) {
       throw error;
     }
   };
-  try {
-    await assertOriginal();
-  } catch (error) {
-    monitor.close();
-    throw error;
-  }
   return Object.freeze({
     bindings,
     assertOriginal,
@@ -10841,7 +10859,7 @@ async function openGcpObserverClientAbi2(command) {
         ...value,
         stdoutSha256: hash13(stdout),
       });
-      const read = async () => {
+      const read = sharePendingOriginalRead(async () => {
         if (retired) throw new Error('Original observer ABI reference retired');
         try {
           await guard();
@@ -10862,7 +10880,7 @@ async function openGcpObserverClientAbi2(command) {
           receipts?.close();
           throw error;
         }
-      };
+      });
       receipts = await monitorOriginalInputs2(
         Object.fromEntries(retained.map((input, index) => [String(index), input])),
       );
@@ -11454,7 +11472,7 @@ async function openGcpObserverClientAbiRenewal2(command) {
         ...value,
         stdoutSha256: hash14(stdout),
       });
-      const read = async () => {
+      const read = sharePendingOriginalRead(async () => {
         if (retired) throw new Error('Original observer ABI renewal reference retired');
         try {
           await guard();
@@ -11472,7 +11490,7 @@ async function openGcpObserverClientAbiRenewal2(command) {
           receipts?.close();
           throw error;
         }
-      };
+      });
       receipts = await monitorOriginalInputs2(
         Object.fromEntries(retained.map((input, index) => [String(index), input])),
       );
@@ -14028,23 +14046,6 @@ async function collectOriginalGcpInsertWitnesses2(input) {
   return candidate;
 }
 
-// plugins/terraform/src/original-input-pair.ts
-async function prepareOriginalInputs(prepareFirst, prepareSecond, failureMessage) {
-  const [first, second] = await Promise.allSettled([prepareFirst(), prepareSecond()]);
-  if (first.status === 'rejected' && second.status === 'rejected')
-    throw new AggregateError([first.reason, second.reason], failureMessage);
-  if (first.status === 'rejected') throw first.reason;
-  if (second.status === 'rejected') throw second.reason;
-  return [first.value, second.value];
-}
-function sharePendingOriginalRead(read) {
-  let pending;
-  return () =>
-    (pending ??= read().finally(() => {
-      pending = undefined;
-    }));
-}
-
 // plugins/terraform/src/gcp-vm-evidence.ts
 var hash18 = (value) => createHash28('sha256').update(value).digest('hex');
 var object10 = (value) => {
@@ -14904,6 +14905,12 @@ async function assertOriginalQualifiedGcpCeObserverScanContext(value, callback) 
     throw new Error('Original qualified CE observer context and actual callback required');
   return origin.read();
 }
+function inspectOriginalQualifiedGcpCeObserverScanContext(value, callback) {
+  const origin = value && typeof value === 'object' ? qualifiedScans.get(value) : undefined;
+  if (!origin || origin.callback !== callback)
+    throw new Error('Original qualified CE observer context and actual callback required');
+  return origin.inspect();
+}
 async function bindOriginalQualifiedGcpCeObserverScanContext2(target, clients, callback) {
   const readSources = async () => {
     const sources = await prepareOriginalInputs(
@@ -14926,6 +14933,23 @@ async function bindOriginalQualifiedGcpCeObserverScanContext2(target, clients, c
   )
     throw new Error('Original qualified observer and distinct CE VM required');
   let retired = false;
+  const view = Object.freeze({
+    callback,
+    target: originalTarget,
+    targetReference: target,
+    observerCommand: originalPeer.command,
+    observerPeer: originalClients.peer,
+    verifiedPeer: originalPeer,
+    observerInstanceId: originalPeer.peer.instanceId,
+    clients: originalClients.clients,
+    abiSchemaVersion: originalClients.abiSchemaVersion,
+    guestClientQualified: true,
+    sshTrustQualified: false,
+  });
+  const inspect = () => {
+    if (retired) throw new Error('Original qualified CE observer scan context retired');
+    return view;
+  };
   const read = sharePendingOriginalRead(async () => {
     if (retired) throw new Error('Original qualified CE observer scan context retired');
     try {
@@ -14939,19 +14963,7 @@ async function bindOriginalQualifiedGcpCeObserverScanContext2(target, clients, c
         currentPeer.peer.instanceId !== originalPeer.peer.instanceId
       )
         throw new Error('Original qualified CE/observer/client binding changed');
-      return Object.freeze({
-        callback,
-        target: originalTarget,
-        targetReference: target,
-        observerCommand: originalPeer.command,
-        observerPeer: originalClients.peer,
-        verifiedPeer: currentPeer,
-        observerInstanceId: originalPeer.peer.instanceId,
-        clients: currentClients.clients,
-        abiSchemaVersion: currentClients.abiSchemaVersion,
-        guestClientQualified: true,
-        sshTrustQualified: false,
-      });
+      return Object.freeze({ ...view, verifiedPeer: currentPeer, clients: currentClients.clients });
     } catch (error) {
       retired = true;
       throw error;
@@ -14961,7 +14973,7 @@ async function bindOriginalQualifiedGcpCeObserverScanContext2(target, clients, c
     schemaVersion: 1,
     kind: 'original-qualified-gcp-ce-observer-scan-context-reference',
   });
-  qualifiedScans.set(ref, { callback, read });
+  qualifiedScans.set(ref, { callback, inspect, read });
   return ref;
 }
 var _scans = new WeakMap();
@@ -14994,6 +15006,9 @@ function original3(value) {
   if (!origin) throw new Error('Original CE keyscan command required');
   return origin;
 }
+function inspectOriginalGcpCeKeyScanCommand(value) {
+  return original3(value).inspect();
+}
 async function readOriginalGcpCeKeyScanCommand2(value) {
   return original3(value).read();
 }
@@ -15013,7 +15028,7 @@ function closeOriginalGcpCeKeyScanCommand2(value) {
   original3(value).close();
 }
 async function openOriginalGcpCeKeyScanCommand2(scanContext, callback) {
-  const context = await assertOriginalQualifiedGcpCeObserverScanContext(scanContext, callback);
+  const context = inspectOriginalQualifiedGcpCeObserverScanContext(scanContext, callback);
   const peer = context.verifiedPeer;
   const source = peer.commandView;
   const helper = await owned(join25(import.meta.dir, '../scripts/gcp_observer_ce_keyscan.py'));
@@ -15097,6 +15112,22 @@ print(json.dumps(result,sort_keys=True))
     await monitor.assertOriginalIdentity();
     await sshInputs.assertOriginalIdentity();
   };
+  const view = Object.freeze({
+    callback,
+    scanContext,
+    peer: context.observerPeer,
+    python: source.python,
+    executable: source.executable,
+    args,
+    sourceDeadlineMs: budget.sourceDeadlineMs,
+    request,
+  });
+  const inspect = () => {
+    if (retired) throw new Error('Original CE keyscan command retired');
+    if (linuxMonotonicMs() >= budget.sourceDeadlineMs)
+      throw new Error('Original CE keyscan command deadline exhausted');
+    return view;
+  };
   const read = async () => {
     if (retired) throw new Error('Original CE keyscan command retired');
     try {
@@ -15110,16 +15141,7 @@ print(json.dumps(result,sort_keys=True))
         current.clients.receiptSha256 !== request.abiReceiptSha256
       )
         throw new Error('Original CE keyscan target/observer/ABI binding changed');
-      return Object.freeze({
-        callback,
-        scanContext,
-        peer: context.observerPeer,
-        python: source.python,
-        executable: source.executable,
-        args,
-        sourceDeadlineMs: budget.sourceDeadlineMs,
-        request,
-      });
+      return view;
     } catch (error) {
       retired = true;
       throw error;
@@ -15135,7 +15157,7 @@ print(json.dumps(result,sort_keys=True))
     monitor.close();
     sshInputs.close();
   };
-  origins13.set(ref, { read, inputs, identity, used: false, close });
+  origins13.set(ref, { inspect, read, inputs, identity, used: false, close });
   try {
     await read();
   } catch (error) {
@@ -15332,7 +15354,7 @@ async function assertOriginalGcpCeWireKeysContext2(value, scanContext, callback)
   return origin.read();
 }
 async function openGcpCeWireKeyReader2(command) {
-  const original = await readOriginalGcpCeKeyScanCommand2(command);
+  const original = inspectOriginalGcpCeKeyScanCommand(command);
   const root = join26(original.callback.original.executionDirectory, `gcp-ce-keyscan-captures-${randomUUID13()}`);
   await mkdir15(root, { mode: 448 });
   const directory = await lstat18(root, { bigint: true });
@@ -20856,7 +20878,7 @@ async function signalFreeGcpObserverClientAbiRenewalExecutor(input, command) {
   );
 }
 async function signalFreeGcpCeKeyScanExecutor(input, command) {
-  const source = await readOriginalGcpCeKeyScanCommand2(command);
+  const source = inspectOriginalGcpCeKeyScanCommand(command);
   if (
     input.python.path !== source.python.path ||
     input.python.sha256 !== source.python.sha256 ||

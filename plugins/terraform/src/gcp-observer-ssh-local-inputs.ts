@@ -5,7 +5,7 @@ import {
 import type { OriginalApplyCallbackContext } from './installed-apply-controller';
 import { freezeAdmittedCaptureInputs } from './installed-capture-context';
 import { readOwnedInstalledInput } from './installed-runtime';
-import { assertSameOriginalInput, monitorOriginalInputs, type OriginalInputBinding } from './original-input-monitor';
+import { monitorOriginalInputs, type OriginalInputBinding } from './original-input-monitor';
 
 /** Capture-only local guard over the same actual command inputs. It grants no
  * command, callback, guest or clock authority after the original lease retires. */
@@ -40,9 +40,8 @@ export async function openOriginalGcpObserverSshInputLease(command: unknown, cal
     if (closed) throw new Error('Original SSH local input lease closed');
     if (failure) throw failure;
     try {
-      await monitor.assertOriginal();
-      for (const original of Object.values(bindings))
-        assertSameOriginalInput(original, (await readOwnedInstalledInput(original.path)).binding);
+      // The admitted descriptor monitor checks current bytes, identities
+      // and watcher state for the same frozen input set.
       await monitor.assertOriginal();
     } catch (error) {
       failure = error;
@@ -59,12 +58,6 @@ export async function openOriginalGcpObserverSshInputLease(command: unknown, cal
       throw error;
     }
   };
-  try {
-    await assertOriginal();
-  } catch (error) {
-    monitor.close();
-    throw error;
-  }
   return Object.freeze({
     bindings,
     assertOriginal,

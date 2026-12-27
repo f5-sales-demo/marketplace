@@ -18,6 +18,7 @@ import {
   openOriginalAccessReaderCapture,
 } from './original-access-reader-source';
 import { monitorOriginalInputs, type OriginalInputBinding } from './original-input-monitor';
+import { sharePendingOriginalRead } from './original-input-pair';
 import {
   type OriginalOutputCompletion,
   readOriginalExecutionChunk,
@@ -388,7 +389,7 @@ export async function openGcpObserverClientAbi(command: unknown) {
         ...value,
         stdoutSha256: hash(stdout),
       });
-      const read = async () => {
+      const read = sharePendingOriginalRead(async () => {
         if (retired) throw new Error('Original observer ABI reference retired');
         try {
           await guard();
@@ -409,7 +410,7 @@ export async function openGcpObserverClientAbi(command: unknown) {
           receipts?.close();
           throw error;
         }
-      };
+      });
       receipts = await monitorOriginalInputs(
         Object.fromEntries(retained.map((input, index) => [String(index), input])),
       );

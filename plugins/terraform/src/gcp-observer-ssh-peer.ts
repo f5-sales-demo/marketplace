@@ -11,6 +11,7 @@ import { readOwnedInstalledInput } from './installed-runtime';
 import { linuxMonotonicMs } from './linux-clock';
 import { bindOriginalAccessReaderCapture, openOriginalAccessReaderCapture } from './original-access-reader-source';
 import { assertSameOriginalInput, type OriginalInputBinding } from './original-input-monitor';
+import { sharePendingOriginalRead } from './original-input-pair';
 import {
   type OriginalOutputCompletion,
   readOriginalExecutionChunk,
@@ -280,7 +281,7 @@ export async function openGcpObserverSshPeer(command: unknown) {
         for (const input of retained)
           assertSameOriginalInput(input, (await readOwnedInstalledInput(input.path)).binding);
       };
-      const read = async () => {
+      const read = sharePendingOriginalRead(async () => {
         try {
           await checkProof();
           const current = await readOriginalGcpObserverSshCommand(command);
@@ -292,7 +293,7 @@ export async function openGcpObserverSshPeer(command: unknown) {
           retired = true;
           throw error;
         }
-      };
+      });
       await checkProof();
       await assertOriginalGcpObserverSshCommandInputs(command);
       await assertFresh();

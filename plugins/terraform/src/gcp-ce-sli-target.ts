@@ -186,6 +186,7 @@ const qualifiedScans = new WeakMap<
   OriginalQualifiedGcpCeObserverScanContext,
   {
     readonly callback: OriginalApplyCallbackContext;
+    inspect(): Readonly<QualifiedScanView>;
     read(): Promise<Readonly<QualifiedScanView>>;
   }
 >();
@@ -208,6 +209,20 @@ export async function assertOriginalQualifiedGcpCeObserverScanContext(
   if (!origin || origin.callback !== callback)
     throw new Error('Original qualified CE observer context and actual callback required');
   return origin.read();
+}
+/** Setup may inspect immutable issued metadata. Command admission still
+ * requires a full current read of both original sources. */
+export function inspectOriginalQualifiedGcpCeObserverScanContext(
+  value: unknown,
+  callback: OriginalApplyCallbackContext,
+) {
+  const origin =
+    value && typeof value === 'object'
+      ? qualifiedScans.get(value as OriginalQualifiedGcpCeObserverScanContext)
+      : undefined;
+  if (!origin || origin.callback !== callback)
+    throw new Error('Original qualified CE observer context and actual callback required');
+  return origin.inspect();
 }
 /** Only the same original CE target, authenticated peer and native-qualified
  * client reference may prepare the observer-assisted wire scan. CE host trust
@@ -238,6 +253,23 @@ export async function bindOriginalQualifiedGcpCeObserverScanContext(
   )
     throw new Error('Original qualified observer and distinct CE VM required');
   let retired = false;
+  const view = Object.freeze({
+    callback,
+    target: originalTarget,
+    targetReference: target,
+    observerCommand: originalPeer.command,
+    observerPeer: originalClients.peer,
+    verifiedPeer: originalPeer,
+    observerInstanceId: originalPeer.peer.instanceId,
+    clients: originalClients.clients,
+    abiSchemaVersion: originalClients.abiSchemaVersion,
+    guestClientQualified: true,
+    sshTrustQualified: false,
+  } satisfies QualifiedScanView);
+  const inspect = () => {
+    if (retired) throw new Error('Original qualified CE observer scan context retired');
+    return view;
+  };
   const read = sharePendingOriginalRead(async (): Promise<Readonly<QualifiedScanView>> => {
     if (retired) throw new Error('Original qualified CE observer scan context retired');
     try {
@@ -251,19 +283,7 @@ export async function bindOriginalQualifiedGcpCeObserverScanContext(
         currentPeer.peer.instanceId !== originalPeer.peer.instanceId
       )
         throw new Error('Original qualified CE/observer/client binding changed');
-      return Object.freeze({
-        callback,
-        target: originalTarget,
-        targetReference: target,
-        observerCommand: originalPeer.command,
-        observerPeer: originalClients.peer,
-        verifiedPeer: currentPeer,
-        observerInstanceId: originalPeer.peer.instanceId,
-        clients: currentClients.clients,
-        abiSchemaVersion: currentClients.abiSchemaVersion,
-        guestClientQualified: true,
-        sshTrustQualified: false,
-      });
+      return Object.freeze({ ...view, verifiedPeer: currentPeer, clients: currentClients.clients });
     } catch (error) {
       retired = true;
       throw error;
@@ -273,7 +293,7 @@ export async function bindOriginalQualifiedGcpCeObserverScanContext(
     schemaVersion: 1,
     kind: 'original-qualified-gcp-ce-observer-scan-context-reference',
   });
-  qualifiedScans.set(ref, { callback, read });
+  qualifiedScans.set(ref, { callback, inspect, read });
   return ref;
 }
 export interface OriginalGcpCeObserverScanContext {

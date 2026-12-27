@@ -6,6 +6,7 @@ import {
   type InstalledGcpVersionBinding,
   resolveInstalledGcpVersionProfile,
 } from './installed-version-profile';
+import { sharePendingOriginalRead } from './original-input-pair';
 import {
   type OriginalExecutionOutput,
   type OriginalExecutionPrefix,
@@ -526,42 +527,45 @@ export class GoogleHttpRpcTraceParser {
       originalInsertQualified: false,
     });
     let prefix: OriginalExecutionPrefix | undefined;
-    responseOrigins.set(response, async () => {
-      if (this.#failed) throw new Error('Original HTTP response descriptor source failed');
-      try {
-        if (!prefix) {
-          const current = await readOriginalExecutionPrefix(output);
-          if (
-            current.stderr.bytes !== this.#sourceEnd ||
-            current.stderr.sha256 !== this.#sourceHash.copy().digest('hex')
-          )
-            throw new Error('Original HTTP response descriptor prefix differs');
-          prefix = current;
-        } else await readOriginalExecutionPrefix(output, prefix);
-        if (this.#failed) throw new Error('Original HTTP response descriptor source failed during verification');
-        return Object.freeze({
-          schemaVersion: 1,
-          kind: 'original-google-http-response-source',
-          httpRequestStartedAt: response.httpRequestStartedAt,
-          httpResponseFinishedAt: response.httpResponseFinishedAt,
-          executor: prefix.identity,
-          directory: prefix.directory,
-          planSha256: response.planSha256,
-          rpcRequestId: response.rpcRequestId,
-          stdoutBytes: prefix.stdout.bytes,
-          stdoutSha256: prefix.stdout.sha256,
-          stderrBytes: prefix.stderr.bytes,
-          stderrSha256: prefix.stderr.sha256,
-          rpcCompletionQualified: false,
-          applyRpcQualified: false,
-          originalInsertQualified: false,
-        });
-      } catch (error) {
-        this.#failed = true;
-        if (this.#releasedBody) issuedBodies.delete(this.#releasedBody);
-        throw error;
-      }
-    });
+    responseOrigins.set(
+      response,
+      sharePendingOriginalRead(async () => {
+        if (this.#failed) throw new Error('Original HTTP response descriptor source failed');
+        try {
+          if (!prefix) {
+            const current = await readOriginalExecutionPrefix(output);
+            if (
+              current.stderr.bytes !== this.#sourceEnd ||
+              current.stderr.sha256 !== this.#sourceHash.copy().digest('hex')
+            )
+              throw new Error('Original HTTP response descriptor prefix differs');
+            prefix = current;
+          } else await readOriginalExecutionPrefix(output, prefix);
+          if (this.#failed) throw new Error('Original HTTP response descriptor source failed during verification');
+          return Object.freeze({
+            schemaVersion: 1,
+            kind: 'original-google-http-response-source',
+            httpRequestStartedAt: response.httpRequestStartedAt,
+            httpResponseFinishedAt: response.httpResponseFinishedAt,
+            executor: prefix.identity,
+            directory: prefix.directory,
+            planSha256: response.planSha256,
+            rpcRequestId: response.rpcRequestId,
+            stdoutBytes: prefix.stdout.bytes,
+            stdoutSha256: prefix.stdout.sha256,
+            stderrBytes: prefix.stderr.bytes,
+            stderrSha256: prefix.stderr.sha256,
+            rpcCompletionQualified: false,
+            applyRpcQualified: false,
+            originalInsertQualified: false,
+          });
+        } catch (error) {
+          this.#failed = true;
+          if (this.#releasedBody) issuedBodies.delete(this.#releasedBody);
+          throw error;
+        }
+      }),
+    );
     this.#responses.push(response);
   }
   #completeDump(dump: Dump, finishedAt: number) {

@@ -2,7 +2,10 @@ import { randomBytes } from 'node:crypto';
 import { mkdir, open } from 'node:fs/promises';
 import { join } from 'node:path';
 import pins from './gcp-ce-keyscan-pins.json';
-import { assertOriginalQualifiedGcpCeObserverScanContext } from './gcp-ce-sli-target';
+import {
+  assertOriginalQualifiedGcpCeObserverScanContext,
+  inspectOriginalQualifiedGcpCeObserverScanContext,
+} from './gcp-ce-sli-target';
 import { projectOriginalGcpGuestDeliveryDeadline } from './gcp-observer-client-delivery-command';
 import type { readOriginalGcpObserverSshCommand } from './gcp-observer-ssh-command';
 import { openOriginalGcpObserverSshInputLease } from './gcp-observer-ssh-local-inputs';
@@ -29,6 +32,7 @@ interface CommandView {
 const origins = new WeakMap<
   OriginalGcpCeKeyScanCommand,
   {
+    inspect(): Readonly<CommandView>;
     read(): Promise<Readonly<CommandView>>;
     inputs(): ReturnType<typeof assertOriginalQualifiedGcpCeObserverScanContext>;
     identity(): Promise<void>;
@@ -40,6 +44,11 @@ function original(value: unknown) {
   const origin = value && typeof value === 'object' ? origins.get(value as OriginalGcpCeKeyScanCommand) : undefined;
   if (!origin) throw new Error('Original CE keyscan command required');
   return origin;
+}
+/** Read issued metadata for capture setup. Execution still checks the current
+ * input bytes and original callback at checkout and native release. */
+export function inspectOriginalGcpCeKeyScanCommand(value: unknown) {
+  return original(value).inspect();
 }
 export async function readOriginalGcpCeKeyScanCommand(value: unknown) {
   return original(value).read();
@@ -62,7 +71,7 @@ export function closeOriginalGcpCeKeyScanCommand(value: unknown) {
 /** The qualified context alone selects the CE SLI, observer, ABI and fixed helper.
  * Caller commands, paths, targets, deadlines and replies have no override. */
 export async function openOriginalGcpCeKeyScanCommand(scanContext: unknown, callback: OriginalApplyCallbackContext) {
-  const context = await assertOriginalQualifiedGcpCeObserverScanContext(scanContext, callback);
+  const context = inspectOriginalQualifiedGcpCeObserverScanContext(scanContext, callback);
   const peer = context.verifiedPeer;
   const source = peer.commandView;
   const helper = await readOwnedInstalledInput(join(import.meta.dir, '../scripts/gcp_observer_ce_keyscan.py'));
@@ -141,6 +150,22 @@ export async function openOriginalGcpCeKeyScanCommand(scanContext: unknown, call
     await monitor.assertOriginalIdentity();
     await sshInputs.assertOriginalIdentity();
   };
+  const view = Object.freeze({
+    callback,
+    scanContext,
+    peer: context.observerPeer,
+    python: source.python,
+    executable: source.executable,
+    args,
+    sourceDeadlineMs: budget.sourceDeadlineMs,
+    request,
+  } satisfies CommandView);
+  const inspect = () => {
+    if (retired) throw new Error('Original CE keyscan command retired');
+    if (linuxMonotonicMs() >= budget.sourceDeadlineMs)
+      throw new Error('Original CE keyscan command deadline exhausted');
+    return view;
+  };
   const read = async (): Promise<Readonly<CommandView>> => {
     if (retired) throw new Error('Original CE keyscan command retired');
     try {
@@ -154,16 +179,7 @@ export async function openOriginalGcpCeKeyScanCommand(scanContext: unknown, call
         current.clients.receiptSha256 !== request.abiReceiptSha256
       )
         throw new Error('Original CE keyscan target/observer/ABI binding changed');
-      return Object.freeze({
-        callback,
-        scanContext,
-        peer: context.observerPeer,
-        python: source.python,
-        executable: source.executable,
-        args,
-        sourceDeadlineMs: budget.sourceDeadlineMs,
-        request,
-      });
+      return view;
     } catch (error) {
       retired = true;
       throw error;
@@ -179,7 +195,7 @@ export async function openOriginalGcpCeKeyScanCommand(scanContext: unknown, call
     monitor.close();
     sshInputs.close();
   };
-  origins.set(ref, { read, inputs, identity, used: false, close });
+  origins.set(ref, { inspect, read, inputs, identity, used: false, close });
   try {
     await read();
   } catch (error) {

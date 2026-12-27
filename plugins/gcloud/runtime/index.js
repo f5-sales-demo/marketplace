@@ -4513,22 +4513,36 @@ async function bindOriginalExecutionOutput(input) {
     }
     return current;
   };
-  const readAt = async (stream, offset, length) => {
+  const readAt = async (stream, offset, length, bytes = Buffer.allocUnsafe(length)) => {
     phase = 'retained-read';
-    const bytes = Buffer.allocUnsafe(length);
     let read = 0;
     while (read < length) {
       const result = await readDescriptor(() => stream.reader.read(bytes, read, length - read, offset + read));
       if (!result.bytesRead) throw new OutputRefusal('Original output retained bytes truncated');
       read += result.bytesRead;
     }
-    return bytes;
+    return bytes.subarray(0, length);
   };
-  const verifyPrefix = async (stream) => {
+  const verifyPrefix = async (stream, bound) => {
     phase = 'retained-prefix';
+    if (bound && bound.bytes > stream.offset)
+      throw new OutputRefusal('Original prefix is ahead of its consumed output');
     const prefix = createHash8('sha256');
-    for (let offset = 0; offset < stream.offset; offset += maximumChunk)
-      prefix.update(await readAt(stream, offset, Math.min(maximumChunk, stream.offset - offset)));
+    const buffer = Buffer.allocUnsafe(Math.min(maximumVerificationRead, stream.offset));
+    let offset = 0;
+    const hashTo = async (end) => {
+      while (offset < end) {
+        const length = Math.min(buffer.length, end - offset);
+        prefix.update(await readAt(stream, offset, length, buffer));
+        offset += length;
+      }
+    };
+    if (bound) {
+      await hashTo(bound.bytes);
+      if (prefix.copy().digest('hex') !== bound.sha256)
+        throw new OutputRefusal('Original issued output prefix changed');
+    }
+    await hashTo(stream.offset);
     if (prefix.digest('hex') !== stream.hash.copy().digest('hex')) {
       phase = 'retained-prefix';
       throw new OutputRefusal('Original output retained prefix changed');
@@ -4704,15 +4718,7 @@ async function bindOriginalExecutionOutput(input) {
         for (const channel of ['stdout', 'stderr']) {
           const stream = streams[channel];
           await guard(stream);
-          await verifyPrefix(stream);
-          const bound = expected?.[channel];
-          if (bound) {
-            if (bound.bytes > stream.offset) throw new OutputRefusal('Original prefix is ahead of its consumed output');
-            const hash = createHash8('sha256');
-            for (let offset = 0; offset < bound.bytes; offset += maximumChunk)
-              hash.update(await readAt(stream, offset, Math.min(maximumChunk, bound.bytes - offset)));
-            if (hash.digest('hex') !== bound.sha256) throw new OutputRefusal('Original issued output prefix changed');
-          }
+          await verifyPrefix(stream, expected?.[channel]);
           await guard(stream);
           await verifyPrefix(stream);
           result[channel] = Object.freeze({ bytes: stream.offset, sha256: stream.hash.copy().digest('hex') });
@@ -4742,6 +4748,7 @@ async function bindOriginalExecutionOutput(input) {
 var stableKeys,
   parentKeys3,
   maximumChunk = 65536,
+  maximumVerificationRead,
   maximumRetention,
   digest = (value) => createHash8('sha256').update(value).digest('hex'),
   prefixOrigins,
@@ -4756,6 +4763,7 @@ var init_original_output_stream = __esm(() => {
   init_linux_clock();
   stableKeys = ['dev', 'ino', 'uid', 'nlink', 'mode'];
   parentKeys3 = ['dev', 'ino', 'uid', 'mode'];
+  maximumVerificationRead = 1024 * 1024;
   maximumRetention = 64 * 1024 * 1024;
   prefixOrigins = new WeakMap();
   prefixReaders = new WeakMap();
@@ -4838,7 +4846,6 @@ var init_installed_version_profile = __esm(() => {
     xcProviderSha256: 'ef8038ddc741154e4c86bad594120299dad2b12ce386f5951e60858e9b8b89ca',
   });
 });
-
 // plugins/terraform/src/gcp-http-rpc-trace.ts
 var _responseOrigins, _bodyOrigins, _issuedBodies, _maximumLine, _maximumStream, _maximumDump;
 var init_gcp_http_rpc_trace = __esm(() => {
@@ -6135,6 +6142,7 @@ var init_gcp_insert_evidence = __esm(() => {
   _earlyIdentityOrigins = new WeakMap();
   _originalWitnesses = new WeakMap();
 });
+
 // plugins/terraform/src/gcp-vm-evidence.ts
 var _earlyVmOrigins, _finalVmOrigins, _firstFinalVmSamples;
 var init_gcp_vm_evidence = __esm(() => {

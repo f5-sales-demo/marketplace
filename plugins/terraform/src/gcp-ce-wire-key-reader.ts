@@ -2,7 +2,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { lstat, mkdir, open, realpath } from 'node:fs/promises';
 import { join } from 'node:path';
 import { decodeEvidenceObject } from './evidence-json';
-import { assertOriginalGcpCeKeyScanInputs, readOriginalGcpCeKeyScanCommand } from './gcp-ce-keyscan-command';
+import { assertOriginalGcpCeKeyScanInputs, inspectOriginalGcpCeKeyScanCommand } from './gcp-ce-keyscan-command';
 import { assertOriginalQualifiedGcpCeObserverScanContext } from './gcp-ce-sli-target';
 import { type GcpObserverGuestProcess, inspectGcpObserverGuestProcess } from './gcp-observer-guest-process';
 import pins from './gcp-ssh-client-pins.json';
@@ -194,7 +194,7 @@ export async function assertOriginalGcpCeWireKeysContext(
 }
 /** Real original native SSH execution/output only. No executor or reply override. */
 export async function openGcpCeWireKeyReader(command: unknown) {
-  const original = await readOriginalGcpCeKeyScanCommand(command);
+  const original = inspectOriginalGcpCeKeyScanCommand(command);
   const root = join(original.callback.original.executionDirectory, `gcp-ce-keyscan-captures-${randomUUID()}`);
   await mkdir(root, { mode: 0o700 });
   const directory = await lstat(root, { bigint: true });

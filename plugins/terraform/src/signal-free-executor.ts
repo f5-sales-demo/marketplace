@@ -1848,6 +1848,7 @@ import {
   assertOriginalGcpCeKeyScanIdentity,
   assertOriginalGcpCeKeyScanInputs,
   checkoutOriginalGcpCeKeyScanCommand,
+  inspectOriginalGcpCeKeyScanCommand,
   readOriginalGcpCeKeyScanCommand,
 } from './gcp-ce-keyscan-command';
 
@@ -1855,7 +1856,7 @@ export async function signalFreeGcpCeKeyScanExecutor(
   input: SignalFreeExecutionPolicy,
   command: unknown,
 ): Promise<Executor> {
-  const source = await readOriginalGcpCeKeyScanCommand(command);
+  const source = inspectOriginalGcpCeKeyScanCommand(command);
   if (
     input.python.path !== source.python.path ||
     input.python.sha256 !== source.python.sha256 ||
