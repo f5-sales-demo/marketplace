@@ -1,16 +1,16 @@
 {
   "name": "chrome",
-  "version": "1.2.0",
+  "version": "1.2.1",
   "description": "Open and inspect the active F5 Distributed Cloud Console in Chrome",
   "license": "Apache-2.0",
   "xcsh": {
     "name": "Chrome Console",
-    "version": "1.2.0",
+    "version": "1.2.1",
     "extensions": [
       "src/index.ts"
     ]
   },
   "peerDependencies": {
-    "@f5-sales-demo/xcsh": ">=29.0.0"
+    "@f5-sales-demo/xcsh": ">=30.2.0"
   }
 }
