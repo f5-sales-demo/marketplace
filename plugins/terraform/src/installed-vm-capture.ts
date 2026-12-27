@@ -80,6 +80,32 @@ function hasObserverHostKeyFrame(contents: string): boolean {
   );
 }
 
+export interface FinalVmCaptureTiming {
+  readonly step: string;
+  readonly nodeName?: string;
+  readonly startedMs: number;
+  readonly finishedMs: number;
+  readonly outcome: 'completed' | 'refused';
+}
+
+export async function measureFinalVmCapture<T>(
+  timings: FinalVmCaptureTiming[] | undefined,
+  step: string,
+  operation: () => Promise<T>,
+  nodeName?: string,
+): Promise<T> {
+  if (!timings) return operation();
+  const startedMs = linuxMonotonicMs();
+  let outcome: FinalVmCaptureTiming['outcome'] = 'refused';
+  try {
+    const result = await operation();
+    outcome = 'completed';
+    return result;
+  } finally {
+    timings.push({ step, ...(nodeName ? { nodeName } : {}), startedMs, finishedMs: linuxMonotonicMs(), outcome });
+  }
+}
+
 export interface InstalledVmCaptureInput {
   readonly callback: OriginalApplyCallbackContext;
   readonly baseline: OriginalApplyGcpInventory;
@@ -471,10 +497,12 @@ export async function openInstalledVmCapture(input: InstalledVmCaptureInput) {
       selected: Reader,
       observerIdentity?: OriginalGcpObserverInsertIdentity,
       recoverCeIdentity?: (name: string) => Promise<OriginalEarlyGcpInsertIdentity | undefined>,
+      timings?: FinalVmCaptureTiming[],
     ) {
       if (phase !== 'before') throw new Error('Original VM final capture already started or operation unresolved');
       if (callback.phase !== 'after' || !callback.reserve) throw new Error('Original reserved after callback required');
-      await guard(callback, selected);
+      const verify = () => guard(callback, selected);
+      await measureFinalVmCapture(timings, 'capture-admission', verify);
       const timing = inspectFinalReaderReserve(callback.reserve);
       phase = 'final';
       packetReader = selected;
@@ -503,22 +531,29 @@ export async function openInstalledVmCapture(input: InstalledVmCaptureInput) {
           throw new Error('Original before VM capture remains unresolved in its final reserve');
         }
       }
-      await guard(callback, selected);
-      if (observerIdentity) await admitObserver(observerIdentity, callback);
+      await measureFinalVmCapture(timings, 'before-slots-inputs', verify);
+      if (observerIdentity)
+        await measureFinalVmCapture(timings, 'observer-insert-admission', () =>
+          admitObserver(observerIdentity, callback),
+        );
       // Before operations share one mutable stage and remain serialized. Final
       // slots have distinct anchors and packets; independent declared targets
       // retain every source check while sharing only in-flight monitor scans.
       const settled = await Promise.allSettled(
         [...slots.values()].map(async (slot) => {
           try {
-            await guard(callback, selected);
+            const measure = <T>(step: string, operation: () => Promise<T>) =>
+              measureFinalVmCapture(timings, step, operation, slot.name);
+            await measure('slot-admission', verify);
             if (slot.role === 'ce' && !slot.identity && !refused && recoverCeIdentity) {
-              const identity = await recoverCeIdentity(slot.name);
-              await guard(callback, selected);
-              if (identity) await admitCe(identity, 'after', slot.name);
+              await measure('ce-insert-recovery', async () => {
+                const identity = await recoverCeIdentity(slot.name);
+                await verify();
+                if (identity) await admitCe(identity, 'after', slot.name);
+              });
             }
             if (!slot.identity || (!slot.vm && refused)) {
-              const observed = await selected.instance(slot.zone, slot.name);
+              const observed = await measure('unattributed-instance', () => selected.instance(slot.zone, slot.name));
               await retain('final-unattributed', {
                 name: slot.name,
                 present: observed.present,
@@ -527,31 +562,33 @@ export async function openInstalledVmCapture(input: InstalledVmCaptureInput) {
               });
               return { name: slot.name, status: 'unattributed' };
             }
-            const vm =
-              slot.role === 'ce'
-                ? slot.vm
-                  ? await handoffOriginalEarlyGcpVmEvidence(slot.vm, { callback, reader: selected })
-                  : await collectOriginalFinalGcpVmEvidence({
-                      identity: slot.identity as OriginalEarlyGcpInsertIdentity,
-                      baseline,
+            const vm = await measure<OriginalFinalGcpVmEvidence | OriginalGcpObserverVmEvidence | null>(
+              'slot-evidence',
+              () =>
+                slot.role === 'ce'
+                  ? slot.vm
+                    ? handoffOriginalEarlyGcpVmEvidence(slot.vm, { callback, reader: selected })
+                    : collectOriginalFinalGcpVmEvidence({
+                        identity: slot.identity as OriginalEarlyGcpInsertIdentity,
+                        baseline,
+                        callback,
+                        reader: selected,
+                      })
+                  : collectOriginalGcpObserverVmEvidence({
+                      identity: slot.identity as OriginalGcpObserverInsertIdentity,
                       callback,
                       reader: selected,
-                    })
-                : await collectOriginalGcpObserverVmEvidence({
-                    identity: slot.identity as OriginalGcpObserverInsertIdentity,
-                    callback,
-                    reader: selected,
-                  });
+                    }),
+            );
             if (!vm) throw new Error('Original admitted VM unavailable in final capture');
-            const view =
-              slot.role === 'ce'
-                ? await readOriginalFinalGcpVmEvidence(vm)
-                : await readOriginalGcpObserverVmEvidence(vm);
+            const view = await measure<View>('slot-view', () =>
+              slot.role === 'ce' ? readOriginalFinalGcpVmEvidence(vm) : readOriginalGcpObserverVmEvidence(vm),
+            );
             checkAnchor(slot, view);
             slot.vm = vm;
             if (slot.role === 'observer') slot.serialPacket = undefined;
-            else await retainSerial(slot, await readSerial(slot, true));
-            await guard(callback, selected);
+            else await measure('ce-serial-retention', async () => retainSerial(slot, await readSerial(slot, true)));
+            await measure('slot-final-inputs', verify);
             return { name: slot.name, status: 'captured' };
           } catch (error) {
             await retain('final-failure', {
@@ -569,7 +606,7 @@ export async function openInstalledVmCapture(input: InstalledVmCaptureInput) {
       const outcomes = settled.flatMap((result) => (result.status === 'fulfilled' ? [result.value] : []));
       const capturedNames = outcomes.filter((outcome) => outcome.status === 'captured').map((outcome) => outcome.name);
       const failures = outcomes.filter((outcome) => outcome.status === 'failed').map((outcome) => outcome.name);
-      await guard(callback, selected);
+      await measureFinalVmCapture(timings, 'aggregate-final-inputs', verify);
       const result = Object.freeze({
         capturedNames: Object.freeze(capturedNames),
         failures: Object.freeze(failures),
@@ -579,7 +616,7 @@ export async function openInstalledVmCapture(input: InstalledVmCaptureInput) {
         finalStartedMs: timing.finalStartedMs,
         finalDeadlineMs: timing.finalDeadlineMs,
       });
-      await retain('final', { ...result });
+      await measureFinalVmCapture(timings, 'aggregate-retention', () => retain('final', { ...result }));
       finalNames = result.capturedNames;
       phase = 'closed';
       return result;

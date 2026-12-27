@@ -133,6 +133,7 @@ export interface GcpInsertAuditBatch {
 }
 export interface GcpCloudSerialReaderOptions {
   readonly root: string;
+  readonly onFirstRequest?: () => void;
   readonly region: string;
   readonly authentication: GoogleAdcAuthenticationRequest;
 }
@@ -176,7 +177,7 @@ export async function openGcpCloudSerialReader(
   };
   const retirement = new AbortController();
   const sourceSignal = signal ? AbortSignal.any([signal, retirement.signal]) : retirement.signal;
-  const client = await openGoogleAdcComputeReader(authentication, sourceSignal, fetcher);
+  const client = await openGoogleAdcComputeReader(authentication, sourceSignal, fetcher, input.onFirstRequest);
   const admitted = new WeakSet<OriginalGcpVm>();
   const issuedEvidence = new WeakSet<GcpCloudReadEvidence>();
   const auditQueries = new WeakMap<GcpInsertAuditBatch, OriginalInputBinding>();
@@ -815,6 +816,7 @@ export async function openGcpCloudSerialReader(
 }
 
 export interface InstalledCloudFinalCapture {
+  readonly onFirstRequest?: () => void;
   readonly admission: ExecutionCaptureAdmission;
   readonly reserve: FinalReaderReserve;
 }
@@ -882,6 +884,7 @@ export async function openInstalledGcpCloudSerialReader(
   const reader = await openGcpCloudSerialReader(
     {
       root: join(context.executionDirectory, `gcp-cloud-capture-${randomUUID()}`),
+      onFirstRequest: finalCapture?.onFirstRequest,
       region: context.owner.region,
       authentication: {
         credentialBytes: bytes,

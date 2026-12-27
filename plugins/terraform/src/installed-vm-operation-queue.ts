@@ -1,5 +1,5 @@
 import { assertOriginalApplyCallback } from './installed-apply-controller';
-import type { openInstalledVmCapture } from './installed-vm-capture';
+import { measureFinalVmCapture, type openInstalledVmCapture } from './installed-vm-capture';
 import { linuxMonotonicMs } from './linux-clock';
 
 import { inspectFinalReaderReserve } from './reader-final-reserve';
@@ -53,8 +53,8 @@ export function serializeInstalledVmCapture(stage: Stage): Stage {
       // Await the transition without making a CE wait for another slot's serial.
       return args[1].phase === 'after' ? tail.then(read) : enqueue(read);
     },
-    async finalCapture(callback, reader, observerIdentity, recoverCeIdentity) {
-      await stage.assertFinalAdmission(callback, reader);
+    async finalCapture(callback, reader, observerIdentity, recoverCeIdentity, timings) {
+      await measureFinalVmCapture(timings, 'queue-admission', () => stage.assertFinalAdmission(callback, reader));
       if (sealed) return Promise.reject(new Error('Original VM queue final capture already claimed'));
       const reserve = callback.reserve;
       if (!reserve) throw new Error('Original VM queue final reserve required');
@@ -64,9 +64,11 @@ export function serializeInstalledVmCapture(stage: Stage): Stage {
         await assertOriginalApplyCallback(callback);
         if (callback.phase !== 'after' || !callback.reserve)
           throw new Error('Original VM queue final reserve required');
-        await drainInstalledVmCaptureQueue(pending, inspectFinalReaderReserve(reserve).finalDeadlineMs);
+        await measureFinalVmCapture(timings, 'before-queue-drain', () =>
+          drainInstalledVmCaptureQueue(pending, inspectFinalReaderReserve(reserve).finalDeadlineMs),
+        );
         await assertOriginalApplyCallback(callback);
-        return stage.finalCapture(callback, reader, observerIdentity, recoverCeIdentity);
+        return stage.finalCapture(callback, reader, observerIdentity, recoverCeIdentity, timings);
       })();
       tail = final.then(
         () => undefined,

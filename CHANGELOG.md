@@ -15,6 +15,8 @@ and this project adheres to
 
 ## [Unreleased]
 
+- **`terraform`** v2.4.393 records final VM admission and per-target verification on the original capture clock (#1559).
+
 - **`terraform`** v2.4.392 records each startup release check in native executor receipts (#1559).
 
 - **`gcloud`** v1.7.199 refreshes the bundled executor with startup release timings (#1559).

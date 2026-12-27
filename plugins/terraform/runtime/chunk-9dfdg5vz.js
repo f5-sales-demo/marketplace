@@ -3061,9 +3061,10 @@ var resourceName2 = /^[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
 var operationName = /^(?:[a-z](?:[-a-z0-9]{0,61}[a-z0-9])?|[1-9][0-9]{0,19})$/;
 var offset = /^(?:0|[1-9][0-9]{0,19})$/;
 var serialOffset = (value) => typeof value === 'string' && offset.test(value) && BigInt(value) <= 9223372036854775807n;
-async function openGoogleAdcComputeReader(input, signal, fetcher) {
+async function openGoogleAdcComputeReader(input, signal, fetcher, onFirstRequest) {
   const original = Object.freeze({ ...input, credentialBytes: Buffer.from(input.credentialBytes) });
   const computeFetcher = fetcher ?? fetch;
+  let recordFirstRequest = onFirstRequest;
   let session = await authenticateGoogleAdcSession(original, signal, fetcher);
   let refreshing;
   const guard = async () => {
@@ -3099,6 +3100,8 @@ async function openGoogleAdcComputeReader(input, signal, fetcher) {
     let truncated = false;
     try {
       const bounded = combined ? AbortSignal.any([combined, AbortSignal.timeout(60000)]) : AbortSignal.timeout(60000);
+      recordFirstRequest?.();
+      recordFirstRequest = undefined;
       const response = await computeFetcher(url, {
         method: body === undefined ? 'GET' : 'POST',
         redirect: 'error',
@@ -3971,7 +3974,7 @@ function createInstalledApplyController(original, worker, hooks) {
         await original.assertInputs();
         if (!closureInputs) throw new Error('Original acknowledged output input leases required');
         await closureInputs.assertOriginal();
-        const { assertRecordedProcessGroupAbsent } = await import('./chunk-zpjd3vt4.js');
+        const { assertRecordedProcessGroupAbsent } = await import('./chunk-gcgn150n.js');
         await assertRecordedProcessGroupAbsent(execution.identity);
         await original.assertInputs();
         await closureInputs.assertOriginal();
@@ -4256,7 +4259,7 @@ async function openGcpCloudSerialReader2(input, signal, fetcher = fetch) {
   };
   const retirement = new AbortController();
   const sourceSignal = signal ? AbortSignal.any([signal, retirement.signal]) : retirement.signal;
-  const client = await openGoogleAdcComputeReader(authentication, sourceSignal, fetcher);
+  const client = await openGoogleAdcComputeReader(authentication, sourceSignal, fetcher, input.onFirstRequest);
   const admitted = new WeakSet();
   const issuedEvidence = new WeakSet();
   const auditQueries = new WeakMap();
@@ -4929,6 +4932,7 @@ async function openInstalledGcpCloudSerialReader(context, signal, fetcher = fetc
   const reader = await openGcpCloudSerialReader2(
     {
       root: join7(context.executionDirectory, `gcp-cloud-capture-${randomUUID4()}`),
+      onFirstRequest: finalCapture?.onFirstRequest,
       region: context.owner.region,
       authentication: {
         credentialBytes: bytes,

@@ -8,7 +8,8 @@ import {
   readOriginalGcpObserverInsertIdentity,
 } from '../src/gcp-observer-insert-evidence';
 import { isOriginalApplyLifetimeEndCause, type OriginalApplyCallbackContext } from '../src/installed-apply-controller';
-import { openInstalledVmCapture } from '../src/installed-vm-capture';
+import { type FinalVmCaptureTiming, openInstalledVmCapture } from '../src/installed-vm-capture';
+import { linuxMonotonicMs } from '../src/linux-clock';
 import { withEarlyVmFixture } from './fixtures/early-gcp-vm.fixture';
 import { withObserverInsert } from './fixtures/observer-insert.fixture';
 
@@ -131,12 +132,17 @@ test.each(['first read', 'concurrent first reads', 'replaced prefix', 'disk repl
             );
           return observerFetcher(url, init);
         }) as typeof fetch;
+        const firstComputeRequests: number[] = [];
         const reader = await openInstalledGcpCloudSerialReader(callback.original, undefined, fetcher, {
+          onFirstRequest: () => firstComputeRequests.push(linuxMonotonicMs()),
           admission: callback.execution,
           reserve: callback.reserve,
         });
         try {
+          expect(firstComputeRequests).toEqual([]);
           const result = await stage.finalCapture(callback, reader, identity);
+          expect(firstComputeRequests).toHaveLength(1);
+          expect(firstComputeRequests[0]).toBeGreaterThanOrEqual(result.finalStartedMs);
           expect(result.capturedNames).toEqual([name]);
           expect(result.failures).toEqual([]);
           expect(result.vmCoverageComplete).toBe(false);
@@ -409,6 +415,8 @@ test('independent final VM targets progress while another original target read i
     },
     async (input) => {
       if (!stage) throw new Error('Original collector required');
+      const timings: FinalVmCaptureTiming[] = [];
+      let releasedMs = 0;
       let blocked = false;
       input.state.beforeVmRead = async () => {
         if (!blocked) {
@@ -417,7 +425,7 @@ test('independent final VM targets progress while another original target read i
           await release.promise;
         }
       };
-      const final = stage.finalCapture(input.callback, input.reader);
+      const final = stage.finalCapture(input.callback, input.reader, undefined, undefined, timings);
       try {
         await entered.promise;
         const deadline = Date.now() + 1000;
@@ -428,10 +436,24 @@ test('independent final VM targets progress while another original target read i
           await Bun.sleep(10);
         } while (Date.now() < deadline);
         expect(others).toBe(3);
+        releasedMs = linuxMonotonicMs();
         release.resolve();
         const report = await final;
         expect(report.capturedNames).toContain(input.identity.nodeName);
         expect(report.finalDeadlineMs - report.finalStartedMs).toBe(300000);
+        const delayed = timings.find(
+          (span) => span.step === 'slot-evidence' && span.nodeName === input.identity.nodeName,
+        );
+        expect(delayed?.outcome).toBe('completed');
+        expect(delayed?.startedMs ?? Infinity).toBeLessThanOrEqual(releasedMs);
+        expect(delayed?.finishedMs ?? -1).toBeGreaterThanOrEqual(releasedMs);
+        const independent = timings.filter((span) => span.step === 'unattributed-instance');
+        expect(independent).toHaveLength(3);
+        expect(independent.every((span) => span.finishedMs <= releasedMs)).toBe(true);
+        expect(timings.at(-1)?.step).toBe('aggregate-retention');
+        expect(
+          timings.every((span) => span.startedMs >= report.finalStartedMs && span.finishedMs >= span.startedMs),
+        ).toBe(true);
       } finally {
         release.resolve();
         await final;
@@ -455,8 +477,16 @@ test.each([false, true])(
         if (!stage) throw new Error('Original collector required');
         const name = input.identity.nodeName;
         // The original insert exists, but the before callback ended before the collector admitted it.
-        const report = await stage.finalCapture(input.callback, input.reader, undefined, async (target: string) =>
-          target === name ? (copied ? { ...input.identity } : input.identity) : undefined,
+        const timings: FinalVmCaptureTiming[] = [];
+        const report = await stage.finalCapture(
+          input.callback,
+          input.reader,
+          undefined,
+          async (target: string) => (target === name ? (copied ? { ...input.identity } : input.identity) : undefined),
+          timings,
+        );
+        expect(timings.find((span) => span.step === 'ce-insert-recovery' && span.nodeName === name)?.outcome).toBe(
+          copied ? 'refused' : 'completed',
         );
         expect(report.capturedNames).toEqual(copied ? [] : [name]);
         expect(report.failures).toEqual(copied ? [name] : []);

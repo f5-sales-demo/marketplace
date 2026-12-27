@@ -59,7 +59,7 @@ import { startScheduledInstalledProviderWindow } from './installed-provider-sche
 import { type InstalledGcpCapture, readOwnedInstalledInput } from './installed-runtime';
 import { openInstalledGcpSshClientProfile } from './installed-ssh-clients';
 import { resolveInstalledGcpVersionProfile } from './installed-version-profile';
-import { openInstalledVmCapture } from './installed-vm-capture';
+import { type FinalVmCaptureTiming, measureFinalVmCapture, openInstalledVmCapture } from './installed-vm-capture';
 import { serializeInstalledVmCapture } from './installed-vm-operation-queue';
 import { linuxMonotonicMs } from './linux-clock';
 import { collectInstalledOriginalAccessReaderSources } from './original-access-reader-source';
@@ -628,62 +628,104 @@ export function createInstalledGcpCaptureFactory() {
             if (!callback?.reserve || !vm) throw new Error('Original factory final VM sources required');
             after = callback;
             finishing = true;
-            await observation;
-            finalCloud = await openInstalledGcpCloudSerialReader(context, undefined, undefined, {
-              admission: callback.execution,
-              reserve: callback.reserve,
-            });
-            let finalTrace: ReturnType<typeof trace.readTranscript> | undefined;
-            const finalInsert = async (name: string) => {
-              finalTrace ??= trace.readTranscript(callback);
-              const transcript = await finalTrace;
-              const target = transcript.targets.find((row) => row.name === name);
-              if (
-                !target ||
-                transcript.responses.length !== transcript.targets.length ||
-                transcript.bodies.length !== transcript.targets.length
-              )
-                throw new Error('Original complete final insert transcript required');
-              const responses = transcript.responses.filter(
-                (entry) =>
-                  transcript.bodies.some(
-                    (body) =>
-                      body.rpcRequestId === entry.rpcRequestId && body.requestBodySha256 === entry.requestBodySha256,
-                  ) && decodeEvidenceObject(Buffer.from(entry.requestBody)).name === target.name,
+            const vmCapture = vm;
+            const reserve = callback.reserve;
+            const timings: FinalVmCaptureTiming[] = [];
+            const measure = <T>(step: string, operation: () => Promise<T>) =>
+              measureFinalVmCapture(timings, step, operation);
+            const report = await (async () => {
+              await measure('before-observation-drain', async () => observation);
+              finalCloud = await measure('final-cloud-reader', () =>
+                openInstalledGcpCloudSerialReader(context, undefined, undefined, {
+                  admission: callback.execution,
+                  reserve,
+                  onFirstRequest() {
+                    const at = linuxMonotonicMs();
+                    timings.push({
+                      step: 'first-compute-request',
+                      startedMs: at,
+                      finishedMs: at,
+                      outcome: 'completed',
+                    });
+                  },
+                }),
               );
-              if (responses.length !== 1) throw new Error('Original final insert response unavailable or ambiguous');
-              return { originalPlan: transcript.originalPlan, response: responses[0] };
-            };
-            if (observerIdentity) {
-              const finalImageReader = await openInstalledGcpObserverImageReader(context, callback);
-              await bindOriginalGcpObserverFinalImage(observerIdentity, callback, finalImageReader);
-            } else if (!trace.coverage().failed) {
-              const { response } = await finalInsert(observerNode);
-              const finalImageReader = await openInstalledGcpObserverImageReader(context, callback);
-              const finalImage = await captureOriginalGcpObserverImage(finalImageReader);
-              if (finalImage.creationTimestamp !== image.creationTimestamp)
-                throw new Error('Original factory observer image changed before final insertion validation');
-              observerIdentity = await collectOriginalGcpObserverInsertIdentity({
+              let finalTrace: ReturnType<typeof trace.readTranscript> | undefined;
+              const finalInsert = async (name: string) => {
+                finalTrace ??= trace.readTranscript(callback);
+                const transcript = await finalTrace;
+                const target = transcript.targets.find((row) => row.name === name);
+                if (
+                  !target ||
+                  transcript.responses.length !== transcript.targets.length ||
+                  transcript.bodies.length !== transcript.targets.length
+                )
+                  throw new Error('Original complete final insert transcript required');
+                const responses = transcript.responses.filter(
+                  (entry) =>
+                    transcript.bodies.some(
+                      (body) =>
+                        body.rpcRequestId === entry.rpcRequestId && body.requestBodySha256 === entry.requestBodySha256,
+                    ) && decodeEvidenceObject(Buffer.from(entry.requestBody)).name === target.name,
+                );
+                if (responses.length !== 1) throw new Error('Original final insert response unavailable or ambiguous');
+                return { originalPlan: transcript.originalPlan, response: responses[0] };
+              };
+              if (observerIdentity) {
+                const identity = observerIdentity;
+                const finalImageReader = await measure('final-image-reader', () =>
+                  openInstalledGcpObserverImageReader(context, callback),
+                );
+                await measure('observer-final-image-binding', () =>
+                  bindOriginalGcpObserverFinalImage(identity, callback, finalImageReader),
+                );
+              } else if (!trace.coverage().failed) {
+                const { response } = await measure('observer-insert-trace', () => finalInsert(observerNode));
+                const finalImageReader = await measure('final-image-reader', () =>
+                  openInstalledGcpObserverImageReader(context, callback),
+                );
+                const finalImage = await measure('observer-final-image-query', () =>
+                  captureOriginalGcpObserverImage(finalImageReader),
+                );
+                if (finalImage.creationTimestamp !== image.creationTimestamp)
+                  throw new Error('Original factory observer image changed before final insertion validation');
+                observerIdentity = await measure('observer-insert-issued', async () =>
+                  collectOriginalGcpObserverInsertIdentity({
+                    callback,
+                    baseline: await inventory.readBaseline(callback),
+                    response,
+                    binding,
+                    imageReader: finalImageReader,
+                    image: finalImage,
+                  }),
+                );
+              }
+              return vmCapture.finalCapture(
                 callback,
-                baseline: await inventory.readBaseline(callback),
-                response,
-                binding,
-                imageReader: finalImageReader,
-                image: finalImage,
-              });
-            }
-            const report = await vm.finalCapture(callback, finalCloud, observerIdentity, async (name) => {
-              if (trace.coverage().failed) return undefined;
-              const node = nodes.find((row) => row.nodeName === name);
-              if (!node) throw new Error('Original final CE insert target unavailable');
-              const source = await finalInsert(name);
-              const identity = await collectOriginalEarlyGcpInsertIdentity({ ...source, binding });
-              if (node.identity && fingerprint(node.identity) !== fingerprint(identity))
-                throw new Error('Original before and final CE insert identities differ');
-              node.identity ??= identity;
-              return node.identity;
+                finalCloud,
+                observerIdentity,
+                async (name) => {
+                  if (trace.coverage().failed) return undefined;
+                  const node = nodes.find((row) => row.nodeName === name);
+                  if (!node) throw new Error('Original final CE insert target unavailable');
+                  const source = await finalInsert(name);
+                  const identity = await collectOriginalEarlyGcpInsertIdentity({ ...source, binding });
+                  if (node.identity && fingerprint(node.identity) !== fingerprint(identity))
+                    throw new Error('Original before and final CE insert identities differ');
+                  node.identity ??= identity;
+                  return node.identity;
+                },
+                timings,
+              );
+            })().catch(async (error: unknown) => {
+              try {
+                await persist({ phase: 'final-vm-timing-refused', timings });
+              } catch (retention) {
+                throw new AggregateError([error, retention], 'Original final VM timing retention failed');
+              }
+              throw error;
             });
-            await persist({ phase: 'final-vm', report });
+            await persist({ phase: 'final-vm', report, timings });
             if (!report.vmCoverageComplete || report.failures.length)
               throw new Error('Original factory final VM coverage incomplete');
           },

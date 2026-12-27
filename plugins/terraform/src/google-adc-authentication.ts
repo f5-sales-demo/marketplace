@@ -315,9 +315,11 @@ export async function openGoogleAdcComputeReader(
   input: GoogleAdcAuthenticationRequest,
   signal?: AbortSignal,
   fetcher?: typeof fetch,
+  onFirstRequest?: () => void,
 ) {
   const original = Object.freeze({ ...input, credentialBytes: Buffer.from(input.credentialBytes) });
   const computeFetcher = fetcher ?? fetch;
+  let recordFirstRequest = onFirstRequest;
   let session = await authenticateGoogleAdcSession(original, signal, fetcher);
   let refreshing: Promise<typeof session> | undefined;
   const guard = async () => {
@@ -358,6 +360,8 @@ export async function openGoogleAdcComputeReader(
     let truncated = false;
     try {
       const bounded = combined ? AbortSignal.any([combined, AbortSignal.timeout(60_000)]) : AbortSignal.timeout(60_000);
+      recordFirstRequest?.();
+      recordFirstRequest = undefined;
       const response = await computeFetcher(url, {
         method: body === undefined ? 'GET' : 'POST',
         redirect: 'error',
