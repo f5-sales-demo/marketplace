@@ -2013,6 +2013,96 @@
           "Interactive install reviews and runs setup. Enter one source path, accept a generated admin password or confirm a masked custom one, then enter a masked model key. Uninstall retains the service and its data."
         ]
       }
+    },
+    {
+      "name": "chrome",
+      "version": "1.2.1",
+      "description": "Open and inspect the active F5 Distributed Cloud Console in Chrome",
+      "license": "Apache-2.0",
+      "author": {
+        "name": "f5-sales-demo"
+      },
+      "extensions": [
+        "src/index.ts"
+      ],
+      "xcsh": {
+        "name": "Chrome Console",
+        "version": "1.2.1"
+      },
+      "minimumRuntimeVersion": "30.2.0",
+      "source": "./plugins/chrome",
+      "category": "development",
+      "homepage": "https://github.com/f5-sales-demo/marketplace/tree/main/plugins/chrome",
+      "keywords": [
+        "chrome",
+        "console",
+        "audit logs"
+      ],
+      "tags": [
+        "f5xc",
+        "browser",
+        "rbac"
+      ],
+      "repository": "https://github.com/f5-sales-demo/marketplace",
+      "lifecycle": {
+        "mode": "integrated",
+        "integrations": [
+          "chrome"
+        ],
+        "requirements": [
+          "Google Chrome",
+          "A macOS desktop session or Ubuntu with Xvfb and xauth"
+        ],
+        "setupRequired": true,
+        "setupAuthorization": "install",
+        "collectedData": [],
+        "pluginDependencies": [],
+        "readiness": {
+          "kind": "integration",
+          "id": "chrome",
+          "action": "setup",
+          "check": "Launch sandboxed Chrome in a temporary profile on the default display."
+        },
+        "hosts": [
+          "Ubuntu 24.04",
+          "macOS desktop"
+        ],
+        "platforms": [
+          "linux",
+          "darwin"
+        ],
+        "setupInput": [],
+        "persistentChanges": [
+          "Chrome and display packages selected for installation on Ubuntu"
+        ],
+        "setupNotes": [
+          "Direct interactive installation continues into setup. Ubuntu dependency installation runs unattended with passwordless sudo. On macOS, setup uses the existing Chrome installation and desktop. The launch check uses a private temporary profile."
+        ],
+        "setupEffects": [
+          {
+            "description": "Install Xvfb and xauth when missing",
+            "kind": "install",
+            "argv": [
+              "/bin/bash",
+              "<plugin>/scripts/setup-linux.sh",
+              "display"
+            ],
+            "persists": "Ubuntu Xvfb and xauth packages",
+            "platform": "linux"
+          },
+          {
+            "description": "Install Google Chrome when missing",
+            "kind": "install",
+            "argv": [
+              "/bin/bash",
+              "<plugin>/scripts/setup-linux.sh",
+              "chrome"
+            ],
+            "persists": "Vendor Google Chrome Debian package",
+            "platform": "linux"
+          }
+        ]
+      }
     }
   ]
 }

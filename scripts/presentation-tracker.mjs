@@ -80,6 +80,7 @@ export const focus = {
     'Setup/status, pairing and workspace/tab/pane/agent guidance. Distinguish admission, working, idle, blocked and semantic completion. Task-owned panes only.',
   xorg: 'Setup/readiness, display/app observations and controls. Qualify Ubuntu support and unavailable Mac capabilities; inspect captures one at a time.',
   zoom: 'Setup/readiness, meeting/window/camera status and control guidance; separate observed state from inferred readiness. No messages or joins solely for testing.',
+  chrome: 'Sandboxed Chrome setup, read-only Console navigation, rendered Audit Logs ranges and bounded page evidence.',
   ghostty:
     'Install/setup/status and terminal guidance; platform limitations, executable provenance and configuration summaries.',
   firecrawl:

@@ -58,7 +58,7 @@ bash tests/test-hermetic-python-startup.sh || exit 1
 XCSH_VALIDATION_PACKAGE="$REPO_ROOT/scripts/agent-validation-runtime/node_modules/@f5-sales-demo/xcsh/package.json" \
   bun scripts/validate-agent-permissions.ts || exit 1
 # Inventory discovery is isolated because registrations populate process-wide caches.
-bun test tests/presentation-tracker.test.ts tests/presentation-ownership.test.ts tests/installed-salesforce-verifier.test.ts tests/native-capture-contract.test.ts tests/gcp-ce-runtime.test.ts tests/gcp-bootstrap-bridge.test.ts tests/marketplace-qualification.test.ts tests/marketplace-observer.test.ts tests/salesforce-lifecycle-qualification.test.ts tests/salesforce-fixture-outcomes.test.ts || exit 1
+bun test tests/chrome-integration.test.ts tests/presentation-tracker.test.ts tests/presentation-ownership.test.ts tests/installed-salesforce-verifier.test.ts tests/native-capture-contract.test.ts tests/gcp-ce-runtime.test.ts tests/gcp-bootstrap-bridge.test.ts tests/marketplace-qualification.test.ts tests/marketplace-observer.test.ts tests/salesforce-lifecycle-qualification.test.ts tests/salesforce-fixture-outcomes.test.ts || exit 1
 # Ordinary PYTHONPATH imports cannot qualify isolated native actor startup.
 python3 -B scripts/ci_gcp_test_prerequisites.py verify-runtime || exit 1
 python3 tests/test_native_capture_tools.py || exit 1
@@ -70,8 +70,23 @@ if [[ -z "${CE_TEST_PYTHON_ARCHIVE:-}" ]]; then
   export CE_TEST_PYTHON_ARCHIVE
 fi
 python3 -B -m pytest -q tests/test_ci_gcp_test_prerequisites.py tests/test_pre_commit_tracker.py || exit 1
-bun test scripts/presentation-inventory.test.ts scripts/salesforce-campaign-observer.test.ts scripts/observed-lifecycle-component.test.ts scripts/observe-marketplace-lifecycle.test.ts || exit 1
-(cd scripts/agent-validation-runtime && bun test .) || exit 1
+(
+  set -e
+  if [[ -z "${XCSH_CHROME_RUNTIME_ROOT:-}" ]]; then
+    chrome_runtime_temp=$(mktemp -d) || exit 1
+    trap 'rm -rf -- "$chrome_runtime_temp"' EXIT
+    minimum=$(jq -er '.minimumRuntimeVersion | select(test("^[0-9]+\\.[0-9]+\\.[0-9]+$"))' plugins/chrome/.xcsh-plugin/plugin.json) || exit 1
+    jq -n --arg minimum "$minimum" '{private: true, dependencies: {"@f5-sales-demo/xcsh": $minimum}}' >"$chrome_runtime_temp/package.json" || exit 1
+    (cd "$chrome_runtime_temp" && bun install --ignore-scripts) || {
+      printf 'Chrome Console requires published xcsh %s or a paired runtime in XCSH_CHROME_RUNTIME_ROOT.\n' "$minimum" >&2
+      exit 1
+    }
+    export XCSH_CHROME_RUNTIME_ROOT="$chrome_runtime_temp/node_modules/@f5-sales-demo/xcsh"
+  fi
+  bun test scripts/presentation-inventory.test.ts scripts/salesforce-campaign-observer.test.ts scripts/observed-lifecycle-component.test.ts scripts/observe-marketplace-lifecycle.test.ts || exit 1
+  cd scripts/agent-validation-runtime || exit 1
+  bun test .
+) || exit 1
 
 bun test tests/integration-lifecycle.test.ts tests/firecrawl-status.test.ts tests/ghostty-probe.test.ts tests/zoom-presentation.test.ts tests/terraform-lifecycle.test.ts || {
   echo "FATAL: marketplace integration lifecycle tests failed" >&2

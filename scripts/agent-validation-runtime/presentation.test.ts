@@ -68,7 +68,7 @@ describe('full marketplace presentation through installed-plugin discovery', () 
     home = await mkdtemp(join(tmpdir(), 'xcsh-plugin-view-'));
     await mkdir(join(home, '.xcsh', 'plugins'), { recursive: true });
     const catalog = await Bun.file(join(root, '.xcsh-plugin', 'marketplace.json')).json();
-    expect(catalog.plugins).toHaveLength(24);
+    expect(catalog.plugins).toHaveLength(25);
     const plugins = Object.fromEntries(
       catalog.plugins.map((plugin: { name: string; source: string; version: string }) => [
         `${plugin.name}@fixture`,
@@ -89,7 +89,7 @@ describe('full marketplace presentation through installed-plugin discovery', () 
         (plugin: { minimumRuntimeVersion: string }) =>
           !Bun.semver.satisfies(runtime.version, `>=${plugin.minimumRuntimeVersion}`),
       );
-      expect(higherMinimums.map((plugin: { name: string }) => plugin.name)).toEqual([]);
+      expect(higherMinimums.map((plugin: { name: string }) => plugin.name)).toEqual(['chrome']);
       expect(result.errors).toHaveLength(higherMinimums.length);
       for (const failure of result.errors) {
         const plugin = higherMinimums.find((entry: { source: string }) => failure.path === resolve(root, entry.source));
@@ -227,9 +227,11 @@ describe('full marketplace presentation through installed-plugin discovery', () 
         const minimumRuntime = manifest.minimumRuntimeVersion;
         expect(manifest.minimumRuntimeVersion).toBe(minimumRuntime);
         expect(plugin.minimumRuntimeVersion).toBe(minimumRuntime);
+        const runtimeRoot =
+          (plugin.name === 'chrome' && process.env.XCSH_CHROME_RUNTIME_ROOT) ||
+          join(root, 'plugins', plugin.name, 'node_modules/@f5-sales-demo/xcsh');
         const qualifiedRuntime = higherMinimums.some((item) => item.name === plugin.name)
-          ? (await Bun.file(join(root, 'plugins', plugin.name, 'node_modules/@f5-sales-demo/xcsh/package.json')).json())
-              .version
+          ? (await Bun.file(join(runtimeRoot, 'package.json')).json()).version
           : runtime.version;
         expect(Bun.semver.satisfies(qualifiedRuntime, `>=${minimumRuntime}`)).toBe(true);
         const message = new CustomMessageComponent({

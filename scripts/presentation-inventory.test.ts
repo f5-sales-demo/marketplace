@@ -53,12 +53,22 @@ test('canonical presentation tracker covers actual registrations and every shipp
       'utf8',
     ),
   ).version;
-  const selectedRuntimes = ['salesforce', 'ansible'].map((name) => {
-    const runtimeRoot = join(root, 'plugins', name, 'node_modules/@f5-sales-demo/xcsh');
-    const version = JSON.parse(readFileSync(join(runtimeRoot, 'package.json'), 'utf8')).version;
+  const selectedRuntimes = ['salesforce', 'ansible', 'chrome'].map((name) => {
+    const runtimeRoot =
+      (name === 'chrome' && process.env.XCSH_CHROME_RUNTIME_ROOT) ||
+      join(root, 'plugins', name, 'node_modules/@f5-sales-demo/xcsh');
+    const runtime = JSON.parse(readFileSync(join(runtimeRoot, 'package.json'), 'utf8'));
+    const version = runtime.version;
+    if (name === 'chrome') {
+      const minimum = JSON.parse(
+        readFileSync(join(root, 'plugins/chrome/.xcsh-plugin/plugin.json'), 'utf8'),
+      ).minimumRuntimeVersion;
+      expect(runtime.name).toBe('@f5-sales-demo/xcsh');
+      expect(version).toBe(minimum);
+    }
     return { name, runtimeRoot, version };
   });
-  expect(catalog.plugins).toHaveLength(24);
+  expect(catalog.plugins).toHaveLength(25);
   const registeredEntrypoints = new Set<string>();
   expect(new Set(catalog.plugins.map((p) => p.name)).size).toBe(catalog.plugins.length);
   const inventory: InventoryPlugin[] = catalog.plugins.map((plugin) => {
@@ -136,7 +146,11 @@ test('canonical presentation tracker covers actual registrations and every shipp
         execFileSync(
           process.execPath,
           [join(root, 'scripts/presentation-inventory-selected-runtime.ts'), runtimeRoot, pluginHome, name],
-          { cwd: root, encoding: 'utf8' },
+          {
+            cwd: root,
+            encoding: 'utf8',
+            env: { ...process.env, HOME: pluginHome, PI_CODING_AGENT_DIR: join(pluginHome, '.xcsh/agent') },
+          },
         ),
       ),
     );

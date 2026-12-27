@@ -39,6 +39,7 @@ export const pluginOrder = [
   'ansible',
   'herdr',
   'xorg',
+  'chrome',
   'ghostty',
   'zoom',
   'docs-tools',
@@ -76,7 +77,7 @@ export function qualificationCatalog(root: string) {
       serviceHosts:
         name === 'salesforce'
           ? ['darwin']
-          : ['ansible', 'xorg', 'zoom', 'kvm', 'ghostty'].includes(name)
+          : ['ansible', 'xorg', 'chrome', 'zoom', 'kvm', 'ghostty'].includes(name)
             ? ['linux']
             : ['darwin', 'linux'],
       requirements: manifest.lifecycle?.requirements ?? [],
