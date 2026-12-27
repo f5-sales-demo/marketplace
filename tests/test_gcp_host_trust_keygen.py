@@ -15,6 +15,7 @@ from typing import ClassVar
 import pytest
 
 from plugins.terraform.scripts import gcp_host_trust as candidate
+from tests.test_gcp_host_trust_console import final_host_key_printout
 
 _REFUSALS = {
     "test_conflicting_qualified_generation_cannot_hide_behind_legacy_section": [
@@ -395,58 +396,12 @@ class KeyGenerationTrustTests(unittest.TestCase):
         with pytest.raises(ValueError, match="generation"):
             self._verify(original + foreign, key=key)
 
-    def _final_host_key_printout(self, host):
-        console = b"<14>Oct 26 12:00:02 cloud-init: "
-        separator = console + b"#" * 61
-        key_types = (b"ecdsa-sha2-nistp256", b"ssh-ed25519", b"ssh-rsa")
-
-        def wire_fields(*fields):
-            return base64.b64encode(
-                b"".join(len(field).to_bytes(4, "big") + field for field in fields)
-            )
-
-        keys = (
-            wire_fields(key_types[0], b"nistp256", b"\x04" + b"\x01" * 64),
-            self.key.split(" ")[2].encode(),
-            wire_fields(key_types[2], b"\x03", b"\x7f" * 384),
-        )
-        fingerprints = [
-            console
-            + str(bits).encode()
-            + b" SHA256:"
-            + base64.b64encode(hashlib.sha256(base64.b64decode(key)).digest()).rstrip(
-                b"="
-            )
-            + b" root@"
-            + host
-            + b" ("
-            + candidate.ALGORITHMS[algorithm.decode()].encode()
-            + b")"
-            for algorithm, key, bits in zip(
-                key_types, keys, (256, 256, 3072), strict=True
-            )
-        ]
-        final_keys = [
-            b" ".join((algorithm, key, b"root@" + host))
-            for algorithm, key in zip(key_types, keys, strict=True)
-        ]
-        return [
-            separator,
-            console + candidate.BEGIN.encode(),
-            *fingerprints,
-            console + candidate.END.encode(),
-            separator,
-            b"-----BEGIN SSH HOST KEY KEYS-----",
-            *final_keys,
-            b"-----END SSH HOST KEY KEYS-----",
-        ], final_keys
-
     def _companion_trailer(self):
         host = self.expected["nodeName"].encode()
         generation = [*self.outputs[0]]
         generation[4] = f"{self.fingerprint} root@{host.decode()}"
         original = self._serial(generation, version="26.2-0ubuntu1~24.04.3")
-        rows, keys = self._final_host_key_printout(host)
+        rows, keys = final_host_key_printout(host, self.key)
         # The serial stream resumes mid-fingerprint row after a journal write.
         interrupted = b"2026-10-26T12:00:01.000000+00:00 " + host
         interrupted += b" sbkeysync9-observer (ED25519)"
@@ -457,7 +412,9 @@ class KeyGenerationTrustTests(unittest.TestCase):
         original, trailer, _ = self._companion_trailer()
         serial = original + b"\r\n".join([*trailer, b""])
         assert self._verify(serial) == self.fingerprint
-        printout, _ = self._final_host_key_printout(self.expected["nodeName"].encode())
+        printout, _ = final_host_key_printout(
+            self.expected["nodeName"].encode(), self.key
+        )
         serial = original + b"\r\n".join([*printout[3:], b""])
         assert self._verify(serial) == self.fingerprint
 
@@ -544,7 +501,7 @@ class KeyGenerationTrustTests(unittest.TestCase):
         index = next(i for i, row in enumerate(payloads) if row.startswith(marker))
         host = self.expected["nodeName"].encode()
         prefix = b"2026-10-26T12:00:01.000000+00:00 " + host + b" cloud-init[1198]: "
-        printout, final_keys = self._final_host_key_printout(host)
+        printout, final_keys = final_host_key_printout(host, self.key)
         printout[3:] = [row.replace(b"12:00:02", b"12:00:03") for row in printout[3:]]
         row = payloads[index]
         middle = b"\r\n".join(
@@ -575,7 +532,7 @@ class KeyGenerationTrustTests(unittest.TestCase):
         host = self.expected["nodeName"].encode()
         prefix = b"2026-10-26T12:00:01.000000+00:00 " + host + b" "
         producer = b"cloud-init[1198]: "
-        printout, final_keys = self._final_host_key_printout(host)
+        printout, final_keys = final_host_key_printout(host, self.key)
         interrupted = prefix + (b"kernel: Original boot " if kernel_gap else b"")
         continuation = [producer + payloads[1]]
         if kernel_gap:
@@ -621,53 +578,6 @@ class KeyGenerationTrustTests(unittest.TestCase):
                 pytest.raises(ValueError, match=r"generation|host fingerprint"),
             ):
                 self._verify(original + mirror.replace(interleaved, changed, 1))
-
-    def test_noble_final_printout_preserves_trust_after_late_randomart_collision(self):
-        original = self._serial(version="26.2-0ubuntu1~24.04.3")
-        payloads = [row.split(b": ", 1)[1] for row in original.splitlines()[1:]]
-        host = self.expected["nodeName"].encode()
-        stamp = b"2026-10-26T12:00:01.000000"
-        envelope = b"+00:00 " + host + b" cloud-init[1198]: "
-        mirror = [stamp + envelope + payload for payload in payloads]
-        printout, keys = self._final_host_key_printout(host)
-        printout[0] = stamp + printout[0]
-        mirror_prefix = [*mirror[:6], *printout, envelope + payloads[6], *mirror[7:15]]
-        collision = (
-            stamp
-            + envelope
-            + b"|1]: Listening on iscsid.socket - Open-iSCSI iscsid Socket."
-        )
-        suffix = b"".join(row + b"\r\n" for row in [*mirror_prefix, collision])
-        complete = b"".join(row + b"\r\n" for row in [*mirror_prefix, *mirror[15:]])
-        assert self._verify(original + complete) == self.fingerprint
-        assert self._verify(original + suffix) == self.fingerprint
-
-        changed_original = original.replace(
-            b"The key fingerprint is:", b"Changed original fingerprint:", 1
-        )
-        with pytest.raises(
-            ValueError, match=r"generation|fingerprint|host-key|host key"
-        ):
-            self._verify(changed_original + suffix)
-        with pytest.raises(
-            ValueError, match=r"generation|fingerprint|host-key|host key"
-        ):
-            self._verify(original + suffix, key=self.keys[1])
-        for altered in (
-            suffix.replace(collision, b""),
-            suffix.replace(b"iscsid.socket", b"sshd.socket"),
-            suffix.replace(collision, collision.replace(b"1198", b"1199")),
-            suffix.replace(mirror[4], mirror[4].replace(b"SHA256:", b"SHA512:")),
-            suffix.replace(keys[1], keys[0]),
-            suffix.replace(candidate.KEYS_END.encode(), b"missing public-key closer"),
-            suffix + mirror[16] + b"\r\n",
-            suffix + keys[1] + b"\r\n",
-            suffix + self.fingerprint.encode() + b"\r\n",
-        ):
-            with pytest.raises(
-                ValueError, match=r"generation|fingerprint|host-key|host key"
-            ):
-                self._verify(original + altered)
 
     def test_every_generation_row_and_init_banner_are_required(self):
         for index, _row in enumerate(self.outputs[0]):

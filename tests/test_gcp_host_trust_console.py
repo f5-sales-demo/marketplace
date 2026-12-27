@@ -1,5 +1,6 @@
 """Check the Noble ttyS0 handoff with original synthetic host-key evidence."""
 
+import base64
 import hashlib
 import os
 import subprocess
@@ -8,7 +9,13 @@ from pathlib import Path
 
 import pytest
 
-from plugins.terraform.scripts.gcp_host_trust import KEYS_END, verify_pin
+from plugins.terraform.scripts.gcp_host_trust import (
+    ALGORITHMS,
+    BEGIN,
+    END,
+    KEYS_END,
+    verify_pin,
+)
 
 
 def _console_key(tmp_path: Path) -> tuple[list[str], str]:
@@ -266,3 +273,106 @@ def test_noble_authorized_keys_divider_splits_mirrored_randomart(
     ):
         with pytest.raises(ValueError, match="generation"):
             _verify_serial(original + before + changed + after, wire, ownership)
+
+
+def final_host_key_printout(host: bytes, wire: str) -> tuple[list[bytes], list[bytes]]:
+    console = b"<14>Oct 26 12:00:02 cloud-init: "
+    separator = console + b"#" * 61
+    key_types = (b"ecdsa-sha2-nistp256", b"ssh-ed25519", b"ssh-rsa")
+
+    def wire_fields(*fields):
+        return base64.b64encode(
+            b"".join(len(field).to_bytes(4, "big") + field for field in fields)
+        )
+
+    keys = (
+        wire_fields(key_types[0], b"nistp256", b"\x04" + b"\x01" * 64),
+        wire.split(" ")[2].encode(),
+        wire_fields(key_types[2], b"\x03", b"\x7f" * 384),
+    )
+    fingerprints = [
+        console
+        + str(bits).encode()
+        + b" SHA256:"
+        + base64.b64encode(hashlib.sha256(base64.b64decode(key)).digest()).rstrip(b"=")
+        + b" root@"
+        + host
+        + b" ("
+        + ALGORITHMS[algorithm.decode()].encode()
+        + b")"
+        for algorithm, key, bits in zip(key_types, keys, (256, 256, 3072), strict=True)
+    ]
+    final_keys = [
+        b" ".join((algorithm, key, b"root@" + host))
+        for algorithm, key in zip(key_types, keys, strict=True)
+    ]
+    return [
+        separator,
+        console + BEGIN.encode(),
+        *fingerprints,
+        console + END.encode(),
+        separator,
+        b"-----BEGIN SSH HOST KEY KEYS-----",
+        *final_keys,
+        b"-----END SSH HOST KEY KEYS-----",
+    ], final_keys
+
+
+def test_noble_final_printout_preserves_trust_after_late_randomart_collision(
+    tmp_path: Path,
+) -> None:
+    """Admit a complete printout with the observed collision and reject changed evidence."""
+    generated, wire = _console_key(tmp_path)
+    fingerprint = generated[4].split()[0]
+    original = _noble_generation(generated)
+    payloads = [row.encode() for row in generated]
+    ownership = {
+        "campaign": "guest-offline-v15",
+        "nodeName": "fixture",
+        "instanceId": "12345",
+        "ownershipSha256": "a" * 64,
+    }
+    (tmp_path / "other").mkdir()
+    _, foreign_wire = _console_key(tmp_path / "other")
+
+    def verify(serial: bytes, key: str = wire) -> str:
+        return _verify_serial(serial, key, ownership)
+
+    stamp = b"2026-10-26T12:00:01.000000"
+    envelope = b"+00:00 fixture cloud-init[1198]: "
+    mirror = [stamp + envelope + payload for payload in payloads]
+    printout, keys = final_host_key_printout(b"fixture", wire)
+    printout[0] = stamp + printout[0]
+    mirror_prefix = [*mirror[:6], *printout, envelope + payloads[6], *mirror[7:15]]
+    collision = (
+        stamp
+        + envelope
+        + b"|1]: Listening on iscsid.socket - Open-iSCSI iscsid Socket."
+    )
+    suffix = b"".join(row + b"\r\n" for row in [*mirror_prefix, collision])
+    complete = b"".join(row + b"\r\n" for row in [*mirror_prefix, *mirror[15:]])
+    assert verify(original + complete) == fingerprint
+    assert verify(original + suffix) == fingerprint
+
+    changed_original = original.replace(
+        b"The key fingerprint is:", b"Changed original fingerprint:", 1
+    )
+    with pytest.raises(ValueError, match=r"generation|fingerprint|host-key|host key"):
+        verify(changed_original + suffix)
+    with pytest.raises(ValueError, match=r"generation|fingerprint|host-key|host key"):
+        verify(original + suffix, key=foreign_wire)
+    for altered in (
+        suffix.replace(collision, b""),
+        suffix.replace(b"iscsid.socket", b"sshd.socket"),
+        suffix.replace(collision, collision.replace(b"1198", b"1199")),
+        suffix.replace(mirror[4], mirror[4].replace(b"SHA256:", b"SHA512:")),
+        suffix.replace(keys[1], keys[0]),
+        suffix.replace(KEYS_END.encode(), b"missing public-key closer"),
+        suffix + mirror[16] + b"\r\n",
+        suffix + keys[1] + b"\r\n",
+        suffix + fingerprint.encode() + b"\r\n",
+    ):
+        with pytest.raises(
+            ValueError, match=r"generation|fingerprint|host-key|host key"
+        ):
+            verify(original + altered)

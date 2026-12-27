@@ -530,22 +530,38 @@ def _noble_authorized_keys_row(
 
 
 def _noble_mirror_journal_row(
-    rows: list[str], index: int, hostname: str, expected_payload: str
-) -> tuple[re.Match[str] | None, int]:
-    """Read a kernel or original generation row interrupted by console output."""
+    rows: list[str],
+    index: int,
+    hostname: str,
+    expected_payload: str,
+    *,
+    starts_randomart: bool,
+) -> tuple[re.Match[str] | None, int, bool]:
+    """Read one mirrored row, retaining whether it carries the final printout."""
     authorized = _noble_authorized_keys_row(rows, index, expected_payload)
     if authorized is not None:
-        return authorized
+        return *authorized, False
     prefix, separator, _ = rows[index].partition("<14>")
+    if (
+        separator
+        and starts_randomart
+        and NOBLE_JOURNAL_TIMESTAMP_FRAGMENT.fullmatch(prefix)
+    ):
+        following = _split_noble_mirror(
+            rows, index, hostname, reattach=False, validate_printout_timestamps=True
+        )
+        restored = GENERATION_JOURNAL_ENVELOPE.fullmatch(prefix + rows[following])
+        return restored, following + 1, True
     journal = NOBLE_BOOT_JOURNAL_ENVELOPE.fullmatch(prefix) if separator else None
     if journal is None or journal["hostname"] != hostname:
-        return _noble_boot_journal_row(rows, index)
+        return *_noble_boot_journal_row(rows, index), False
     if journal["pid"] is None:
         following = _split_noble_mirror(rows, index, hostname, reattach=False)
         suffix = rows[following]
-        if NOBLE_BOOT_JOURNAL_ENVELOPE.fullmatch(suffix):
-            return journal, following
-        return NOBLE_BOOT_JOURNAL_ENVELOPE.fullmatch(prefix + suffix), following + 1
+        if NOBLE_BOOT_JOURNAL_ENVELOPE.fullmatch(suffix) is None:
+            journal = NOBLE_BOOT_JOURNAL_ENVELOPE.fullmatch(prefix + suffix)
+            following += 1
+        return journal, following, False
     fragment = journal["payload"]
     if (
         fragment
@@ -555,10 +571,12 @@ def _noble_mirror_journal_row(
         following = _split_noble_mirror(
             rows, index, hostname, reattach=False, validate_printout_timestamps=True
         )
-        return GENERATION_JOURNAL_ENVELOPE.fullmatch(
-            prefix + rows[following]
-        ), following + 1
-    return _noble_boot_journal_row(rows, index)
+        return (
+            GENERATION_JOURNAL_ENVELOPE.fullmatch(prefix + rows[following]),
+            following + 1,
+            False,
+        )
+    return *_noble_boot_journal_row(rows, index), False
 
 
 def _checked_mirror_timestamp(
@@ -584,22 +602,31 @@ def _checked_mirror_timestamp(
     return stamp
 
 
-def _mirrored_generation_payload(
-    row: re.Match[str] | None, block: list[str], position: int
-) -> tuple[str, int]:
-    """Match a journal repeat summary only to identical original blank rows."""
+def _checked_mirrored_generation_row(
+    row: re.Match[str] | None,
+    block: list[str],
+    position: int,
+    hostname: str,
+    producer: str,
+    previous: datetime.datetime | None,
+) -> tuple[datetime.datetime, int]:
+    """Check one mirror row, including summaries of repeated blank rows."""
     if (
         row is None
         or (repeat := NOBLE_JOURNAL_REPEAT_SUMMARY.fullmatch(row["payload"])) is None
     ):
-        return block[position], 0
+        return _checked_mirror_timestamp(
+            row, hostname, producer, block[position], previous
+        ), 0
     copies = int(repeat["count"])
     if not position or block[position - 1 : position + copies] != [
         EMPTY_RANDOMART_ROW
     ] * (copies + 1):
         msg = "Changed mirrored cloud-init generation repeat summary"
         raise ValueError(msg)
-    return row["payload"], copies - 1
+    return _checked_mirror_timestamp(
+        row, hostname, producer, row["payload"], previous
+    ), copies - 1
 
 
 def _reject_later_noble_key_claims(rows: list[str], producer: str) -> None:
@@ -637,17 +664,17 @@ def _split_journal_mirror_indices(
     removed: set[int] = set()
     previous = None
     if banner_echo:
-        start = banner_echo[0]
-        if GENERATION_JOURNAL_ENVELOPE.fullmatch(rows[start]) is None:
-            start -= 1
-        row, following = _noble_boot_journal_row(rows, start)
+        index = banner_echo[0]
+        if GENERATION_JOURNAL_ENVELOPE.fullmatch(rows[index]) is None:
+            index -= 1
+        row, following = _noble_boot_journal_row(rows, index)
         if following != banner_echo[0] + 1:
             msg = "Changed mirrored cloud-init init banner boundary"
             raise ValueError(msg)
         previous = _checked_mirror_timestamp(
             row, hostname, producer, init_payload, None
         )
-        removed.update(range(start, following))
+        removed.update(range(index, following))
     end = min(
         len(rows), mirror + GENERATION_ROWS + NOBLE_CONSOLE_LOGIN_MIRROR_ROW_LIMIT
     )
@@ -668,70 +695,52 @@ def _split_journal_mirror_indices(
             ):
                 index = login_end
                 continue
-            prefix, separator, _ = rows[index].partition("<14>")
-            if (
-                position == GENERATION_RANDOMART_START
-                and separator
-                and NOBLE_JOURNAL_TIMESTAMP_FRAGMENT.fullmatch(prefix)
-            ):
-                # This split precedes the first randomart row. Require the
-                # complete final fingerprint section and matching public-key
-                # listing before reattaching the original journal timestamp.
-                following = _split_noble_mirror(
-                    rows,
-                    index,
-                    hostname,
-                    reattach=False,
-                    validate_printout_timestamps=True,
-                )
-                if following >= end:
-                    msg = "Incomplete bounded mirrored cloud-init generation evidence"
-                    raise ValueError(msg)
-                row = GENERATION_JOURNAL_ENVELOPE.fullmatch(prefix + rows[following])
-                previous = _checked_mirror_timestamp(
-                    row, hostname, producer, expected_payload, previous
-                )
-                matched_host_key_printout = True
-                removed.add(index)
-                removed.add(following)
-                index = following + 1
-                break
-            row, following = _noble_mirror_journal_row(
-                rows, index, hostname, expected_payload
+            row, following, printout = _noble_mirror_journal_row(
+                rows,
+                index,
+                hostname,
+                expected_payload,
+                starts_randomart=position == GENERATION_RANDOMART_START,
             )
+            if following > end:
+                msg = "Incomplete bounded mirrored cloud-init generation evidence"
+                raise ValueError(msg)
             if (
                 matched_host_key_printout
                 and position == GENERATION_ROWS - 2
-                and following <= end
-                and (
-                    login_end is not None
-                    or following
-                    <= mirror + GENERATION_ROWS + NOBLE_JOURNAL_INTERLEAVED_ROW_LIMIT
-                )
                 and expected_payload.startswith("|")
                 and row is not None
                 and row["payload"] == NOBLE_RANDOMART_SOCKET_COLLISION
             ):
-                # The original generation remains complete. The console lost
-                # only the final display rows of its already matched echo.
+                if (
+                    login_end is None
+                    and following
+                    > mirror + GENERATION_ROWS + NOBLE_JOURNAL_INTERLEAVED_ROW_LIMIT
+                ):
+                    msg = "Incomplete bounded mirrored cloud-init generation evidence"
+                    raise ValueError(msg)
+                # The canonical generation and final printout are complete.
+                # This collision affects only the matched echo's display.
                 _checked_mirror_timestamp(
                     row, hostname, producer, NOBLE_RANDOMART_SOCKET_COLLISION, previous
                 )
                 _reject_later_noble_key_claims(rows[following:], producer)
                 return removed | {index}
-            if following > end:
-                msg = "Incomplete bounded mirrored cloud-init generation evidence"
-                raise ValueError(msg)
             if SYSTEMD_STATUS.fullmatch(SYSTEMD_COLORS.sub("", rows[index])) or (
                 row is not None and row["hostname"] == hostname and row["pid"] is None
             ):
                 index = following
                 continue
-            payload, repeats_left = _mirrored_generation_payload(row, block, position)
-            previous = _checked_mirror_timestamp(
-                row, hostname, producer, payload, previous
+            previous, repeats_left = _checked_mirrored_generation_row(
+                row, block, position, hostname, producer, previous
             )
-            removed.update(range(index, following))
+            if printout:
+                # Keep the final fingerprint and key printout in the serial
+                # stream. Remove the two pieces of its verified journal row.
+                removed.update((index, following - 1))
+                matched_host_key_printout = True
+            else:
+                removed.update(range(index, following))
             index = following
             break
         else:
