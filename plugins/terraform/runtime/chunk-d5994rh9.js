@@ -157,7 +157,7 @@ import {
   startOriginalGcpObserverClientAbiPreparation,
   TerraformApplyHookParser2,
   validateIntent,
-} from './chunk-9dfdg5vz.js';
+} from './chunk-fr77xsa7.js';
 
 var hash = (value) => createHash('sha256').update(value).digest('hex');
 var auditReasonPrefix = Buffer.from('f2e4b2c0062f1a2d', 'hex');

@@ -622,6 +622,53 @@ class KeyGenerationTrustTests(unittest.TestCase):
             ):
                 self._verify(original + mirror.replace(interleaved, changed, 1))
 
+    def test_noble_final_printout_preserves_trust_after_late_randomart_collision(self):
+        original = self._serial(version="26.2-0ubuntu1~24.04.3")
+        payloads = [row.split(b": ", 1)[1] for row in original.splitlines()[1:]]
+        host = self.expected["nodeName"].encode()
+        stamp = b"2026-10-26T12:00:01.000000"
+        envelope = b"+00:00 " + host + b" cloud-init[1198]: "
+        mirror = [stamp + envelope + payload for payload in payloads]
+        printout, keys = self._final_host_key_printout(host)
+        printout[0] = stamp + printout[0]
+        mirror_prefix = [*mirror[:6], *printout, envelope + payloads[6], *mirror[7:15]]
+        collision = (
+            stamp
+            + envelope
+            + b"|1]: Listening on iscsid.socket - Open-iSCSI iscsid Socket."
+        )
+        suffix = b"".join(row + b"\r\n" for row in [*mirror_prefix, collision])
+        complete = b"".join(row + b"\r\n" for row in [*mirror_prefix, *mirror[15:]])
+        assert self._verify(original + complete) == self.fingerprint
+        assert self._verify(original + suffix) == self.fingerprint
+
+        changed_original = original.replace(
+            b"The key fingerprint is:", b"Changed original fingerprint:", 1
+        )
+        with pytest.raises(
+            ValueError, match=r"generation|fingerprint|host-key|host key"
+        ):
+            self._verify(changed_original + suffix)
+        with pytest.raises(
+            ValueError, match=r"generation|fingerprint|host-key|host key"
+        ):
+            self._verify(original + suffix, key=self.keys[1])
+        for altered in (
+            suffix.replace(collision, b""),
+            suffix.replace(b"iscsid.socket", b"sshd.socket"),
+            suffix.replace(collision, collision.replace(b"1198", b"1199")),
+            suffix.replace(mirror[4], mirror[4].replace(b"SHA256:", b"SHA512:")),
+            suffix.replace(keys[1], keys[0]),
+            suffix.replace(candidate.KEYS_END.encode(), b"missing public-key closer"),
+            suffix + mirror[16] + b"\r\n",
+            suffix + keys[1] + b"\r\n",
+            suffix + self.fingerprint.encode() + b"\r\n",
+        ):
+            with pytest.raises(
+                ValueError, match=r"generation|fingerprint|host-key|host key"
+            ):
+                self._verify(original + altered)
+
     def test_every_generation_row_and_init_banner_are_required(self):
         for index, _row in enumerate(self.outputs[0]):
             rows = self.outputs[0][:index] + self.outputs[0][index + 1 :]

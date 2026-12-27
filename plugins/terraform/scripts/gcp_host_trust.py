@@ -48,6 +48,7 @@ KEYS_END = "-----END SSH HOST KEY KEYS-----"
 HOST_KEY_SEPARATOR = "#" * 61
 GENERATION_START = "Generating public/private ed25519 key pair."
 GENERATION_ROWS = 17
+GENERATION_RANDOMART_START = 6
 GENERATION_MIRROR_PAIR = 2
 GENERATION_FORMAT = "cloud-init-24.4-keygen-ed25519-sha256-v1"
 NOBLE_SPLIT_JOURNAL_VERSION = "26.2-0ubuntu1~24.04.3"
@@ -82,9 +83,13 @@ GENERATION_ENVELOPE = re.compile(
     r"\[ *(?P<uptime>[0-9]+(?:\.[0-9]+)?)\] cloud-init\["
     r"(?P<pid>[1-9][0-9]{0,9})\]: (?P<payload>[^\x00-\x1f\x7f]*)\r?"
 )
-JOURNAL_TIMESTAMP = (
-    r"(?P<stamp>[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\."
-    r"[0-9]{6}\+00:00)"
+JOURNAL_TIMESTAMP_PREFIX = (
+    r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\.[0-9]{6}"
+)
+JOURNAL_TIMESTAMP = rf"(?P<stamp>{JOURNAL_TIMESTAMP_PREFIX}\+00:00)"
+NOBLE_JOURNAL_TIMESTAMP_FRAGMENT = re.compile(JOURNAL_TIMESTAMP_PREFIX)
+NOBLE_RANDOMART_SOCKET_COLLISION = (
+    "|1]: Listening on iscsid.socket - Open-iSCSI iscsid Socket."
 )
 JOURNAL_HEADER = JOURNAL_TIMESTAMP + r" (?P<hostname>[A-Za-z0-9.-]{1,253}) "
 NOBLE_AUTHORIZED_KEYS_INTERRUPTION = re.compile(
@@ -597,6 +602,28 @@ def _mirrored_generation_payload(
     return row["payload"], copies - 1
 
 
+def _reject_later_noble_key_claims(rows: list[str], producer: str) -> None:
+    """Refuse any further key evidence after the displaced journal display."""
+    text = ANSI.sub(b"", "\n".join(rows).encode()).decode()
+    if (
+        any(
+            marker in text
+            for marker in ("SSH HOST KEY", "SHA256:", *GENERATION_IDENTITY_MARKERS)
+        )
+        or re.search(r"\b(?:ssh|ecdsa-sha2)-[a-z0-9-]+[ \t]+[A-Za-z0-9+/=]", text)
+        or any(
+            line.startswith(("|", "+----[SHA256]"))
+            or (
+                (row := GENERATION_JOURNAL_ENVELOPE.fullmatch(line))
+                and row["pid"] == producer
+            )
+            for line in text.split("\n")
+        )
+    ):
+        msg = "Additional host key evidence after interrupted mirrored generation"
+        raise ValueError(msg)
+
+
 def _split_journal_mirror_indices(
     rows: list[str],
     mirror: int,
@@ -627,6 +654,7 @@ def _split_journal_mirror_indices(
     index = mirror
     repeats_left = 0
     login_end = None
+    matched_host_key_printout = False
     for position, expected_payload in enumerate(block):
         if repeats_left:
             repeats_left -= 1
@@ -640,9 +668,57 @@ def _split_journal_mirror_indices(
             ):
                 index = login_end
                 continue
+            prefix, separator, _ = rows[index].partition("<14>")
+            if (
+                position == GENERATION_RANDOMART_START
+                and separator
+                and NOBLE_JOURNAL_TIMESTAMP_FRAGMENT.fullmatch(prefix)
+            ):
+                # This split precedes the first randomart row. Require the
+                # complete final fingerprint section and matching public-key
+                # listing before reattaching the original journal timestamp.
+                following = _split_noble_mirror(
+                    rows,
+                    index,
+                    hostname,
+                    reattach=False,
+                    validate_printout_timestamps=True,
+                )
+                if following >= end:
+                    msg = "Incomplete bounded mirrored cloud-init generation evidence"
+                    raise ValueError(msg)
+                row = GENERATION_JOURNAL_ENVELOPE.fullmatch(prefix + rows[following])
+                previous = _checked_mirror_timestamp(
+                    row, hostname, producer, expected_payload, previous
+                )
+                matched_host_key_printout = True
+                removed.add(index)
+                removed.add(following)
+                index = following + 1
+                break
             row, following = _noble_mirror_journal_row(
                 rows, index, hostname, expected_payload
             )
+            if (
+                matched_host_key_printout
+                and position == GENERATION_ROWS - 2
+                and following <= end
+                and (
+                    login_end is not None
+                    or following
+                    <= mirror + GENERATION_ROWS + NOBLE_JOURNAL_INTERLEAVED_ROW_LIMIT
+                )
+                and expected_payload.startswith("|")
+                and row is not None
+                and row["payload"] == NOBLE_RANDOMART_SOCKET_COLLISION
+            ):
+                # The original generation remains complete. The console lost
+                # only the final display rows of its already matched echo.
+                _checked_mirror_timestamp(
+                    row, hostname, producer, NOBLE_RANDOMART_SOCKET_COLLISION, previous
+                )
+                _reject_later_noble_key_claims(rows[following:], producer)
+                return removed | {index}
             if following > end:
                 msg = "Incomplete bounded mirrored cloud-init generation evidence"
                 raise ValueError(msg)
@@ -919,7 +995,7 @@ def _keygen_block(
     if base64.b64encode(fingerprint_digest).decode().rstrip("=") != fingerprint[7:]:
         msg = "Noncanonical generation fingerprint"
         raise ValueError(msg)
-    randomart = tuple(block[6:])
+    randomart = tuple(block[GENERATION_RANDOMART_START:])
     if randomart != _randomart(fingerprint_digest):
         msg = "Malformed or mismatched SHA256 Ed25519 randomart"
         raise ValueError(msg)
