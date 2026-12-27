@@ -383,7 +383,8 @@ export GCP_PREREQUISITE_MARKER="$BAD_INSTALL/gcp-prerequisite-calls"
 export GCP_SYNTHETIC_ARCHIVE="$BAD_INSTALL/synthetic-archive"
 export CE_TEST_PYTHON_ARCHIVE="$GCP_SYNTHETIC_ARCHIVE"
 mkdir -p "$BAD_INSTALL/chrome-runtime"
-if ! PATH="$BAD_INSTALL/test-bin:$PATH" XCSH_CHROME_RUNTIME_ROOT="$BAD_INSTALL/chrome-runtime" \
+export XCSH_CHROME_RUNTIME_ROOT="$BAD_INSTALL/chrome-runtime"
+if ! PATH="$BAD_INSTALL/test-bin:$PATH" \
   RUNNER_TEST_MARKER="$BAD_INSTALL/suite-ran" \
   bash "$BAD_INSTALL/scripts/run-plugin-tests.sh" >"$BAD_INSTALL/runner.log" 2>&1; then
   cat "$BAD_INSTALL/runner.log" >&2

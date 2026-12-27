@@ -1900,7 +1900,9 @@ export async function signalFreeGcpCeKeyScanExecutor(
           await (input.assertFinalInputs ?? input.assertOriginal)();
         },
         beforeRelease: async (admission) => {
-          await readOriginalGcpCeKeyScanCommand(command);
+          // The gated executor runs the full command read after this callback
+          // and immediately before release. Preserve the command identity here.
+          await assertOriginalGcpCeKeyScanIdentity(command);
           if (admission.stdin !== undefined) throw new Error('Original CE keyscan stdin admission differs');
           await input.beforeRelease?.(admission);
         },

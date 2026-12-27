@@ -17,6 +17,8 @@ and this project adheres to
 
 - **`chrome`** v1.2.1 opens the context-authorized XC Console in Chrome on Ubuntu and macOS. (#2065)
 
+- **`terraform`** v2.4.398 verifies CE command identity during native admission and keeps the original full input check immediately before release (#1559).
+
 - **`terraform`** v2.4.397 reduces repeated CE key-scan input reads while preserving the original capture and release checks (#1559).
 
 - **`terraform`** v2.4.396 verifies the original observer host key when the final cloud-init fingerprint and public-key lists agree and a recognized console interruption damages only the echoed randomart (#1559).

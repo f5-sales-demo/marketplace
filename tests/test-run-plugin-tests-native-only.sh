@@ -30,6 +30,9 @@ exit 0
 BUN
 chmod 700 "$fixture_root/bin/bun" "$fixture_root/bin/python3" "$fixture_root/scripts/check-plugin-runtime-dependencies.sh"
 export REPO_ROOT="$fixture_root"
+# This copied driver uses mocked suites and has no installed Chrome package.
+mkdir -p "$fixture_root/chrome-runtime"
+export XCSH_CHROME_RUNTIME_ROOT="$fixture_root/chrome-runtime"
 export XCSH_CI_NATIVE_SUITE_MARKER="$fixture_root/native-suite-ran"
 export XCSH_CI_NATIVE_SUITE_RESULT=0
 export XCSH_CI_MINIMUM_SUITE_MARKER="$fixture_root/minimum-suite-ran"

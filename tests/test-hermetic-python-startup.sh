@@ -33,6 +33,9 @@ exit 0
 BUN
 chmod 700 "$fixture_root/bin/bun"
 export REPO_ROOT="$fixture_root"
+# This copied driver uses mocked suites and has no installed Chrome package.
+mkdir -p "$fixture_root/chrome-runtime"
+export XCSH_CHROME_RUNTIME_ROOT="$fixture_root/chrome-runtime"
 export HERMETIC_PYTHON_EXPECTED="$fixture_root/python environment's/bin/python3"
 export HERMETIC_PYTHON_MARKER="$fixture_root/original-startup.private.json"
 export CE_TEST_PYTHON_ARCHIVE="$fixture_root/synthetic-archive"

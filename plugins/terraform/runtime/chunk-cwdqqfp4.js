@@ -3981,7 +3981,7 @@ function createInstalledApplyController(original, worker, hooks) {
         await original.assertInputs();
         if (!closureInputs) throw new Error('Original acknowledged output input leases required');
         await closureInputs.assertOriginal();
-        const { assertRecordedProcessGroupAbsent } = await import('./chunk-ejtn74vw.js');
+        const { assertRecordedProcessGroupAbsent } = await import('./chunk-q17gqsyg.js');
         await assertRecordedProcessGroupAbsent(execution.identity);
         await original.assertInputs();
         await closureInputs.assertOriginal();
@@ -20922,7 +20922,7 @@ async function signalFreeGcpCeKeyScanExecutor(input, command) {
           await (input.assertFinalInputs ?? input.assertOriginal)();
         },
         beforeRelease: async (admission) => {
-          await readOriginalGcpCeKeyScanCommand2(command);
+          await assertOriginalGcpCeKeyScanIdentity(command);
           if (admission.stdin !== undefined) throw new Error('Original CE keyscan stdin admission differs');
           await input.beforeRelease?.(admission);
         },
