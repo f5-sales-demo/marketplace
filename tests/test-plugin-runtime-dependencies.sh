@@ -282,7 +282,9 @@ cat >"$BAD_INSTALL/scripts/run-plugin-minimum-runtime.sh" <<'EOF'
 #!/usr/bin/env bash
 touch "$RUNNER_MINIMUM_TEST_MARKER"
 EOF
-if ! PATH="$BAD_INSTALL/test-bin:$PATH" RUNNER_TEST_MARKER="$BAD_INSTALL/suite-ran" RUNNER_MINIMUM_TEST_MARKER="$BAD_INSTALL/minimum-ran" \
+mkdir -p "$BAD_INSTALL/chrome-runtime"
+if ! PATH="$BAD_INSTALL/test-bin:$PATH" XCSH_CHROME_RUNTIME_ROOT="$BAD_INSTALL/chrome-runtime" \
+  RUNNER_TEST_MARKER="$BAD_INSTALL/suite-ran" RUNNER_MINIMUM_TEST_MARKER="$BAD_INSTALL/minimum-ran" \
   bash "$BAD_INSTALL/scripts/run-plugin-tests.sh" >"$BAD_INSTALL/runner.log" 2>&1; then
   cat "$BAD_INSTALL/runner.log" >&2
   fail "the canonical plugin runner must repair stale physical dependencies"

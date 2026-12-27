@@ -1,0 +1,14 @@
+{
+  "version": 1,
+  "entries": [
+    {
+      "id": "open-console",
+      "intent": "Open or inspect the active F5 Distributed Cloud Console in Chrome",
+      "examples": ["show XC Audit Logs for the last 7 days in Chrome", "open XC Console Home"],
+      "capability": {
+        "kind": "tool",
+        "name": "chrome_console"
+      }
+    }
+  ]
+}
