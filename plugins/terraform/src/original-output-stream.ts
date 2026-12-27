@@ -40,6 +40,21 @@ export interface OriginalExecutionOutput {
   read(channel: Channel): Promise<OriginalOutputChunk | null>;
   finish(): Promise<OriginalOutputCompletion>;
 }
+interface OriginalClosedExecutionOutput {
+  readonly stdout: Buffer;
+  readonly stderr: Buffer;
+  readonly completion: OriginalOutputCompletion;
+}
+const closedReaders = /* @__PURE__ */ new WeakMap<
+  OriginalExecutionOutput,
+  () => Promise<OriginalClosedExecutionOutput>
+>();
+/** Capture both bounded channels from their original descriptors after independent group closure. */
+export async function readOriginalClosedExecutionOutput(output: OriginalExecutionOutput) {
+  const read = closedReaders.get(output);
+  if (!read) throw new Error('Original executor-issued closed output required');
+  return read();
+}
 export interface OriginalExecutionPrefix {
   readonly schemaVersion: 1;
   readonly kind: 'original-execution-output-prefix';
@@ -285,10 +300,12 @@ export async function bindOriginalExecutionOutput(input: {
     }
     return false;
   };
-  const guard = async (stream: Stream, afterOriginalExit = false): Promise<BigIntStats> => {
+  const checkInputLifetime = async () => {
     assertOpen();
     phase = 'input-lifetime';
     await input.assertInputs();
+  };
+  const checkStream = async (stream: Stream, afterOriginalExit: boolean): Promise<BigIntStats> => {
     const currentWorkspace = await lstat(directory, { bigint: true });
     if (
       !currentWorkspace.isDirectory() ||
@@ -349,6 +366,10 @@ export async function bindOriginalExecutionOutput(input: {
       }
     }
     return current;
+  };
+  const guard = async (stream: Stream, afterOriginalExit = false): Promise<BigIntStats> => {
+    await checkInputLifetime();
+    return checkStream(stream, afterOriginalExit);
   };
   const readAt = async (stream: Stream, offset: number, length: number, bytes = Buffer.allocUnsafe(length)) => {
     phase = 'retained-read';
@@ -454,6 +475,62 @@ export async function bindOriginalExecutionOutput(input: {
       streams[channel] = stream;
       await guard(stream);
     }
+    const issueCompletion = (result: Pick<OriginalOutputCompletion, Channel>) => {
+      const completion = Object.freeze({
+        ...result,
+        originalGroupClosed: true as const,
+        applyRpcQualified: false as const,
+        originalInsertQualified: false as const,
+      });
+      completionOrigins.set(completion, {
+        output,
+        identity,
+        directory,
+        assertValid: () => {
+          if (refused) throw new Error('Original completion source is refused');
+        },
+      });
+      closedOutputInputs.set(completion, () =>
+        exclusive(async () => {
+          const inputs: Record<string, import('./original-input-monitor').OriginalInputBinding> = {};
+          for (const channel of ['stdout', 'stderr'] as const) {
+            const stream = streams[channel];
+            await guard(stream);
+            await verifyPrefix(stream);
+            const metadata = await readDescriptor(() => stream.reader.stat({ bigint: true }));
+            if (
+              metadata.size !== BigInt(completion[channel].bytes) ||
+              stream.hash.copy().digest('hex') !== completion[channel].sha256
+            )
+              throw new OutputRefusal('Original closed output extent changed');
+            inputs[channel] = Object.freeze({
+              path: stream.path,
+              sha256: completion[channel].sha256,
+              expectedIdentity: Object.freeze(
+                Object.fromEntries(
+                  ['dev', 'ino', 'uid', 'nlink', 'mode', 'size', 'mtimeNs', 'ctimeNs'].map((key) => [
+                    key,
+                    String(metadata[key as keyof typeof metadata]),
+                  ]),
+                ),
+              ) as import('./original-input-monitor').OriginalInputBinding['expectedIdentity'],
+              expectedParentIdentity: Object.freeze(
+                Object.fromEntries(
+                  ['dev', 'ino', 'uid', 'mode'].map((key) => [
+                    key,
+                    String(stream.parent[key as keyof typeof stream.parent]),
+                  ]),
+                ),
+              ) as import('./original-input-monitor').OriginalInputBinding['expectedParentIdentity'],
+            });
+            await guard(stream);
+          }
+          readOriginalExecutionCompletion(output, completion);
+          return Object.freeze(inputs);
+        }, true),
+      );
+      return completion;
+    };
     const output: OriginalExecutionOutput = Object.freeze({
       read: (channel: Channel) =>
         exclusive(async () => {
@@ -502,63 +579,50 @@ export async function bindOriginalExecutionOutput(input: {
               throw new OutputRefusal('Original output changed after producer closure');
             result[channel] = Object.freeze({ bytes: stream.offset, sha256: stream.hash.copy().digest('hex') });
           }
-          const completion = Object.freeze({
-            ...result,
-            originalGroupClosed: true as const,
-            applyRpcQualified: false as const,
-            originalInsertQualified: false as const,
-          });
-          completionOrigins.set(completion, {
-            output,
-            identity,
-            directory,
-            assertValid: () => {
-              if (refused) throw new Error('Original completion source is refused');
-            },
-          });
-          closedOutputInputs.set(completion, () =>
-            exclusive(async () => {
-              const inputs: Record<string, import('./original-input-monitor').OriginalInputBinding> = {};
-              for (const channel of ['stdout', 'stderr'] as const) {
-                const stream = streams[channel];
-                await guard(stream);
-                await verifyPrefix(stream);
-                const metadata = await readDescriptor(() => stream.reader.stat({ bigint: true }));
-                if (
-                  metadata.size !== BigInt(completion[channel].bytes) ||
-                  stream.hash.copy().digest('hex') !== completion[channel].sha256
-                )
-                  throw new OutputRefusal('Original closed output extent changed');
-                inputs[channel] = Object.freeze({
-                  path: stream.path,
-                  sha256: completion[channel].sha256,
-                  expectedIdentity: Object.freeze(
-                    Object.fromEntries(
-                      ['dev', 'ino', 'uid', 'nlink', 'mode', 'size', 'mtimeNs', 'ctimeNs'].map((key) => [
-                        key,
-                        String(metadata[key as keyof typeof metadata]),
-                      ]),
-                    ),
-                  ) as import('./original-input-monitor').OriginalInputBinding['expectedIdentity'],
-                  expectedParentIdentity: Object.freeze(
-                    Object.fromEntries(
-                      ['dev', 'ino', 'uid', 'mode'].map((key) => [
-                        key,
-                        String(stream.parent[key as keyof typeof stream.parent]),
-                      ]),
-                    ),
-                  ) as import('./original-input-monitor').OriginalInputBinding['expectedParentIdentity'],
-                });
-                await guard(stream);
-              }
-              readOriginalExecutionCompletion(output, completion);
-              return Object.freeze(inputs);
-            }, true),
-          );
-          return completion;
+          return issueCompletion(result);
         });
       },
     });
+    closedReaders.set(output, () =>
+      exclusive(async () => {
+        // Two full lifetime checks bracket the complete descriptor transaction.
+        // Each channel still has independent identity, extent, byte and closure checks.
+        await checkInputLifetime();
+        const captureChannel = async (stream: Stream) => {
+          if (stream.offset !== 0) throw new OutputRefusal('Original closed output already consumed');
+          const before = await checkStream(stream, true);
+          if (before.size > BigInt(maximumChunk)) throw new OutputRefusal('Original closed output exceeds chunk bound');
+          return { before, bytes: await readAt(stream, 0, Number(before.size)) };
+        };
+        const stdoutCapture = await captureChannel(streams.stdout);
+        const stderrCapture = await captureChannel(streams.stderr);
+        await checkInputLifetime();
+        const verifyChannel = async (stream: Stream, { before, bytes }: Awaited<ReturnType<typeof captureChannel>>) => {
+          const after = await checkStream(stream, true);
+          if (before.size !== after.size || before.mtimeNs !== after.mtimeNs || before.ctimeNs !== after.ctimeNs)
+            throw new OutputRefusal('Original output changed after producer closure');
+          if (!bytes.equals(await readAt(stream, 0, bytes.length)))
+            throw new OutputRefusal('Original output bytes changed during read');
+        };
+        await verifyChannel(streams.stdout, stdoutCapture);
+        await verifyChannel(streams.stderr, stderrCapture);
+        assertOpen();
+        const { bytes: stdout } = stdoutCapture;
+        const { bytes: stderr } = stderrCapture;
+        streams.stdout.offset = stdout.length;
+        streams.stdout.hash.update(stdout);
+        streams.stderr.offset = stderr.length;
+        streams.stderr.hash.update(stderr);
+        return Object.freeze({
+          stdout,
+          stderr,
+          completion: issueCompletion({
+            stdout: Object.freeze({ bytes: stdout.length, sha256: digest(stdout) }),
+            stderr: Object.freeze({ bytes: stderr.length, sha256: digest(stderr) }),
+          }),
+        });
+      }),
+    );
     prefixReaders.set(output, (expected) =>
       exclusive(async () => {
         const result = {} as Record<Channel, Readonly<{ bytes: number; sha256: string }>>;

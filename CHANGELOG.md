@@ -17,6 +17,10 @@ and this project adheres to
 
 - **`chrome`** v1.2.1 opens the context-authorized XC Console in Chrome on Ubuntu and macOS. (#2065)
 
+- **`gcloud`** v1.7.201 regenerates the installed runtime with the shared CE output capture implementation (#1559).
+
+- **`terraform`** v2.4.400 checks both closed CE key scan streams together while retaining original input, descriptor, and process closure verification (#1559).
+
 - **`terraform`** v2.4.399 retains bootstrap admission after the single full signer check at native release (#1559).
 
 - **`terraform`** v2.4.398 verifies CE command identity during native admission and keeps the original full input check immediately before release (#1559).

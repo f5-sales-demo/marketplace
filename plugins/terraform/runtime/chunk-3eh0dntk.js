@@ -3245,6 +3245,12 @@ function originalLinuxLeaderIsExiting(state, flags) {
   if (!['R', 'S', 'D', 'I', 'W', 'P'].includes(state)) return false;
   return (BigInt(flags) & 4n) !== 0n;
 }
+var closedReaders = /* @__PURE__ */ new WeakMap();
+async function readOriginalClosedExecutionOutput(output) {
+  const read = closedReaders.get(output);
+  if (!read) throw new Error('Original executor-issued closed output required');
+  return read();
+}
 var prefixOrigins = new WeakMap();
 var prefixReaders = new WeakMap();
 async function readOriginalExecutionPrefix2(output, expected) {
@@ -3424,10 +3430,12 @@ async function bindOriginalExecutionOutput(input) {
     }
     return false;
   };
-  const guard = async (stream, afterOriginalExit = false) => {
+  const checkInputLifetime = async () => {
     assertOpen();
     phase = 'input-lifetime';
     await input.assertInputs();
+  };
+  const checkStream = async (stream, afterOriginalExit) => {
     const currentWorkspace = await lstat6(directory, { bigint: true });
     if (
       !currentWorkspace.isDirectory() ||
@@ -3484,6 +3492,10 @@ async function bindOriginalExecutionOutput(input) {
       }
     }
     return current;
+  };
+  const guard = async (stream, afterOriginalExit = false) => {
+    await checkInputLifetime();
+    return checkStream(stream, afterOriginalExit);
   };
   const readAt = async (stream, offset, length, bytes = Buffer.allocUnsafe(length)) => {
     phase = 'retained-read';
@@ -3586,6 +3598,57 @@ async function bindOriginalExecutionOutput(input) {
       streams[channel] = stream;
       await guard(stream);
     }
+    const issueCompletion = (result) => {
+      const completion = Object.freeze({
+        ...result,
+        originalGroupClosed: true,
+        applyRpcQualified: false,
+        originalInsertQualified: false,
+      });
+      completionOrigins.set(completion, {
+        output,
+        identity,
+        directory,
+        assertValid: () => {
+          if (refused) throw new Error('Original completion source is refused');
+        },
+      });
+      closedOutputInputs.set(completion, () =>
+        exclusive(async () => {
+          const inputs = {};
+          for (const channel of ['stdout', 'stderr']) {
+            const stream = streams[channel];
+            await guard(stream);
+            await verifyPrefix(stream);
+            const metadata = await readDescriptor(() => stream.reader.stat({ bigint: true }));
+            if (
+              metadata.size !== BigInt(completion[channel].bytes) ||
+              stream.hash.copy().digest('hex') !== completion[channel].sha256
+            )
+              throw new OutputRefusal('Original closed output extent changed');
+            inputs[channel] = Object.freeze({
+              path: stream.path,
+              sha256: completion[channel].sha256,
+              expectedIdentity: Object.freeze(
+                Object.fromEntries(
+                  ['dev', 'ino', 'uid', 'nlink', 'mode', 'size', 'mtimeNs', 'ctimeNs'].map((key) => [
+                    key,
+                    String(metadata[key]),
+                  ]),
+                ),
+              ),
+              expectedParentIdentity: Object.freeze(
+                Object.fromEntries(['dev', 'ino', 'uid', 'mode'].map((key) => [key, String(stream.parent[key])])),
+              ),
+            });
+            await guard(stream);
+          }
+          readOriginalExecutionCompletion(output, completion);
+          return Object.freeze(inputs);
+        }, true),
+      );
+      return completion;
+    };
     const output = Object.freeze({
       read: (channel) =>
         exclusive(async () => {
@@ -3632,58 +3695,48 @@ async function bindOriginalExecutionOutput(input) {
               throw new OutputRefusal('Original output changed after producer closure');
             result[channel] = Object.freeze({ bytes: stream.offset, sha256: stream.hash.copy().digest('hex') });
           }
-          const completion = Object.freeze({
-            ...result,
-            originalGroupClosed: true,
-            applyRpcQualified: false,
-            originalInsertQualified: false,
-          });
-          completionOrigins.set(completion, {
-            output,
-            identity,
-            directory,
-            assertValid: () => {
-              if (refused) throw new Error('Original completion source is refused');
-            },
-          });
-          closedOutputInputs.set(completion, () =>
-            exclusive(async () => {
-              const inputs = {};
-              for (const channel of ['stdout', 'stderr']) {
-                const stream = streams[channel];
-                await guard(stream);
-                await verifyPrefix(stream);
-                const metadata = await readDescriptor(() => stream.reader.stat({ bigint: true }));
-                if (
-                  metadata.size !== BigInt(completion[channel].bytes) ||
-                  stream.hash.copy().digest('hex') !== completion[channel].sha256
-                )
-                  throw new OutputRefusal('Original closed output extent changed');
-                inputs[channel] = Object.freeze({
-                  path: stream.path,
-                  sha256: completion[channel].sha256,
-                  expectedIdentity: Object.freeze(
-                    Object.fromEntries(
-                      ['dev', 'ino', 'uid', 'nlink', 'mode', 'size', 'mtimeNs', 'ctimeNs'].map((key) => [
-                        key,
-                        String(metadata[key]),
-                      ]),
-                    ),
-                  ),
-                  expectedParentIdentity: Object.freeze(
-                    Object.fromEntries(['dev', 'ino', 'uid', 'mode'].map((key) => [key, String(stream.parent[key])])),
-                  ),
-                });
-                await guard(stream);
-              }
-              readOriginalExecutionCompletion(output, completion);
-              return Object.freeze(inputs);
-            }, true),
-          );
-          return completion;
+          return issueCompletion(result);
         });
       },
     });
+    closedReaders.set(output, () =>
+      exclusive(async () => {
+        await checkInputLifetime();
+        const captureChannel = async (stream) => {
+          if (stream.offset !== 0) throw new OutputRefusal('Original closed output already consumed');
+          const before = await checkStream(stream, true);
+          if (before.size > BigInt(maximumChunk)) throw new OutputRefusal('Original closed output exceeds chunk bound');
+          return { before, bytes: await readAt(stream, 0, Number(before.size)) };
+        };
+        const stdoutCapture = await captureChannel(streams.stdout);
+        const stderrCapture = await captureChannel(streams.stderr);
+        await checkInputLifetime();
+        const verifyChannel = async (stream, { before, bytes }) => {
+          const after = await checkStream(stream, true);
+          if (before.size !== after.size || before.mtimeNs !== after.mtimeNs || before.ctimeNs !== after.ctimeNs)
+            throw new OutputRefusal('Original output changed after producer closure');
+          if (!bytes.equals(await readAt(stream, 0, bytes.length)))
+            throw new OutputRefusal('Original output bytes changed during read');
+        };
+        await verifyChannel(streams.stdout, stdoutCapture);
+        await verifyChannel(streams.stderr, stderrCapture);
+        assertOpen();
+        const { bytes: stdout } = stdoutCapture;
+        const { bytes: stderr } = stderrCapture;
+        streams.stdout.offset = stdout.length;
+        streams.stdout.hash.update(stdout);
+        streams.stderr.offset = stderr.length;
+        streams.stderr.hash.update(stderr);
+        return Object.freeze({
+          stdout,
+          stderr,
+          completion: issueCompletion({
+            stdout: Object.freeze({ bytes: stdout.length, sha256: digest(stdout) }),
+            stderr: Object.freeze({ bytes: stderr.length, sha256: digest(stderr) }),
+          }),
+        });
+      }),
+    );
     prefixReaders.set(output, (expected) =>
       exclusive(async () => {
         const result = {};
@@ -3981,7 +4034,7 @@ function createInstalledApplyController(original, worker, hooks) {
         await original.assertInputs();
         if (!closureInputs) throw new Error('Original acknowledged output input leases required');
         await closureInputs.assertOriginal();
-        const { assertRecordedProcessGroupAbsent } = await import('./chunk-ypwvfc3e.js');
+        const { assertRecordedProcessGroupAbsent } = await import('./chunk-d8h1kxhw.js');
         await assertRecordedProcessGroupAbsent(execution.identity);
         await original.assertInputs();
         await closureInputs.assertOriginal();
@@ -15458,30 +15511,8 @@ async function openGcpCeWireKeyReader2(command) {
             JSON.stringify(value.stdin) !== JSON.stringify(admission.stdin)
           )
             throw new Error('Original CE keyscan producer or stdin differs');
-          for (const channel of ['stdout', 'stderr']) {
-            const parts = [];
-            let offset = 0;
-            for (;;) {
-              const chunk = await admission.output.read(channel);
-              if (!chunk) break;
-              const record = readOriginalExecutionChunk(admission.output, chunk, channel);
-              if (
-                !same5(record.identity, admission.identity) ||
-                record.directory !== root ||
-                record.offset !== offset ||
-                record.endOffset !== offset + record.bytes.length ||
-                record.endOffset > 65536 ||
-                hash19(record.bytes) !== record.sha256
-              )
-                throw new Error('Original CE keyscan output chunk differs');
-              offset = record.endOffset;
-              parts.push(record.bytes);
-              if (channel === 'stdout') stdout = Buffer.concat(parts);
-              else stderr = Buffer.concat(parts);
-            }
-          }
           if (!value.originalGroupClosed) throw new Error('Original CE keyscan producer closure unresolved');
-          completion = await admission.output.finish();
+          ({ stdout, stderr, completion } = await readOriginalClosedExecutionOutput(admission.output));
           const issued = readOriginalExecutionCompletion(admission.output, completion);
           if (
             !same5(issued.identity, admission.identity) ||

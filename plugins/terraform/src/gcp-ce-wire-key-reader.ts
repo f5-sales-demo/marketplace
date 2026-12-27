@@ -14,7 +14,7 @@ import { bindOriginalAccessReaderCapture, openOriginalAccessReaderCapture } from
 import { monitorOriginalInputs, type OriginalInputBinding } from './original-input-monitor';
 import {
   type OriginalOutputCompletion,
-  readOriginalExecutionChunk,
+  readOriginalClosedExecutionOutput,
   readOriginalExecutionCompletion,
   readOriginalExecutionPrefix,
 } from './original-output-stream';
@@ -300,30 +300,8 @@ export async function openGcpCeWireKeyReader(command: unknown) {
             JSON.stringify(value.stdin) !== JSON.stringify(admission.stdin)
           )
             throw new Error('Original CE keyscan producer or stdin differs');
-          for (const channel of ['stdout', 'stderr'] as const) {
-            const parts: Buffer[] = [];
-            let offset = 0;
-            for (;;) {
-              const chunk = await admission.output.read(channel);
-              if (!chunk) break;
-              const record = readOriginalExecutionChunk(admission.output, chunk, channel);
-              if (
-                !same(record.identity, admission.identity) ||
-                record.directory !== root ||
-                record.offset !== offset ||
-                record.endOffset !== offset + record.bytes.length ||
-                record.endOffset > 65536 ||
-                hash(record.bytes) !== record.sha256
-              )
-                throw new Error('Original CE keyscan output chunk differs');
-              offset = record.endOffset;
-              parts.push(record.bytes);
-              if (channel === 'stdout') stdout = Buffer.concat(parts);
-              else stderr = Buffer.concat(parts);
-            }
-          }
           if (!value.originalGroupClosed) throw new Error('Original CE keyscan producer closure unresolved');
-          completion = await admission.output.finish();
+          ({ stdout, stderr, completion } = await readOriginalClosedExecutionOutput(admission.output));
           const issued = readOriginalExecutionCompletion(admission.output, completion);
           if (
             !same(issued.identity, admission.identity) ||

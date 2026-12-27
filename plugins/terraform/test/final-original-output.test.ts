@@ -7,7 +7,11 @@ import { join } from 'node:path';
 import { readOwnedInstalledInput } from '../src/installed-runtime';
 import { linuxMonotonicMs } from '../src/linux-clock';
 import { monitorOriginalInputs } from '../src/original-input-monitor';
-import type { OriginalExecutionOutput } from '../src/original-output-stream';
+import {
+  type OriginalExecutionOutput,
+  readOriginalClosedExecutionOutput,
+  readOriginalExecutionCompletion,
+} from '../src/original-output-stream';
 import { signalFreeTerraformExecutor } from '../src/signal-free-executor';
 
 const hash = (bytes: Uint8Array | string) => createHash('sha256').update(bytes).digest('hex');
@@ -18,6 +22,7 @@ async function fixture(
     root: string;
     expireOperation(): void;
   }) => Promise<void>,
+  onFinalInputCheck?: () => Promise<void>,
 ) {
   const root = await mkdtemp(join(tmpdir(), 'ce-final-original-output-'));
   const marker = join(root, 'original-input.private');
@@ -47,6 +52,7 @@ async function fixture(
     assertOriginalIdentity: monitor.assertOriginalIdentity,
     assertFinalInputs: async () => {
       finalChecks++;
+      await onFinalInputCheck?.();
       await monitor.assertOriginal();
     },
     beforeRelease: async (admission) => {
@@ -104,6 +110,53 @@ test('final original input replacement refuses capture permanently and preserves
   });
   await expect(run.run()).rejects.toThrow();
   expect(await Bun.file(join(run.root, '.terraform-executor-lock', 'claim.json')).exists()).toBe(true);
+}, 60000);
+
+test('closed CE output brackets both channels with two full checks under a modeled short reserve', async () => {
+  let reading = false;
+  let checks = 0;
+  const run = await fixture(
+    async ({ output, expireOperation }) => {
+      expireOperation();
+      reading = true;
+      const { stdout, stderr, completion } = await readOriginalClosedExecutionOutput(output);
+      reading = false;
+      expect(stdout.toString()).toBe('original-final-output\n');
+      expect(stderr.length).toBe(0);
+      expect(completion.stdout).toEqual({ bytes: stdout.length, sha256: hash(stdout) });
+      expect(completion.stderr).toEqual({ bytes: 0, sha256: hash(stderr) });
+      expect(readOriginalExecutionCompletion(output, completion).completion.originalGroupClosed).toBe(true);
+    },
+    async () => {
+      if (reading && ++checks * 8000 > 50000) throw new Error('Modeled final reserve exhausted');
+    },
+  );
+  expect((await run.run()).code).toBe(0);
+  expect(checks).toBe(2);
+  expect(run.counts().operationChecksAfterExpiry).toBe(0);
+}, 60000);
+
+test('closed CE output refuses an input replaced before the second lifetime check', async () => {
+  let marker: string | undefined;
+  let checks = 0;
+  const run = await fixture(
+    async ({ output, marker: original }) => {
+      marker = original;
+      await expect(readOriginalClosedExecutionOutput(output)).rejects.toThrow();
+      await rename(`${marker}.original`, marker);
+      await expect(readOriginalClosedExecutionOutput(output)).rejects.toThrow('refused');
+      marker = undefined;
+      throw new Error('Original closed output refused');
+    },
+    async () => {
+      if (marker && ++checks === 2) {
+        await rename(marker, `${marker}.original`);
+        await writeFile(marker, 'foreign input', { flag: 'wx', mode: 0o400 });
+      }
+    },
+  );
+  await expect(run.run()).rejects.toThrow();
+  expect(checks).toBe(2);
 }, 60000);
 
 import { runIsolatedClockFixture } from './isolated-clock-fixture';
