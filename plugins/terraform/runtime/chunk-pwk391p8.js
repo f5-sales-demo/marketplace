@@ -3971,7 +3971,7 @@ function createInstalledApplyController(original, worker, hooks) {
         await original.assertInputs();
         if (!closureInputs) throw new Error('Original acknowledged output input leases required');
         await closureInputs.assertOriginal();
-        const { assertRecordedProcessGroupAbsent } = await import('./chunk-45h8aebf.js');
+        const { assertRecordedProcessGroupAbsent } = await import('./chunk-zpjd3vt4.js');
         await assertRecordedProcessGroupAbsent(execution.identity);
         await original.assertInputs();
         await closureInputs.assertOriginal();
@@ -20107,6 +20107,15 @@ function originalExecutor(input, reserve, lockName = '.terraform-executor-lock')
     let phaseWrites = Promise.resolve();
     let startupStartedMs;
     let startupDeadlineMs;
+    const startupReleaseChecks = [];
+    const measureStartupReleaseCheck = async (phase, verify) => {
+      const startedMs = now();
+      try {
+        await verify();
+      } finally {
+        startupReleaseChecks.push(Object.freeze({ phase, startedMs, finishedMs: now() }));
+      }
+    };
     const recordStartupPhase = (phase) => {
       if (++phaseSequence > 32) throw new Error('Original startup phase evidence bound exceeded');
       const line = JSON.stringify({
@@ -20414,18 +20423,19 @@ function originalExecutor(input, reserve, lockName = '.terraform-executor-lock')
             } finally {
               if (startupTimer) clearTimeout(startupTimer);
             }
-            await check();
+            if (reason) await check();
+            else await measureStartupReleaseCheck('post-callback-identity', check);
             if (now() >= startupDeadline || actualExitCode !== null) fail('startup');
           }
         }
       } else if (!reason) fail('startup');
       if (!reason && policy.assertOriginalIdentity) {
         try {
-          await assertOriginal();
+          await measureStartupReleaseCheck('full-release-inputs', assertOriginal);
         } catch (error) {
           await retainInputFailure('release-original-input-check', error);
         }
-        await check();
+        await measureStartupReleaseCheck('final-release-identity', check);
         if (now() >= startupDeadline || actualExitCode !== null) fail('startup');
       }
       if (reason === 'startup' && !startupEvidence.length && !startupPersistenceErrors.length) {
@@ -20479,6 +20489,15 @@ function originalExecutor(input, reserve, lockName = '.terraform-executor-lock')
       } else if (!release && actualExitCode !== null) groupClosed = true;
       const capture = {
         ...startupFields(),
+        ...(startupReleaseChecks.length && startupStartedMs !== undefined && startupDeadlineMs !== undefined
+          ? {
+              startupReleaseTiming: Object.freeze({
+                startupStartedMs,
+                startupDeadlineMs,
+                checks: Object.freeze([...startupReleaseChecks]),
+              }),
+            }
+          : {}),
         ...(stdinSnapshot ? { stdin: stdinSnapshot } : {}),
         invocationStartedMs: began,
         finalStartedMs: inherited?.finalStartedMs ?? finalStarted,

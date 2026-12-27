@@ -777,6 +777,13 @@ test('continuous executor polling keeps full digests at release and around final
   expect(identityChecks).toBeGreaterThan(0);
   expect(events.slice(events.indexOf('before-release') + 1)).toContain('digest');
   expect(events.slice(-3)).toEqual(['final-digest', 'capture', 'final-digest']);
+  const checks = run.captures[0].startupReleaseTiming?.checks;
+  expect(checks?.map((step) => step.phase)).toEqual([
+    'post-callback-identity',
+    'full-release-inputs',
+    'final-release-identity',
+  ]);
+  expect(checks?.every(({ startedMs, finishedMs }) => finishedMs >= startedMs)).toBe(true);
 });
 
 test('continuous executor policy cannot omit its independent full final digest hook', async () => {
@@ -887,6 +894,19 @@ for (const boundary of ['identity', 'full'] as const) {
     expect(diagnostic.error.message).toContain('startup');
     const completion = JSON.parse(await readFile(join(dirname(evidence.path), 'completion.private.json'), 'utf8'));
     expect(completion.startupFailureEvidence).toEqual(capture.startupFailureEvidence);
+    const timing = capture.startupReleaseTiming;
+    expect(timing).toBeDefined();
+    if (!timing) throw new Error('Original native release timing required');
+    expect(timing.startupDeadlineMs - timing.startupStartedMs).toEqual(1000);
+    expect(timing.checks.map((step) => step.phase)).toEqual(
+      boundary === 'identity'
+        ? ['post-callback-identity']
+        : ['post-callback-identity', 'full-release-inputs', 'final-release-identity'],
+    );
+    const delayedCheck = timing.checks[boundary === 'identity' ? 0 : 1];
+    expect(delayedCheck.finishedMs - delayedCheck.startedMs).toBeGreaterThanOrEqual(1200);
+    expect(delayedCheck.finishedMs).toBeGreaterThanOrEqual(timing.startupDeadlineMs);
+    expect(completion.startupReleaseTiming).toEqual(timing);
     expect(await Bun.file(join(dirname(evidence.path), 'submission.private.json')).exists()).toBe(false);
     expect(await readFile(capture.stdoutPath, 'utf8')).toBe('');
   });

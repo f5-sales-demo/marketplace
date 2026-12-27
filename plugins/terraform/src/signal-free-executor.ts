@@ -107,6 +107,11 @@ export interface StartupFailureEvidence {
   readonly path: string;
   readonly sha256: string;
 }
+interface StartupReleaseCheckTiming {
+  readonly phase: 'post-callback-identity' | 'full-release-inputs' | 'final-release-identity';
+  readonly startedMs: number;
+  readonly finishedMs: number;
+}
 export interface FinalExecutionCapture {
   readonly stdin?: OriginalExecutionStdinSnapshot;
   readonly inheritedReaderReserve?: FinalReaderReserveSnapshot;
@@ -126,6 +131,11 @@ export interface FinalExecutionCapture {
   reason?: Reason;
   readonly inputFailureEvidence?: Readonly<{ schemaVersion: 1; path: string; sha256: string }>;
   readonly startupFailureEvidence?: readonly StartupFailureEvidence[];
+  readonly startupReleaseTiming?: Readonly<{
+    startupStartedMs: number;
+    startupDeadlineMs: number;
+    checks: readonly StartupReleaseCheckTiming[];
+  }>;
 }
 interface ExecutableBinding {
   path: string;
@@ -1031,6 +1041,19 @@ function originalExecutor(
     let phaseWrites: Promise<void> = Promise.resolve();
     let startupStartedMs: number | undefined;
     let startupDeadlineMs: number | undefined;
+    const startupReleaseChecks: StartupReleaseCheckTiming[] = [];
+    const measureStartupReleaseCheck = async (
+      phase: StartupReleaseCheckTiming['phase'],
+      verify: () => Promise<void>,
+    ) => {
+      const startedMs = now();
+      try {
+        await verify();
+      } finally {
+        // Keep timing in memory until release or refusal has settled.
+        startupReleaseChecks.push(Object.freeze({ phase, startedMs, finishedMs: now() }));
+      }
+    };
     const recordStartupPhase = (phase: string) => {
       if (++phaseSequence > 32) throw new Error('Original startup phase evidence bound exceeded');
       const line = JSON.stringify({
@@ -1359,18 +1382,19 @@ function originalExecutor(
             } finally {
               if (startupTimer) clearTimeout(startupTimer);
             }
-            await check();
+            if (reason) await check();
+            else await measureStartupReleaseCheck('post-callback-identity', check);
             if (now() >= startupDeadline || actualExitCode !== null) fail('startup');
           }
         }
       } else if (!reason) fail('startup');
       if (!reason && policy.assertOriginalIdentity) {
         try {
-          await assertOriginal();
+          await measureStartupReleaseCheck('full-release-inputs', assertOriginal);
         } catch (error) {
           await retainInputFailure('release-original-input-check', error);
         }
-        await check();
+        await measureStartupReleaseCheck('final-release-identity', check);
         if (now() >= startupDeadline || actualExitCode !== null) fail('startup');
       }
       if (reason === 'startup' && !startupEvidence.length && !startupPersistenceErrors.length) {
@@ -1428,6 +1452,15 @@ function originalExecutor(
       } else if (!release && actualExitCode !== null) groupClosed = true;
       const capture: FinalExecutionCapture = {
         ...startupFields(),
+        ...(startupReleaseChecks.length && startupStartedMs !== undefined && startupDeadlineMs !== undefined
+          ? {
+              startupReleaseTiming: Object.freeze({
+                startupStartedMs,
+                startupDeadlineMs,
+                checks: Object.freeze([...startupReleaseChecks]),
+              }),
+            }
+          : {}),
         ...(stdinSnapshot ? { stdin: stdinSnapshot } : {}),
         invocationStartedMs: began,
         finalStartedMs: inherited?.finalStartedMs ?? finalStarted,
