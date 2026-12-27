@@ -1,8 +1,10 @@
 # Chrome Console
 
 The Chrome plugin opens F5 Distributed Cloud Console Home and Audit Logs in a
-separate, read-only Chrome window. Select an operating profile or verified
-managed tenant with `/context`. Changing the context closes the window.
+separate Chrome window. Select an operating profile or verified managed tenant
+with `/context`. Chrome uses that context's API token, so F5 Distributed Cloud
+applies the same RBAC permissions as xcsh. Changing the context closes the
+window.
 
 ```sh
 xcsh plugin install chrome@f5-sales-demo-marketplace

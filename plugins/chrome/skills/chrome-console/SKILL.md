@@ -1,7 +1,7 @@
 ---
 
 name: chrome-console
-description: Open or inspect Console Home and Audit Logs in read-only Chrome using the active xcsh context.
+description: Open or inspect Console Home and Audit Logs in Chrome using the active xcsh context.
 ---
 
 Use `chrome_console` when the user asks what Chrome renders in the F5 Distributed

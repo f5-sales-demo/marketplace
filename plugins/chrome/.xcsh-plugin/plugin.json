@@ -1,7 +1,7 @@
 {
   "name": "chrome",
-  "version": "1.1.0",
-  "description": "Open and inspect the read-only F5 Distributed Cloud Console in Chrome",
+  "version": "1.2.0",
+  "description": "Open and inspect the active F5 Distributed Cloud Console in Chrome",
   "license": "Apache-2.0",
   "author": {
     "name": "f5-sales-demo"
@@ -13,7 +13,7 @@
       "category": "development",
       "homepage": "https://github.com/f5-sales-demo/marketplace/tree/main/plugins/chrome",
       "keywords": ["chrome", "console", "audit logs"],
-      "tags": ["f5xc", "browser", "read-only"],
+      "tags": ["f5xc", "browser", "rbac"],
       "repository": "https://github.com/f5-sales-demo/marketplace"
     }
   },
@@ -58,7 +58,7 @@
   "extensions": ["src/index.ts"],
   "xcsh": {
     "name": "Chrome Console",
-    "version": "1.1.0"
+    "version": "1.2.0"
   },
   "minimumRuntimeVersion": "29.0.0"
 }
