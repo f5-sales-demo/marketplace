@@ -53,7 +53,7 @@ export function serializeInstalledVmCapture(stage: Stage): Stage {
       // Await the transition without making a CE wait for another slot's serial.
       return args[1].phase === 'after' ? tail.then(read) : enqueue(read);
     },
-    async finalCapture(callback, reader, observerIdentity, recoverCeIdentity, timings) {
+    async finalCapture(callback, reader, observerIdentity, recoverCeIdentity, timings, observer) {
       await measureFinalVmCapture(timings, 'queue-admission', () => stage.assertFinalAdmission(callback, reader));
       if (sealed) return Promise.reject(new Error('Original VM queue final capture already claimed'));
       const reserve = callback.reserve;
@@ -68,7 +68,7 @@ export function serializeInstalledVmCapture(stage: Stage): Stage {
           drainInstalledVmCaptureQueue(pending, inspectFinalReaderReserve(reserve).finalDeadlineMs),
         );
         await assertOriginalApplyCallback(callback);
-        return stage.finalCapture(callback, reader, observerIdentity, recoverCeIdentity, timings);
+        return stage.finalCapture(callback, reader, observerIdentity, recoverCeIdentity, timings, observer);
       })();
       tail = final.then(
         () => undefined,

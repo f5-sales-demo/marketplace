@@ -39,6 +39,7 @@ import { openInstalledGcpCeAccess } from './installed-ce-access';
 import { collectInstalledCeInsertWitnesses } from './installed-ce-insert-witnesses';
 import { collectInstalledOriginalDeleteReaderSources, openInstalledDeleteCapture } from './installed-delete-capture';
 import { collectInstalledFinalGuestRounds } from './installed-final-guest-rounds';
+import { createInstalledFinalObserverPreparation } from './installed-final-observer-preparation';
 import { openInstalledGcpGuestBinding } from './installed-guest-binding';
 import {
   collectInstalledOriginalGuestReaderClosures,
@@ -286,10 +287,11 @@ export function createInstalledGcpCaptureFactory() {
         const cloud = await openInstalledGcpCloudSerialReader(context);
         ownPreparation('cloud-reader', () => cloud.close());
         let finalCloud: Awaited<ReturnType<typeof openInstalledGcpCloudSerialReader>> | undefined;
+        let finalObserverCloud: typeof finalCloud;
         let before: OriginalApplyCallbackContext | undefined, after: OriginalApplyCallbackContext | undefined;
         let vm: VmCapture | undefined;
         let observer: Observer | undefined, finalObserver: Observer | undefined;
-        let finalObserverAdmission: Promise<Observer> | undefined;
+        const finalObserverPreparation = createInstalledFinalObserverPreparation<Observer>();
         let providerReader: Awaited<ReturnType<typeof openInstalledProviderReader>> | undefined;
         const windows: InstalledProviderWindow[] = [];
         const windowPromises: Promise<InstalledProviderWindow>[] = [];
@@ -716,6 +718,33 @@ export function createInstalledGcpCaptureFactory() {
                   return node.identity;
                 },
                 timings,
+                {
+                  async openReader() {
+                    finalObserverCloud = await openInstalledGcpCloudSerialReader(context, undefined, undefined, {
+                      admission: callback.execution,
+                      reserve,
+                    });
+                    return finalObserverCloud;
+                  },
+                  prepare(packet) {
+                    finalObserverPreparation.start(async () => {
+                      const serial = await packet;
+                      const installation = observer?.coverage().clientDeliveryAttempted
+                        ? await observer.readInstallation()
+                        : undefined;
+                      const access = await openInstalledGcpObserverAccess({
+                        vm: serial.vm,
+                        serial: serial.evidence,
+                        callback,
+                        store: originalStore,
+                        profile,
+                        ...(installation ? { installation } : {}),
+                      });
+                      finalObserver = access;
+                      return access;
+                    });
+                  },
+                },
               );
             })().catch(async (error: unknown) => {
               try {
@@ -735,6 +764,12 @@ export function createInstalledGcpCaptureFactory() {
                 name: 'final-cloud-reader',
                 close: async () => {
                   await finalCloud?.close();
+                },
+              },
+              {
+                name: 'final-observer-cloud-reader',
+                close: async () => {
+                  await finalObserverCloud?.close();
                 },
               },
               { name: 'before-cloud-reader', close: () => cloud.close() },
@@ -774,11 +809,9 @@ export function createInstalledGcpCaptureFactory() {
             const results = await collectInstalledFinalGuestRounds({
               nodes,
               async openObserver() {
-                if (!finalObserverAdmission) throw new Error('Original final observer admission unavailable');
-                const access = await finalObserverAdmission;
-                // Initialization returns the view from its original publication guard.
-                // Later consumers still validate the capabilities at their own boundaries.
-                return access.initialize();
+                const access = await finalObserverPreparation.initialized();
+                // Revalidate the completed observer before passing its view to guest rounds.
+                return access.read();
               },
               async prepare(node, index) {
                 const identity = node.identity;
@@ -924,31 +957,11 @@ export function createInstalledGcpCaptureFactory() {
           async assertOriginal() {
             await context.assertInputs();
           },
-          async finalCapture(_capture, _reserve, callback) {
-            const source = vm;
-            if (!callback || !source) throw new Error('Original final observer admission sources unavailable');
-            // Admit the serial and local access inputs alongside correspondence.
-            // Only the guest stage can initialize the observer or submit wire work.
-            finalObserverAdmission = (async () => {
-              const serial = await source.readSerialPacket(observerNode, callback);
-              // An attempted delivery requires its exact durable installation.
-              const installation = observer?.coverage().clientDeliveryAttempted
-                ? await observer.readInstallation()
-                : undefined;
-              const access = await openInstalledGcpObserverAccess({
-                vm: serial.vm,
-                serial: serial.evidence,
-                callback,
-                store: originalStore,
-                profile,
-                ...(installation ? { installation } : {}),
-              });
-              finalObserver = access;
-              return access;
-            })();
-            await finalObserverAdmission;
+          async finalCapture() {
+            await finalObserverPreparation.admitted();
           },
           async closeAfterExecutorExit() {
+            await finalObserverPreparation.drain();
             await closeOriginalCaptureSources([
               ...nodes.flatMap((node) => [
                 {

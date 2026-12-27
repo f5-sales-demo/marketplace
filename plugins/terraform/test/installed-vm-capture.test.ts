@@ -1,7 +1,10 @@
 import { expect, test } from 'bun:test';
 import { mkdirSync, renameSync } from 'node:fs';
 import { readdir } from 'node:fs/promises';
-import { openInstalledGcpCloudSerialReader } from '../src/gcp-cloud-serial-reader';
+import {
+  assertOriginalInstalledGcpFinalCloudReader,
+  openInstalledGcpCloudSerialReader,
+} from '../src/gcp-cloud-serial-reader';
 import { captureOriginalGcpObserverImage, openInstalledGcpObserverImageReader } from '../src/gcp-observer-image';
 import {
   collectOriginalGcpObserverInsertIdentity,
@@ -9,6 +12,7 @@ import {
 } from '../src/gcp-observer-insert-evidence';
 import { isOriginalApplyLifetimeEndCause, type OriginalApplyCallbackContext } from '../src/installed-apply-controller';
 import { type FinalVmCaptureTiming, openInstalledVmCapture } from '../src/installed-vm-capture';
+import { serializeInstalledVmCapture } from '../src/installed-vm-operation-queue';
 import { linuxMonotonicMs } from '../src/linux-clock';
 import { withEarlyVmFixture } from './fixtures/early-gcp-vm.fixture';
 import { withObserverInsert } from './fixtures/observer-insert.fixture';
@@ -522,3 +526,118 @@ test('a refused before source cannot obtain a first final VM sample after restor
     true,
   );
 }, 60000);
+
+test.each(['valid', 'malformed'])(
+  'final observer serial settles independently of another VM read (%s)',
+  async (mode) => {
+    let original: Parameters<Parameters<typeof withObserverInsert>[0]>[0] | undefined;
+    let stage: Awaited<ReturnType<typeof openInstalledVmCapture>> | undefined;
+    await withObserverInsert(
+      async (input) => {
+        original = input;
+        stage = serializeInstalledVmCapture(
+          await openInstalledVmCapture({
+            callback: input.callback,
+            baseline: input.baseline,
+            reader: input.cloudReader,
+          }),
+        );
+      },
+      undefined,
+      async (callback) => {
+        if (!original || !stage || !callback.reserve) throw new Error('Original final observer fixture required');
+        const imageReader = await openInstalledGcpObserverImageReader(
+          callback.original,
+          callback,
+          original.imageFetcher,
+        );
+        const image = await captureOriginalGcpObserverImage(imageReader);
+        const identity = await collectOriginalGcpObserverInsertIdentity({ ...original, callback, imageReader, image });
+        const observerName = String(original.request.name);
+        const fetcher = original.cloudFetcher;
+        const held = Promise.withResolvers<void>();
+        const ceEntered = Promise.withResolvers<void>();
+        const observerSettled = Promise.withResolvers<boolean>();
+        let paused = false;
+        let finalSettled = false;
+        let serialReads = 0;
+        const serial =
+          '-----BEGIN SSH HOST KEY FINGERPRINTS-----\n256 SHA256:fixture\n-----END SSH HOST KEY FINGERPRINTS-----\n';
+        const ceFetch = (async (url, init) => {
+          const path = new URL(String(url)).pathname;
+          if (path.includes('/instances/')) {
+            if (path.includes(`/instances/${observerName}`)) throw new Error('Observer used the CE reader');
+            if (!paused) {
+              paused = true;
+              ceEntered.resolve();
+              await held.promise;
+            }
+            return Response.json({ error: { code: 404, errors: [{ reason: 'notFound' }] } }, { status: 404 });
+          }
+          return fetcher(url, init);
+        }) as typeof fetch;
+        const observerFetch = ((url, init) => {
+          const path = new URL(String(url)).pathname;
+          if (!path.endsWith(`/instances/${observerName}/serialPort`)) return fetcher(url, init);
+          serialReads++;
+          const next = mode === 'valid' ? String(Buffer.byteLength(serial)) : 'invalid';
+          return Promise.resolve(Response.json({ start: '0', next, contents: serial }));
+        }) as typeof fetch;
+        const originalWindow = { admission: callback.execution, reserve: callback.reserve };
+        const ceReader = await openInstalledGcpCloudSerialReader(callback.original, undefined, ceFetch, originalWindow);
+        let observerReader: Awaited<ReturnType<typeof openInstalledGcpCloudSerialReader>> | undefined;
+        const result = stage
+          .finalCapture(callback, ceReader, identity, undefined, undefined, {
+            async openReader() {
+              observerReader = await openInstalledGcpCloudSerialReader(
+                callback.original,
+                undefined,
+                observerFetch,
+                originalWindow,
+              );
+              return observerReader;
+            },
+            prepare(packet) {
+              void packet.then(
+                (value) => observerSettled.resolve(value.source.contents === serial),
+                () => observerSettled.resolve(false),
+              );
+            },
+          })
+          .finally(() => {
+            finalSettled = true;
+          });
+        void result.catch(() => undefined);
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        try {
+          const deadline = new Promise<never>((_, reject) => {
+            timer = setTimeout(() => reject(new Error('Independent final reader fixture stalled')), 15000);
+          });
+          await Promise.race([ceEntered.promise, deadline]);
+          expect(await Promise.race([observerSettled.promise, deadline])).toBe(mode === 'valid');
+          expect(finalSettled).toBe(false);
+          expect(serialReads).toBe(1);
+          held.resolve();
+          const report = await result;
+          expect(report.capturedNames).toEqual([observerName]);
+          expect(report.failures).toEqual([]);
+          expect(report.finalDeadlineMs - report.finalStartedMs).toBe(300000);
+          await assertOriginalInstalledGcpFinalCloudReader(ceReader, callback);
+          if (mode === 'valid')
+            expect((await stage.readSerialPacket(observerName, callback)).source.contents).toBe(serial);
+          else await expect(stage.readSerialPacket(observerName, callback)).rejects.toThrow('retired');
+          expect(serialReads).toBe(1);
+        } finally {
+          if (timer !== undefined) clearTimeout(timer);
+          held.resolve();
+          await Promise.allSettled([result]);
+          await Promise.all([ceReader.close(), observerReader?.close()]);
+        }
+      },
+      undefined,
+      true,
+      { current: true, factoryImageGuard: true, completeTraceBeforeExit: true },
+    );
+  },
+  60000,
+);

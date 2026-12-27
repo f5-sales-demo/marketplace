@@ -5203,6 +5203,38 @@ async function collectInstalledFinalGuestRounds(input) {
   return results;
 }
 
+// plugins/terraform/src/installed-final-observer-preparation.ts
+function createInstalledFinalObserverPreparation() {
+  let admission;
+  let initialization;
+  return Object.freeze({
+    start(open) {
+      if (admission) throw new Error('Original final observer preparation already claimed');
+      admission = open();
+      initialization = admission.then(async (access) => {
+        await access.initialize();
+        return access;
+      });
+      initialization.catch(() => {
+        return;
+      });
+    },
+    admitted() {
+      if (!admission) throw new Error('Original final observer admission unavailable');
+      return admission;
+    },
+    initialized() {
+      if (!initialization) throw new Error('Original final observer initialization unavailable');
+      return initialization;
+    },
+    async drain() {
+      await initialization?.catch(() => {
+        return;
+      });
+    },
+  });
+}
+
 // plugins/terraform/src/installed-inventory-capture-stage.ts
 import { randomUUID as randomUUID7 } from 'node:crypto';
 
@@ -5613,6 +5645,7 @@ async function openInstalledVmCapture2(input) {
   let activeFinish;
   let finalNames;
   let packetReader = reader;
+  let observerPacketReader;
   const retain = async (event, value) => {
     await assertDirectory();
     const parent = await lstat3(directory, { bigint: true });
@@ -5764,13 +5797,13 @@ async function openInstalledVmCapture2(input) {
     const { finalDeadlineMs } = inspectFinalReaderReserve(callback.reserve);
     let previous;
     for (;;) {
-      await guard(callback, packetReader);
+      await guard(callback, observerPacketReader ?? packetReader);
       const packet = await readSerial(slot, true);
       const { source } = packet;
       if (previous && (BigInt(source.next) < BigInt(previous.next) || !source.contents.startsWith(previous.contents)))
         throw new Error('Original observer serial prefix changed before trust capture');
       if (hasObserverHostKeyFrame(source.contents)) {
-        await guard(callback, packetReader);
+        await guard(callback, observerPacketReader ?? packetReader);
         return retainSerial(slot, packet);
       }
       previous = source;
@@ -5863,7 +5896,7 @@ async function openInstalledVmCapture2(input) {
       });
     },
     async readFinalObserverVm(name, callback) {
-      await guard(callback, packetReader);
+      await guard(callback, observerPacketReader ?? packetReader);
       const vm = slotFor(name).vm;
       if (
         callback.phase !== 'after' ||
@@ -5882,14 +5915,15 @@ async function openInstalledVmCapture2(input) {
           : phase !== 'closed' || callback.phase !== 'after' || !finalNames?.includes(name))
       )
         throw new Error('Original VM serial packet lifetime unavailable');
-      await guard(callback, packetReader);
       const slot = slotFor(name);
+      const selected = slot.role === 'observer' ? (observerPacketReader ?? packetReader) : packetReader;
+      await guard(callback, selected);
       let packet = slot.serialPacket;
       if (slot.role === 'observer' && callback.phase === 'after') {
         if (!slot.finalObserverSerial) {
           slot.finalObserverSerial = captureFinalObserverSerial(slot, callback);
           const retained = await slot.finalObserverSerial;
-          await guard(callback, packetReader);
+          await guard(callback, selected);
           return retained;
         }
         packet = await slot.finalObserverSerial;
@@ -5903,7 +5937,7 @@ async function openInstalledVmCapture2(input) {
             : await readOriginalEarlyGcpSerialSource2(packet.vm, packet.evidence);
       if (fingerprint(source) !== fingerprint(packet.source) || slot.serialPacket !== packet)
         throw new Error('Original VM serial packet source changed');
-      await guard(callback, packetReader);
+      await guard(callback, selected);
       return packet;
     },
     async assertFinalAdmission(callback, selected) {
@@ -5912,7 +5946,7 @@ async function openInstalledVmCapture2(input) {
       await guard(callback, selected);
       inspectFinalReaderReserve(callback.reserve);
     },
-    async finalCapture(callback, selected, observerIdentity, recoverCeIdentity, timings) {
+    async finalCapture(callback, selected, observerIdentity, recoverCeIdentity, timings, observer) {
       if (phase !== 'before') throw new Error('Original VM final capture already started or operation unresolved');
       if (callback.phase !== 'after' || !callback.reserve) throw new Error('Original reserved after callback required');
       const verify = () => guard(callback, selected);
@@ -5954,7 +5988,15 @@ async function openInstalledVmCapture2(input) {
         [...slots.values()].map(async (slot) => {
           try {
             const measure = (step, operation) => measureFinalVmCapture(timings, step, operation, slot.name);
-            await measure('slot-admission', verify);
+            let slotReader = selected;
+            if (slot.role === 'observer' && slot.identity && observer) {
+              slotReader = await measure('observer-reader-admission', observer.openReader);
+              if (slotReader === selected) throw new Error('Original observer final reader must be independent');
+              await guard(callback, slotReader);
+              observerPacketReader = slotReader;
+            }
+            const verifySlot = () => guard(callback, slotReader);
+            await measure('slot-admission', verifySlot);
             if (slot.role === 'ce' && !slot.identity && !refused && recoverCeIdentity) {
               await measure('ce-insert-recovery', async () => {
                 const identity = await recoverCeIdentity(slot.name);
@@ -5963,7 +6005,7 @@ async function openInstalledVmCapture2(input) {
               });
             }
             if (!slot.identity || (!slot.vm && refused)) {
-              const observed = await measure('unattributed-instance', () => selected.instance(slot.zone, slot.name));
+              const observed = await measure('unattributed-instance', () => slotReader.instance(slot.zone, slot.name));
               await retain('final-unattributed', {
                 name: slot.name,
                 present: observed.present,
@@ -5985,7 +6027,7 @@ async function openInstalledVmCapture2(input) {
                 : collectOriginalGcpObserverVmEvidence2({
                     identity: slot.identity,
                     callback,
-                    reader: selected,
+                    reader: slotReader,
                   }),
             );
             if (!vm) throw new Error('Original admitted VM unavailable in final capture');
@@ -5996,7 +6038,12 @@ async function openInstalledVmCapture2(input) {
             slot.vm = vm;
             if (slot.role === 'observer') slot.serialPacket = undefined;
             else await measure('ce-serial-retention', async () => retainSerial(slot, await readSerial(slot, true)));
-            await measure('slot-final-inputs', verify);
+            await measure('slot-final-inputs', verifySlot);
+            if (slot.role === 'observer' && observer) {
+              const packet = captureFinalObserverSerial(slot, callback);
+              slot.finalObserverSerial = packet;
+              observer.prepare(packet);
+            }
             return { name: slot.name, status: 'captured' };
           } catch (error) {
             await retain('final-failure', {
@@ -6078,7 +6125,7 @@ function serializeInstalledVmCapture(stage) {
       const read = () => stage.readSerialPacket(...args);
       return args[1].phase === 'after' ? tail.then(read) : enqueue(read);
     },
-    async finalCapture(callback, reader, observerIdentity, recoverCeIdentity, timings) {
+    async finalCapture(callback, reader, observerIdentity, recoverCeIdentity, timings, observer) {
       await measureFinalVmCapture(timings, 'queue-admission', () => stage.assertFinalAdmission(callback, reader));
       if (sealed) return Promise.reject(new Error('Original VM queue final capture already claimed'));
       const reserve = callback.reserve;
@@ -6093,7 +6140,7 @@ function serializeInstalledVmCapture(stage) {
           drainInstalledVmCaptureQueue(pending, inspectFinalReaderReserve(reserve).finalDeadlineMs),
         );
         await assertOriginalApplyCallback(callback);
-        return stage.finalCapture(callback, reader, observerIdentity, recoverCeIdentity, timings);
+        return stage.finalCapture(callback, reader, observerIdentity, recoverCeIdentity, timings, observer);
       })();
       tail = final.then(
         () => {
@@ -6339,10 +6386,11 @@ function createInstalledGcpCaptureFactory2() {
         const cloud = await openInstalledGcpCloudSerialReader(context);
         ownPreparation('cloud-reader', () => cloud.close());
         let finalCloud;
+        let finalObserverCloud;
         let before, after;
         let vm;
         let observer, finalObserver;
-        let finalObserverAdmission;
+        const finalObserverPreparation = createInstalledFinalObserverPreparation();
         let providerReader;
         const windows = [];
         const windowPromises = [];
@@ -6766,6 +6814,33 @@ function createInstalledGcpCaptureFactory2() {
                   return node.identity;
                 },
                 timings,
+                {
+                  async openReader() {
+                    finalObserverCloud = await openInstalledGcpCloudSerialReader(context, undefined, undefined, {
+                      admission: callback.execution,
+                      reserve,
+                    });
+                    return finalObserverCloud;
+                  },
+                  prepare(packet) {
+                    finalObserverPreparation.start(async () => {
+                      const serial = await packet;
+                      const installation = observer?.coverage().clientDeliveryAttempted
+                        ? await observer.readInstallation()
+                        : undefined;
+                      const access = await openInstalledGcpObserverAccess({
+                        vm: serial.vm,
+                        serial: serial.evidence,
+                        callback,
+                        store: originalStore,
+                        profile,
+                        ...(installation ? { installation } : {}),
+                      });
+                      finalObserver = access;
+                      return access;
+                    });
+                  },
+                },
               );
             })().catch(async (error) => {
               try {
@@ -6785,6 +6860,12 @@ function createInstalledGcpCaptureFactory2() {
                 name: 'final-cloud-reader',
                 close: async () => {
                   await finalCloud?.close();
+                },
+              },
+              {
+                name: 'final-observer-cloud-reader',
+                close: async () => {
+                  await finalObserverCloud?.close();
                 },
               },
               { name: 'before-cloud-reader', close: () => cloud.close() },
@@ -6819,9 +6900,8 @@ function createInstalledGcpCaptureFactory2() {
             const results = await collectInstalledFinalGuestRounds({
               nodes,
               async openObserver() {
-                if (!finalObserverAdmission) throw new Error('Original final observer admission unavailable');
-                const access = await finalObserverAdmission;
-                return access.initialize();
+                const access = await finalObserverPreparation.initialized();
+                return access.read();
               },
               async prepare(node, index) {
                 const identity = node.identity;
@@ -6974,28 +7054,11 @@ function createInstalledGcpCaptureFactory2() {
           async assertOriginal() {
             await context.assertInputs();
           },
-          async finalCapture(_capture, _reserve, callback) {
-            const source = vm;
-            if (!callback || !source) throw new Error('Original final observer admission sources unavailable');
-            finalObserverAdmission = (async () => {
-              const serial = await source.readSerialPacket(observerNode, callback);
-              const installation = observer?.coverage().clientDeliveryAttempted
-                ? await observer.readInstallation()
-                : undefined;
-              const access = await openInstalledGcpObserverAccess({
-                vm: serial.vm,
-                serial: serial.evidence,
-                callback,
-                store: originalStore,
-                profile,
-                ...(installation ? { installation } : {}),
-              });
-              finalObserver = access;
-              return access;
-            })();
-            await finalObserverAdmission;
+          async finalCapture() {
+            await finalObserverPreparation.admitted();
           },
           async closeAfterExecutorExit() {
+            await finalObserverPreparation.drain();
             await closeOriginalCaptureSources([
               ...nodes.flatMap((node) => [
                 {

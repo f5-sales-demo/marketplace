@@ -165,6 +165,7 @@ export async function openInstalledVmCapture(input: InstalledVmCaptureInput) {
   let activeFinish: Promise<void> | undefined;
   let finalNames: readonly string[] | undefined;
   let packetReader = reader;
+  let observerPacketReader: Reader | undefined;
   const retain = async (event: string, value: Record<string, unknown>) => {
     await assertDirectory();
     const parent = await lstat(directory, { bigint: true });
@@ -330,13 +331,13 @@ export async function openInstalledVmCapture(input: InstalledVmCaptureInput) {
     const { finalDeadlineMs } = inspectFinalReaderReserve(callback.reserve);
     let previous: SerialSource | undefined;
     for (;;) {
-      await guard(callback, packetReader);
+      await guard(callback, observerPacketReader ?? packetReader);
       const packet = await readSerial(slot, true);
       const { source } = packet;
       if (previous && (BigInt(source.next) < BigInt(previous.next) || !source.contents.startsWith(previous.contents)))
         throw new Error('Original observer serial prefix changed before trust capture');
       if (hasObserverHostKeyFrame(source.contents)) {
-        await guard(callback, packetReader);
+        await guard(callback, observerPacketReader ?? packetReader);
         return retainSerial(slot, packet);
       }
       // The cloud reader retains each observation. Only the first complete
@@ -439,7 +440,7 @@ export async function openInstalledVmCapture(input: InstalledVmCaptureInput) {
       });
     },
     async readFinalObserverVm(name: string, callback: OriginalApplyCallbackContext) {
-      await guard(callback, packetReader);
+      await guard(callback, observerPacketReader ?? packetReader);
       const vm = slotFor(name).vm;
       if (
         callback.phase !== 'after' ||
@@ -459,15 +460,16 @@ export async function openInstalledVmCapture(input: InstalledVmCaptureInput) {
           : phase !== 'closed' || callback.phase !== 'after' || !finalNames?.includes(name))
       )
         throw new Error('Original VM serial packet lifetime unavailable');
-      await guard(callback, packetReader);
       const slot = slotFor(name);
+      const selected = slot.role === 'observer' ? (observerPacketReader ?? packetReader) : packetReader;
+      await guard(callback, selected);
       let packet = slot.serialPacket;
       if (slot.role === 'observer' && callback.phase === 'after') {
         if (!slot.finalObserverSerial) {
           // Acquisition already verified and retained this packet. Later callers recheck the issued source.
           slot.finalObserverSerial = captureFinalObserverSerial(slot, callback);
           const retained = await slot.finalObserverSerial;
-          await guard(callback, packetReader);
+          await guard(callback, selected);
           return retained;
         }
         packet = await slot.finalObserverSerial;
@@ -481,7 +483,7 @@ export async function openInstalledVmCapture(input: InstalledVmCaptureInput) {
             : await readOriginalEarlyGcpSerialSource(packet.vm, packet.evidence);
       if (fingerprint(source) !== fingerprint(packet.source) || slot.serialPacket !== packet)
         throw new Error('Original VM serial packet source changed');
-      await guard(callback, packetReader);
+      await guard(callback, selected);
       return packet;
     },
     /** Verify the actual source admission before a factory queue retires before work.
@@ -498,6 +500,10 @@ export async function openInstalledVmCapture(input: InstalledVmCaptureInput) {
       observerIdentity?: OriginalGcpObserverInsertIdentity,
       recoverCeIdentity?: (name: string) => Promise<OriginalEarlyGcpInsertIdentity | undefined>,
       timings?: FinalVmCaptureTiming[],
+      observer?: {
+        openReader(): Promise<Reader>;
+        prepare(packet: Promise<Readonly<VmSerialPacket>>): void;
+      },
     ) {
       if (phase !== 'before') throw new Error('Original VM final capture already started or operation unresolved');
       if (callback.phase !== 'after' || !callback.reserve) throw new Error('Original reserved after callback required');
@@ -544,7 +550,15 @@ export async function openInstalledVmCapture(input: InstalledVmCaptureInput) {
           try {
             const measure = <T>(step: string, operation: () => Promise<T>) =>
               measureFinalVmCapture(timings, step, operation, slot.name);
-            await measure('slot-admission', verify);
+            let slotReader = selected;
+            if (slot.role === 'observer' && slot.identity && observer) {
+              slotReader = await measure('observer-reader-admission', observer.openReader);
+              if (slotReader === selected) throw new Error('Original observer final reader must be independent');
+              await guard(callback, slotReader);
+              observerPacketReader = slotReader;
+            }
+            const verifySlot = () => guard(callback, slotReader);
+            await measure('slot-admission', verifySlot);
             if (slot.role === 'ce' && !slot.identity && !refused && recoverCeIdentity) {
               await measure('ce-insert-recovery', async () => {
                 const identity = await recoverCeIdentity(slot.name);
@@ -553,7 +567,7 @@ export async function openInstalledVmCapture(input: InstalledVmCaptureInput) {
               });
             }
             if (!slot.identity || (!slot.vm && refused)) {
-              const observed = await measure('unattributed-instance', () => selected.instance(slot.zone, slot.name));
+              const observed = await measure('unattributed-instance', () => slotReader.instance(slot.zone, slot.name));
               await retain('final-unattributed', {
                 name: slot.name,
                 present: observed.present,
@@ -577,7 +591,7 @@ export async function openInstalledVmCapture(input: InstalledVmCaptureInput) {
                   : collectOriginalGcpObserverVmEvidence({
                       identity: slot.identity as OriginalGcpObserverInsertIdentity,
                       callback,
-                      reader: selected,
+                      reader: slotReader,
                     }),
             );
             if (!vm) throw new Error('Original admitted VM unavailable in final capture');
@@ -588,7 +602,12 @@ export async function openInstalledVmCapture(input: InstalledVmCaptureInput) {
             slot.vm = vm;
             if (slot.role === 'observer') slot.serialPacket = undefined;
             else await measure('ce-serial-retention', async () => retainSerial(slot, await readSerial(slot, true)));
-            await measure('slot-final-inputs', verify);
+            await measure('slot-final-inputs', verifySlot);
+            if (slot.role === 'observer' && observer) {
+              const packet = captureFinalObserverSerial(slot, callback);
+              slot.finalObserverSerial = packet;
+              observer.prepare(packet);
+            }
             return { name: slot.name, status: 'captured' };
           } catch (error) {
             await retain('final-failure', {
