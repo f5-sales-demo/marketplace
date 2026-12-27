@@ -11,6 +11,7 @@ import { collectOriginalReaderGroupClosure, type OriginalReaderSourceClosure } f
 import type { Executor } from './runner';
 import {
   collectOriginalSignalFreeUnspawnedExecutions,
+  type ExecutionCaptureAdmission,
   type FinalExecutionCapture,
   type SignalFreeExecutionPolicy,
   signalFreeBootstrapSource,
@@ -227,6 +228,32 @@ export async function publishSignedBootstrapGrant(
       await source.guard();
       await outputInputs.assertOriginalIdentity();
     };
+    let pendingAdmission: ExecutionCaptureAdmission | undefined;
+    // The native release gate calls this after the admission callback.
+    // Publish the admission record only after the full signer check succeeds.
+    const assertReleaseInputs = async () => {
+      await guard();
+      const admission = pendingAdmission;
+      if (!admission) return;
+      pendingAdmission = undefined;
+      await retainBootstrapGrantFile(
+        original.directory,
+        `publisher-${nonce}-admission.json`,
+        Buffer.from(
+          JSON.stringify({
+            schemaVersion: 1,
+            kind: 'original-bootstrap-publisher-admission',
+            requestSha256: attempt.request?.sha256,
+            identity: admission.identity,
+            args,
+            budget: context.budget,
+          }),
+        ),
+      );
+      attempt.admission = (
+        await readOwnedInstalledInput(join(original.directory, `publisher-${nonce}-admission.json`))
+      ).binding;
+    };
     const policy: SignalFreeExecutionPolicy = {
       python: { path: python.path, sha256: python.sha256 },
       executable: { path: python.path, sha256: python.sha256 },
@@ -235,7 +262,7 @@ export async function publishSignedBootstrapGrant(
       timeoutMs: 60000,
       startupTimeoutMs: 15000,
       maxOutputBytes: 16384,
-      assertOriginal: guard,
+      assertOriginal: assertReleaseInputs,
       // Polling retains every admitted context/provider identity, the original
       // request and claim, and the source directory. Full signer checks remain
       // mandatory before release and during final capture.
@@ -265,7 +292,7 @@ export async function publishSignedBootstrapGrant(
             }),
           ),
         );
-        await guard();
+        await assertPublisherIdentity();
         if (
           admission.directory !== original.directory ||
           JSON.stringify(admission.args) !== JSON.stringify(args) ||
@@ -273,23 +300,8 @@ export async function publishSignedBootstrapGrant(
           admission.originalDeadlineMs !== context.budget.deadline
         )
           throw new Error('Original bootstrap publisher admission differs');
-        await retainBootstrapGrantFile(
-          original.directory,
-          `publisher-${nonce}-admission.json`,
-          Buffer.from(
-            JSON.stringify({
-              schemaVersion: 1,
-              kind: 'original-bootstrap-publisher-admission',
-              requestSha256: attempt.request?.sha256,
-              identity: admission.identity,
-              args,
-              budget: context.budget,
-            }),
-          ),
-        );
-        attempt.admission = (
-          await readOwnedInstalledInput(join(original.directory, `publisher-${nonce}-admission.json`))
-        ).binding;
+        pendingAdmission = admission;
+        if (factory) await assertReleaseInputs();
       },
       finalCapture: async (capture) => {
         await retainBootstrapGrantFile(

@@ -3981,7 +3981,7 @@ function createInstalledApplyController(original, worker, hooks) {
         await original.assertInputs();
         if (!closureInputs) throw new Error('Original acknowledged output input leases required');
         await closureInputs.assertOriginal();
-        const { assertRecordedProcessGroupAbsent } = await import('./chunk-q17gqsyg.js');
+        const { assertRecordedProcessGroupAbsent } = await import('./chunk-ypwvfc3e.js');
         await assertRecordedProcessGroupAbsent(execution.identity);
         await original.assertInputs();
         await closureInputs.assertOriginal();
@@ -27436,6 +27436,28 @@ async function publishSignedBootstrapGrant(context, original, nonce, raw, guard,
       await source.guard();
       await outputInputs.assertOriginalIdentity();
     };
+    let pendingAdmission;
+    const assertReleaseInputs = async () => {
+      await guard();
+      const admission = pendingAdmission;
+      if (!admission) return;
+      pendingAdmission = undefined;
+      await retainBootstrapGrantFile(
+        original.directory,
+        `publisher-${nonce}-admission.json`,
+        Buffer.from(
+          JSON.stringify({
+            schemaVersion: 1,
+            kind: 'original-bootstrap-publisher-admission',
+            requestSha256: attempt.request?.sha256,
+            identity: admission.identity,
+            args,
+            budget: context.budget,
+          }),
+        ),
+      );
+      attempt.admission = (await owned(join51(original.directory, `publisher-${nonce}-admission.json`))).binding;
+    };
     const policy = {
       python: { path: python.path, sha256: python.sha256 },
       executable: { path: python.path, sha256: python.sha256 },
@@ -27444,7 +27466,7 @@ async function publishSignedBootstrapGrant(context, original, nonce, raw, guard,
       timeoutMs: 60000,
       startupTimeoutMs: 15000,
       maxOutputBytes: 16384,
-      assertOriginal: guard,
+      assertOriginal: assertReleaseInputs,
       assertOriginalIdentity: assertPublisherIdentity,
       assertFinalInputs: async () => {
         await guard();
@@ -27468,7 +27490,7 @@ async function publishSignedBootstrapGrant(context, original, nonce, raw, guard,
             }),
           ),
         );
-        await guard();
+        await assertPublisherIdentity();
         if (
           admission.directory !== original.directory ||
           JSON.stringify(admission.args) !== JSON.stringify(args) ||
@@ -27476,21 +27498,8 @@ async function publishSignedBootstrapGrant(context, original, nonce, raw, guard,
           admission.originalDeadlineMs !== context.budget.deadline
         )
           throw new Error('Original bootstrap publisher admission differs');
-        await retainBootstrapGrantFile(
-          original.directory,
-          `publisher-${nonce}-admission.json`,
-          Buffer.from(
-            JSON.stringify({
-              schemaVersion: 1,
-              kind: 'original-bootstrap-publisher-admission',
-              requestSha256: attempt.request?.sha256,
-              identity: admission.identity,
-              args,
-              budget: context.budget,
-            }),
-          ),
-        );
-        attempt.admission = (await owned(join51(original.directory, `publisher-${nonce}-admission.json`))).binding;
+        pendingAdmission = admission;
+        if (factory) await assertReleaseInputs();
       },
       finalCapture: async (capture) => {
         await retainBootstrapGrantFile(

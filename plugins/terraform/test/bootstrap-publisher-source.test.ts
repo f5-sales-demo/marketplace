@@ -12,7 +12,7 @@ import { withApplyInventory } from './fixtures/original-apply-inventory.fixture'
 import { retainOwnedTestCapture } from './retained-test-capture';
 
 const hash = (data: Uint8Array) => createHash('sha256').update(data).digest('hex');
-for (const fault of ['none', 'pre-spawn', 'pre-admission', 'final-guard', 'collision'] as const)
+for (const fault of ['none', 'slow-release', 'pre-spawn', 'pre-admission', 'final-guard', 'collision'] as const)
   test(`original bootstrap publisher retains native closure and single-use claim: ${fault}`, async () => {
     const module = await import('../src/bootstrap-grant-publication');
     await withApplyInventory(
@@ -61,9 +61,19 @@ for (const fault of ['none', 'pre-spawn', 'pre-admission', 'final-guard', 'colli
         const grantPath = join(directory, `grant-${nonce}.json`);
         if (fault === 'collision')
           await writeFile(grantPath, 'SOURCE_ONLY_EXISTING_GRANT', { mode: 0o400, flag: 'wx' });
-        let calls = 0;
+        const accepts = fault === 'none' || fault === 'slow-release';
+        let calls = 0,
+          releaseChecks = 0;
         const guard = async () => {
           calls++;
+          if (
+            fault === 'slow-release' &&
+            (await Bun.file(join(directory, `publisher-${nonce}-admission-entered.json`)).exists()) &&
+            !(await Bun.file(grantPath).exists())
+          ) {
+            releaseChecks++;
+            await Bun.sleep(8000);
+          }
           if (fault === 'pre-spawn' && calls === 3) throw new Error('Intentional before-spawn input refusal');
           if (
             fault === 'pre-admission' &&
@@ -83,7 +93,7 @@ for (const fault of ['none', 'pre-spawn', 'pre-admission', 'final-guard', 'colli
             throw new Error('Intentional final input refusal');
         };
         try {
-          if (fault === 'none')
+          if (accepts)
             expect(await module.publishSignedBootstrapGrant(context, original, nonce, raw, guard, {})).toEqual({
               name: `grant-${nonce}.json`,
               sha256: hash(raw),
@@ -92,6 +102,7 @@ for (const fault of ['none', 'pre-spawn', 'pre-admission', 'final-guard', 'colli
             await expect(
               module.publishSignedBootstrapGrant(context, original, nonce, raw, guard, {}),
             ).rejects.toThrow();
+          if (fault === 'slow-release') expect(releaseChecks).toBe(1);
           await expect(
             module.publishSignedBootstrapGrant(context, original, nonce, raw, async () => {}, {}),
           ).rejects.toThrow('claimed');
@@ -221,7 +232,7 @@ for (const fault of ['none', 'pre-spawn', 'pre-admission', 'final-guard', 'colli
           const retained = await retainOwnedTestCapture(
             directory,
             `publisher-${fault}`,
-            fault === 'none' ? 'success' : 'failure',
+            accepts ? 'success' : 'failure',
           );
           console.info(JSON.stringify({ kind: 'private-native-capture-retained', ...retained }));
         }
