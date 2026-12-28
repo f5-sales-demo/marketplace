@@ -4034,7 +4034,7 @@ function createInstalledApplyController(original, worker, hooks) {
         await original.assertInputs();
         if (!closureInputs) throw new Error('Original acknowledged output input leases required');
         await closureInputs.assertOriginal();
-        const { assertRecordedProcessGroupAbsent } = await import('./chunk-f6grktzg.js');
+        const { assertRecordedProcessGroupAbsent } = await import('./chunk-qdp434y1.js');
         await assertRecordedProcessGroupAbsent(execution.identity);
         await original.assertInputs();
         await closureInputs.assertOriginal();
@@ -10719,13 +10719,20 @@ var origins9 = new WeakMap();
 async function readOriginalGcpObserverClientAbi2(value) {
   const origin = value && typeof value === 'object' ? origins9.get(value) : undefined;
   if (!origin) throw new Error('Original observer client delivery provenance required');
-  return origin.read();
+  return (await origin.read()).clients;
 }
 async function assertOriginalGcpObserverClientAbiContext2(value, callback) {
   const origin = value && typeof value === 'object' ? origins9.get(value) : undefined;
   if (!origin || origin.callback !== callback) throw new Error('Original observer ABI and actual callback required');
-  const clients = await origin.read();
-  return Object.freeze({ clients, delivery: origin.delivery, peer: origin.peer, command: origin.command, callback });
+  const { clients, verifiedPeer } = await origin.read();
+  return Object.freeze({
+    clients,
+    verifiedPeer,
+    delivery: origin.delivery,
+    peer: origin.peer,
+    command: origin.command,
+    callback,
+  });
 }
 async function openGcpObserverClientAbi2(command) {
   const original = await inspectOriginalGcpObserverClientAbiCommand(command);
@@ -10921,7 +10928,7 @@ async function openGcpObserverClientAbi2(command) {
             peer.clock.bootId !== value.bootId
           )
             throw new Error('Original observer ABI peer identity differs');
-          return value;
+          return Object.freeze({ clients: value, verifiedPeer: delivered.verifiedPeer });
         } catch (error) {
           retired = true;
           receipts?.close();
@@ -11309,15 +11316,16 @@ var origins11 = new WeakMap();
 async function readOriginalGcpObserverClientAbiRenewal2(value) {
   const origin = value && typeof value === 'object' ? origins11.get(value) : undefined;
   if (!origin) throw new Error('Original observer client delivery provenance required');
-  return origin.read();
+  return (await origin.read()).clients;
 }
 async function assertOriginalGcpObserverClientAbiRenewalContext2(value, callback) {
   const origin = value && typeof value === 'object' ? origins11.get(value) : undefined;
   if (!origin || origin.callback !== callback)
     throw new Error('Original observer ABI renewal and actual callback required');
-  const clients = await origin.read();
+  const { clients, verifiedPeer } = await origin.read();
   return Object.freeze({
     clients,
+    verifiedPeer,
     installation: origin.installation,
     peer: origin.peer,
     command: origin.command,
@@ -11528,10 +11536,10 @@ async function openGcpObserverClientAbiRenewal2(command) {
           await assertOriginalGcpObserverClientAbiRenewalInputs(command);
           await receipts?.assertOriginal();
           await assertOriginalGcpObserverClientInstallationContext2(original.installation, original.callback);
-          const peer = await assertOriginalVerifiedGcpObserverPeerContext(original.peer, original.callback);
-          if (peer.peer.instanceId !== value.instanceId || peer.peer.clock.bootId !== value.bootId)
+          const verifiedPeer = await assertOriginalVerifiedGcpObserverPeerContext(original.peer, original.callback);
+          if (verifiedPeer.peer.instanceId !== value.instanceId || verifiedPeer.peer.clock.bootId !== value.bootId)
             throw new Error('Original observer ABI renewal peer identity differs');
-          return value;
+          return Object.freeze({ clients: value, verifiedPeer });
         } catch (error) {
           retired = true;
           receipts?.close();
@@ -14982,17 +14990,14 @@ async function bindOriginalQualifiedGcpCeObserverScanContext2(target, clients, c
   const readSources = async () => {
     const sources = await prepareOriginalInputs(
       () => assertOriginalGcpCeSliTargetContext(target, callback),
-      async () => {
-        const qualified = await assertOriginalQualifiedGcpObserverClientsContext2(clients, callback);
-        const peer = await assertOriginalVerifiedGcpObserverPeerContext(qualified.peer, callback);
-        return { qualified, peer };
-      },
+      () => assertOriginalQualifiedGcpObserverClientsContext2(clients, callback),
       'Original CE and qualified observer scan inputs failed',
     );
     await assertOriginalApplyCallback(callback);
     return sources;
   };
-  const [originalTarget, { qualified: originalClients, peer: originalPeer }] = await readSources();
+  const [originalTarget, originalClients] = await readSources();
+  const originalPeer = originalClients.verifiedPeer;
   if (
     originalTarget.instanceId === originalPeer.peer.instanceId ||
     originalClients.clients.instanceId !== originalPeer.peer.instanceId ||
@@ -15020,7 +15025,8 @@ async function bindOriginalQualifiedGcpCeObserverScanContext2(target, clients, c
   const read = sharePendingOriginalRead(async () => {
     if (retired) throw new Error('Original qualified CE observer scan context retired');
     try {
-      const [currentTarget, { qualified: currentClients, peer: currentPeer }] = await readSources();
+      const [currentTarget, currentClients] = await readSources();
+      const currentPeer = currentClients.verifiedPeer;
       if (
         currentTarget !== originalTarget ||
         currentClients.peer !== originalClients.peer ||

@@ -1,6 +1,7 @@
 /** Original issuers with explicit offline cloud observations; no live acceptance. */
-import { expect, test } from 'bun:test';
+import { expect, spyOn, test } from 'bun:test';
 import * as target from '../src/gcp-ce-sli-target';
+import * as qualified from '../src/gcp-observer-qualified-clients';
 import * as peer from '../src/gcp-observer-ssh-peer';
 import * as ce from '../src/gcp-vm-evidence';
 import { withEarlyVmFixture } from './fixtures/early-gcp-vm.fixture';
@@ -187,5 +188,68 @@ test('observer scan preparation settles both sources while original CE verificat
       expect((await joined).message).toContain('Original observer ABI and actual callback required');
     }
     await target.readOriginalGcpCeSliTarget(reference);
+  });
+}, 60000);
+
+test('CE scan reuses the peer verified by the fresh ABI read', async () => {
+  await withEarlyVmFixture(async (input) => {
+    const vm = await ce.collectOriginalEarlyGcpVmEvidence(input);
+    const reference = await target.openOriginalGcpCeSliTarget(vm, input.callback);
+    const clientReference = Object.freeze({});
+    const peerReference = Object.freeze({});
+    const firstPeer = Object.freeze({
+      callback: input.callback,
+      command: Object.freeze({}),
+      peer: Object.freeze({ instanceId: '990011' }),
+    }) as unknown as Awaited<ReturnType<typeof peer.assertOriginalVerifiedGcpObserverPeerContext>>;
+    let currentPeer = firstPeer;
+    const readClients = spyOn(qualified, 'assertOriginalQualifiedGcpObserverClientsContext').mockImplementation(
+      async (clients, callback) => {
+        expect(clients).toBe(clientReference);
+        expect(callback).toBe(input.callback);
+        return {
+          callback,
+          abiSchemaVersion: 1,
+          peer: peerReference,
+          verifiedPeer: currentPeer,
+          clients: {
+            instanceId: firstPeer.peer.instanceId,
+            guestClientQualified: true,
+            receiptSha256: 'a'.repeat(64),
+          },
+        } as unknown as Awaited<ReturnType<typeof qualified.assertOriginalQualifiedGcpObserverClientsContext>>;
+      },
+    );
+    const readPeer = spyOn(peer, 'assertOriginalVerifiedGcpObserverPeerContext').mockRejectedValue(
+      new Error('Unexpected second observer peer check'),
+    );
+    try {
+      const scan = await target.bindOriginalQualifiedGcpCeObserverScanContext(
+        reference,
+        clientReference,
+        input.callback,
+      );
+      expect(target.inspectOriginalQualifiedGcpCeObserverScanContext(scan, input.callback).verifiedPeer).toBe(
+        firstPeer,
+      );
+      currentPeer = Object.freeze({ ...firstPeer });
+      const refreshed = await target.assertOriginalQualifiedGcpCeObserverScanContext(scan, input.callback);
+      expect(refreshed.verifiedPeer).toBe(currentPeer);
+      expect(readClients).toHaveBeenCalledTimes(2);
+      expect(readPeer).not.toHaveBeenCalled();
+
+      currentPeer = Object.freeze({ ...firstPeer, command: Object.freeze({}) });
+      await expect(target.assertOriginalQualifiedGcpCeObserverScanContext(scan, input.callback)).rejects.toThrow(
+        'Original qualified CE/observer/client binding changed',
+      );
+      await expect(target.assertOriginalQualifiedGcpCeObserverScanContext(scan, input.callback)).rejects.toThrow(
+        'retired',
+      );
+      expect(readClients).toHaveBeenCalledTimes(3);
+      expect(readPeer).not.toHaveBeenCalled();
+    } finally {
+      readPeer.mockRestore();
+      readClients.mockRestore();
+    }
   });
 }, 60000);

@@ -270,17 +270,14 @@ export async function bindOriginalQualifiedGcpCeObserverScanContext(
   const readSources = async () => {
     const sources = await prepareOriginalInputs(
       () => assertOriginalGcpCeSliTargetContext(target, callback),
-      async () => {
-        const qualified = await assertOriginalQualifiedGcpObserverClientsContext(clients, callback);
-        const peer = await assertOriginalVerifiedGcpObserverPeerContext(qualified.peer, callback);
-        return { qualified, peer };
-      },
+      () => assertOriginalQualifiedGcpObserverClientsContext(clients, callback),
       'Original CE and qualified observer scan inputs failed',
     );
     await assertOriginalApplyCallback(callback);
     return sources;
   };
-  const [originalTarget, { qualified: originalClients, peer: originalPeer }] = await readSources();
+  const [originalTarget, originalClients] = await readSources();
+  const originalPeer = originalClients.verifiedPeer;
   if (
     originalTarget.instanceId === originalPeer.peer.instanceId ||
     originalClients.clients.instanceId !== originalPeer.peer.instanceId ||
@@ -308,7 +305,8 @@ export async function bindOriginalQualifiedGcpCeObserverScanContext(
   const read = sharePendingOriginalRead(async (): Promise<Readonly<QualifiedScanView>> => {
     if (retired) throw new Error('Original qualified CE observer scan context retired');
     try {
-      const [currentTarget, { qualified: currentClients, peer: currentPeer }] = await readSources();
+      const [currentTarget, currentClients] = await readSources();
+      const currentPeer = currentClients.verifiedPeer;
       if (
         currentTarget !== originalTarget ||
         currentClients.peer !== originalClients.peer ||

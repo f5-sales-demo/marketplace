@@ -19,6 +19,8 @@ and this project adheres to
 
 - **`gcloud`** v1.7.201 regenerates the installed runtime with the shared CE output capture implementation (#1559).
 
+- **`terraform`** v2.4.415 reuses the verified observer peer from the ABI check when qualifying a CE scan (#1559).
+
 - **`terraform`** v2.4.414 shares concurrent verification of the same original observer SSH command (#1559).
 
 - **`terraform`** v2.4.413 uses the final publication ownership check after clearing native completion input (#1559).

@@ -186,13 +186,18 @@ const origins = new WeakMap<
     readonly peer: unknown;
     readonly delivery: unknown;
     readonly callback: OriginalApplyCallbackContext;
-    read(): Promise<Readonly<QualifiedGcpObserverClients>>;
+    read(): Promise<
+      Readonly<{
+        clients: Readonly<QualifiedGcpObserverClients>;
+        verifiedPeer: Awaited<ReturnType<typeof assertOriginalGcpObserverClientDeliveryContext>>['verifiedPeer'];
+      }>
+    >;
   }
 >();
 export async function readOriginalGcpObserverClientAbi(value: unknown) {
   const origin = value && typeof value === 'object' ? origins.get(value as OriginalGcpObserverClientAbi) : undefined;
   if (!origin) throw new Error('Original observer client delivery provenance required');
-  return origin.read();
+  return (await origin.read()).clients;
 }
 /** Only the original successful delivery and the same actual callback can
  * hand the verified peer to the independent ABI command. */
@@ -202,8 +207,15 @@ export async function assertOriginalGcpObserverClientAbiContext(
 ) {
   const origin = value && typeof value === 'object' ? origins.get(value as OriginalGcpObserverClientAbi) : undefined;
   if (!origin || origin.callback !== callback) throw new Error('Original observer ABI and actual callback required');
-  const clients = await origin.read();
-  return Object.freeze({ clients, delivery: origin.delivery, peer: origin.peer, command: origin.command, callback });
+  const { clients, verifiedPeer } = await origin.read();
+  return Object.freeze({
+    clients,
+    verifiedPeer,
+    delivery: origin.delivery,
+    peer: origin.peer,
+    command: origin.command,
+    callback,
+  });
 }
 /** Real original native SSH execution/output only. No executor or reply override. */
 export async function openGcpObserverClientAbi(command: unknown) {
@@ -404,7 +416,7 @@ export async function openGcpObserverClientAbi(command: unknown) {
             peer.clock.bootId !== value.bootId
           )
             throw new Error('Original observer ABI peer identity differs');
-          return value;
+          return Object.freeze({ clients: value, verifiedPeer: delivered.verifiedPeer });
         } catch (error) {
           retired = true;
           receipts?.close();

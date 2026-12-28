@@ -188,14 +188,19 @@ const origins = new WeakMap<
     readonly peer: unknown;
     readonly installation: unknown;
     readonly callback: OriginalApplyCallbackContext;
-    read(): Promise<Readonly<QualifiedGcpObserverRenewalClients>>;
+    read(): Promise<
+      Readonly<{
+        clients: Readonly<QualifiedGcpObserverRenewalClients>;
+        verifiedPeer: Awaited<ReturnType<typeof assertOriginalVerifiedGcpObserverPeerContext>>;
+      }>
+    >;
   }
 >();
 export async function readOriginalGcpObserverClientAbiRenewal(value: unknown) {
   const origin =
     value && typeof value === 'object' ? origins.get(value as OriginalGcpObserverClientAbiRenewal) : undefined;
   if (!origin) throw new Error('Original observer client delivery provenance required');
-  return origin.read();
+  return (await origin.read()).clients;
 }
 /** Only the original successful delivery and the same actual callback can
  * hand the verified peer to the independent ABI command. */
@@ -207,9 +212,10 @@ export async function assertOriginalGcpObserverClientAbiRenewalContext(
     value && typeof value === 'object' ? origins.get(value as OriginalGcpObserverClientAbiRenewal) : undefined;
   if (!origin || origin.callback !== callback)
     throw new Error('Original observer ABI renewal and actual callback required');
-  const clients = await origin.read();
+  const { clients, verifiedPeer } = await origin.read();
   return Object.freeze({
     clients,
+    verifiedPeer,
     installation: origin.installation,
     peer: origin.peer,
     command: origin.command,
@@ -420,10 +426,10 @@ export async function openGcpObserverClientAbiRenewal(command: unknown) {
           await assertOriginalGcpObserverClientAbiRenewalInputs(command);
           await receipts?.assertOriginal();
           await assertOriginalGcpObserverClientInstallationContext(original.installation, original.callback);
-          const peer = await assertOriginalVerifiedGcpObserverPeerContext(original.peer, original.callback);
-          if (peer.peer.instanceId !== value.instanceId || peer.peer.clock.bootId !== value.bootId)
+          const verifiedPeer = await assertOriginalVerifiedGcpObserverPeerContext(original.peer, original.callback);
+          if (verifiedPeer.peer.instanceId !== value.instanceId || verifiedPeer.peer.clock.bootId !== value.bootId)
             throw new Error('Original observer ABI renewal peer identity differs');
-          return value;
+          return Object.freeze({ clients: value, verifiedPeer });
         } catch (error) {
           retired = true;
           receipts?.close();
