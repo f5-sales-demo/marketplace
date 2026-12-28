@@ -4034,7 +4034,7 @@ function createInstalledApplyController(original, worker, hooks) {
         await original.assertInputs();
         if (!closureInputs) throw new Error('Original acknowledged output input leases required');
         await closureInputs.assertOriginal();
-        const { assertRecordedProcessGroupAbsent } = await import('./chunk-s2ecfk9q.js');
+        const { assertRecordedProcessGroupAbsent } = await import('./chunk-ja0t3r0n.js');
         await assertRecordedProcessGroupAbsent(execution.identity);
         await original.assertInputs();
         await closureInputs.assertOriginal();
@@ -7462,6 +7462,11 @@ function origin(value) {
   if (!source) throw new Error('Original VM-bound key-scan command required');
   return source;
 }
+async function inspectOriginalGcpKeyScanCommand(value) {
+  const source = origin(value);
+  await source.identity();
+  return source.view;
+}
 async function assertOriginalGcpKeyScanIdentity(value) {
   await origin(value).identity();
 }
@@ -7475,8 +7480,11 @@ async function openOriginalGcpObserverKeyScanCommand(vm, callback, profile) {
   const assertCallback = () =>
     callback.phase === 'after' ? assertOriginalApplyCallback(callback) : assertOriginalApplyLifetime(callback);
   await assertCallback();
-  const original = await assertOriginalGcpObserverVmCaptureCallback(vm, callback);
-  const clients = await readOriginalGcpSshClientProfile(profile);
+  const [original, clients] = await prepareOriginalInputs(
+    () => assertOriginalGcpObserverVmCaptureCallback(vm, callback),
+    () => readOriginalGcpSshClientProfile(profile),
+    'Original key scan VM and client profile checks failed',
+  );
   if (isIP2(original.externalAddress) !== 4) throw new Error('Original observer external IPv4 target required');
   const executable = Object.freeze({
     path: clients.files['ssh-keyscan'].path,
@@ -7523,8 +7531,11 @@ async function openOriginalGcpObserverKeyScanCommand(vm, callback, profile) {
     if (retired) throw new Error('Original key-scan command retired');
     try {
       await inputs();
-      const current = await assertOriginalGcpObserverVmCaptureCallback(vm, callback);
-      const currentClients = await readOriginalGcpSshClientProfile(profile);
+      const [current, currentClients] = await prepareOriginalInputs(
+        () => assertOriginalGcpObserverVmCaptureCallback(vm, callback),
+        () => readOriginalGcpSshClientProfile(profile),
+        'Original key scan VM and client profile checks failed',
+      );
       if (
         JSON.stringify(current) !== JSON.stringify(original) ||
         currentClients.files['ssh-keyscan'].path !== executable.path ||
@@ -7544,7 +7555,7 @@ async function openOriginalGcpObserverKeyScanCommand(vm, callback, profile) {
     schemaVersion: 1,
     kind: 'original-gcp-keyscan-command-reference',
   });
-  origins3.set(ref, { read, identity, inputs, close });
+  origins3.set(ref, { view, read, identity, inputs, close });
   return { command: ref, view };
 }
 
@@ -19952,7 +19963,7 @@ async function signalFreeGcpObserverSshExecutor(input, command) {
 }
 async function signalFreeGcpKeyScanExecutor(input, command) {
   if (input.stdin !== undefined) throw new Error('Fixed key scan does not accept command stdin');
-  const original = await readOriginalGcpKeyScanCommand(command);
+  const original = await inspectOriginalGcpKeyScanCommand(command);
   const callback = original.callback;
   const python = callback.original.inputs.python;
   const sameBinding = (left, right) => left?.path === right?.path && left?.sha256 === right?.sha256;

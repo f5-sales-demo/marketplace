@@ -466,7 +466,7 @@ test('delayed original cloud observations cannot consume repeated startup pollin
   });
 }, 60000);
 
-for (const fault of ['input-guard', 'arguments'] as const)
+for (const fault of ['input-guard', 'arguments', 'vm-drift'] as const)
   test(`original key-scan wrapper retains exact native or command refusal: ${fault}`, async () => {
     const captureSource = await import('../src/original-access-reader-source');
     const { readOriginalGcpKeyScanCommand } = await import('../src/gcp-keyscan-command');
@@ -498,7 +498,13 @@ for (const fault of ['input-guard', 'arguments'] as const)
           const port = Object.freeze({});
           captureSource.bindOriginalAccessReaderCapture(port, recorder);
           let releases = 0,
-            captures = 0;
+            captures = 0,
+            instanceReads = 0;
+          if (fault === 'vm-drift') {
+            input.cloudHook.run = (path) => {
+              if (path.endsWith(`/instances/${input.vm.name}`)) instanceReads++;
+            };
+          }
           const execute = await executor.signalFreeGcpKeyScanExecutor(
             {
               python: input.callback.original.inputs.python,
@@ -517,10 +523,18 @@ for (const fault of ['input-guard', 'arguments'] as const)
             },
             command,
           );
+          if (fault === 'vm-drift') {
+            expect(instanceReads).toBe(0);
+            input.vm.id = '18446744073709551610';
+          }
           expect(await executor.collectOriginalSignalFreeUnspawnedExecutions(execute)).toEqual([]);
           await recorder.begin(args);
           await expect(execute({ cwd: directory, args, env: { LC_ALL: 'C' } })).rejects.toThrow(
-            fault === 'arguments' ? 'arguments' : 'current key scan guard refusal',
+            fault === 'input-guard'
+              ? 'current key scan guard refusal'
+              : fault === 'arguments'
+                ? 'arguments'
+                : 'Original',
           );
           recorder.finished(execute);
           const inputs = await executor.collectOriginalSignalFreeUnspawnedExecutions(execute);
@@ -531,8 +545,9 @@ for (const fault of ['input-guard', 'arguments'] as const)
           expect(row.witnesses).toHaveLength(0);
           expect(row.unspawned?.[0].evidence).toEqual(inputs[0]);
           const raw = JSON.parse(await readFile(inputs[0].path, 'utf8'));
-          expect(raw.layer).toBe(fault === 'arguments' ? 'command' : 'native');
-          expect(raw.phase).toBe(fault === 'arguments' ? 'owning-command-guard' : 'initial-input-guard');
+          expect(raw.layer).toBe(fault === 'input-guard' ? 'native' : 'command');
+          expect(raw.phase).toBe(fault === 'input-guard' ? 'initial-input-guard' : 'owning-command-guard');
+          if (fault === 'vm-drift') expect(instanceReads).toBeGreaterThan(0);
           expect(raw.commandSubmitted).toBe(false);
           expect(raw.nativeSpawnInvoked).toBe(false);
           expect(releases).toBe(0);

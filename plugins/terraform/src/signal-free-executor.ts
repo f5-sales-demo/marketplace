@@ -13,6 +13,7 @@ import { type TerraformFailureCategory, terraformFailureCategories } from './fai
 import {
   assertOriginalGcpKeyScanIdentity,
   assertOriginalGcpKeyScanInputs,
+  inspectOriginalGcpKeyScanCommand,
   type OriginalGcpKeyScanCommand,
   readOriginalGcpKeyScanCommand,
 } from './gcp-keyscan-command';
@@ -731,7 +732,7 @@ export async function signalFreeGcpKeyScanExecutor(
   command: OriginalGcpKeyScanCommand,
 ): Promise<Executor> {
   if (input.stdin !== undefined) throw new Error('Fixed key scan does not accept command stdin');
-  const original = await readOriginalGcpKeyScanCommand(command);
+  const original = await inspectOriginalGcpKeyScanCommand(command);
   const callback = original.callback;
   const python = callback.original.inputs.python;
   const sameBinding = (left: ExecutableBinding, right: ExecutableBinding) =>
