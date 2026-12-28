@@ -12,6 +12,7 @@ import {
 } from './installed-apply-controller';
 import { readOwnedInstalledInput } from './installed-runtime';
 import { monitorOriginalInputs } from './original-input-monitor';
+import { sharePendingOriginalRead } from './original-input-pair';
 
 export interface OriginalGcpObserverSshCommand {
   readonly schemaVersion: 1;
@@ -201,7 +202,7 @@ export async function openOriginalGcpObserverSshCommand(
       throw error;
     }
   };
-  const read = async (): Promise<CommandSources> => {
+  const readCurrent = sharePendingOriginalRead(async (): Promise<CommandSources> => {
     await identity();
     try {
       await monitor.assertOriginal();
@@ -225,6 +226,12 @@ export async function openOriginalGcpObserverSshCommand(
       monitor.close();
       throw error;
     }
+  });
+  const read = async (): Promise<CommandSources> => {
+    if (retired) throw new Error('Original observer SSH command retired');
+    const current = await readCurrent();
+    if (retired) throw new Error('Original observer SSH command retired');
+    return current;
   };
   const inputs = async () => {
     await identity();

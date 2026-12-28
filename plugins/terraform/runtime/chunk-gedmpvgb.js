@@ -4034,7 +4034,7 @@ function createInstalledApplyController(original, worker, hooks) {
         await original.assertInputs();
         if (!closureInputs) throw new Error('Original acknowledged output input leases required');
         await closureInputs.assertOriginal();
-        const { assertRecordedProcessGroupAbsent } = await import('./chunk-8dvbxfkn.js');
+        const { assertRecordedProcessGroupAbsent } = await import('./chunk-f6grktzg.js');
         await assertRecordedProcessGroupAbsent(execution.identity);
         await original.assertInputs();
         await closureInputs.assertOriginal();
@@ -16819,7 +16819,7 @@ async function openOriginalGcpObserverSshCommand(trust, key, clients, callback) 
       throw error;
     }
   };
-  const read = async () => {
+  const readCurrent = sharePendingOriginalRead(async () => {
     await identity();
     try {
       await monitor.assertOriginal();
@@ -16843,6 +16843,12 @@ async function openOriginalGcpObserverSshCommand(trust, key, clients, callback) 
       monitor.close();
       throw error;
     }
+  });
+  const read = async () => {
+    if (retired) throw new Error('Original observer SSH command retired');
+    const current = await readCurrent();
+    if (retired) throw new Error('Original observer SSH command retired');
+    return current;
   };
   const inputs = async () => {
     await identity();
