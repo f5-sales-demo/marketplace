@@ -106,6 +106,21 @@ export interface OriginalGcpVm extends GcpCloudReadEvidence {
   readonly name: string;
   readonly value: Readonly<Json & { id: string }>;
 }
+/** Compare the stable fields required on every read of the original VM. */
+export function sameOriginalGcpVmOwnership(original: OriginalGcpVm, current: OriginalGcpVm): boolean {
+  const prior = original.value;
+  const latest = current.value;
+  return (
+    prior.id === latest.id &&
+    prior.creationTimestamp === latest.creationTimestamp &&
+    prior.canIpForward === latest.canIpForward &&
+    prior.machineType === latest.machineType &&
+    JSON.stringify(prior.metadata) === JSON.stringify(latest.metadata) &&
+    JSON.stringify(prior.networkInterfaces) === JSON.stringify(latest.networkInterfaces) &&
+    JSON.stringify(prior.labels) === JSON.stringify(latest.labels) &&
+    JSON.stringify(prior.serviceAccounts) === JSON.stringify(latest.serviceAccounts)
+  );
+}
 export interface GcpInsertOperationCandidate extends GcpCloudReadEvidence {
   readonly kind: 'compute-insert-operation-candidate';
   readonly operationId: string;
@@ -340,17 +355,7 @@ export async function openGcpCloudSerialReader(
       });
       const key = `${zone}/${node}`;
       const prior = originals.get(key);
-      if (
-        prior &&
-        (prior.value.id !== original.value.id ||
-          prior.value.creationTimestamp !== original.value.creationTimestamp ||
-          prior.value.canIpForward !== original.value.canIpForward ||
-          prior.value.machineType !== original.value.machineType ||
-          JSON.stringify(prior.value.metadata) !== JSON.stringify(original.value.metadata) ||
-          JSON.stringify(prior.value.networkInterfaces) !== JSON.stringify(original.value.networkInterfaces) ||
-          JSON.stringify(prior.value.labels) !== JSON.stringify(original.value.labels) ||
-          JSON.stringify(prior.value.serviceAccounts) !== JSON.stringify(original.value.serviceAccounts))
-      )
+      if (prior && !sameOriginalGcpVmOwnership(prior, original))
         throw new Error('Original VM identity changed during cloud capture');
       originals.set(key, prior ?? original);
       admitted.add(original);
@@ -364,17 +369,7 @@ export async function openGcpCloudSerialReader(
       const began = linuxMonotonicMs();
       const assertVm = async () => {
         const current = await instance(original.zone, original.name);
-        if (
-          !current.present ||
-          current.value.id !== original.value.id ||
-          current.value.creationTimestamp !== original.value.creationTimestamp ||
-          current.value.canIpForward !== original.value.canIpForward ||
-          current.value.machineType !== original.value.machineType ||
-          JSON.stringify(current.value.metadata) !== JSON.stringify(original.value.metadata) ||
-          JSON.stringify(current.value.networkInterfaces) !== JSON.stringify(original.value.networkInterfaces) ||
-          JSON.stringify(current.value.labels) !== JSON.stringify(original.value.labels) ||
-          JSON.stringify(current.value.serviceAccounts) !== JSON.stringify(original.value.serviceAccounts)
-        )
+        if (!current.present || !sameOriginalGcpVmOwnership(original, current))
           throw new Error('Original VM identity changed during serial capture');
       };
       await assertVm();

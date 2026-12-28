@@ -25,12 +25,60 @@ test('final VM and serial handoff retains one original incarnation through the a
       const retained = await evidence.readOriginalFinalGcpSerialSource(packet, serial);
       expect(retained.instanceId).toBe(view.instanceId);
       expect(retained.contents).toBe('original-node-serial\n');
-      expect(vmReads).toBe(4);
+      expect(vmReads).toBe(2);
       await expect(evidence.readOriginalFinalGcpSerialSource(packet, { ...serial })).rejects.toThrow('pairing');
-      expect(vmReads).toBe(4);
+      expect(vmReads).toBe(2);
       await expect(evidence.readOriginalEarlyGcpVmEvidence(original)).rejects.toThrow('retired');
       expect(await evidence.handoffOriginalEarlyGcpVmEvidence(original, final)).toBe(packet);
       await expect(evidence.readOriginalFinalGcpVmEvidence({ ...packet })).rejects.toThrow('Original');
+    },
+  );
+}, 60000);
+
+test('the first fresh final VM response must match the original ownership fields', async () => {
+  let original: unknown;
+  await withEarlyVmFixture(
+    async (input) => {
+      original = await evidence.collectOriginalEarlyGcpVmEvidence(input);
+    },
+    async (final) => {
+      const packet = await evidence.handoffOriginalEarlyGcpVmEvidence(original, final);
+      const vm = final.state.vm;
+      let vmReads = 0;
+      final.state.vm = { ...vm, canIpForward: !vm.canIpForward };
+      final.state.beforeVmRead = async () => {
+        vmReads++;
+      };
+      await expect(evidence.readOriginalFinalGcpVmEvidence(packet, final.callback)).rejects.toThrow(
+        'Original VM identity changed during cloud capture',
+      );
+      expect(vmReads).toBe(1);
+      final.state.vm = vm;
+      final.state.beforeVmRead = undefined;
+      await expect(evidence.readOriginalFinalGcpVmEvidence(packet, final.callback)).rejects.toThrow('retired');
+    },
+  );
+}, 60000);
+
+test('final reader admission verifies the original metadata fingerprint across readers', async () => {
+  let original: unknown;
+  await withEarlyVmFixture(
+    async (input) => {
+      original = await evidence.collectOriginalEarlyGcpVmEvidence(input);
+    },
+    async (final) => {
+      const vm = final.state.vm;
+      final.state.vm = { ...vm, metadata: { ...(vm.metadata as object), fingerprint: 'different-fingerprint' } };
+      let vmReads = 0;
+      final.state.beforeVmRead = async () => {
+        vmReads++;
+      };
+      await expect(evidence.handoffOriginalEarlyGcpVmEvidence(original, final)).rejects.toThrow(
+        'Original VM identity or ownership changed during final handoff',
+      );
+      expect(vmReads).toBe(1);
+      final.state.vm = vm;
+      await expect(evidence.handoffOriginalEarlyGcpVmEvidence(original, final)).rejects.toThrow('retired');
     },
   );
 }, 60000);

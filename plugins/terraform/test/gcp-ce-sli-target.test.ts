@@ -86,9 +86,9 @@ test('final CE target uses the reserved original final callback and refuses an e
       await expect(ce.readOriginalFinalGcpVmEvidence(vm, { ...final.callback })).rejects.toThrow('Original');
       expect(instanceReads).toBe(0);
       const ref = await target.openOriginalGcpCeSliTarget(vm, final.callback);
-      expect(instanceReads).toBe(8);
+      expect(instanceReads).toBe(4);
       const original = await target.readOriginalGcpCeSliTarget(ref);
-      expect(instanceReads).toBe(12);
+      expect(instanceReads).toBe(6);
       expect(original.address).toBe('10.2.0.2');
       expect(original.callback).toBe(final.callback);
       const serial = await ce.collectOriginalFinalGcpSerialEvidence(vm, '0');

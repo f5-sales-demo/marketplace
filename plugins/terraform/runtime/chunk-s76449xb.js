@@ -4034,7 +4034,7 @@ function createInstalledApplyController(original, worker, hooks) {
         await original.assertInputs();
         if (!closureInputs) throw new Error('Original acknowledged output input leases required');
         await closureInputs.assertOriginal();
-        const { assertRecordedProcessGroupAbsent } = await import('./chunk-hz8ep6ea.js');
+        const { assertRecordedProcessGroupAbsent } = await import('./chunk-vgtfp70g.js');
         await assertRecordedProcessGroupAbsent(execution.identity);
         await original.assertInputs();
         await closureInputs.assertOriginal();
@@ -4288,6 +4288,20 @@ var object3 = (v) => {
   return v;
 };
 var decode2 = (raw) => decodeEvidenceObject(raw);
+function sameOriginalGcpVmOwnership(original, current) {
+  const prior = original.value;
+  const latest = current.value;
+  return (
+    prior.id === latest.id &&
+    prior.creationTimestamp === latest.creationTimestamp &&
+    prior.canIpForward === latest.canIpForward &&
+    prior.machineType === latest.machineType &&
+    JSON.stringify(prior.metadata) === JSON.stringify(latest.metadata) &&
+    JSON.stringify(prior.networkInterfaces) === JSON.stringify(latest.networkInterfaces) &&
+    JSON.stringify(prior.labels) === JSON.stringify(latest.labels) &&
+    JSON.stringify(prior.serviceAccounts) === JSON.stringify(latest.serviceAccounts)
+  );
+}
 async function openGcpCloudSerialReader2(input, signal, fetcher = fetch) {
   const { root, region } = input;
   const authentication = Object.freeze({
@@ -4475,17 +4489,7 @@ async function openGcpCloudSerialReader2(input, signal, fetcher = fetch) {
       });
       const key = `${zone}/${node}`;
       const prior = originals.get(key);
-      if (
-        prior &&
-        (prior.value.id !== original.value.id ||
-          prior.value.creationTimestamp !== original.value.creationTimestamp ||
-          prior.value.canIpForward !== original.value.canIpForward ||
-          prior.value.machineType !== original.value.machineType ||
-          JSON.stringify(prior.value.metadata) !== JSON.stringify(original.value.metadata) ||
-          JSON.stringify(prior.value.networkInterfaces) !== JSON.stringify(original.value.networkInterfaces) ||
-          JSON.stringify(prior.value.labels) !== JSON.stringify(original.value.labels) ||
-          JSON.stringify(prior.value.serviceAccounts) !== JSON.stringify(original.value.serviceAccounts))
-      )
+      if (prior && !sameOriginalGcpVmOwnership(prior, original))
         throw new Error('Original VM identity changed during cloud capture');
       originals.set(key, prior ?? original);
       admitted.add(original);
@@ -4499,17 +4503,7 @@ async function openGcpCloudSerialReader2(input, signal, fetcher = fetch) {
       const began = linuxMonotonicMs();
       const assertVm = async () => {
         const current = await instance(original.zone, original.name);
-        if (
-          !current.present ||
-          current.value.id !== original.value.id ||
-          current.value.creationTimestamp !== original.value.creationTimestamp ||
-          current.value.canIpForward !== original.value.canIpForward ||
-          current.value.machineType !== original.value.machineType ||
-          JSON.stringify(current.value.metadata) !== JSON.stringify(original.value.metadata) ||
-          JSON.stringify(current.value.networkInterfaces) !== JSON.stringify(original.value.networkInterfaces) ||
-          JSON.stringify(current.value.labels) !== JSON.stringify(original.value.labels) ||
-          JSON.stringify(current.value.serviceAccounts) !== JSON.stringify(original.value.serviceAccounts)
-        )
+        if (!current.present || !sameOriginalGcpVmOwnership(original, current))
           throw new Error('Original VM identity changed during serial capture');
       };
       await assertVm();
@@ -14522,6 +14516,9 @@ function issueOriginalFinalGcpVmEvidence(candidate, final, reader, verifyFinal, 
   return result;
 }
 async function collectOriginalEarlyGcpVmEvidence2(input) {
+  return collectOriginalGcpVmEvidence(input);
+}
+async function collectOriginalGcpVmEvidence(input, before) {
   const { identity, baseline, callback, reader } = input;
   const guard = async () => {
     await assertOriginalApplyGcpInventoryCallback2(baseline, callback);
@@ -14576,6 +14573,8 @@ async function collectOriginalEarlyGcpVmEvidence2(input) {
     await guard();
     return null;
   }
+  if (before && !sameOriginalGcpVmOwnership(before, instance))
+    throw new Error('Original VM identity or ownership changed during final handoff');
   const sealedInputs = [];
   for (const record of [operation, instance]) {
     const captured = await owned(record.path, 4 * 1024 * 1024);
@@ -14713,32 +14712,15 @@ async function collectOriginalEarlyGcpVmEvidence2(input) {
         };
         try {
           await guardFinal();
-          const candidate = await collectOriginalEarlyGcpVmEvidence2({
-            identity,
-            baseline,
-            callback: final,
-            reader: finalReader,
-          });
+          const candidate = await collectOriginalGcpVmEvidence(
+            { identity, baseline, callback: final, reader: finalReader },
+            instance,
+          );
           if (!candidate) throw new Error('Original VM unavailable during final handoff');
           const readFinal = async () => {
             try {
               await guardFinal();
               const view = await readOriginalEarlyGcpVmEvidence2(candidate);
-              const current = await finalReader.instance(identity.zone, identity.nodeName);
-              if (
-                !current.present ||
-                [
-                  'id',
-                  'creationTimestamp',
-                  'metadata',
-                  'networkInterfaces',
-                  'labels',
-                  'serviceAccounts',
-                  'canIpForward',
-                  'machineType',
-                ].some((key) => JSON.stringify(current.value[key]) !== JSON.stringify(instance.value[key]))
-              )
-                throw new Error('Original VM identity or ownership changed during final handoff');
               await guardFinal();
               if (!final.reserve) throw new Error('Original final VM reserve required');
               const timing = inspectFinalReaderReserve(final.reserve);

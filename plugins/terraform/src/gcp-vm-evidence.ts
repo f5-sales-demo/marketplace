@@ -12,6 +12,7 @@ import {
   assertOriginalInstalledGcpCloudReader,
   assertOriginalInstalledGcpFinalCloudReader,
   isInstalledGcpCloudSerialReader,
+  sameOriginalGcpVmOwnership,
 } from './gcp-cloud-serial-reader';
 import {
   type OriginalEarlyGcpInsertIdentity,
@@ -610,6 +611,10 @@ function issueOriginalFinalGcpVmEvidence(
 /** Read-only early VM/serial correlation. Pending insertion returns null; no
  * bootstrap, RPC completion or execution qualification is granted. */
 export async function collectOriginalEarlyGcpVmEvidence(input: OriginalEarlyGcpVmInput) {
+  return collectOriginalGcpVmEvidence(input);
+}
+
+async function collectOriginalGcpVmEvidence(input: OriginalEarlyGcpVmInput, before?: OriginalGcpVm) {
   const { identity, baseline, callback, reader } = input;
   const guard = async () => {
     await assertOriginalApplyGcpInventoryCallback(baseline, callback);
@@ -664,6 +669,10 @@ export async function collectOriginalEarlyGcpVmEvidence(input: OriginalEarlyGcpV
     await guard();
     return null;
   }
+  // Join the two reader-owned snapshots once. The final reader already checks
+  // these same fields on every fresh instance read of this node.
+  if (before && !sameOriginalGcpVmOwnership(before, instance))
+    throw new Error('Original VM identity or ownership changed during final handoff');
   const sealedInputs: OriginalInputBinding[] = [];
   for (const record of [operation, instance]) {
     const captured = await readOwnedInstalledInput(record.path, 4 * 1024 * 1024);
@@ -805,34 +814,15 @@ export async function collectOriginalEarlyGcpVmEvidence(input: OriginalEarlyGcpV
         };
         try {
           await guardFinal();
-          const candidate = await collectOriginalEarlyGcpVmEvidence({
-            identity,
-            baseline,
-            callback: final,
-            reader: finalReader,
-          });
+          const candidate = await collectOriginalGcpVmEvidence(
+            { identity, baseline, callback: final, reader: finalReader },
+            instance,
+          );
           if (!candidate) throw new Error('Original VM unavailable during final handoff');
           const readFinal = async (): Promise<FinalVmView> => {
             try {
               await guardFinal();
               const view = await readOriginalEarlyGcpVmEvidence(candidate);
-              const current = await finalReader.instance(identity.zone, identity.nodeName);
-              if (
-                !current.present ||
-                (
-                  [
-                    'id',
-                    'creationTimestamp',
-                    'metadata',
-                    'networkInterfaces',
-                    'labels',
-                    'serviceAccounts',
-                    'canIpForward',
-                    'machineType',
-                  ] as const
-                ).some((key) => JSON.stringify(current.value[key]) !== JSON.stringify(instance.value[key]))
-              )
-                throw new Error('Original VM identity or ownership changed during final handoff');
               await guardFinal();
               if (!final.reserve) throw new Error('Original final VM reserve required');
               const timing = inspectFinalReaderReserve(final.reserve);
