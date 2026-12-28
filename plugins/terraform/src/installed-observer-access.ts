@@ -245,21 +245,27 @@ export async function openInstalledGcpObserverAccess(input: InstalledGcpObserver
   const checkOriginal = (stage?: Stage) =>
     check(async () => verifyObserved(await readOriginalGcpObserverVmAndSerial(vm, serial, callback)), stage);
   const initialize = async () => {
-    await measure('before-wire-inputs', () => checkOriginal());
-    const [key, wireReader] = await prepareOriginalInputs(
-      async () =>
-        ownReference(
-          'campaign-key',
-          await measure('campaign-key', () => openOriginalGcpObserverCampaignKey(vm, callback, store)),
-          closeOriginalGcpObserverCampaignKey,
+    const [, [key, wireReader]] = await prepareOriginalInputs(
+      () => measure('before-wire-inputs', () => checkOriginal()),
+      () =>
+        prepareOriginalInputs(
+          async () =>
+            ownReference(
+              'campaign-key',
+              await measure('campaign-key', () => openOriginalGcpObserverCampaignKey(vm, callback, store)),
+              closeOriginalGcpObserverCampaignKey,
+            ),
+          async () =>
+            own('wire', await measure('wire-reader', () => openGcpObserverWireKeyReader(vm, callback, profile))),
+          'Original observer key and wire preparation failed',
         ),
-      async () => own('wire', await measure('wire-reader', () => openGcpObserverWireKeyReader(vm, callback, profile))),
-      'Original observer key and wire preparation failed',
+      'Original observer wire admission failed',
     );
     const wire = await measure('wire-scan', () => wireReader.scan());
-    await measure('after-wire-inputs', () => checkOriginal());
-    const material = await measure('trust-material', () =>
-      compileOriginalGcpObserverTrustMaterial(vm, serial, wire, callback),
+    const [, material] = await prepareOriginalInputs(
+      () => measure('after-wire-inputs', () => checkOriginal()),
+      () => measure('trust-material', () => compileOriginalGcpObserverTrustMaterial(vm, serial, wire, callback)),
+      'Original observer wire and trust material checks failed',
     );
     const trustReader = own(
       'trust',

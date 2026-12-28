@@ -19,6 +19,8 @@ and this project adheres to
 
 - **`gcloud`** v1.7.201 regenerates the installed runtime with the shared CE output capture implementation (#1559).
 
+- **`terraform`** v2.4.418 overlaps observer startup checks with wire and trust preparation (#1559).
+
 - **`terraform`** v2.4.417 shares concurrent verification of the same CE serial observation (#1559).
 
 - **`terraform`** v2.4.416 verifies observer access inputs between the original VM and disk checks (#1559).

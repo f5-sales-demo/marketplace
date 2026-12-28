@@ -236,7 +236,9 @@ export async function openGcpObserverWireKeyReader(
     return retained.binding;
   };
   const scanOnce = async (): Promise<OriginalGcpObserverWireKeys> => {
-    await guard();
+    // The native executor checks the exact command before admitting any work.
+    if (executorFactory) await guard();
+    else await assertActiveRoot();
     const startedAt = Date.now();
     // The native executor verifies the full command source before these callbacks.
     // Fixture executors still need this reader to perform that verification.

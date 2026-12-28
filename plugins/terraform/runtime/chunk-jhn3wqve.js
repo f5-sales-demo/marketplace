@@ -4034,7 +4034,7 @@ function createInstalledApplyController(original, worker, hooks) {
         await original.assertInputs();
         if (!closureInputs) throw new Error('Original acknowledged output input leases required');
         await closureInputs.assertOriginal();
-        const { assertRecordedProcessGroupAbsent } = await import('./chunk-qpsj5p88.js');
+        const { assertRecordedProcessGroupAbsent } = await import('./chunk-s2ecfk9q.js');
         await assertRecordedProcessGroupAbsent(execution.identity);
         await original.assertInputs();
         await closureInputs.assertOriginal();
@@ -15864,7 +15864,8 @@ async function openGcpObserverWireKeyReader2(vm, callback, profile, options = {}
     return retained.binding;
   };
   const scanOnce = async () => {
-    await guard();
+    if (executorFactory) await guard();
+    else await assertActiveRoot();
     const startedAt = Date.now();
     const assertExecutorSource = executorFactory ? guard : assertActiveRoot;
     let admission;
