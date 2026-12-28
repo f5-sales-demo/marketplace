@@ -345,6 +345,42 @@ class NaturalPtyTests(unittest.TestCase):
         session.discover()
         session.request_logout()
 
+    def test_publication_capture_rechecks_selection_after_the_write_owner(self) -> None:
+        session = self.open()
+        checks = []
+        session.options.guards.owner = lambda: checks.append("owner")
+
+        def admit() -> None:
+            checks.append("selection")
+
+        raw = session.capture_for_publication(
+            b"show status", b"\r", deadline_ms=module.now_ms() + 1000, admit=admit
+        )
+        assert b">>> " in raw
+        assert checks == ["owner", "selection"]
+        session.discover()
+        session.request_logout()
+
+    def test_publication_capture_refuses_expired_selection_before_write(self) -> None:
+        session = self.open()
+        checks = []
+        session.options.guards.owner = lambda: checks.append("owner")
+
+        def expired() -> None:
+            assert checks == ["owner"]
+            msg = "Original selection expired"
+            raise ValueError(msg)
+
+        with (
+            patch.object(module.os, "write") as write,
+            pytest.raises(ValueError, match="Original selection expired"),
+        ):
+            session.capture_for_publication(
+                b"show status", b"\r", deadline_ms=module.now_ms() + 1000, admit=expired
+            )
+        write.assert_not_called()
+        assert session.capture.failed
+
     def test_completion_clear_uses_original_budget(self) -> None:
         session = self.open()
         session.exchange(b"show ", b"\t")

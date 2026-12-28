@@ -488,8 +488,8 @@ class GuestSession:
             self.verify_trust(self.binding, role)
         self.binding.validate(self.epoch())
 
-    def guard(self, deadline: int) -> None:
-        """Spend guards within the command budget and refuse retired sessions."""
+    def _guard_local(self, deadline: int) -> None:
+        """Verify the active session and local inputs within the command budget."""
         if (
             self.failed
             or self.closed
@@ -498,11 +498,33 @@ class GuestSession:
         ):
             reject("Original guest capture is retired")
         self.check_inputs()
-        self.check_owner()
-        self.check_inputs()
         if self.monotonic() >= min(deadline, self.deadlines[0]):
             msg = "Original guest command budget exhausted"
             raise TimeoutError(msg)
+
+    def guard(self, deadline: int) -> None:
+        """Spend a full ownership check inside the original local budget."""
+        self._guard_local(deadline)
+        self.check_owner()
+        self._guard_local(deadline)
+
+    def _capture(
+        self,
+        command: bytes,
+        suffix: bytes,
+        deadline: int,
+        admit: Callable[[], None],
+    ) -> bytes:
+        # The original PTY checks ownership at the actual write. This session
+        # performs the full publication check after retaining and parsing bytes.
+        if type(self.transport) is OriginalPtySession:
+            self._guard_local(deadline)
+            return self.transport.capture_for_publication(
+                command, suffix, deadline_ms=deadline, admit=admit
+            )
+        self.guard(deadline)
+        admit()
+        return self.transport.exchange(command, suffix, _deadline_ms=deadline)
 
     def retain(
         self, kind: str, command: bytes, raw: bytes, started: int
@@ -576,15 +598,17 @@ class GuestSession:
             reject("Unsupported completion scope")
         started = self.monotonic()
         deadline = min(self.deadlines[0], started + COMMAND_MS)
-        try:
-            self.guard(deadline)
-            words = DISCOVERY[scope].split()
+        words = DISCOVERY[scope].split()
+
+        def require_parent_completion() -> None:
             if words:
                 self.require("root", {words[0]})
             if len(words) > 1:
                 self.require("execcli", {words[1]})
+
+        try:
             command = DISCOVERY[scope].encode()
-            raw = self.transport.exchange(command, b"\t", _deadline_ms=deadline)
+            raw = self._capture(command, b"\t", deadline, require_parent_completion)
             item = self.retain("completion-" + scope, command + b"\t", raw, started)
             parsed = visible(raw)
             if parsed is None:
@@ -603,10 +627,7 @@ class GuestSession:
             # Ctrl-U clears an unfinished completion line; it does not run it.
             self.transport.clear_pending(deadline_ms=deadline)
             self.guard(deadline)
-            if words:
-                self.require("root", {words[0]})
-            if len(words) > 1:
-                self.require("execcli", {words[1]})
+            require_parent_completion()
             item["availableCommands"] = sorted(tokens)
             self.completions[scope] = (
                 self.monotonic(),
@@ -689,11 +710,13 @@ class GuestSession:
         command = self.command(kind, container_id).encode()
         started = self.monotonic()
         deadline = min(self.deadlines[0], started + COMMAND_MS)
-        try:
-            self.guard(deadline)
+
+        def admit_command() -> None:
             if self.command(kind, container_id).encode() != command:
                 reject("Original command selection changed before capture")
-            raw = self.transport.exchange(command, _deadline_ms=deadline)
+
+        try:
+            raw = self._capture(command, b"\r", deadline, admit_command)
             item = self.retain(kind, command + b"\r", raw, started)
             if container_id is not None:
                 item.update(

@@ -765,7 +765,29 @@ class OriginalPtySession:
     def exchange(
         self, command: bytes, suffix: bytes = b"\r", *, _deadline_ms: int | None = None
     ) -> bytes:
-        """Execute an approved framed command within one original budget."""
+        """Execute and verify a framed command within one original budget."""
+        return self._exchange(command, suffix, deadline_ms=_deadline_ms)
+
+    def capture_for_publication(
+        self,
+        command: bytes,
+        suffix: bytes,
+        *,
+        deadline_ms: int,
+        admit: Callable[[], None],
+    ) -> bytes:
+        """Return raw bytes to the Site CLI owner for its final publication check."""
+        return self._exchange(command, suffix, deadline_ms=deadline_ms, admit=admit)
+
+    def _exchange(
+        self,
+        command: bytes,
+        suffix: bytes,
+        *,
+        deadline_ms: int | None,
+        admit: Callable[[], None] | None = None,
+        clear: bool = False,
+    ) -> bytes:
         if self.capture.failed or self.capture.closed or self.capture.truncated:
             msg = "Original capture is retired"
             _source_error(msg)
@@ -782,19 +804,22 @@ class OriginalPtySession:
         deadline = min(
             self.operation_deadline_ms, now_ms() + self.options.command_timeout_ms
         )
-        if _deadline_ms is not None:
-            deadline = min(deadline, _deadline_ms)
+        if deadline_ms is not None:
+            deadline = min(deadline, deadline_ms)
         try:
             self.options.guards.owner()
+            if admit is not None:
+                admit()
             self._guard()
             if now_ms() >= deadline:
                 msg = "Original command budget exhausted before write"
                 _deadline_error(msg)
             self.capture.tail.clear()
-            os.write(self._live_fd(), command)
-            os.write(self._live_fd(), suffix)
+            prefix = bytes([21]) if clear else b""
+            os.write(self._live_fd(), prefix + command + suffix)
             value = self._read_prompt(deadline)
-            self.options.guards.owner()
+            if admit is None:
+                self.options.guards.owner()
             self._guard()
             if now_ms() >= deadline:
                 msg = "Original command budget exhausted during final ownership check"
@@ -820,25 +845,7 @@ class OriginalPtySession:
 
     def clear_pending(self, *, deadline_ms: int) -> bytes:
         """Clear unfinished completion input within its original command budget."""
-        if self.capture.failed or self.capture.closed or self.capture.truncated:
-            _source_error("Original capture is retired")
-        deadline = min(
-            deadline_ms,
-            self.operation_deadline_ms,
-            now_ms() + self.options.command_timeout_ms,
-        )
-        try:
-            self.options.guards.owner()
-            self._guard()
-            if now_ms() >= deadline:
-                _deadline_error(
-                    "Original completion clear budget exhausted before write"
-                )
-            os.write(self._live_fd(), bytes([21]))
-            return self.exchange(b"", _deadline_ms=deadline)
-        except BaseException:
-            self.capture.failed = True
-            raise
+        return self._exchange(b"", b"\r", deadline_ms=deadline_ms, clear=True)
 
     def discover(self) -> set[bytes]:
         """Discover completion and clear input within the same budget."""
