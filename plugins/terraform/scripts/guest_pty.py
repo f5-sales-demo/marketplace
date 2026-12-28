@@ -63,7 +63,6 @@ class ActorIdentityUnavailableError(ValueError):
 
 RETAINED: dict[str, object] = {}
 
-
 PROC_STAT_MIN_FIELDS = 20
 ESCAPE = 27
 CSI_START = 91
@@ -999,6 +998,3 @@ if __name__ == "__main__":
     else:
         MESSAGE = "This module requires a trusted owning controller"
         raise SystemExit(MESSAGE)
-
-
-StartupFailure = PtyStartupError

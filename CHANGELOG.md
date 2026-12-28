@@ -19,6 +19,8 @@ and this project adheres to
 
 - **`gcloud`** v1.7.201 regenerates the installed runtime with the shared CE output capture implementation (#1559).
 
+- **`terraform`** v2.4.406 keeps the native guest transport's exact type check and removes its unused startup-error alias (#1559).
+
 - **`terraform`** v2.4.405 verifies parent inputs inside the owned FIFO transfer while preserving original process, path, journal, and deadline checks (#1559).
 
 - **`terraform`** v2.4.404 verifies the guest binding and both host-trust roles in one fresh parent response per ownership checkpoint (#1559).

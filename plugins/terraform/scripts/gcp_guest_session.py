@@ -10,7 +10,7 @@ import shlex
 import stat
 import time
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, NamedTuple, NoReturn, Protocol
+from typing import TYPE_CHECKING, NamedTuple, NoReturn, Protocol, cast
 from uuid import uuid4
 
 from .guest_pty import (
@@ -519,11 +519,13 @@ class GuestSession:
         deadline: int,
         admit: Callable[[], None],
     ) -> bytes:
-        # The original PTY checks ownership at the actual write. This session
-        # performs the full publication check after retaining and parsing bytes.
-        if type(self.transport) is OriginalPtySession:
+        # Only the concrete native transport owns the write-side guard.
+        # Other transports, including subclasses, need the session's full check.
+        transport = self.transport
+        transport_class = type(transport)
+        if transport_class is OriginalPtySession:
             self._guard_local(deadline)
-            return self.transport.capture_for_publication(
+            return cast("OriginalPtySession", transport).capture_for_publication(
                 command, suffix, deadline_ms=deadline, admit=admit
             )
         self.guard(deadline)
