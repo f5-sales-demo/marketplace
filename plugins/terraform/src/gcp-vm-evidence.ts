@@ -474,13 +474,14 @@ type FinalVmView = Omit<EarlyVmView, 'kind'> &
     finalStartedMs: number;
     finalDeadlineMs: number;
   }>;
+type FinalSerialVmCheck = (vm: FinalVmView) => Promise<void>;
 const finalVmOrigins = new WeakMap<
   OriginalFinalGcpVmEvidence,
   {
     readonly callback: OriginalApplyCallbackContext;
     read(): Promise<FinalVmView>;
     serial(start: string): Promise<Awaited<ReturnType<Reader['serial']>>>;
-    readSerial(value: unknown): Promise<OriginalGcpSerialSource>;
+    readSerial(value: unknown, checkVm?: FinalSerialVmCheck): Promise<OriginalGcpSerialSource>;
   }
 >();
 export async function handoffOriginalEarlyGcpVmEvidence(original: unknown, input: OriginalFinalGcpVmHandoffInput) {
@@ -543,6 +544,17 @@ export async function readOriginalFinalGcpSerialSource(vm: unknown, serial: unkn
   if (!source) throw new Error('Original final VM serial source required');
   return source.readSerial(serial);
 }
+/** Validate a dependent source against the same VM reads that bracket an issued serial. */
+export async function readOriginalFinalGcpSerialSourceWithVmCheck(
+  vm: unknown,
+  serial: unknown,
+  callback: OriginalApplyCallbackContext,
+  checkVm: FinalSerialVmCheck,
+) {
+  const source = vm && typeof vm === 'object' ? finalVmOrigins.get(vm as OriginalFinalGcpVmEvidence) : undefined;
+  if (!source || source.callback !== callback) throw new Error('Original final VM serial source and callback required');
+  return source.readSerial(serial, checkVm);
+}
 function freshOriginalSerial(record: OriginalSerial) {
   freshCloudEvidence(record);
   if (record.finishedAt - record.startedAt > 60000 || Date.now() - record.startedAt > 300000)
@@ -574,16 +586,18 @@ function issueOriginalFinalGcpVmEvidence(
   finalVmOrigins.set(result, {
     callback: final,
     read: readFinal,
-    async readSerial(value) {
+    async readSerial(value, checkVm) {
       if (!value || typeof value !== 'object' || !finalSerials.has(value as OriginalSerial))
         throw new Error('Original final VM and issued serial pairing required');
       try {
         // The final issuer already binds this exact serial to the original
         // candidate and reader. Keep the final VM checks around its byte read.
         const vm = await readFinal();
+        await checkVm?.(vm);
         const serial = value as OriginalSerial;
         const source = await projectSerialSource(reader, serial, vm);
-        await readFinal();
+        const current = await readFinal();
+        await checkVm?.(current);
         await reader.readEvidence(serial);
         freshOriginalSerial(serial);
         return source;

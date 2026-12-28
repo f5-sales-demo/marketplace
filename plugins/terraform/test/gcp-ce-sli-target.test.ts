@@ -92,12 +92,37 @@ test('final CE target uses the reserved original final callback and refuses an e
       expect(original.address).toBe('10.2.0.2');
       expect(original.callback).toBe(final.callback);
       const serial = await ce.collectOriginalFinalGcpSerialEvidence(vm, '0');
+      instanceReads = 0;
       const serialSource = await target.readOriginalGcpCeSliSerialSource(ref, serial, final.callback);
+      expect(instanceReads).toBe(2);
       expect(serialSource.contents).toBe('original-node-serial\n');
       expect(serialSource.instanceId).toBe(original.instanceId);
+      instanceReads = 0;
+      await expect(target.readOriginalGcpCeSliTargetAndSerial(ref, { ...serial }, final.callback)).rejects.toThrow(
+        'issued serial pairing',
+      );
+      await expect(target.readOriginalGcpCeSliTargetAndSerial(ref, serial, { ...final.callback })).rejects.toThrow(
+        'serial context',
+      );
+      expect(instanceReads).toBe(0);
+      const joined = await target.readOriginalGcpCeSliTargetAndSerial(ref, serial, final.callback);
+      expect(joined.target).toBe(original);
+      expect(joined.serial).toEqual(serialSource);
+      expect(instanceReads).toBe(2);
       await expect(target.openOriginalGcpCeSliTarget(early, final.callback)).rejects.toThrow('Original');
       await expect(target.assertOriginalGcpCeSliTargetContext(ref, { ...final.callback })).rejects.toThrow('Original');
       await target.readOriginalGcpCeSliTarget(ref);
+      const originalVm = final.state.vm;
+      instanceReads = 0;
+      final.state.beforeVmRead = async () => {
+        if (++instanceReads === 2) final.state.vm = { ...originalVm, canIpForward: !originalVm.canIpForward };
+      };
+      await expect(target.readOriginalGcpCeSliTargetAndSerial(ref, serial, final.callback)).rejects.toThrow(
+        'Original VM identity changed during cloud capture',
+      );
+      expect(instanceReads).toBe(2);
+      final.state.vm = originalVm;
+      await expect(target.readOriginalGcpCeSliTargetAndSerial(ref, serial, final.callback)).rejects.toThrow('retired');
     },
   );
 }, 60000);

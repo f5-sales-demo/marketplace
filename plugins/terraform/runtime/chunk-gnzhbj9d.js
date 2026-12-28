@@ -130,8 +130,7 @@ import {
   readOriginalFinalGcpVmEvidence2,
   readOriginalGcpCampaignAccess,
   readOriginalGcpCeHostTrust2,
-  readOriginalGcpCeSliSerialSource2,
-  readOriginalGcpCeSliTarget2,
+  readOriginalGcpCeSliTargetAndSerial,
   readOriginalGcpCeWireKeys2,
   readOriginalGcpInsertSourceBodies,
   readOriginalGcpInsertWitnesses2,
@@ -157,7 +156,7 @@ import {
   startOriginalGcpObserverClientAbiPreparation,
   TerraformApplyHookParser2,
   validateIntent,
-} from './chunk-s76449xb.js';
+} from './chunk-rwt0qfx0.js';
 
 var hash = (value) => createHash('sha256').update(value).digest('hex');
 var auditReasonPrefix = Buffer.from('f2e4b2c0062f1a2d', 'hex');
@@ -1644,10 +1643,10 @@ async function openInstalledGcpCeAccess(input) {
         () => readOriginalGcpBootstrapVmSource(bootstrapVm, bootstrap, callback, vm),
         async () => {
           const target = await openOriginalGcpCeSliTarget2(vm, callback);
-          const [originalTarget, originalSerial] = await prepareOriginalInputs(
-            () => readOriginalGcpCeSliTarget2(target),
-            () => readOriginalGcpCeSliSerialSource2(target, serial, callback),
-            'Original CE target and serial preparation failed',
+          const { target: originalTarget, serial: originalSerial } = await readOriginalGcpCeSliTargetAndSerial(
+            target,
+            serial,
+            callback,
           );
           return { target, originalTarget, originalSerial };
         },
@@ -1695,19 +1694,14 @@ async function openInstalledGcpCeAccess(input) {
   const guard = async () => {
     await lifetime();
     await context.assertInputs();
-    const [[currentVm, currentKey], [currentTarget, currentSerial]] = await prepareOriginalInputs(
+    const [[currentVm, currentKey], { target: currentTarget, serial: currentSerial }] = await prepareOriginalInputs(
       () =>
         prepareOriginalInputs(
           () => readOriginalGcpBootstrapVmSource(bootstrapVm, bootstrap, callback, vm),
           () => readOriginalGcpCeCampaignKey(key, callback),
           'Original CE VM and campaign key checks failed',
         ),
-      () =>
-        prepareOriginalInputs(
-          () => readOriginalGcpCeSliTarget2(target),
-          () => readOriginalGcpCeSliSerialSource2(target, serial, callback),
-          'Original CE SLI target and serial checks failed',
-        ),
+      () => readOriginalGcpCeSliTargetAndSerial(target, serial, callback),
       'Original CE access sources failed',
     );
     if (

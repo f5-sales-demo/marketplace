@@ -4034,7 +4034,7 @@ function createInstalledApplyController(original, worker, hooks) {
         await original.assertInputs();
         if (!closureInputs) throw new Error('Original acknowledged output input leases required');
         await closureInputs.assertOriginal();
-        const { assertRecordedProcessGroupAbsent } = await import('./chunk-vgtfp70g.js');
+        const { assertRecordedProcessGroupAbsent } = await import('./chunk-1hchqwm2.js');
         await assertRecordedProcessGroupAbsent(execution.identity);
         await original.assertInputs();
         await closureInputs.assertOriginal();
@@ -14459,6 +14459,11 @@ async function readOriginalFinalGcpSerialSource2(vm, serial) {
   if (!source) throw new Error('Original final VM serial source required');
   return source.readSerial(serial);
 }
+async function readOriginalFinalGcpSerialSourceWithVmCheck(vm, serial, callback, checkVm) {
+  const source = vm && typeof vm === 'object' ? finalVmOrigins.get(vm) : undefined;
+  if (!source || source.callback !== callback) throw new Error('Original final VM serial source and callback required');
+  return source.readSerial(serial, checkVm);
+}
 function freshOriginalSerial(record) {
   freshCloudEvidence(record);
   if (record.finishedAt - record.startedAt > 60000 || Date.now() - record.startedAt > 300000)
@@ -14484,14 +14489,16 @@ function issueOriginalFinalGcpVmEvidence(candidate, final, reader, verifyFinal, 
   finalVmOrigins.set(result, {
     callback: final,
     read: readFinal,
-    async readSerial(value) {
+    async readSerial(value, checkVm) {
       if (!value || typeof value !== 'object' || !finalSerials.has(value))
         throw new Error('Original final VM and issued serial pairing required');
       try {
         const vm = await readFinal();
+        await checkVm?.(vm);
         const serial = value;
         const source = await projectSerialSource(reader, serial, vm);
-        await readFinal();
+        const current = await readFinal();
+        await checkVm?.(current);
         await reader.readEvidence(serial);
         freshOriginalSerial(serial);
         return source;
@@ -14828,23 +14835,16 @@ async function assertOriginalGcpCeSliTargetContext(value, callback) {
   if (!origin || origin.callback !== callback) throw new Error('Original CE SLI target and actual callback required');
   return origin.read();
 }
-async function readOriginalGcpCeSliSerialSource2(value, serial, callback) {
+async function readOriginalGcpCeSliTargetAndSerial(value, serial, callback) {
   const origin = value && typeof value === 'object' ? origins12.get(value) : undefined;
   if (!origin || origin.callback !== callback) throw new Error('Original CE SLI target serial context required');
-  await origin.read();
-  const source =
-    callback.phase === 'after'
-      ? await readOriginalFinalGcpSerialSource2(origin.vm, serial)
-      : await readOriginalEarlyGcpSerialSource2(origin.vm, serial);
-  await origin.read();
-  return source;
+  return origin.readWithSerial(serial);
+}
+async function readOriginalGcpCeSliSerialSource2(value, serial, callback) {
+  return (await readOriginalGcpCeSliTargetAndSerial(value, serial, callback)).serial;
 }
 async function openOriginalGcpCeSliTarget2(vm, callback) {
-  const project = async () => {
-    const original =
-      callback.phase === 'after'
-        ? await readOriginalFinalGcpVmEvidence2(vm, callback)
-        : await readOriginalEarlyGcpVmEvidence2(vm, callback);
+  const readIntent = async () => {
     const binding = callback.original.inputs['workspace:gcp-terraform-input-identity.json'];
     if (
       !binding ||
@@ -14853,7 +14853,10 @@ async function openOriginalGcpCeSliTarget2(vm, callback) {
       throw new Error('Original reviewed CE intent binding required');
     const input = await owned(binding.path);
     assertSameOriginalInput(binding, input.binding);
-    const saved = decodeEvidenceObject(input.bytes),
+    return input.bytes;
+  };
+  const project = async (original) => {
+    const saved = decodeEvidenceObject(await readIntent()),
       intent = saved.intent;
     const owner = callback.original.owner;
     if (
@@ -14893,8 +14896,6 @@ async function openOriginalGcpCeSliTarget2(vm, callback) {
       observer.subnet !== inside.subnet
     )
       throw new Error('Original reviewed CE SLI/observer network join differs');
-    await assertOriginalGcpVmCaptureCallback(vm, callback);
-    assertSameOriginalInput(binding, (await owned(binding.path)).binding);
     return Object.freeze({
       callback,
       project: original.project,
@@ -14909,12 +14910,22 @@ async function openOriginalGcpCeSliTarget2(vm, callback) {
       sshTrustQualified: false,
     });
   };
-  const original = await project();
+  const readTarget = async () => {
+    const current = await project(
+      callback.phase === 'after'
+        ? await readOriginalFinalGcpVmEvidence2(vm, callback)
+        : await readOriginalEarlyGcpVmEvidence2(vm, callback),
+    );
+    await assertOriginalGcpVmCaptureCallback(vm, callback);
+    await readIntent();
+    return current;
+  };
+  const original = await readTarget();
   let retired = false;
-  const read = sharePendingOriginalRead(async () => {
+  const verify = async (readCurrent) => {
     if (retired) throw new Error('Original CE SLI target retired');
     try {
-      const current = await project();
+      const current = await readCurrent();
       for (const name of ['project', 'zone', 'nodeName', 'instanceId', 'address', 'network', 'subnet'])
         if (current[name] !== original[name]) throw new Error('Original CE SLI target identity changed');
       return original;
@@ -14922,9 +14933,30 @@ async function openOriginalGcpCeSliTarget2(vm, callback) {
       retired = true;
       throw error;
     }
-  });
+  };
+  const read = sharePendingOriginalRead(() => verify(readTarget));
   const ref = Object.freeze({ schemaVersion: 1, kind: 'original-gcp-ce-sli-target-reference' });
-  origins12.set(ref, { callback, vm, read });
+  origins12.set(ref, {
+    callback,
+    read,
+    async readWithSerial(serial) {
+      if (retired) throw new Error('Original CE SLI target retired');
+      if (callback.phase === 'before') {
+        const target = await read();
+        const source = await readOriginalEarlyGcpSerialSource2(vm, serial);
+        await read();
+        return { target, serial: source };
+      }
+      const source = await readOriginalFinalGcpSerialSourceWithVmCheck(vm, serial, callback, async (current) => {
+        await verify(async () => {
+          const target = await project(current);
+          await readIntent();
+          return target;
+        });
+      });
+      return { target: original, serial: source };
+    },
+  });
   await read();
   return ref;
 }
@@ -27720,6 +27752,7 @@ export {
   readOriginalGcpCeKeyScanCommand2,
   readOriginalGcpCeSliSerialSource2,
   readOriginalGcpCeSliTarget2,
+  readOriginalGcpCeSliTargetAndSerial,
   readOriginalGcpCeTrustMaterial2,
   readOriginalGcpCeWireKeys2,
   readOriginalGcpInsertSourceBodies,

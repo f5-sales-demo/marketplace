@@ -10,8 +10,7 @@ import { closeOriginalGcpCeKeyScanCommand, openOriginalGcpCeKeyScanCommand } fro
 import {
   bindOriginalQualifiedGcpCeObserverScanContext,
   openOriginalGcpCeSliTarget,
-  readOriginalGcpCeSliSerialSource,
-  readOriginalGcpCeSliTarget,
+  readOriginalGcpCeSliTargetAndSerial,
 } from './gcp-ce-sli-target';
 import { openGcpCeWireKeyReader, readOriginalGcpCeWireKeys } from './gcp-ce-wire-key-reader';
 import { openGcpCeHostTrustReader, readOriginalGcpCeHostTrust } from './gcp-observer-host-trust-reader';
@@ -66,10 +65,10 @@ export async function openInstalledGcpCeAccess(input: InstalledGcpCeAccessInput)
         () => readOriginalGcpBootstrapVmSource(bootstrapVm, bootstrap, callback, vm),
         async () => {
           const target = await openOriginalGcpCeSliTarget(vm, callback);
-          const [originalTarget, originalSerial] = await prepareOriginalInputs(
-            () => readOriginalGcpCeSliTarget(target),
-            () => readOriginalGcpCeSliSerialSource(target, serial, callback),
-            'Original CE target and serial preparation failed',
+          const { target: originalTarget, serial: originalSerial } = await readOriginalGcpCeSliTargetAndSerial(
+            target,
+            serial,
+            callback,
           );
           return { target, originalTarget, originalSerial };
         },
@@ -119,19 +118,14 @@ export async function openInstalledGcpCeAccess(input: InstalledGcpCeAccessInput)
   const guard = async () => {
     await lifetime();
     await context.assertInputs();
-    const [[currentVm, currentKey], [currentTarget, currentSerial]] = await prepareOriginalInputs(
+    const [[currentVm, currentKey], { target: currentTarget, serial: currentSerial }] = await prepareOriginalInputs(
       () =>
         prepareOriginalInputs(
           () => readOriginalGcpBootstrapVmSource(bootstrapVm, bootstrap, callback, vm),
           () => readOriginalGcpCeCampaignKey(key, callback),
           'Original CE VM and campaign key checks failed',
         ),
-      () =>
-        prepareOriginalInputs(
-          () => readOriginalGcpCeSliTarget(target),
-          () => readOriginalGcpCeSliSerialSource(target, serial, callback),
-          'Original CE SLI target and serial checks failed',
-        ),
+      () => readOriginalGcpCeSliTargetAndSerial(target, serial, callback),
       'Original CE access sources failed',
     );
     if (

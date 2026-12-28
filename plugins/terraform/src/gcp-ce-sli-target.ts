@@ -11,9 +11,10 @@ import {
 import { assertOriginalVerifiedGcpObserverPeerContext } from './gcp-observer-ssh-peer';
 import {
   assertOriginalGcpVmCaptureCallback,
+  type OriginalGcpSerialSource,
   readOriginalEarlyGcpSerialSource,
   readOriginalEarlyGcpVmEvidence,
-  readOriginalFinalGcpSerialSource,
+  readOriginalFinalGcpSerialSourceWithVmCheck,
   readOriginalFinalGcpVmEvidence,
 } from './gcp-vm-evidence';
 import { assertOriginalApplyCallback, type OriginalApplyCallbackContext } from './installed-apply-controller';
@@ -38,12 +39,17 @@ interface TargetView {
   readonly subnet: string;
   readonly sshTrustQualified: false;
 }
+type VmView = Awaited<ReturnType<typeof readOriginalEarlyGcpVmEvidence | typeof readOriginalFinalGcpVmEvidence>>;
+interface TargetSerialView {
+  readonly target: Readonly<TargetView>;
+  readonly serial: OriginalGcpSerialSource;
+}
 const origins = new WeakMap<
   OriginalGcpCeSliTarget,
   {
     readonly callback: OriginalApplyCallbackContext;
-    readonly vm: unknown;
     read(): Promise<Readonly<TargetView>>;
+    readWithSerial(serial: unknown): Promise<TargetSerialView>;
   }
 >();
 export async function readOriginalGcpCeSliTarget(value: unknown) {
@@ -56,31 +62,28 @@ export async function assertOriginalGcpCeSliTargetContext(value: unknown, callba
   if (!origin || origin.callback !== callback) throw new Error('Original CE SLI target and actual callback required');
   return origin.read();
 }
-/** Read serial only through this target's exact original VM and callback. */
+/** Read the paired target and serial within their exact original VM and callback. */
+export async function readOriginalGcpCeSliTargetAndSerial(
+  value: unknown,
+  serial: unknown,
+  callback: OriginalApplyCallbackContext,
+): Promise<TargetSerialView> {
+  const origin = value && typeof value === 'object' ? origins.get(value as OriginalGcpCeSliTarget) : undefined;
+  if (!origin || origin.callback !== callback) throw new Error('Original CE SLI target serial context required');
+  return origin.readWithSerial(serial);
+}
 export async function readOriginalGcpCeSliSerialSource(
   value: unknown,
   serial: unknown,
   callback: OriginalApplyCallbackContext,
 ) {
-  const origin = value && typeof value === 'object' ? origins.get(value as OriginalGcpCeSliTarget) : undefined;
-  if (!origin || origin.callback !== callback) throw new Error('Original CE SLI target serial context required');
-  await origin.read();
-  const source =
-    callback.phase === 'after'
-      ? await readOriginalFinalGcpSerialSource(origin.vm, serial)
-      : await readOriginalEarlyGcpSerialSource(origin.vm, serial);
-  await origin.read();
-  return source;
+  return (await readOriginalGcpCeSliTargetAndSerial(value, serial, callback)).serial;
 }
 /** Resolve the supported reviewed SLI mapping against the original VM/NIC
  * issuer. An address or receipt supplied by a caller cannot mint this target.
  * This binding grants neither SSH trust nor execution authorization. */
 export async function openOriginalGcpCeSliTarget(vm: unknown, callback: OriginalApplyCallbackContext) {
-  const project = async (): Promise<Readonly<TargetView>> => {
-    const original =
-      callback.phase === 'after'
-        ? await readOriginalFinalGcpVmEvidence(vm, callback)
-        : await readOriginalEarlyGcpVmEvidence(vm, callback);
+  const readIntent = async () => {
     const binding = callback.original.inputs['workspace:gcp-terraform-input-identity.json'];
     if (
       !binding ||
@@ -89,7 +92,10 @@ export async function openOriginalGcpCeSliTarget(vm: unknown, callback: Original
       throw new Error('Original reviewed CE intent binding required');
     const input = await readOwnedInstalledInput(binding.path);
     assertSameOriginalInput(binding, input.binding);
-    const saved = decodeEvidenceObject(input.bytes),
+    return input.bytes;
+  };
+  const project = async (original: VmView): Promise<Readonly<TargetView>> => {
+    const saved = decodeEvidenceObject(await readIntent()),
       intent = saved.intent as GcpCeIntent;
     const owner = callback.original.owner;
     if (
@@ -129,8 +135,6 @@ export async function openOriginalGcpCeSliTarget(vm: unknown, callback: Original
       observer.subnet !== inside.subnet
     )
       throw new Error('Original reviewed CE SLI/observer network join differs');
-    await assertOriginalGcpVmCaptureCallback(vm, callback);
-    assertSameOriginalInput(binding, (await readOwnedInstalledInput(binding.path)).binding);
     return Object.freeze({
       callback,
       project: original.project,
@@ -145,12 +149,22 @@ export async function openOriginalGcpCeSliTarget(vm: unknown, callback: Original
       sshTrustQualified: false,
     });
   };
-  const original = await project();
+  const readTarget = async () => {
+    const current = await project(
+      callback.phase === 'after'
+        ? await readOriginalFinalGcpVmEvidence(vm, callback)
+        : await readOriginalEarlyGcpVmEvidence(vm, callback),
+    );
+    await assertOriginalGcpVmCaptureCallback(vm, callback);
+    await readIntent();
+    return current;
+  };
+  const original = await readTarget();
   let retired = false;
-  const read = sharePendingOriginalRead(async () => {
+  const verify = async (readCurrent: () => Promise<Readonly<TargetView>>) => {
     if (retired) throw new Error('Original CE SLI target retired');
     try {
-      const current = await project();
+      const current = await readCurrent();
       for (const name of ['project', 'zone', 'nodeName', 'instanceId', 'address', 'network', 'subnet'] as const)
         if (current[name] !== original[name]) throw new Error('Original CE SLI target identity changed');
       return original;
@@ -158,9 +172,30 @@ export async function openOriginalGcpCeSliTarget(vm: unknown, callback: Original
       retired = true;
       throw error;
     }
-  });
+  };
+  const read = sharePendingOriginalRead(() => verify(readTarget));
   const ref: OriginalGcpCeSliTarget = Object.freeze({ schemaVersion: 1, kind: 'original-gcp-ce-sli-target-reference' });
-  origins.set(ref, { callback, vm, read });
+  origins.set(ref, {
+    callback,
+    read,
+    async readWithSerial(serial) {
+      if (retired) throw new Error('Original CE SLI target retired');
+      if (callback.phase === 'before') {
+        const target = await read();
+        const source = await readOriginalEarlyGcpSerialSource(vm, serial);
+        await read();
+        return { target, serial: source };
+      }
+      const source = await readOriginalFinalGcpSerialSourceWithVmCheck(vm, serial, callback, async (current) => {
+        await verify(async () => {
+          const target = await project(current);
+          await readIntent();
+          return target;
+        });
+      });
+      return { target: original, serial: source };
+    },
+  });
   await read();
   return ref;
 }
