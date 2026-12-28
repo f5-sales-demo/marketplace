@@ -495,6 +495,7 @@ interface ObserverVmView {
   readonly originalInsertQualified: false;
 }
 type ObserverSerial = Awaited<ReturnType<CloudReader['serial']>>;
+type ObserverVmSerial = Readonly<{ vm: Readonly<ObserverVmView>; serial: OriginalGcpSerialSource }>;
 const vmOrigins = new WeakMap<
   OriginalGcpObserverVmEvidence,
   {
@@ -504,7 +505,7 @@ const vmOrigins = new WeakMap<
     captureSerialPacket(
       start: string,
     ): Promise<Readonly<{ evidence: ObserverSerial; source: OriginalGcpSerialSource }>>;
-    readSerial(value: unknown): Promise<Readonly<{ vm: Readonly<ObserverVmView>; serial: OriginalGcpSerialSource }>>;
+    readSerial<T>(value: unknown, inspect: (source: ObserverVmSerial) => Promise<T>): Promise<T>;
   }
 >();
 export async function readOriginalGcpObserverVmEvidence(value: unknown) {
@@ -535,7 +536,7 @@ export async function assertOriginalGcpObserverVmCaptureCallback(
 export async function readOriginalGcpObserverSerialSource(vm: unknown, serial: unknown) {
   const source = vm && typeof vm === 'object' ? vmOrigins.get(vm as OriginalGcpObserverVmEvidence) : undefined;
   if (!source) throw new Error('Original observer VM serial source required');
-  return (await source.readSerial(serial)).serial;
+  return source.readSerial(serial, async (source) => source.serial);
 }
 
 /** Recheck the admitted VM on both sides of the issued serial read. */
@@ -544,10 +545,20 @@ export async function readOriginalGcpObserverVmAndSerial(
   serial: unknown,
   callback: OriginalApplyCallbackContext,
 ) {
+  return inspectOriginalGcpObserverVmAndSerial(vm, serial, callback, async (source) => source);
+}
+
+/** Run read-only validation between the first and final checks of an issued VM and serial pair. */
+export async function inspectOriginalGcpObserverVmAndSerial<T>(
+  vm: unknown,
+  serial: unknown,
+  callback: OriginalApplyCallbackContext,
+  inspect: (source: ObserverVmSerial) => Promise<T>,
+) {
   const source = vm && typeof vm === 'object' ? vmOrigins.get(vm as OriginalGcpObserverVmEvidence) : undefined;
   if (!source || source.callback !== callback)
     throw new Error('Original observer VM and actual capture callback required');
-  return source.readSerial(serial);
+  return source.readSerial(serial, inspect);
 }
 
 function fresh(value: { startedAt: number; finishedAt: number }) {
@@ -735,7 +746,7 @@ export async function collectOriginalGcpObserverVmEvidence(input: OriginalGcpObs
     kind: 'original-gcp-observer-vm-reference',
   });
   const capturedSerials = new WeakSet<ObserverSerial>();
-  const verifySerial = async (serial: ObserverSerial, vm: Readonly<ObserverVmView>) => {
+  const readSerialProof = async (serial: ObserverSerial, vm: Readonly<ObserverVmView>) => {
     const evidence = await reader.readEvidence(serial);
     fresh(serial);
     if (
@@ -749,10 +760,6 @@ export async function collectOriginalGcpObserverVmEvidence(input: OriginalGcpObs
     const body = decodeEvidenceObject(evidence.raw);
     if (typeof body.contents !== 'string' || typeof body.start !== 'string' || typeof body.next !== 'string')
       throw new Error('Original complete observer serial body required');
-    await read();
-    await reader.readEvidence(serial);
-    fresh(serial);
-    if (Date.now() - serial.startedAt > 300000) throw new Error('Fresh original observer serial source required');
     const source: OriginalGcpSerialSource = Object.freeze({
       schemaVersion: 1,
       kind: 'original-gcp-vm-serial-source',
@@ -772,17 +779,32 @@ export async function collectOriginalGcpObserverVmEvidence(input: OriginalGcpObs
     });
     return Object.freeze({ vm, serial: source });
   };
+  const recheckSerialProof = async (serial: ObserverSerial) => {
+    await read();
+    await reader.readEvidence(serial);
+    fresh(serial);
+    if (Date.now() - serial.startedAt > 300000) throw new Error('Fresh original observer serial source required');
+  };
+  const retainRefusal = async <T>(check: () => Promise<T>) => {
+    try {
+      return await check();
+    } catch (error) {
+      refused = true;
+      throw error;
+    }
+  };
   vmOrigins.set(result, {
     callback,
     read,
-    async readSerial(value) {
+    async readSerial(value, inspect) {
       if (!value || typeof value !== 'object' || !capturedSerials.has(value as ObserverSerial))
         throw new Error('Original observer VM and issued serial pairing required');
+      const serial = value as ObserverSerial;
+      const proof = await retainRefusal(async () => readSerialProof(serial, await read()));
       try {
-        return await verifySerial(value as ObserverSerial, await read());
-      } catch (error) {
-        refused = true;
-        throw error;
+        return await inspect(proof);
+      } finally {
+        await retainRefusal(() => recheckSerialProof(serial));
       }
     },
     async captureSerialPacket(start) {
@@ -791,7 +813,8 @@ export async function collectOriginalGcpObserverVmEvidence(input: OriginalGcpObs
         const vm = await read();
         const evidence = await reader.serial(instance, start);
         // Verify the same VM and disk after reading and decoding this packet.
-        const { serial: source } = await verifySerial(evidence, vm);
+        const { serial: source } = await readSerialProof(evidence, vm);
+        await recheckSerialProof(evidence);
         capturedSerials.add(evidence);
         return Object.freeze({ evidence, source });
       } catch (error) {

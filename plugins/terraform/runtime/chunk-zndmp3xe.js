@@ -4034,7 +4034,7 @@ function createInstalledApplyController(original, worker, hooks) {
         await original.assertInputs();
         if (!closureInputs) throw new Error('Original acknowledged output input leases required');
         await closureInputs.assertOriginal();
-        const { assertRecordedProcessGroupAbsent } = await import('./chunk-qdp434y1.js');
+        const { assertRecordedProcessGroupAbsent } = await import('./chunk-697sd6hm.js');
         await assertRecordedProcessGroupAbsent(execution.identity);
         await original.assertInputs();
         await closureInputs.assertOriginal();
@@ -7021,13 +7021,16 @@ async function assertOriginalGcpObserverVmCaptureCallback(vm, callback) {
 async function readOriginalGcpObserverSerialSource2(vm, serial) {
   const source = vm && typeof vm === 'object' ? vmOrigins.get(vm) : undefined;
   if (!source) throw new Error('Original observer VM serial source required');
-  return (await source.readSerial(serial)).serial;
+  return source.readSerial(serial, async (source) => source.serial);
 }
 async function readOriginalGcpObserverVmAndSerial(vm, serial, callback) {
+  return inspectOriginalGcpObserverVmAndSerial(vm, serial, callback, async (source) => source);
+}
+async function inspectOriginalGcpObserverVmAndSerial(vm, serial, callback, inspect) {
   const source = vm && typeof vm === 'object' ? vmOrigins.get(vm) : undefined;
   if (!source || source.callback !== callback)
     throw new Error('Original observer VM and actual capture callback required');
-  return source.readSerial(serial);
+  return source.readSerial(serial, inspect);
 }
 function fresh(value) {
   if (
@@ -7210,7 +7213,7 @@ async function collectOriginalGcpObserverVmEvidence2(input) {
     kind: 'original-gcp-observer-vm-reference',
   });
   const capturedSerials = new WeakSet();
-  const verifySerial = async (serial, vm) => {
+  const readSerialProof = async (serial, vm) => {
     const evidence = await reader.readEvidence(serial);
     fresh(serial);
     if (
@@ -7224,10 +7227,6 @@ async function collectOriginalGcpObserverVmEvidence2(input) {
     const body = decodeEvidenceObject(evidence.raw);
     if (typeof body.contents !== 'string' || typeof body.start !== 'string' || typeof body.next !== 'string')
       throw new Error('Original complete observer serial body required');
-    await read();
-    await reader.readEvidence(serial);
-    fresh(serial);
-    if (Date.now() - serial.startedAt > 300000) throw new Error('Fresh original observer serial source required');
     const source = Object.freeze({
       schemaVersion: 1,
       kind: 'original-gcp-vm-serial-source',
@@ -7247,17 +7246,32 @@ async function collectOriginalGcpObserverVmEvidence2(input) {
     });
     return Object.freeze({ vm, serial: source });
   };
+  const recheckSerialProof = async (serial) => {
+    await read();
+    await reader.readEvidence(serial);
+    fresh(serial);
+    if (Date.now() - serial.startedAt > 300000) throw new Error('Fresh original observer serial source required');
+  };
+  const retainRefusal = async (check) => {
+    try {
+      return await check();
+    } catch (error) {
+      refused = true;
+      throw error;
+    }
+  };
   vmOrigins.set(result, {
     callback,
     read,
-    async readSerial(value) {
+    async readSerial(value, inspect) {
       if (!value || typeof value !== 'object' || !capturedSerials.has(value))
         throw new Error('Original observer VM and issued serial pairing required');
+      const serial = value;
+      const proof = await retainRefusal(async () => readSerialProof(serial, await read()));
       try {
-        return await verifySerial(value, await read());
-      } catch (error) {
-        refused = true;
-        throw error;
+        return await inspect(proof);
+      } finally {
+        await retainRefusal(() => recheckSerialProof(serial));
       }
     },
     async captureSerialPacket(start) {
@@ -7265,7 +7279,8 @@ async function collectOriginalGcpObserverVmEvidence2(input) {
       try {
         const vm = await read();
         const evidence = await reader.serial(instance, start);
-        const { serial: source } = await verifySerial(evidence, vm);
+        const { serial: source } = await readSerialProof(evidence, vm);
+        await recheckSerialProof(evidence);
         capturedSerials.add(evidence);
         return Object.freeze({ evidence, source });
       } catch (error) {
@@ -27701,6 +27716,7 @@ export {
   inspectFinalReaderReserve,
   inspectOriginalGcpInsertBodies2,
   inspectOriginalGcpInventoryScope2,
+  inspectOriginalGcpObserverVmAndSerial,
   inspectPreparedCreationScope,
   installed_runtime_pins_default,
   isEvidenceRfc3339,

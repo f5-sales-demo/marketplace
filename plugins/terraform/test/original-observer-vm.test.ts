@@ -259,3 +259,50 @@ test('observer insertion refuses output-only metadata fields in the original POS
     },
   );
 }, 60000);
+
+test('observer serial inspection stays between two live VM and disk checks', async () => {
+  await withObserverInsert(async (input) => {
+    const identity = await observer.collectOriginalGcpObserverInsertIdentity(input);
+    const vm = await observer.collectOriginalGcpObserverVmEvidence({
+      identity,
+      callback: input.callback,
+      reader: input.cloudReader,
+    });
+    const serial = await observer.collectOriginalGcpObserverSerialEvidence(vm, '0');
+    const hits = { vm: 0, disk: 0 };
+    input.cloudHook.run = (path) => {
+      if (path.endsWith(`/instances/${input.vm.name}`)) hits.vm++;
+      else if (path.endsWith(`/disks/${input.disk.name}`)) hits.disk++;
+    };
+    const inspection = await observer.inspectOriginalGcpObserverVmAndSerial(
+      vm,
+      serial,
+      input.callback,
+      async (source) => {
+        expect(hits).toEqual({ vm: 1, disk: 1 });
+        expect(source.vm.instanceId).toBe(String(input.vm.id));
+        expect(source.serial.sourceSha256).toBe(serial.sha256);
+        return source.serial.instanceId;
+      },
+    );
+    expect(inspection).toBe(String(input.vm.id));
+    expect(hits).toEqual({ vm: 2, disk: 2 });
+
+    const refusal = new Error('Observer local inspection refused');
+    await expect(
+      observer.inspectOriginalGcpObserverVmAndSerial(vm, serial, input.callback, async () => {
+        throw refusal;
+      }),
+    ).rejects.toBe(refusal);
+    expect(hits).toEqual({ vm: 4, disk: 4 });
+
+    await expect(
+      observer.inspectOriginalGcpObserverVmAndSerial(vm, serial, input.callback, async () => {
+        expect(hits).toEqual({ vm: 5, disk: 5 });
+        input.disk.id = '18446744073709551610';
+      }),
+    ).rejects.toThrow('Original');
+    expect(hits).toEqual({ vm: 6, disk: 6 });
+    await expect(observer.readOriginalGcpObserverVmEvidence(vm)).rejects.toThrow('retired');
+  });
+}, 60000);
