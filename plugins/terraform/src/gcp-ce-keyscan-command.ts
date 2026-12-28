@@ -63,7 +63,15 @@ export async function checkoutOriginalGcpCeKeyScanCommand(value: unknown) {
   const origin = original(value);
   if (origin.used) throw new Error('Original CE keyscan command is single-use');
   origin.used = true;
-  return origin.read();
+  try {
+    origin.inspect();
+    await origin.identity();
+    // The native release guard rechecks the full live target and observer.
+    return origin.inspect();
+  } catch (error) {
+    origin.close();
+    throw error;
+  }
 }
 export function closeOriginalGcpCeKeyScanCommand(value: unknown) {
   original(value).close();

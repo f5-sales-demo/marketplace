@@ -341,7 +341,6 @@ export async function openGcpCeWireKeyReader(command: unknown) {
       } finally {
         recorder.finished(execute);
       }
-      await assertOriginalGcpCeKeyScanInputs(command);
       if (
         result.code !== 0 ||
         !capture ||
@@ -371,7 +370,7 @@ export async function openGcpCeWireKeyReader(command: unknown) {
           await guard();
           if (linuxMonotonicMs() < sourceStartedMs || linuxMonotonicMs() - sourceStartedMs > 300000)
             throw new Error('Original CE keyscan evidence is stale');
-          await assertOriginalQualifiedGcpCeObserverScanContext(original.scanContext, original.callback);
+          // The command guard includes the exact original CE/observer context.
           await assertOriginalGcpCeKeyScanInputs(command);
           await receipts?.assertOriginal();
           return value;

@@ -19,6 +19,8 @@ and this project adheres to
 
 - **`gcloud`** v1.7.201 regenerates the installed runtime with the shared CE output capture implementation (#1559).
 
+- **`terraform`** v2.4.401 overlaps CE access and key scan preparation and reuses native input checks at release and output capture (#1559).
+
 - **`terraform`** v2.4.400 checks both closed CE key scan streams together while retaining original input, descriptor, and process closure verification (#1559).
 
 - **`terraform`** v2.4.399 retains bootstrap admission after the single full signer check at native release (#1559).

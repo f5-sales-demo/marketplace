@@ -1906,26 +1906,6 @@ export async function signalFreeGcpCeKeyScanExecutor(
           if (admission.stdin !== undefined) throw new Error('Original CE keyscan stdin admission differs');
           await input.beforeRelease?.(admission);
         },
-        finalCapture: async (capture) => {
-          const failures: unknown[] = [];
-          try {
-            await assertOriginalGcpCeKeyScanInputs(command);
-          } catch (error) {
-            failures.push(error);
-          }
-          try {
-            await input.finalCapture(capture);
-          } catch (error) {
-            failures.push(error);
-          }
-          try {
-            await assertOriginalGcpCeKeyScanInputs(command);
-          } catch (error) {
-            failures.push(error);
-          }
-          if (failures.length)
-            throw new AggregateError(failures, 'Original CE keyscan final capture or input retention failed');
-        },
       };
       let reserve: FinalReaderReserve | undefined;
       if (source.callback.phase === 'after') {
@@ -1933,11 +1913,13 @@ export async function signalFreeGcpCeKeyScanExecutor(
         if (!reserve) throw new Error('Original final CE keyscan reserve required');
         await assertFinalReaderReserve(reserve);
       }
-      const execute = originalExecutor({ ...policy, assertFinalOutputIdentity: undefined }, reserve);
+      // The executor checks the full original inputs on both sides of capture.
+      // The bounded output reads still check the original input identities.
+      const execute = originalExecutor(
+        { ...policy, assertFinalOutputIdentity: policy.assertOriginalIdentity },
+        reserve,
+      );
       return execute;
-    },
-    async () => {
-      await assertOriginalGcpCeKeyScanInputs(command);
     },
   );
 }

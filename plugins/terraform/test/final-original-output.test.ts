@@ -23,6 +23,7 @@ async function fixture(
     expireOperation(): void;
   }) => Promise<void>,
   onFinalInputCheck?: () => Promise<void>,
+  useOutputIdentity = false,
 ) {
   const root = await mkdtemp(join(tmpdir(), 'ce-final-original-output-'));
   const marker = join(root, 'original-input.private');
@@ -55,6 +56,7 @@ async function fixture(
       await onFinalInputCheck?.();
       await monitor.assertOriginal();
     },
+    ...(useOutputIdentity ? { assertFinalOutputIdentity: monitor.assertOriginalIdentity } : {}),
     beforeRelease: async (admission) => {
       output = admission.output;
     },
@@ -157,6 +159,27 @@ test('closed CE output refuses an input replaced before the second lifetime chec
   );
   await expect(run.run()).rejects.toThrow();
   expect(checks).toBe(2);
+}, 60000);
+
+test('closed CE capture uses identity reads between full native capture checks', async () => {
+  let fullChecks = 0;
+  const run = await fixture(
+    async ({ output, expireOperation }) => {
+      expireOperation();
+      expect(fullChecks).toBe(1);
+      const { stdout, completion } = await readOriginalClosedExecutionOutput(output);
+      expect(stdout.toString()).toBe('original-final-output\n');
+      expect(completion.originalGroupClosed).toBe(true);
+      expect(fullChecks).toBe(1);
+    },
+    async () => {
+      fullChecks++;
+    },
+    true,
+  );
+  expect((await run.run()).code).toBe(0);
+  expect(fullChecks).toBe(2);
+  expect(run.counts().operationChecksAfterExpiry).toBe(0);
 }, 60000);
 
 import { runIsolatedClockFixture } from './isolated-clock-fixture';

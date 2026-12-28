@@ -4034,7 +4034,7 @@ function createInstalledApplyController(original, worker, hooks) {
         await original.assertInputs();
         if (!closureInputs) throw new Error('Original acknowledged output input leases required');
         await closureInputs.assertOriginal();
-        const { assertRecordedProcessGroupAbsent } = await import('./chunk-d8h1kxhw.js');
+        const { assertRecordedProcessGroupAbsent } = await import('./chunk-4w2at150.js');
         await assertRecordedProcessGroupAbsent(execution.identity);
         await original.assertInputs();
         await closureInputs.assertOriginal();
@@ -15075,7 +15075,14 @@ async function checkoutOriginalGcpCeKeyScanCommand(value) {
   const origin = original3(value);
   if (origin.used) throw new Error('Original CE keyscan command is single-use');
   origin.used = true;
-  return origin.read();
+  try {
+    origin.inspect();
+    await origin.identity();
+    return origin.inspect();
+  } catch (error) {
+    origin.close();
+    throw error;
+  }
 }
 function closeOriginalGcpCeKeyScanCommand2(value) {
   original3(value).close();
@@ -15552,7 +15559,6 @@ async function openGcpCeWireKeyReader2(command) {
       } finally {
         recorder.finished(execute);
       }
-      await assertOriginalGcpCeKeyScanInputs(command);
       if (
         result.code !== 0 ||
         !capture ||
@@ -15582,7 +15588,6 @@ async function openGcpCeWireKeyReader2(command) {
           await guard();
           if (linuxMonotonicMs() < sourceStartedMs || linuxMonotonicMs() - sourceStartedMs > 300000)
             throw new Error('Original CE keyscan evidence is stale');
-          await assertOriginalQualifiedGcpCeObserverScanContext(original.scanContext, original.callback);
           await assertOriginalGcpCeKeyScanInputs(command);
           await receipts?.assertOriginal();
           return value;
@@ -20957,26 +20962,6 @@ async function signalFreeGcpCeKeyScanExecutor(input, command) {
           if (admission.stdin !== undefined) throw new Error('Original CE keyscan stdin admission differs');
           await input.beforeRelease?.(admission);
         },
-        finalCapture: async (capture) => {
-          const failures = [];
-          try {
-            await assertOriginalGcpCeKeyScanInputs(command);
-          } catch (error) {
-            failures.push(error);
-          }
-          try {
-            await input.finalCapture(capture);
-          } catch (error) {
-            failures.push(error);
-          }
-          try {
-            await assertOriginalGcpCeKeyScanInputs(command);
-          } catch (error) {
-            failures.push(error);
-          }
-          if (failures.length)
-            throw new AggregateError(failures, 'Original CE keyscan final capture or input retention failed');
-        },
       };
       let reserve;
       if (source.callback.phase === 'after') {
@@ -20984,11 +20969,11 @@ async function signalFreeGcpCeKeyScanExecutor(input, command) {
         if (!reserve) throw new Error('Original final CE keyscan reserve required');
         await assertFinalReaderReserve(reserve);
       }
-      const execute = originalExecutor({ ...policy, assertFinalOutputIdentity: undefined }, reserve);
+      const execute = originalExecutor(
+        { ...policy, assertFinalOutputIdentity: policy.assertOriginalIdentity },
+        reserve,
+      );
       return execute;
-    },
-    async () => {
-      await assertOriginalGcpCeKeyScanInputs(command);
     },
   );
 }

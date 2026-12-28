@@ -179,19 +179,22 @@ export async function openInstalledGcpCeAccess(input: InstalledGcpCeAccessInput)
     }
   };
   const initialize = async (supplied: unknown) => {
-    const [, scanContext] = await prepareOriginalInputs(
+    const [, { scanContext, command }] = await prepareOriginalInputs(
       () => measureInitialization('before-wire-inputs', check),
-      () =>
-        measureInitialization('scan-context', () =>
+      async () => {
+        const scanContext = await measureInitialization('scan-context', () =>
           bindOriginalQualifiedGcpCeObserverScanContext(target, supplied, callback),
-        ),
+        );
+        const command = await measureInitialization('scan-command', () =>
+          openOriginalGcpCeKeyScanCommand(scanContext, callback),
+        );
+        // Register the lease even if the concurrent CE access check refuses.
+        sources.push({ name: 'command', close: () => closeOriginalGcpCeKeyScanCommand(command) });
+        return { scanContext, command };
+      },
       'Original CE observer and wire inputs failed',
     );
     clients = supplied;
-    const command = await measureInitialization('scan-command', () =>
-      openOriginalGcpCeKeyScanCommand(scanContext, callback),
-    );
-    sources.push({ name: 'command', close: () => closeOriginalGcpCeKeyScanCommand(command) });
     const wireReader = own('wire', await measureInitialization('wire-reader', () => openGcpCeWireKeyReader(command)));
     const scanned = await measureInitialization('wire-scan', () => wireReader.scan());
     wire = scanned;

@@ -157,7 +157,7 @@ import {
   startOriginalGcpObserverClientAbiPreparation,
   TerraformApplyHookParser2,
   validateIntent,
-} from './chunk-3eh0dntk.js';
+} from './chunk-pnrs0tfx.js';
 
 var hash = (value) => createHash('sha256').update(value).digest('hex');
 var auditReasonPrefix = Buffer.from('f2e4b2c0062f1a2d', 'hex');
@@ -1750,19 +1750,21 @@ async function openInstalledGcpCeAccess(input) {
     }
   };
   const initialize = async (supplied) => {
-    const [, scanContext] = await prepareOriginalInputs(
+    const [, { scanContext, command }] = await prepareOriginalInputs(
       () => measureInitialization('before-wire-inputs', check),
-      () =>
-        measureInitialization('scan-context', () =>
+      async () => {
+        const scanContext = await measureInitialization('scan-context', () =>
           bindOriginalQualifiedGcpCeObserverScanContext2(target, supplied, callback),
-        ),
+        );
+        const command = await measureInitialization('scan-command', () =>
+          openOriginalGcpCeKeyScanCommand2(scanContext, callback),
+        );
+        sources.push({ name: 'command', close: () => closeOriginalGcpCeKeyScanCommand2(command) });
+        return { scanContext, command };
+      },
       'Original CE observer and wire inputs failed',
     );
     clients = supplied;
-    const command = await measureInitialization('scan-command', () =>
-      openOriginalGcpCeKeyScanCommand2(scanContext, callback),
-    );
-    sources.push({ name: 'command', close: () => closeOriginalGcpCeKeyScanCommand2(command) });
     const wireReader = own('wire', await measureInitialization('wire-reader', () => openGcpCeWireKeyReader2(command)));
     const scanned = await measureInitialization('wire-scan', () => wireReader.scan());
     wire = scanned;
