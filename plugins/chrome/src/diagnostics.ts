@@ -115,12 +115,12 @@ export function registerDiagnostics(pi: ExtensionAPI) {
           ctx.ui.notify(usage, 'info');
           return;
         }
-        const imported = /^capture\\s+import\\s+(\\S+)\\s+(.+)$/s.exec(args.trim());
-        const screenshot = /^screenshot\\s+(\\S+)$/.exec(args.trim());
+        const imported = /^capture\s+import\s+(\S+)\s+(.+)$/s.exec(args.trim());
+        const screenshot = /^screenshot\s+(\S+)$/.exec(args.trim());
         let result: Result;
         if (imported) {
           if (!ctx.importChromeDiagnosticsHar) throw new Error('Upgrade xcsh to import HAR files.');
-          const filename = imported[2].trim().replace(/^(["'])(.*)\\1$/, '$2');
+          const filename = imported[2].trim().replace(/^(["'])(.*)\1$/, '$2');
           result = await ctx.importChromeDiagnosticsHar(imported[1], filename);
         } else if (screenshot) {
           if (!ctx.exportChromeDiagnosticsScreenshot) throw new Error('Upgrade xcsh to preview screenshots.');
