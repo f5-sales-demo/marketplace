@@ -57,7 +57,7 @@ class NaturalPtyTests(unittest.TestCase):
                 return  # Retain unresolved original evidence rather than removing it.
         shutil.rmtree(self.root)
 
-    def open(self, close_after_ms=5000, *, guards=None, **kwargs):
+    def _open(self, close_after_ms=5000, *, guards=None, **kwargs):
         self.session = module.OriginalPtySession(
             self.root / "capture",
             [str(self.exe), "-I", "-B", str(self.script)],
@@ -72,7 +72,7 @@ class NaturalPtyTests(unittest.TestCase):
         return self.session
 
     def test_gated_identity_frames_real_bytes_and_closes_naturally(self) -> None:
-        session = self.open()
+        session = self._open()
         result = session.exchange(b"show status")
         assert b"response:show status" in result
         assert session.actor.original["pid"] == session.actor.child.pid
@@ -86,7 +86,7 @@ class NaturalPtyTests(unittest.TestCase):
         assert not session.receipt()["guestAcceptanceComplete"]
 
     def test_command_injection_is_rejected_before_terminal_write(self) -> None:
-        session = self.open()
+        session = self._open()
         before = session.capture.total
         for text in (
             b"show;exit",
@@ -104,7 +104,7 @@ class NaturalPtyTests(unittest.TestCase):
         session.request_logout()
 
     def test_timeout_retains_partial_output_and_never_accepts_late_prompt(self) -> None:
-        session = self.open(command_timeout_ms=30, close_after_ms=250)
+        session = self._open(command_timeout_ms=30, close_after_ms=250)
         with pytest.raises(TimeoutError):
             session.exchange(b"show slow")
         assert session.capture.failed
@@ -122,7 +122,7 @@ class NaturalPtyTests(unittest.TestCase):
                 msg = "original ownership changed"
                 raise ValueError(msg)
 
-        session = self.open()
+        session = self._open()
         session.options.guards.owner = guard
         changed = True
         with pytest.raises(ValueError, match="ownership changed"):
@@ -131,7 +131,7 @@ class NaturalPtyTests(unittest.TestCase):
         assert (session.root / "terminal.private.bin").exists()
 
     def test_truncation_remains_incomplete(self) -> None:
-        session = self.open(max_output_bytes=30)
+        session = self._open(max_output_bytes=30)
         with pytest.raises(ValueError, match="Truncated"):
             session.exchange(b"show longer-status-output")
         assert session.capture.truncated
@@ -172,7 +172,7 @@ class NaturalPtyTests(unittest.TestCase):
                 )
             )
 
-        session = self.open(guards=module.PtyGuards(lambda: None, owner))
+        session = self._open(guards=module.PtyGuards(lambda: None, owner))
         assert checks == [(True, True, False)]
         assert session.actor.released
 
@@ -182,7 +182,7 @@ class NaturalPtyTests(unittest.TestCase):
             raise ValueError(message)
 
         with pytest.raises(module.PtyStartupError) as failure:
-            self.open(guards=module.PtyGuards(lambda: None, deny))
+            self._open(guards=module.PtyGuards(lambda: None, deny))
         self.session = failure.value.session
         assert isinstance(failure.value.__cause__, ValueError)
         assert (self.session.root / "admitted.private.json").is_file()
@@ -216,7 +216,7 @@ class NaturalPtyTests(unittest.TestCase):
             ),
             pytest.raises(module.PtyStartupError) as failure,
         ):
-            self.open()
+            self._open()
         session = failure.value.session
         assert {path.name for path in Path("/proc/self/fd").iterdir()} == before
         assert session.failed
@@ -244,7 +244,7 @@ class NaturalPtyTests(unittest.TestCase):
             ),
             pytest.raises(BaseExceptionGroup) as failure,
         ):
-            self.open()
+            self._open()
         assert {path.name for path in Path("/proc/self/fd").iterdir()} == before
         session = module.RETAINED[str(self.root / "capture")]
         assert isinstance(session, module.OriginalPtySession)
@@ -269,7 +269,7 @@ class NaturalPtyTests(unittest.TestCase):
                     return bytes
                 return super().__getattribute__(name)
 
-        session = self.open()
+        session = self._open()
         before = session.capture.total
         with pytest.raises(ValueError, match="injection"):
             session.exchange(ForeignBytes(b"show status"))
@@ -306,7 +306,7 @@ class NaturalPtyTests(unittest.TestCase):
                 module.visible(raw)
 
     def test_deadlines_cannot_be_reset_on_an_existing_actor(self) -> None:
-        session = self.open()
+        session = self._open()
         with pytest.raises(AttributeError):
             session.operation_deadline_ms += 1000
         with pytest.raises(AttributeError):
@@ -320,7 +320,7 @@ class NaturalPtyTests(unittest.TestCase):
         session.request_logout()
 
     def test_unavailable_independent_group_inspection_retains_descriptors(self) -> None:
-        session = self.open()
+        session = self._open()
         session.discover()
         session.request_logout()
         end = time.monotonic() + 1
@@ -338,7 +338,7 @@ class NaturalPtyTests(unittest.TestCase):
         assert (session.root / "unresolved.private.json").exists()
 
     def test_ownership_work_spends_command_budget_before_terminal_write(self) -> None:
-        session = self.open(command_timeout_ms=30)
+        session = self._open(command_timeout_ms=30)
         session.options.guards.owner = lambda: time.sleep(0.05)
         actual = module.os.write
         writes = []
@@ -356,7 +356,7 @@ class NaturalPtyTests(unittest.TestCase):
             module.os.write = actual
 
     def test_late_final_ownership_check_cannot_accept_framed_response(self) -> None:
-        session = self.open(command_timeout_ms=180)
+        session = self._open(command_timeout_ms=180)
         calls = 0
 
         def owner() -> None:
@@ -371,14 +371,14 @@ class NaturalPtyTests(unittest.TestCase):
         assert session.capture.failed
 
     def test_ssh_disconnect_cannot_be_sent_to_an_unqualified_terminal(self) -> None:
-        session = self.open()
+        session = self._open()
         with pytest.raises(ValueError, match="Verified SSH"):
             session.disconnect()
         session.discover()
         session.request_logout()
 
     def test_publication_capture_rechecks_selection_after_the_write_owner(self) -> None:
-        session = self.open()
+        session = self._open()
         checks = []
         session.options.guards.owner = lambda: checks.append("owner")
 
@@ -394,7 +394,7 @@ class NaturalPtyTests(unittest.TestCase):
         session.request_logout()
 
     def test_publication_capture_refuses_expired_selection_before_write(self) -> None:
-        session = self.open()
+        session = self._open()
         checks = []
         session.options.guards.owner = lambda: checks.append("owner")
 
@@ -414,15 +414,25 @@ class NaturalPtyTests(unittest.TestCase):
         assert session.capture.failed
 
     def test_completion_clear_uses_original_budget(self) -> None:
-        session = self.open()
+        session = self._open()
+        checks: list[str] = []
+        session.options.guards.owner = lambda: checks.append("owner")
         session.exchange(b"show ", b"\t")
+        checks.clear()
         output = session.clear_pending(deadline_ms=module.now_ms() + 1000)
         assert b">>> " in output
-        session.discover()
-        session.request_logout()
+        assert checks == ["owner", "owner"]
+        session.exchange(b"show ", b"\t")
+        checks.clear()
+        output = session.clear_pending(
+            deadline_ms=module.now_ms() + 1000,
+            admit=lambda: checks.append("admit"),
+        )
+        assert b">>> " in output
+        assert checks == ["owner", "admit"]
 
     def test_completion_clear_checks_owner_before_terminal_write(self) -> None:
-        session = self.open()
+        session = self._open()
         actual = module.os.write
         writes = []
 
@@ -434,7 +444,10 @@ class NaturalPtyTests(unittest.TestCase):
         module.os.write = observed
         try:
             with pytest.raises(TimeoutError):
-                session.clear_pending(deadline_ms=module.now_ms() + 30)
+                session.clear_pending(
+                    deadline_ms=module.now_ms() + 30,
+                    admit=lambda: None,
+                )
             assert not writes
         finally:
             module.os.write = actual

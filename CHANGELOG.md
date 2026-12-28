@@ -19,6 +19,8 @@ and this project adheres to
 
 - **`gcloud`** v1.7.201 regenerates the installed runtime with the shared CE output capture implementation (#1559).
 
+- **`terraform`** v2.4.413 uses the final publication ownership check after clearing native completion input (#1559).
+
 - **`terraform`** v2.4.412 reuses the original scan context verified by the CE wire reader in each fresh host-trust check (#1559).
 
 - **`terraform`** v2.4.411 verifies original native guest ownership once at the actual SSH release gate (#1559).

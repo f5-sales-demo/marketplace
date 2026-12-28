@@ -11,8 +11,8 @@ var gcp_capture_source_pins_default = {
   kind: 'gcp-original-capture-sources',
   files: {
     '__init__.py': 'e15c038a408c0c4c10311bdec72a98327f2fb24b1d132132691fa2e69fd26fcb',
-    'guest_pty.py': '50047ff8befdb9e958a092f161e16d7fb233ab92c69b1e194a7f831b9b07751d',
-    'gcp_guest_session.py': 'de3836aa0603a73412bece31051154e722aa3001619523f5eccd8594218dc311',
+    'guest_pty.py': 'a558393b253f53ce4e663d862a3048737ab1c59dca5c8fc2fb55b636f5f90759',
+    'gcp_guest_session.py': '32590252468a0e2d4c753802efcd94fc2ce2026758148a7d7652f432cf4643d6',
     'gcp_host_trust.py': '71a00c95f10dabd15d4e4355aa6d80af801ab527b21bb155d84ba2747f7e4170',
     'guest_control.py': '6fee424ef312d2c42b5b5c594993d8ab3db9f75d1268a6173ff348fa5220de7d',
     'guest_worker.py': '49ae6f81b6fb03dd92145bf94b362a1b460d29f968e8f0b66c78cefe4b44733e',
@@ -4034,7 +4034,7 @@ function createInstalledApplyController(original, worker, hooks) {
         await original.assertInputs();
         if (!closureInputs) throw new Error('Original acknowledged output input leases required');
         await closureInputs.assertOriginal();
-        const { assertRecordedProcessGroupAbsent } = await import('./chunk-q5w356bz.js');
+        const { assertRecordedProcessGroupAbsent } = await import('./chunk-8dvbxfkn.js');
         await assertRecordedProcessGroupAbsent(execution.identity);
         await original.assertInputs();
         await closureInputs.assertOriginal();

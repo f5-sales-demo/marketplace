@@ -514,6 +514,13 @@ class GuestSession:
         self.check_owner()
         self._guard_local(deadline)
 
+    def _native_transport(self) -> OriginalPtySession | None:
+        transport = self.transport
+        transport_class = type(transport)
+        if transport_class is OriginalPtySession:
+            return cast("OriginalPtySession", transport)
+        return None
+
     def _capture(
         self,
         command: bytes,
@@ -523,11 +530,10 @@ class GuestSession:
     ) -> bytes:
         # Only the concrete native transport owns the write-side guard.
         # Other transports, including subclasses, need the session's full check.
-        transport = self.transport
-        transport_class = type(transport)
-        if transport_class is OriginalPtySession:
+        native = self._native_transport()
+        if native is not None:
             self._guard_local(deadline)
-            return cast("OriginalPtySession", transport).capture_for_publication(
+            return native.capture_for_publication(
                 command, suffix, deadline_ms=deadline, admit=admit
             )
         self.guard(deadline)
@@ -633,7 +639,13 @@ class GuestSession:
                 ):
                     tokens.add(columns[0])
             # Ctrl-U clears an unfinished completion line; it does not run it.
-            self.transport.clear_pending(deadline_ms=deadline)
+            native = self._native_transport()
+            if native is None:
+                self.transport.clear_pending(deadline_ms=deadline)
+            else:
+                native.clear_pending(
+                    deadline_ms=deadline, admit=require_parent_completion
+                )
             self.guard(deadline)
             require_parent_completion()
             item["availableCommands"] = sorted(tokens)

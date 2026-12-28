@@ -452,7 +452,6 @@ class OriginalPtySession:
             or not began < startup <= min(options.operation_deadline_ms, began + 15000)
         ):
             _deadline_error("Original fixed PTY startup deadline required")
-        construction_deadline = startup
         if (
             not callable(options.guards.inputs)
             or not callable(options.guards.owner)
@@ -483,11 +482,11 @@ class OriginalPtySession:
         self.actor.exe_identity = pinned(self.argv[0], options.executable_sha256)
         options.guards.inputs()
         # The bootstrap cannot exec the pinned command until _await_gate approves it.
-        if now_ms() >= construction_deadline:
+        if now_ms() >= startup:
             _deadline_error("Original construction budget exhausted before spawn")
         try:
             self._spawn_gate()
-            self._await_gate(construction_deadline)
+            self._await_gate(startup)
         except BaseException as error:
             try:
                 self._startup_failure(error)
@@ -556,9 +555,8 @@ class OriginalPtySession:
             _source_error("Original terminal stream unavailable")
         return self.actor.stream
 
-    def _await_gate(self, construction_deadline: int) -> None:
+    def _await_gate(self, startup: int) -> None:
         """Verify one original identity and release its single-use gate."""
-        startup = min(construction_deadline, now_ms() + 15000)
         identity_path = self.root / "bootstrap.private.json"
         while not identity_path.exists():
             if self._child().poll() is not None or now_ms() >= startup:
@@ -660,7 +658,6 @@ class OriginalPtySession:
                 "signalsSent": False,
             },
         )
-        RETAINED[str(self.root)] = self
 
     @property
     def options(self) -> PtyOptions:
@@ -814,8 +811,7 @@ class OriginalPtySession:
                 msg = "Original command budget exhausted before write"
                 _deadline_error(msg)
             self.capture.tail.clear()
-            prefix = bytes([21]) if clear else b""
-            os.write(self._live_fd(), prefix + command + suffix)
+            os.write(self._live_fd(), (b"\x15" if clear else b"") + command + suffix)
             value = self._read_prompt(deadline)
             if admit is None:
                 self.options.guards.owner()
@@ -842,9 +838,13 @@ class OriginalPtySession:
                 self.capture.commands[-1],
             )
 
-    def clear_pending(self, *, deadline_ms: int) -> bytes:
-        """Clear unfinished completion input within its original command budget."""
-        return self._exchange(b"", b"\r", deadline_ms=deadline_ms, clear=True)
+    def clear_pending(
+        self, *, deadline_ms: int, admit: Callable[[], None] | None = None
+    ) -> bytes:
+        """Clear completion input within its budget or defer the final guard to publication."""
+        return self._exchange(
+            b"", b"\r", deadline_ms=deadline_ms, admit=admit, clear=True
+        )
 
     def discover(self) -> set[bytes]:
         """Discover completion and clear input within the same budget."""
