@@ -1,6 +1,8 @@
 import { resolve } from 'node:path';
 import type { ExtensionAPI, ExtensionContext, IntegrationSetupPlan } from '@f5-sales-demo/xcsh';
 
+import { registerDiagnostics } from './diagnostics';
+
 type RunConsole = NonNullable<ExtensionContext['chromeConsole']>;
 type ConsoleAction = Parameters<RunConsole>[0];
 type ConsoleResult = Awaited<ReturnType<RunConsole>>;
@@ -43,6 +45,7 @@ function run(ctx: ExtensionContext, action: ConsoleAction, signal?: AbortSignal)
 }
 
 export default function chromePlugin(pi: ExtensionAPI) {
+  if (pi.chromeDiagnosticsAvailable) registerDiagnostics(pi);
   const host = pi.chromeConsoleHost;
   if (!host) throw new Error('This xcsh runtime does not provide Chrome Console. Upgrade xcsh.');
   const setupPlan: IntegrationSetupPlan = {

@@ -15,6 +15,8 @@ and this project adheres to
 
 ## [Unreleased]
 
+- **`chrome`** v1.3.0 adds scoped network capture, sanitized HARs, CSD correlation, and loopback fixtures. (#2067)
+
 - **`chrome`** v1.2.1 opens the context-authorized XC Console in Chrome on Ubuntu and macOS. (#2065)
 
 - **`docs-tools`** v1.3.4 ships a versioned intent library for xcsh classification. (#2063)

@@ -2004,8 +2004,8 @@
     },
     {
       "name": "chrome",
-      "version": "1.2.1",
-      "description": "Open and inspect the active F5 Distributed Cloud Console in Chrome",
+      "version": "1.3.0",
+      "description": "Inspect the XC Console and capture scoped Chrome network diagnostics",
       "license": "Apache-2.0",
       "author": {
         "name": "f5-sales-demo"
@@ -2015,16 +2015,19 @@
       ],
       "xcsh": {
         "name": "Chrome Console",
-        "version": "1.2.1"
+        "version": "1.3.0"
       },
-      "minimumRuntimeVersion": "30.2.0",
+      "minimumRuntimeVersion": "31.2.0",
       "source": "./plugins/chrome",
       "category": "development",
       "homepage": "https://github.com/f5-sales-demo/marketplace/tree/main/plugins/chrome",
       "keywords": [
         "chrome",
         "console",
-        "audit logs"
+        "audit logs",
+        "browser diagnostics",
+        "HAR",
+        "Client-Side Defense"
       ],
       "tags": [
         "f5xc",
