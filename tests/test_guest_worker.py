@@ -100,6 +100,22 @@ def binding() -> GuestBinding:
     )
 
 
+def test_combined_ownership_guard_preserves_original_binding_and_close_scope(binding):
+    peer = Peer()
+    guards = ParentGuestGuards(peer, binding, 100000, monotonic=lambda: 1000)
+    guards.ownership(binding)
+    sent = peer.sent[0]
+    assert sent["guard"] == "ownership"
+    assert sent["instanceId"] == binding.instance_id
+    assert sent["observerId"] == binding.observer_id
+    assert "role" not in sent
+    guards.begin_close()
+    with pytest.raises(ValueError, match="closing"):
+        guards.ownership(binding)
+    guards.inputs()
+    assert [item["guard"] for item in peer.sent] == ["ownership", "inputs"]
+
+
 def test_parent_guards_bind_original_node_and_exact_source_response(binding):
     peer = Peer()
     guards = ParentGuestGuards(peer, binding, 100000, monotonic=lambda: 1000)

@@ -187,6 +187,8 @@ export async function openInstalledGcpGuestBinding(initial: InstalledGcpGuestBin
       busy = false;
     }
   };
+  // One fresh source join checks the binding and both role-specific host pins.
+  const verifyOwnership = (value: Readonly<Record<string, unknown>>) => verify(value, false);
   return Object.freeze({
     context,
     binding,
@@ -195,7 +197,8 @@ export async function openInstalledGcpGuestBinding(initial: InstalledGcpGuestBin
       // The worker hashes these exact merged inputs before/after each command.
       // Ongoing IPC keeps the original descriptors and sticky mutation watches.
       inputs: () => lease(false),
-      original: (value: Readonly<Record<string, unknown>>) => verify(value, false),
+      original: verifyOwnership,
+      ownership: verifyOwnership,
       async trust(value: Readonly<Record<string, unknown>>, role: 'observer' | 'ce') {
         if (busy) throw new Error('Original guest binding operation already active');
         busy = true;

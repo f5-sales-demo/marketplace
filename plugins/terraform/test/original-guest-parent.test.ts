@@ -81,11 +81,13 @@ class Peer {
     this.retired++;
   }
 }
-function fixture(options: { operation?: number; closure?: number; startup?: number; clock?: () => number } = {}) {
+function fixture(
+  options: { operation?: number; closure?: number; startup?: number; clock?: () => number; ownership?: boolean } = {},
+) {
   const peer = new Peer(),
     calls: string[] = [];
   const now = { value: 1000 };
-  const controls = { refuseOriginal: false, lateOriginal: false, lateStartup: false };
+  const controls = { refuseOriginal: false, lateOriginal: false, lateStartup: false, refuseCeTrust: false };
   const callbacks = {
     async inputs() {
       calls.push('inputs');
@@ -97,9 +99,18 @@ function fixture(options: { operation?: number; closure?: number; startup?: numb
       if (controls.lateOriginal) now.value = options.operation ?? 100000;
       if (controls.lateStartup) now.value = (options.startup ?? 2000) + 1;
     },
+    ...(options.ownership
+      ? {
+          async ownership(value: Message) {
+            expect(value).toEqual(binding);
+            calls.push('ownership');
+          },
+        }
+      : {}),
     async trust(value: Message, role: 'observer' | 'ce') {
       expect(value).toEqual(binding);
       calls.push(`trust:${role}`);
+      if (role === 'ce' && controls.refuseCeTrust) throw new Error('Original CE host trust changed');
     },
   };
   const parent = new OriginalGuestControlParent({
@@ -114,6 +125,34 @@ function fixture(options: { operation?: number; closure?: number; startup?: numb
   });
   return { peer, calls, now, parent, callbacks, controls };
 }
+
+test('one ownership response covers the original binding and both host-trust roles', async () => {
+  for (const ownership of [false, true]) {
+    const f = fixture({ ownership });
+    f.peer.queue = [bound(), guard(1), guard(2, 'ownership'), ready()];
+    await f.parent.initialize();
+    f.peer.queue.push(guard(3), guard(4, 'ownership'), result());
+    await f.parent.command({ operation: 'capture', kind: 'vpm' });
+    expect(f.calls.filter((value) => value !== 'inputs')).toEqual(
+      ownership
+        ? ['ownership', 'ownership']
+        : ['original', 'trust:observer', 'trust:ce', 'original', 'trust:observer', 'trust:ce'],
+    );
+    expect(f.peer.sent.filter((value) => value.guard === 'ownership').map((value) => value.approved)).toEqual([
+      true,
+      true,
+    ]);
+  }
+});
+
+test('combined ownership refuses when either independent host source refuses', async () => {
+  const f = fixture();
+  f.controls.refuseCeTrust = true;
+  f.peer.queue = [bound(), guard(1), guard(2, 'ownership'), ready()];
+  await expect(f.parent.initialize()).rejects.toThrow(/guard/);
+  expect(f.calls.filter((value) => value !== 'inputs')).toEqual(['original', 'trust:observer', 'trust:ce']);
+  expect(f.peer.sent.find((value) => value.guard === 'ownership')?.approved).toBe(false);
+});
 
 test('parent independently approves every original guard and preserves incomplete evidence', async () => {
   const f = fixture();

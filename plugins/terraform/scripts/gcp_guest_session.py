@@ -323,6 +323,7 @@ class GuestGuards:
     inputs: Callable[[], None]
     original: Callable[[GuestBinding], None]
     trust: Callable[[GuestBinding, str], None]
+    ownership: Callable[[GuestBinding], None] | None = None
 
 
 @dataclass
@@ -483,9 +484,12 @@ class GuestSession:
     def check_owner(self) -> None:
         """Refresh independent original VM/token/NIC joins and both serial trusts."""
         self.binding.validate(self.epoch())
-        self.verify_original(self.binding)
-        for role in ("observer", "ce"):
-            self.verify_trust(self.binding, role)
+        if self.guards.ownership is not None:
+            self.guards.ownership(self.binding)
+        else:
+            self.verify_original(self.binding)
+            for role in ("observer", "ce"):
+                self.verify_trust(self.binding, role)
         self.binding.validate(self.epoch())
 
     def _guard_local(self, deadline: int) -> None:

@@ -157,7 +157,7 @@ import {
   startOriginalGcpObserverClientAbiPreparation,
   TerraformApplyHookParser2,
   validateIntent,
-} from './chunk-n2j7p97t.js';
+} from './chunk-smc66am0.js';
 
 var hash = (value) => createHash('sha256').update(value).digest('hex');
 var auditReasonPrefix = Buffer.from('f2e4b2c0062f1a2d', 'hex');
@@ -2452,13 +2452,15 @@ async function openInstalledGcpGuestBinding2(initial) {
       busy = false;
     }
   };
+  const verifyOwnership = (value) => verify(value, false);
   return Object.freeze({
     context,
     binding,
     inputs: original.inputs,
     guards: Object.freeze({
       inputs: () => lease(false),
-      original: (value) => verify(value, false),
+      original: verifyOwnership,
+      ownership: verifyOwnership,
       async trust(value, role) {
         if (busy) throw new Error('Original guest binding operation already active');
         busy = true;
@@ -3274,6 +3276,7 @@ class OriginalGuestControlParent {
     this.guards = Object.freeze({
       inputs: admission.guards.inputs.bind(admission.guards),
       original: admission.guards.original.bind(admission.guards),
+      ownership: admission.guards.ownership?.bind(admission.guards),
       trust: admission.guards.trust.bind(admission.guards),
     });
     this.clock = admission.monotonic ?? linuxMonotonicMs;
@@ -3364,7 +3367,7 @@ class OriginalGuestControlParent {
       value.anchor !== this.anchor ||
       value.instanceId !== this.binding.instance_id ||
       value.observerId !== this.binding.observer_id ||
-      !['inputs', 'original', 'trust'].includes(String(value.guard)) ||
+      !['inputs', 'original', 'trust', 'ownership'].includes(String(value.guard)) ||
       (value.guard === 'trust' && role !== 'observer' && role !== 'ce')
     )
       throw new Error('Original guest parent guard attribution differs');
@@ -3379,13 +3382,25 @@ class OriginalGuestControlParent {
     try {
       if (value.guard === 'original') await this.guards.original(this.binding);
       else if (value.guard === 'trust') await this.guards.trust(this.binding, role);
+      else if (value.guard === 'ownership') {
+        if (this.guards.ownership) await this.guards.ownership(this.binding);
+        else {
+          await this.guards.original(this.binding);
+          await this.guards.trust(this.binding, 'observer');
+          await this.guards.trust(this.binding, 'ce');
+        }
+      }
     } catch (error) {
       approved = false;
       this.guardDenials.push(error);
     }
     await this.check(deadline);
     this.guardId++;
-    if (approved) covered.add(value.guard === 'trust' ? `trust:${role}` : String(value.guard));
+    if (approved) {
+      if (value.guard === 'ownership') {
+        for (const scope of ['original', 'trust:observer', 'trust:ce']) covered.add(scope);
+      } else covered.add(value.guard === 'trust' ? `trust:${role}` : String(value.guard));
+    }
     await this.send(
       { type: 'guard-result', id: this.guardId, guard: value.guard, anchor: this.anchor, approved },
       deadline,
@@ -3566,6 +3581,7 @@ async function openOriginalGuestWorkerSource(options, after) {
   const guards = Object.freeze({
     inputs: options.guards.inputs.bind(options.guards),
     original: options.guards.original.bind(options.guards),
+    ownership: options.guards.ownership?.bind(options.guards),
     trust: options.guards.trust.bind(options.guards),
   });
   if (

@@ -4,10 +4,10 @@
   "files": {
     "__init__.py": "e15c038a408c0c4c10311bdec72a98327f2fb24b1d132132691fa2e69fd26fcb",
     "guest_pty.py": "8f235420d5874ef9565452de241b2a005eea0c17d5b4c3e4311887ec61f90365",
-    "gcp_guest_session.py": "8c9cfc10e169e46944b3dd4ce58f31718ed9ea1f134d79786b0c848581ee917c",
+    "gcp_guest_session.py": "1ac0bac471105084a75d51a1ca1ee244e3a99ec46c14a541e4994905c77c05da",
     "gcp_host_trust.py": "71a00c95f10dabd15d4e4355aa6d80af801ab527b21bb155d84ba2747f7e4170",
     "guest_control.py": "6fee424ef312d2c42b5b5c594993d8ab3db9f75d1268a6173ff348fa5220de7d",
-    "guest_worker.py": "b333a4288e3ce0522864099e5956b4647a3b11e7002eae3cb6bac842eb2dce3f",
+    "guest_worker.py": "49ae6f81b6fb03dd92145bf94b362a1b460d29f968e8f0b66c78cefe4b44733e",
     "guest_final_budget.py": "cdc8265b79abf561cae68b345557733a72f7b7d10c5527c22800daf93be066c9",
     "guest_entrypoint.py": "2f87c6ca08ffd3709d7facd891c05c6747fb87e7ca6ceb4f301bc305468b5a5a",
     "gcp_provider_process.py": "77c98aca395161de09d15b84f9585ec34fbdab4b9ae3594172e0824c70989293",

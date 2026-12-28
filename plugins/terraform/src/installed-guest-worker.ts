@@ -134,6 +134,7 @@ async function openOriginalGuestWorkerSource(
   const guards = Object.freeze({
     inputs: options.guards.inputs.bind(options.guards),
     original: options.guards.original.bind(options.guards),
+    ownership: options.guards.ownership?.bind(options.guards),
     trust: options.guards.trust.bind(options.guards),
   });
   if (

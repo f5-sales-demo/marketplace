@@ -152,6 +152,14 @@ class ParentGuestGuards:
         """Verify original parent-owned input identities."""
         self._check("inputs")
 
+    def ownership(self, binding: GuestBinding) -> None:
+        """Verify the original binding and both host trusts in one parent request."""
+        if binding_anchor(binding) != self.anchor:
+            self.failed = True
+            msg = "Original guest binding changed"
+            refuse(msg)
+        self._check("ownership")
+
     def original(self, binding: GuestBinding) -> None:
         """Verify the original VM, token and NIC ownership join."""
         if binding_anchor(binding) != self.anchor:
@@ -343,7 +351,9 @@ def open_guest_control_worker(
         options=GuestOptions(
             executable=executable,
             executable_sha256=executable_sha256,
-            guards=GuestGuards(guards.inputs, guards.original, guards.trust),
+            guards=GuestGuards(
+                guards.inputs, guards.original, guards.trust, guards.ownership
+            ),
             deadlines=deadlines,
             startup_deadline_ms=startup,
         ),
