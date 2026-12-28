@@ -20,7 +20,7 @@ import {
   openInstalledGuestWorker2,
   openInstalledVmCapture2,
   scheduleInstalledBeforeGuestRound2,
-} from './chunk-7sx9thv8.js';
+} from './chunk-aqhg7xjf.js';
 import {
   acknowledgeOriginalApplyGroupClosure2,
   assertInstalledRuntime2,
@@ -142,7 +142,7 @@ import {
   requestPlatform,
   resolveInstalledGcpVersionProfile,
   TerraformApplyHookParser2,
-} from './chunk-zndmp3xe.js';
+} from './chunk-tt3pajjg.js';
 
 // plugins/terraform/src/installed-access-preparation.ts
 class GcpCapturePreparationUnavailable extends Error {

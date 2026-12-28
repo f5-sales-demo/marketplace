@@ -174,26 +174,36 @@ export async function openOriginalGcpCeSliTarget(vm: unknown, callback: Original
     }
   };
   const read = sharePendingOriginalRead(() => verify(readTarget));
+  const verifySerial = async (serial: unknown): Promise<TargetSerialView> => {
+    if (callback.phase === 'before') {
+      const target = await read();
+      const source = await readOriginalEarlyGcpSerialSource(vm, serial);
+      await read();
+      return Object.freeze({ target, serial: source });
+    }
+    const source = await readOriginalFinalGcpSerialSourceWithVmCheck(vm, serial, callback, async (current) => {
+      await verify(async () => {
+        const target = await project(current);
+        await readIntent();
+        return target;
+      });
+    });
+    return Object.freeze({ target: original, serial: source });
+  };
+  const pendingSerials = new WeakMap<object, Promise<TargetSerialView>>();
   const ref: OriginalGcpCeSliTarget = Object.freeze({ schemaVersion: 1, kind: 'original-gcp-ce-sli-target-reference' });
   origins.set(ref, {
     callback,
     read,
     async readWithSerial(serial) {
       if (retired) throw new Error('Original CE SLI target retired');
-      if (callback.phase === 'before') {
-        const target = await read();
-        const source = await readOriginalEarlyGcpSerialSource(vm, serial);
-        await read();
-        return { target, serial: source };
+      if (!serial || typeof serial !== 'object') return verifySerial(serial);
+      let pending = pendingSerials.get(serial);
+      if (!pending) {
+        pending = verifySerial(serial).finally(() => pendingSerials.delete(serial));
+        pendingSerials.set(serial, pending);
       }
-      const source = await readOriginalFinalGcpSerialSourceWithVmCheck(vm, serial, callback, async (current) => {
-        await verify(async () => {
-          const target = await project(current);
-          await readIntent();
-          return target;
-        });
-      });
-      return { target: original, serial: source };
+      return pending;
     },
   });
   await read();

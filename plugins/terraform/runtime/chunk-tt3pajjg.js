@@ -4034,7 +4034,7 @@ function createInstalledApplyController(original, worker, hooks) {
         await original.assertInputs();
         if (!closureInputs) throw new Error('Original acknowledged output input leases required');
         await closureInputs.assertOriginal();
-        const { assertRecordedProcessGroupAbsent } = await import('./chunk-697sd6hm.js');
+        const { assertRecordedProcessGroupAbsent } = await import('./chunk-qpsj5p88.js');
         await assertRecordedProcessGroupAbsent(execution.identity);
         await original.assertInputs();
         await closureInputs.assertOriginal();
@@ -14958,26 +14958,36 @@ async function openOriginalGcpCeSliTarget2(vm, callback) {
     }
   };
   const read = sharePendingOriginalRead(() => verify(readTarget));
+  const verifySerial = async (serial) => {
+    if (callback.phase === 'before') {
+      const target = await read();
+      const source = await readOriginalEarlyGcpSerialSource2(vm, serial);
+      await read();
+      return Object.freeze({ target, serial: source });
+    }
+    const source = await readOriginalFinalGcpSerialSourceWithVmCheck(vm, serial, callback, async (current) => {
+      await verify(async () => {
+        const target = await project(current);
+        await readIntent();
+        return target;
+      });
+    });
+    return Object.freeze({ target: original, serial: source });
+  };
+  const pendingSerials = new WeakMap();
   const ref = Object.freeze({ schemaVersion: 1, kind: 'original-gcp-ce-sli-target-reference' });
   origins12.set(ref, {
     callback,
     read,
     async readWithSerial(serial) {
       if (retired) throw new Error('Original CE SLI target retired');
-      if (callback.phase === 'before') {
-        const target = await read();
-        const source = await readOriginalEarlyGcpSerialSource2(vm, serial);
-        await read();
-        return { target, serial: source };
+      if (!serial || typeof serial !== 'object') return verifySerial(serial);
+      let pending = pendingSerials.get(serial);
+      if (!pending) {
+        pending = verifySerial(serial).finally(() => pendingSerials.delete(serial));
+        pendingSerials.set(serial, pending);
       }
-      const source = await readOriginalFinalGcpSerialSourceWithVmCheck(vm, serial, callback, async (current) => {
-        await verify(async () => {
-          const target = await project(current);
-          await readIntent();
-          return target;
-        });
-      });
-      return { target: original, serial: source };
+      return pending;
     },
   });
   await read();

@@ -142,8 +142,14 @@ export async function openInstalledGcpCeAccess(input: InstalledGcpCeAccessInput)
       'Original CE access sources failed',
     );
   const readTrustInputs = async () => {
-    if (clients !== undefined) await assertOriginalQualifiedGcpObserverClientsContext(clients, callback);
-    return trust ? readOriginalGcpCeHostTrust(trust) : undefined;
+    const [, host] = await prepareOriginalInputs(
+      async () => {
+        if (clients !== undefined) await assertOriginalQualifiedGcpObserverClientsContext(clients, callback);
+      },
+      async () => (trust ? readOriginalGcpCeHostTrust(trust) : undefined),
+      'Original CE qualified clients and host trust checks failed',
+    );
+    return host;
   };
   const guard = async () => {
     await lifetime();

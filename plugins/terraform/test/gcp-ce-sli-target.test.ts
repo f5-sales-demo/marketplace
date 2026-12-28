@@ -106,10 +106,18 @@ test('final CE target uses the reserved original final callback and refuses an e
         'serial context',
       );
       expect(instanceReads).toBe(0);
-      const joined = await target.readOriginalGcpCeSliTargetAndSerial(ref, serial, final.callback);
+      const [joined, sibling] = await Promise.all([
+        target.readOriginalGcpCeSliTargetAndSerial(ref, serial, final.callback),
+        target.readOriginalGcpCeSliTargetAndSerial(ref, serial, final.callback),
+      ]);
+      expect(joined === sibling).toBe(true);
+      expect(Object.isFrozen(joined)).toBe(true);
       expect(joined.target).toBe(original);
       expect(joined.serial).toEqual(serialSource);
       expect(instanceReads).toBe(2);
+      const refreshed = await target.readOriginalGcpCeSliTargetAndSerial(ref, serial, final.callback);
+      expect(refreshed).not.toBe(joined);
+      expect(instanceReads).toBe(4);
       await expect(target.openOriginalGcpCeSliTarget(early, final.callback)).rejects.toThrow('Original');
       await expect(target.assertOriginalGcpCeSliTargetContext(ref, { ...final.callback })).rejects.toThrow('Original');
       await target.readOriginalGcpCeSliTarget(ref);

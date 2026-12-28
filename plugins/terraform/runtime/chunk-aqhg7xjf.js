@@ -155,7 +155,7 @@ import {
   startOriginalGcpObserverClientAbiPreparation,
   TerraformApplyHookParser2,
   validateIntent,
-} from './chunk-zndmp3xe.js';
+} from './chunk-tt3pajjg.js';
 
 var hash = (value) => createHash('sha256').update(value).digest('hex');
 var auditReasonPrefix = Buffer.from('f2e4b2c0062f1a2d', 'hex');
@@ -1704,8 +1704,14 @@ async function openInstalledGcpCeAccess(input) {
       'Original CE access sources failed',
     );
   const readTrustInputs = async () => {
-    if (clients !== undefined) await assertOriginalQualifiedGcpObserverClientsContext2(clients, callback);
-    return trust ? readOriginalGcpCeHostTrust2(trust) : undefined;
+    const [, host] = await prepareOriginalInputs(
+      async () => {
+        if (clients !== undefined) await assertOriginalQualifiedGcpObserverClientsContext2(clients, callback);
+      },
+      async () => (trust ? readOriginalGcpCeHostTrust2(trust) : undefined),
+      'Original CE qualified clients and host trust checks failed',
+    );
+    return host;
   };
   const guard = async () => {
     await lifetime();
