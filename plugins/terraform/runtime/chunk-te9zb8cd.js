@@ -4034,7 +4034,7 @@ function createInstalledApplyController(original, worker, hooks) {
         await original.assertInputs();
         if (!closureInputs) throw new Error('Original acknowledged output input leases required');
         await closureInputs.assertOriginal();
-        const { assertRecordedProcessGroupAbsent } = await import('./chunk-1hchqwm2.js');
+        const { assertRecordedProcessGroupAbsent } = await import('./chunk-chjxvt5n.js');
         await assertRecordedProcessGroupAbsent(execution.identity);
         await original.assertInputs();
         await closureInputs.assertOriginal();
@@ -16692,6 +16692,12 @@ var origins18 = new WeakMap();
 async function readOriginalGcpObserverSshCommand(value) {
   const origin = value && typeof value === 'object' ? origins18.get(value) : undefined;
   if (!origin) throw new Error('Original observer SSH command required');
+  return (await origin.read()).command;
+}
+async function readOriginalGcpObserverSshCommandSources(value, trust, key, callback) {
+  const origin = value && typeof value === 'object' ? origins18.get(value) : undefined;
+  if (!origin || origin.view.callback !== callback || origin.trust !== trust || origin.key !== key)
+    throw new Error('Original observer SSH command, host trust, key and callback required');
   return origin.read();
 }
 async function inspectOriginalGcpObserverSshCommand(value) {
@@ -16834,7 +16840,7 @@ async function openOriginalGcpObserverSshCommand(trust, key, clients, callback) 
         throw new Error('Original observer SSH trust/key/client binding changed');
       await monitor.assertOriginal();
       await identity();
-      return view;
+      return Object.freeze({ command: view, host: currentTrust, key: currentKey });
     } catch (error) {
       retired = true;
       monitor.close();
@@ -16859,6 +16865,8 @@ async function openOriginalGcpObserverSshCommand(trust, key, clients, callback) 
   });
   origins18.set(reference, {
     view,
+    trust,
+    key,
     read,
     identity,
     inputs,
@@ -27605,11 +27613,9 @@ export {
   assertOriginalApplyGroupClosed2,
   assertOriginalApplyLifetime,
   assertOriginalGcpCeHostTrustContext2,
-  assertOriginalGcpCeSliTargetContext,
   assertOriginalGcpCeWireKeysContext2,
   assertOriginalGcpInventoryInputs2,
   assertOriginalGcpInventoryScope2,
-  assertOriginalGcpObserverCampaignKeyContext,
   assertOriginalGcpObserverClientAbiContext2,
   assertOriginalGcpObserverClientAbiRenewalContext2,
   assertOriginalGcpObserverClientInstallationContext2,
@@ -27766,7 +27772,7 @@ export {
   readOriginalGcpObserverImageEvidence2,
   readOriginalGcpObserverInsertIdentity2,
   readOriginalGcpObserverSerialSource2,
-  readOriginalGcpObserverSshCommand,
+  readOriginalGcpObserverSshCommandSources,
   readOriginalGcpObserverTrustMaterial2,
   readOriginalGcpObserverVmAndSerial,
   readOriginalGcpObserverVmEvidence2,

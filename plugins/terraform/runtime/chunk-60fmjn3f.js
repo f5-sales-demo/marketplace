@@ -12,8 +12,6 @@ import {
   assertOriginalApplyGroupClosed2,
   assertOriginalApplyLifetime,
   assertOriginalGcpCeHostTrustContext2,
-  assertOriginalGcpCeSliTargetContext,
-  assertOriginalGcpObserverCampaignKeyContext,
   assertOriginalGcpObserverClientInstallationContext2,
   assertOriginalGcpObserverHostTrustContext,
   assertOriginalGcpObserverInsertContext2,
@@ -137,7 +135,7 @@ import {
   readOriginalGcpObserverAuditSource,
   readOriginalGcpObserverClientInstallation2,
   readOriginalGcpObserverSerialSource2,
-  readOriginalGcpObserverSshCommand,
+  readOriginalGcpObserverSshCommandSources,
   readOriginalGcpObserverVmAndSerial,
   readOriginalGcpObserverVmEvidence2,
   readOriginalGcpPreapplyBootstrapJwt2,
@@ -156,7 +154,7 @@ import {
   startOriginalGcpObserverClientAbiPreparation,
   TerraformApplyHookParser2,
   validateIntent,
-} from './chunk-rwt0qfx0.js';
+} from './chunk-te9zb8cd.js';
 
 var hash = (value) => createHash('sha256').update(value).digest('hex');
 var auditReasonPrefix = Buffer.from('f2e4b2c0062f1a2d', 'hex');
@@ -1363,8 +1361,123 @@ async function openInstalledBootstrapCapture2(input, options = {}) {
   return port;
 }
 
+// plugins/terraform/src/gcp-guest-binding-projection.ts
+import { isIP } from 'node:net';
+import { isAbsolute, resolve } from 'node:path';
+
+var uint64 = (value) =>
+  typeof value === 'string' && /^[1-9][0-9]{0,19}$/.test(value) && BigInt(value) <= 18446744073709551615n;
+var name2 = (value) => typeof value === 'string' && /^[a-z][a-z0-9-]{0,62}$/.test(value);
+function projectGcpGuestBinding(input, nowMs) {
+  const { owner, vm, observer, target, paths } = input;
+  if (
+    owner.provider !== 'gcp' ||
+    owner.engine !== 'terraform' ||
+    ![
+      owner.account,
+      owner.region,
+      owner.deploymentId,
+      vm.project,
+      vm.zone,
+      vm.nodeName,
+      vm.siteName,
+      observer.name,
+      observer.zone,
+    ].every(name2) ||
+    vm.project !== owner.account ||
+    observer.project !== owner.account ||
+    target.project !== owner.account ||
+    !vm.zone.startsWith(`${owner.region}-`) ||
+    !observer.zone.startsWith(`${owner.region}-`) ||
+    !uint64(vm.instanceId) ||
+    !uint64(observer.instanceId) ||
+    vm.instanceId === observer.instanceId ||
+    vm.nodeName === observer.name ||
+    target.instanceId !== vm.instanceId ||
+    target.nodeName !== vm.nodeName ||
+    target.zone !== vm.zone ||
+    target.interfaceIndex !== 1 ||
+    target.role !== 'sli' ||
+    vm.interfaces.length !== 2 ||
+    vm.interfaces[0] === vm.interfaces[1] ||
+    target.address !== vm.interfaces[1] ||
+    ![...vm.interfaces, observer.externalAddress, target.address].every((address) => isIP(address) === 4) ||
+    vm.interfaces.includes(observer.externalAddress) ||
+    !/^[a-f0-9]{64}$/.test(vm.jwtSha256) ||
+    !/^[a-f0-9]{64}$/.test(vm.ownershipSha256)
+  )
+    throw new Error('Original guest identity, token or NIC consistency differs');
+  const expires = Date.parse(vm.expiresAt);
+  if (!Number.isFinite(nowMs) || nowMs <= 0 || !Number.isFinite(expires) || expires <= nowMs)
+    throw new Error('Original guest token expiry is invalid or expired');
+  const values = Object.values(paths);
+  if (
+    Object.keys(paths).sort().join(',') !== 'ce_hosts,ce_key,observer_hosts,observer_key' ||
+    values.some(
+      (path) =>
+        typeof path !== 'string' || !isAbsolute(path) || resolve(path) !== path || !/^\/[A-Za-z0-9_./-]+$/.test(path),
+    ) ||
+    new Set(values).size !== 4
+  )
+    throw new Error('Original guest key/host paths are unsafe or aliased');
+  const binding = Object.freeze({
+    project: owner.account,
+    region: owner.region,
+    site_name: vm.siteName,
+    node_name: vm.nodeName,
+    zone: vm.zone,
+    instance_id: vm.instanceId,
+    observer_name: observer.name,
+    observer_id: observer.instanceId,
+    observer_address: observer.externalAddress,
+    address: target.address,
+    original_interfaces: Object.freeze([...vm.interfaces]),
+    token_node: vm.nodeName,
+    token_site: vm.siteName,
+    token_expires: expires / 1000,
+    token_sha256: vm.jwtSha256,
+    ownership_sha256: vm.ownershipSha256,
+    observer_key: paths.observer_key,
+    ce_key: paths.ce_key,
+    observer_hosts: paths.observer_hosts,
+    ce_hosts: paths.ce_hosts,
+    observer_algorithm: 'ssh-ed25519',
+    ce_algorithm: 'rsa-sha2-512',
+  });
+  return Object.freeze({ binding, commandsAuthorized: false, guestAcceptanceComplete: false });
+}
+
+// plugins/terraform/src/guest-failure-retention.ts
+function createOriginalGuestFailureRetention() {
+  let failed = false,
+    permanentFailure = false,
+    lifetimeFailures = 0;
+  const refusals = new WeakSet();
+  const refuse = () => {
+    const error = new Error('Original guest binding source refused; failure retained');
+    refusals.add(error);
+    throw error;
+  };
+  return Object.freeze({
+    record(error, callback) {
+      if (error && typeof error === 'object' && refusals.has(error)) return;
+      failed = true;
+      if (isOriginalApplyLifetimeEnd(error, callback)) lifetimeFailures++;
+      else permanentFailure = true;
+    },
+    assertUsable() {
+      if (failed) refuse();
+    },
+    assertUsableForTransfer() {
+      if (permanentFailure) refuse();
+    },
+    evidence: () => Object.freeze({ failed, permanentFailure, lifetimeFailures }),
+  });
+}
+
+// plugins/terraform/src/installed-ce-access.ts
 // plugins/terraform/src/gcp-ce-campaign-key.ts
-import { createHash as createHash4 } from 'node:crypto';
+import { createHash as createHash4, randomUUID as randomUUID2 } from 'node:crypto';
 import { join } from 'node:path';
 
 var origins = new WeakMap();
@@ -1506,129 +1619,16 @@ async function openOriginalGcpCeCampaignKey(input) {
   return reference;
 }
 
-// plugins/terraform/src/gcp-guest-binding-projection.ts
-import { isIP } from 'node:net';
-import { isAbsolute, resolve } from 'node:path';
-
-var uint64 = (value) =>
-  typeof value === 'string' && /^[1-9][0-9]{0,19}$/.test(value) && BigInt(value) <= 18446744073709551615n;
-var name2 = (value) => typeof value === 'string' && /^[a-z][a-z0-9-]{0,62}$/.test(value);
-function projectGcpGuestBinding(input, nowMs) {
-  const { owner, vm, observer, target, paths } = input;
-  if (
-    owner.provider !== 'gcp' ||
-    owner.engine !== 'terraform' ||
-    ![
-      owner.account,
-      owner.region,
-      owner.deploymentId,
-      vm.project,
-      vm.zone,
-      vm.nodeName,
-      vm.siteName,
-      observer.name,
-      observer.zone,
-    ].every(name2) ||
-    vm.project !== owner.account ||
-    observer.project !== owner.account ||
-    target.project !== owner.account ||
-    !vm.zone.startsWith(`${owner.region}-`) ||
-    !observer.zone.startsWith(`${owner.region}-`) ||
-    !uint64(vm.instanceId) ||
-    !uint64(observer.instanceId) ||
-    vm.instanceId === observer.instanceId ||
-    vm.nodeName === observer.name ||
-    target.instanceId !== vm.instanceId ||
-    target.nodeName !== vm.nodeName ||
-    target.zone !== vm.zone ||
-    target.interfaceIndex !== 1 ||
-    target.role !== 'sli' ||
-    vm.interfaces.length !== 2 ||
-    vm.interfaces[0] === vm.interfaces[1] ||
-    target.address !== vm.interfaces[1] ||
-    ![...vm.interfaces, observer.externalAddress, target.address].every((address) => isIP(address) === 4) ||
-    vm.interfaces.includes(observer.externalAddress) ||
-    !/^[a-f0-9]{64}$/.test(vm.jwtSha256) ||
-    !/^[a-f0-9]{64}$/.test(vm.ownershipSha256)
-  )
-    throw new Error('Original guest identity, token or NIC consistency differs');
-  const expires = Date.parse(vm.expiresAt);
-  if (!Number.isFinite(nowMs) || nowMs <= 0 || !Number.isFinite(expires) || expires <= nowMs)
-    throw new Error('Original guest token expiry is invalid or expired');
-  const values = Object.values(paths);
-  if (
-    Object.keys(paths).sort().join(',') !== 'ce_hosts,ce_key,observer_hosts,observer_key' ||
-    values.some(
-      (path) =>
-        typeof path !== 'string' || !isAbsolute(path) || resolve(path) !== path || !/^\/[A-Za-z0-9_./-]+$/.test(path),
-    ) ||
-    new Set(values).size !== 4
-  )
-    throw new Error('Original guest key/host paths are unsafe or aliased');
-  const binding = Object.freeze({
-    project: owner.account,
-    region: owner.region,
-    site_name: vm.siteName,
-    node_name: vm.nodeName,
-    zone: vm.zone,
-    instance_id: vm.instanceId,
-    observer_name: observer.name,
-    observer_id: observer.instanceId,
-    observer_address: observer.externalAddress,
-    address: target.address,
-    original_interfaces: Object.freeze([...vm.interfaces]),
-    token_node: vm.nodeName,
-    token_site: vm.siteName,
-    token_expires: expires / 1000,
-    token_sha256: vm.jwtSha256,
-    ownership_sha256: vm.ownershipSha256,
-    observer_key: paths.observer_key,
-    ce_key: paths.ce_key,
-    observer_hosts: paths.observer_hosts,
-    ce_hosts: paths.ce_hosts,
-    observer_algorithm: 'ssh-ed25519',
-    ce_algorithm: 'rsa-sha2-512',
-  });
-  return Object.freeze({ binding, commandsAuthorized: false, guestAcceptanceComplete: false });
-}
-
-// plugins/terraform/src/guest-failure-retention.ts
-function createOriginalGuestFailureRetention() {
-  let failed = false,
-    permanentFailure = false,
-    lifetimeFailures = 0;
-  const refusals = new WeakSet();
-  const refuse = () => {
-    const error = new Error('Original guest binding source refused; failure retained');
-    refusals.add(error);
-    throw error;
-  };
-  return Object.freeze({
-    record(error, callback) {
-      if (error && typeof error === 'object' && refusals.has(error)) return;
-      failed = true;
-      if (isOriginalApplyLifetimeEnd(error, callback)) lifetimeFailures++;
-      else permanentFailure = true;
-    },
-    assertUsable() {
-      if (failed) refuse();
-    },
-    assertUsableForTransfer() {
-      if (permanentFailure) refuse();
-    },
-    evidence: () => Object.freeze({ failed, permanentFailure, lifetimeFailures }),
-  });
-}
-
 // plugins/terraform/src/installed-ce-access.ts
-import { randomUUID as randomUUID2 } from 'node:crypto';
-
 var accessViews = new WeakMap();
 async function readOriginalInstalledGcpCeAccess(value, callback) {
+  return (await readOriginalInstalledGcpCeBindingSources(value, callback)).view;
+}
+async function readOriginalInstalledGcpCeBindingSources(value, callback) {
   const origin = value && typeof value === 'object' ? accessViews.get(value) : undefined;
   if (!origin || origin.callback !== callback) throw new Error('Original ce access view and actual callback required');
-  await origin.check();
-  return value;
+  const checked = await origin.check();
+  return Object.freeze({ view: value, ...checked });
 }
 async function openInstalledGcpCeAccess(input) {
   const { vm, bootstrapVm, bootstrap, serial, callback, store } = input;
@@ -1722,7 +1722,7 @@ async function openInstalledGcpCeAccess(input) {
     if (host && (host.instanceId !== originalVm.instanceId || host.address !== originalTarget.address))
       throw new Error('Original CE host-trust target differs');
     await lifetime();
-    return { keyInput: currentKey.key, host };
+    return { vm: currentVm, target: currentTarget, key: currentKey, host };
   };
   const check = async () => {
     active();
@@ -1816,7 +1816,7 @@ async function openInstalledGcpCeAccess(input) {
       try {
         await check();
         const checkedWire = await readOriginalGcpCeWireKeys2(wire);
-        const { keyInput, host } = await check();
+        const { key: checkedKey, host } = await check();
         if (!host) throw new Error('Original CE access host trust unavailable');
         const view = Object.freeze({
           callback,
@@ -1828,7 +1828,7 @@ async function openInstalledGcpCeAccess(input) {
           wire,
           target,
           clients,
-          keyInput,
+          keyInput: checkedKey.key,
           hostInput: host.knownHosts,
           algorithm: checkedWire.algorithm,
           ownershipSha256: originalVm.ownershipSha256,
@@ -1838,9 +1838,14 @@ async function openInstalledGcpCeAccess(input) {
         accessViews.set(view, {
           callback,
           check: async () => {
-            await check();
-            await readOriginalGcpCeWireKeys2(view.wire);
+            const [verified, wire] = await prepareOriginalInputs(
+              check,
+              () => readOriginalGcpCeWireKeys2(view.wire),
+              'Original CE view and wire sources failed',
+            );
+            if (!verified.host) throw new Error('Original CE access host trust unavailable');
             active();
+            return Object.freeze({ ...verified, host: verified.host, wire });
           },
         });
         return view;
@@ -1931,12 +1936,19 @@ import { randomUUID as randomUUID3 } from 'node:crypto';
 import { join as join2 } from 'node:path';
 
 var accessViews2 = new WeakMap();
-async function readOriginalInstalledGcpObserverAccess(value, callback) {
+function originalObserverAccess(value, callback) {
   const origin = value && typeof value === 'object' ? accessViews2.get(value) : undefined;
   if (!origin || origin.callback !== callback)
     throw new Error('Original observer access view and actual callback required');
-  await origin.check();
+  return origin;
+}
+async function readOriginalInstalledGcpObserverAccess(value, callback) {
+  await originalObserverAccess(value, callback).check();
   return value;
+}
+async function readOriginalInstalledGcpObserverBindingSources(value, callback) {
+  const checked = await originalObserverAccess(value, callback).readBindingSources();
+  return Object.freeze({ view: value, ...checked });
 }
 async function openInstalledGcpObserverAccess(input) {
   const { vm, serial, callback, store, profile } = input;
@@ -2005,7 +2017,7 @@ async function openInstalledGcpObserverAccess(input) {
     const verify = (step, operation) => (stage ? measure(`${stage}:${step}`, operation) : operation());
     await verify('callback-before', lifetime);
     await verify('original-inputs', () => context.assertInputs());
-    await prepareOriginalInputs(
+    const [observed] = await prepareOriginalInputs(
       () =>
         verify('vm-serial', async () => {
           const { vm: current, serial: currentSerial } = await readOriginalGcpObserverVmAndSerial(vm, serial, callback);
@@ -2014,6 +2026,7 @@ async function openInstalledGcpObserverAccess(input) {
             JSON.stringify(currentSerial) !== JSON.stringify(originalSerial)
           )
             throw new Error('Original observer access VM or serial source changed');
+          return current;
         }),
       async () => {
         await verify('client-profile', () => readOriginalGcpSshClientProfile(profile));
@@ -2026,6 +2039,7 @@ async function openInstalledGcpObserverAccess(input) {
       'Original observer access guard failed',
     );
     await verify('callback-after', lifetime);
+    return observed;
   };
   const assertActive = () => {
     if (closing || closed) throw new Error('Original observer access retired');
@@ -2043,8 +2057,9 @@ async function openInstalledGcpObserverAccess(input) {
   };
   const check = async (stage) => {
     assertActive();
-    await guard(stage);
+    const observed = await guard(stage);
     assertActive();
+    return observed;
   };
   const initialize = async () => {
     await measure('before-wire-inputs', () => check());
@@ -2169,15 +2184,26 @@ async function openInstalledGcpObserverAccess(input) {
     await measure('publication:lifetime', lifetime);
     assertActive();
     value = published;
+    const checkView = sharePendingOriginalRead(async () => {
+      await check();
+      if (!initialized || !value) throw new Error('Original observer access view is not initialized');
+      const checkedClients = await assertOriginalQualifiedGcpObserverClientsContext2(published.clients, callback);
+      await published.localInputs.assertOriginal();
+      const observed = await check();
+      return Object.freeze({ observed, clients: checkedClients });
+    });
     accessViews2.set(published, {
       callback,
-      check: sharePendingOriginalRead(async () => {
-        await check();
-        if (!initialized || !value) throw new Error('Original observer access view is not initialized');
-        await assertOriginalQualifiedGcpObserverClientsContext2(value.clients, callback);
-        await value.localInputs.assertOriginal();
-        await check();
-      }),
+      check: checkView,
+      readBindingSources: async () => {
+        const [checked, commandSources] = await prepareOriginalInputs(
+          checkView,
+          () => readOriginalGcpObserverSshCommandSources(published.command, published.trust, published.key, callback),
+          'Original observer view and SSH sources failed',
+        );
+        assertActive();
+        return Object.freeze({ ...checked, ...commandSources });
+      },
     });
     initialized = true;
     return published;
@@ -2333,27 +2359,14 @@ async function readSources(sources) {
   if (callback.phase === 'after') await assertOriginalApplyCallback(callback);
   else await assertOriginalApplyLifetime(callback);
   const context = callback.original;
-  const [ce, observer] = await prepareOriginalInputs(
-    () => readOriginalInstalledGcpCeAccess(sources.ce, callback),
-    () => readOriginalInstalledGcpObserverAccess(sources.observer, callback),
-    'Original CE and observer access checks failed',
+  const [
+    { view: ce, vm, target, key: ceKey, host: ceHost, wire },
+    { view: observer, observed, clients, key: observerKey, host: observerHost, command },
+  ] = await prepareOriginalInputs(
+    () => readOriginalInstalledGcpCeBindingSources(sources.ce, callback),
+    () => readOriginalInstalledGcpObserverBindingSources(sources.observer, callback),
+    'Original CE and observer binding sources failed',
   );
-  const reads = [
-    readOriginalGcpBootstrapVmSource(ce.bootstrapVm, ce.bootstrap, callback, ce.vm),
-    assertOriginalGcpCeSliTargetContext(ce.target, callback),
-    assertOriginalGcpObserverVmCaptureCallback(observer.vm, callback),
-    readOriginalGcpCeCampaignKey(ce.key, callback),
-    assertOriginalGcpObserverCampaignKeyContext(observer.key, callback),
-    assertOriginalGcpCeHostTrustContext2(ce.trust, callback),
-    assertOriginalGcpObserverHostTrustContext(observer.trust, callback),
-    readOriginalGcpCeWireKeys2(ce.wire),
-    assertOriginalQualifiedGcpObserverClientsContext2(observer.clients, callback),
-    readOriginalGcpObserverSshCommand(observer.command),
-  ];
-  const refused = (await Promise.allSettled(reads)).find((result) => result.status === 'rejected');
-  if (refused) throw refused.reason;
-  const [vm, target, observed, ceKey, observerKey, ceHost, observerHost, wire, clients, command] =
-    await Promise.all(reads);
   await observer.localInputs.assertOriginal();
   if (
     ce.clients !== observer.clients ||

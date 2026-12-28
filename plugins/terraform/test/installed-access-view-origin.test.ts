@@ -1,7 +1,11 @@
 /** Source views are opaque capabilities; consistency packets cannot mint them. */
 import { expect, test } from 'bun:test';
-import { readOriginalInstalledGcpCeAccess } from '../src/installed-ce-access';
-import { readOriginalInstalledGcpObserverAccess } from '../src/installed-observer-access';
+import { readOriginalGcpObserverSshCommandSources } from '../src/gcp-observer-ssh-command';
+import { readOriginalInstalledGcpCeAccess, readOriginalInstalledGcpCeBindingSources } from '../src/installed-ce-access';
+import {
+  readOriginalInstalledGcpObserverAccess,
+  readOriginalInstalledGcpObserverBindingSources,
+} from '../src/installed-observer-access';
 
 test('caller-created access views cannot provide original source or guest authority', async () => {
   for (const value of [
@@ -12,5 +16,8 @@ test('caller-created access views cannot provide original source or guest author
   ]) {
     await expect(readOriginalInstalledGcpCeAccess(value, {} as never)).rejects.toThrow('Original');
     await expect(readOriginalInstalledGcpObserverAccess(value, {} as never)).rejects.toThrow('Original');
+    await expect(readOriginalInstalledGcpCeBindingSources(value, {} as never)).rejects.toThrow('Original');
+    await expect(readOriginalInstalledGcpObserverBindingSources(value, {} as never)).rejects.toThrow('Original');
+    await expect(readOriginalGcpObserverSshCommandSources(value, {}, {}, {} as never)).rejects.toThrow('Original');
   }
 });

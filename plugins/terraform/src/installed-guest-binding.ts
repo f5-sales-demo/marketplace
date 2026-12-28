@@ -1,17 +1,9 @@
 import { fingerprint } from '../../gcloud/src/ce/discovery';
-import { readOriginalGcpBootstrapVmSource } from './gcp-bootstrap-vm-binding';
-import { readOriginalGcpCeCampaignKey } from './gcp-ce-campaign-key';
-import { assertOriginalGcpCeSliTargetContext } from './gcp-ce-sli-target';
-import { readOriginalGcpCeWireKeys } from './gcp-ce-wire-key-reader';
 import { type GcpGuestBindingFields, projectGcpGuestBinding } from './gcp-guest-binding-projection';
-import { assertOriginalGcpObserverCampaignKeyContext } from './gcp-observer-campaign-key';
 import {
   assertOriginalGcpCeHostTrustContext,
   assertOriginalGcpObserverHostTrustContext,
 } from './gcp-observer-host-trust-reader';
-import { assertOriginalGcpObserverVmCaptureCallback } from './gcp-observer-insert-evidence';
-import { assertOriginalQualifiedGcpObserverClientsContext } from './gcp-observer-qualified-clients';
-import { readOriginalGcpObserverSshCommand } from './gcp-observer-ssh-command';
 import { createOriginalGuestFailureRetention } from './guest-failure-retention';
 import {
   assertOriginalApplyCallback,
@@ -19,8 +11,11 @@ import {
   type OriginalApplyCallbackContext,
 } from './installed-apply-controller';
 import { freezeAdmittedCaptureInputs } from './installed-capture-context';
-import { readOriginalInstalledGcpCeAccess } from './installed-ce-access';
-import { readOriginalInstalledGcpObserverAccess } from './installed-observer-access';
+import { readOriginalInstalledGcpCeAccess, readOriginalInstalledGcpCeBindingSources } from './installed-ce-access';
+import {
+  readOriginalInstalledGcpObserverAccess,
+  readOriginalInstalledGcpObserverBindingSources,
+} from './installed-observer-access';
 import { assertSameOriginalInput, monitorOriginalInputs, type OriginalInputBinding } from './original-input-monitor';
 import { prepareOriginalInputs } from './original-input-pair';
 
@@ -65,28 +60,14 @@ async function readSources(sources: InstalledGcpGuestBindingSources) {
   if (callback.phase === 'after') await assertOriginalApplyCallback(callback);
   else await assertOriginalApplyLifetime(callback);
   const context = callback.original;
-  const [ce, observer] = await prepareOriginalInputs(
-    () => readOriginalInstalledGcpCeAccess(sources.ce, callback),
-    () => readOriginalInstalledGcpObserverAccess(sources.observer, callback),
-    'Original CE and observer access checks failed',
+  const [
+    { view: ce, vm, target, key: ceKey, host: ceHost, wire },
+    { view: observer, observed, clients, key: observerKey, host: observerHost, command },
+  ] = await prepareOriginalInputs(
+    () => readOriginalInstalledGcpCeBindingSources(sources.ce, callback),
+    () => readOriginalInstalledGcpObserverBindingSources(sources.observer, callback),
+    'Original CE and observer binding sources failed',
   );
-  const reads = [
-    readOriginalGcpBootstrapVmSource(ce.bootstrapVm, ce.bootstrap, callback, ce.vm),
-    assertOriginalGcpCeSliTargetContext(ce.target, callback),
-    assertOriginalGcpObserverVmCaptureCallback(observer.vm, callback),
-    readOriginalGcpCeCampaignKey(ce.key, callback),
-    assertOriginalGcpObserverCampaignKeyContext(observer.key, callback),
-    assertOriginalGcpCeHostTrustContext(ce.trust, callback),
-    assertOriginalGcpObserverHostTrustContext(observer.trust, callback),
-    readOriginalGcpCeWireKeys(ce.wire),
-    assertOriginalQualifiedGcpObserverClientsContext(observer.clients, callback),
-    readOriginalGcpObserverSshCommand(observer.command),
-  ] as const;
-  // Drain all original readers before a refusal can retire either source.
-  const refused = (await Promise.allSettled(reads)).find((result) => result.status === 'rejected');
-  if (refused) throw refused.reason;
-  const [vm, target, observed, ceKey, observerKey, ceHost, observerHost, wire, clients, command] =
-    await Promise.all(reads);
   await observer.localInputs.assertOriginal();
   if (
     ce.clients !== observer.clients ||

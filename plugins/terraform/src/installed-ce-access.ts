@@ -29,16 +29,31 @@ import { inspectFinalReaderReserve } from './reader-final-reserve';
 type OriginalInstalledGcpCeAccessView = Awaited<
   ReturnType<Awaited<ReturnType<typeof openInstalledGcpCeAccess>>['read']>
 >;
-const accessViews = new WeakMap<object, { callback: OriginalApplyCallbackContext; check(): Promise<void> }>();
+type CeBindingSources = Readonly<{
+  vm: Awaited<ReturnType<typeof readOriginalGcpBootstrapVmSource>>;
+  target: Awaited<ReturnType<typeof readOriginalGcpCeSliTargetAndSerial>>['target'];
+  key: Awaited<ReturnType<typeof readOriginalGcpCeCampaignKey>>;
+  host: Awaited<ReturnType<typeof readOriginalGcpCeHostTrust>>;
+  wire: Awaited<ReturnType<typeof readOriginalGcpCeWireKeys>>;
+}>;
+const accessViews = new WeakMap<
+  object,
+  { callback: OriginalApplyCallbackContext; check(): Promise<CeBindingSources> }
+>();
 /** Revalidate the actual factory view; a copied readiness packet cannot mint source authority. */
 export async function readOriginalInstalledGcpCeAccess(
   value: unknown,
   callback: OriginalApplyCallbackContext,
 ): Promise<OriginalInstalledGcpCeAccessView> {
+  return (await readOriginalInstalledGcpCeBindingSources(value, callback)).view;
+}
+
+/** Only the issued view may supply the sources checked in its freshness checkpoint. */
+export async function readOriginalInstalledGcpCeBindingSources(value: unknown, callback: OriginalApplyCallbackContext) {
   const origin = value && typeof value === 'object' ? accessViews.get(value) : undefined;
   if (!origin || origin.callback !== callback) throw new Error('Original ce access view and actual callback required');
-  await origin.check();
-  return value as OriginalInstalledGcpCeAccessView;
+  const checked = await origin.check();
+  return Object.freeze({ view: value as OriginalInstalledGcpCeAccessView, ...checked });
 }
 
 export interface InstalledGcpCeAccessInput {
@@ -146,7 +161,7 @@ export async function openInstalledGcpCeAccess(input: InstalledGcpCeAccessInput)
     if (host && (host.instanceId !== originalVm.instanceId || host.address !== originalTarget.address))
       throw new Error('Original CE host-trust target differs');
     await lifetime();
-    return { keyInput: currentKey.key, host };
+    return { vm: currentVm, target: currentTarget, key: currentKey, host };
   };
   const check = async () => {
     active();
@@ -248,7 +263,7 @@ export async function openInstalledGcpCeAccess(input: InstalledGcpCeAccessInput)
         const checkedWire = await readOriginalGcpCeWireKeys(wire);
         // The final freshness check already reopens the original key and host
         // trust. Publish those exact inputs after that check settles.
-        const { keyInput, host } = await check();
+        const { key: checkedKey, host } = await check();
         if (!host) throw new Error('Original CE access host trust unavailable');
         const view = Object.freeze({
           callback,
@@ -260,7 +275,7 @@ export async function openInstalledGcpCeAccess(input: InstalledGcpCeAccessInput)
           wire,
           target,
           clients,
-          keyInput,
+          keyInput: checkedKey.key,
           hostInput: host.knownHosts,
           algorithm: checkedWire.algorithm,
           ownershipSha256: originalVm.ownershipSha256,
@@ -270,9 +285,14 @@ export async function openInstalledGcpCeAccess(input: InstalledGcpCeAccessInput)
         accessViews.set(view, {
           callback,
           check: async () => {
-            await check();
-            await readOriginalGcpCeWireKeys(view.wire);
+            const [verified, wire] = await prepareOriginalInputs(
+              check,
+              () => readOriginalGcpCeWireKeys(view.wire),
+              'Original CE view and wire sources failed',
+            );
+            if (!verified.host) throw new Error('Original CE access host trust unavailable');
             active();
+            return Object.freeze({ ...verified, host: verified.host, wire });
           },
         });
         return view;

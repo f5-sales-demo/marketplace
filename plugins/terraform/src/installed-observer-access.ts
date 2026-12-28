@@ -30,7 +30,11 @@ import {
 import { openGcpObserverHostTrustReader } from './gcp-observer-host-trust-reader';
 import { readOriginalGcpObserverVmAndSerial } from './gcp-observer-insert-evidence';
 import { assertOriginalQualifiedGcpObserverClientsContext } from './gcp-observer-qualified-clients';
-import { closeOriginalGcpObserverSshCommand, openOriginalGcpObserverSshCommand } from './gcp-observer-ssh-command';
+import {
+  closeOriginalGcpObserverSshCommand,
+  openOriginalGcpObserverSshCommand,
+  readOriginalGcpObserverSshCommandSources,
+} from './gcp-observer-ssh-command';
 import { openOriginalGcpObserverSshInputLease } from './gcp-observer-ssh-local-inputs';
 import { openGcpObserverSshPeer } from './gcp-observer-ssh-peer';
 import { compileOriginalGcpObserverTrustMaterial } from './gcp-observer-trust-material';
@@ -50,17 +54,41 @@ import { hasFinalReaderReserveExpired, inspectFinalReaderReserve } from './reade
 type OriginalInstalledGcpObserverAccessView = Awaited<
   ReturnType<Awaited<ReturnType<typeof openInstalledGcpObserverAccess>>['read']>
 >;
-const accessViews = new WeakMap<object, { callback: OriginalApplyCallbackContext; check(): Promise<void> }>();
+type ObserverViewCheck = Readonly<{
+  observed: Awaited<ReturnType<typeof readOriginalGcpObserverVmAndSerial>>['vm'];
+  clients: Awaited<ReturnType<typeof assertOriginalQualifiedGcpObserverClientsContext>>;
+}>;
+type ObserverBindingSources = ObserverViewCheck & Awaited<ReturnType<typeof readOriginalGcpObserverSshCommandSources>>;
+const accessViews = new WeakMap<
+  object,
+  {
+    callback: OriginalApplyCallbackContext;
+    check(): Promise<ObserverViewCheck>;
+    readBindingSources(): Promise<ObserverBindingSources>;
+  }
+>();
+function originalObserverAccess(value: unknown, callback: OriginalApplyCallbackContext) {
+  const origin = value && typeof value === 'object' ? accessViews.get(value) : undefined;
+  if (!origin || origin.callback !== callback)
+    throw new Error('Original observer access view and actual callback required');
+  return origin;
+}
 /** Revalidate the actual factory view; a copied readiness packet cannot mint source authority. */
 export async function readOriginalInstalledGcpObserverAccess(
   value: unknown,
   callback: OriginalApplyCallbackContext,
 ): Promise<OriginalInstalledGcpObserverAccessView> {
-  const origin = value && typeof value === 'object' ? accessViews.get(value) : undefined;
-  if (!origin || origin.callback !== callback)
-    throw new Error('Original observer access view and actual callback required');
-  await origin.check();
+  await originalObserverAccess(value, callback).check();
   return value as OriginalInstalledGcpObserverAccessView;
+}
+
+/** The verified view and command supply their own binding inputs under the same callback. */
+export async function readOriginalInstalledGcpObserverBindingSources(
+  value: unknown,
+  callback: OriginalApplyCallbackContext,
+) {
+  const checked = await originalObserverAccess(value, callback).readBindingSources();
+  return Object.freeze({ view: value as OriginalInstalledGcpObserverAccessView, ...checked });
 }
 
 export interface InstalledGcpObserverAccessInput {
@@ -167,7 +195,7 @@ export async function openInstalledGcpObserverAccess(input: InstalledGcpObserver
       stage ? measure(`${stage}:${step}`, operation) : operation();
     await verify('callback-before', lifetime);
     await verify('original-inputs', () => context.assertInputs());
-    await prepareOriginalInputs(
+    const [observed] = await prepareOriginalInputs(
       () =>
         verify('vm-serial', async () => {
           const { vm: current, serial: currentSerial } = await readOriginalGcpObserverVmAndSerial(vm, serial, callback);
@@ -176,6 +204,7 @@ export async function openInstalledGcpObserverAccess(input: InstalledGcpObserver
             JSON.stringify(currentSerial) !== JSON.stringify(originalSerial)
           )
             throw new Error('Original observer access VM or serial source changed');
+          return current;
         }),
       async () => {
         await verify('client-profile', () => readOriginalGcpSshClientProfile(profile));
@@ -188,6 +217,7 @@ export async function openInstalledGcpObserverAccess(input: InstalledGcpObserver
       'Original observer access guard failed',
     );
     await verify('callback-after', lifetime);
+    return observed;
   };
   const assertActive = () => {
     if (closing || closed) throw new Error('Original observer access retired');
@@ -205,8 +235,9 @@ export async function openInstalledGcpObserverAccess(input: InstalledGcpObserver
   };
   const check = async (stage?: Parameters<typeof guard>[0]) => {
     assertActive();
-    await guard(stage);
+    const observed = await guard(stage);
     assertActive();
+    return observed;
   };
   const initialize = async () => {
     await measure('before-wire-inputs', () => check());
@@ -334,15 +365,26 @@ export async function openInstalledGcpObserverAccess(input: InstalledGcpObserver
     await measure('publication:lifetime', lifetime);
     assertActive();
     value = published;
+    const checkView = sharePendingOriginalRead(async () => {
+      await check();
+      if (!initialized || !value) throw new Error('Original observer access view is not initialized');
+      const checkedClients = await assertOriginalQualifiedGcpObserverClientsContext(published.clients, callback);
+      await published.localInputs.assertOriginal();
+      const observed = await check();
+      return Object.freeze({ observed, clients: checkedClients });
+    });
     accessViews.set(published, {
       callback,
-      check: sharePendingOriginalRead(async () => {
-        await check();
-        if (!initialized || !value) throw new Error('Original observer access view is not initialized');
-        await assertOriginalQualifiedGcpObserverClientsContext(value.clients, callback);
-        await value.localInputs.assertOriginal();
-        await check();
-      }),
+      check: checkView,
+      readBindingSources: async () => {
+        const [checked, commandSources] = await prepareOriginalInputs(
+          checkView,
+          () => readOriginalGcpObserverSshCommandSources(published.command, published.trust, published.key, callback),
+          'Original observer view and SSH sources failed',
+        );
+        assertActive();
+        return Object.freeze({ ...checked, ...commandSources });
+      },
     });
     initialized = true;
     return published;
