@@ -161,12 +161,24 @@ test('wire-key reader consumes original descriptors and retires after closure', 
   await withObserverInsert(async (input) => {
     const profile = await clients();
     const target = await vm(input);
+    let publicationVmReads = 0;
     const reader = await wire.openGcpObserverWireKeyReader(target, input.callback, profile, {
-      executorFactory: async (policy) => fixtureExecutor(policy, `${line}\n`),
+      executorFactory: async (policy) => {
+        const execute = await fixtureExecutor(policy, `${line}\n`);
+        return async (invocation) => {
+          const result = await execute(invocation);
+          input.cloudHook.run = (path) => {
+            if (path.endsWith(`/instances/${input.vm.name}`)) publicationVmReads++;
+          };
+          return result;
+        };
+      },
     });
     try {
       const ref = await reader.scan();
+      expect(publicationVmReads).toBe(2);
       const source = await wire.readOriginalGcpObserverWireKeys(ref);
+      expect(publicationVmReads).toBe(4);
       expect(source.knownHostsLine).toBe(line);
       expect(source.fingerprint).toBe(
         `SHA256:${createHash('sha256').update(hostKey).digest('base64').replace(/=+$/, '')}`,

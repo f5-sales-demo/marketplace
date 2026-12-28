@@ -4034,7 +4034,7 @@ function createInstalledApplyController(original, worker, hooks) {
         await original.assertInputs();
         if (!closureInputs) throw new Error('Original acknowledged output input leases required');
         await closureInputs.assertOriginal();
-        const { assertRecordedProcessGroupAbsent } = await import('./chunk-ja0t3r0n.js');
+        const { assertRecordedProcessGroupAbsent } = await import('./chunk-prpnqcpy.js');
         await assertRecordedProcessGroupAbsent(execution.identity);
         await original.assertInputs();
         await closureInputs.assertOriginal();
@@ -16046,9 +16046,9 @@ async function openGcpObserverWireKeyReader2(vm, callback, profile, options = {}
         originalGroupClosed: true,
         sshTrustQualified: false,
       });
-      const read = async () => {
+      const read = async (recheckBeforeRetainedRead = true) => {
         try {
-          await guard();
+          if (recheckBeforeRetainedRead) await guard();
           if (Date.now() < source.finishedAt || Date.now() - source.startedAt > 300000)
             throw new Error('Original observer wire keys stale');
           for (const binding of bindings) assertSameOriginalInput(binding, (await readRetained(binding.path)).binding);
@@ -16063,8 +16063,8 @@ async function openGcpObserverWireKeyReader2(vm, callback, profile, options = {}
         schemaVersion: 1,
         kind: 'original-gcp-observer-wire-key-reference',
       });
+      await read(false);
       origins15.set(ref, { read, vm, callback });
-      await read();
       return ref;
     } catch (error) {
       try {

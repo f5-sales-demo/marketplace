@@ -410,9 +410,9 @@ export async function openGcpObserverWireKeyReader(
         originalGroupClosed: true,
         sshTrustQualified: false,
       });
-      const read = async () => {
+      const read = async (recheckBeforeRetainedRead = true) => {
         try {
-          await guard();
+          if (recheckBeforeRetainedRead) await guard();
           if (Date.now() < source.finishedAt || Date.now() - source.startedAt > 300000)
             throw new Error('Original observer wire keys stale');
           for (const binding of bindings) assertSameOriginalInput(binding, (await readRetained(binding.path)).binding);
@@ -427,8 +427,9 @@ export async function openGcpObserverWireKeyReader(
         schemaVersion: 1,
         kind: 'original-gcp-observer-wire-key-reference',
       });
+      // The post-exit check already verified the command before these retained reads.
+      await read(false);
       origins.set(ref, { read, vm, callback });
-      await read();
       return ref;
     } catch (error) {
       try {
