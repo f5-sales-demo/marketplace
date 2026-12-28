@@ -44,7 +44,7 @@ import {
 } from './installed-apply-controller';
 import { linuxMonotonicMs } from './linux-clock';
 import { bindOriginalAccessReaderCollection } from './original-access-reader-source';
-import { prepareOriginalInputs } from './original-input-pair';
+import { prepareOriginalInputs, sharePendingOriginalRead } from './original-input-pair';
 import { hasFinalReaderReserveExpired, inspectFinalReaderReserve } from './reader-final-reserve';
 
 type OriginalInstalledGcpObserverAccessView = Awaited<
@@ -336,13 +336,13 @@ export async function openInstalledGcpObserverAccess(input: InstalledGcpObserver
     value = published;
     accessViews.set(published, {
       callback,
-      check: async () => {
+      check: sharePendingOriginalRead(async () => {
         await check();
         if (!initialized || !value) throw new Error('Original observer access view is not initialized');
         await assertOriginalQualifiedGcpObserverClientsContext(value.clients, callback);
         await value.localInputs.assertOriginal();
         await check();
-      },
+      }),
     });
     initialized = true;
     return published;

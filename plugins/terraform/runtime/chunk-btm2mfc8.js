@@ -157,7 +157,7 @@ import {
   startOriginalGcpObserverClientAbiPreparation,
   TerraformApplyHookParser2,
   validateIntent,
-} from './chunk-pnrs0tfx.js';
+} from './chunk-s6z08371.js';
 
 var hash = (value) => createHash('sha256').update(value).digest('hex');
 var auditReasonPrefix = Buffer.from('f2e4b2c0062f1a2d', 'hex');
@@ -1768,9 +1768,13 @@ async function openInstalledGcpCeAccess(input) {
     const wireReader = own('wire', await measureInitialization('wire-reader', () => openGcpCeWireKeyReader2(command)));
     const scanned = await measureInitialization('wire-scan', () => wireReader.scan());
     wire = scanned;
-    await measureInitialization('after-wire-inputs', check);
-    const material = await measureInitialization('trust-material', () =>
-      compileOriginalGcpCeTrustMaterial2(scanContext, serial, scanned, callback),
+    const [, material] = await prepareOriginalInputs(
+      () => measureInitialization('after-wire-inputs', check),
+      () =>
+        measureInitialization('trust-material', () =>
+          compileOriginalGcpCeTrustMaterial2(scanContext, serial, scanned, callback),
+        ),
+      'Original CE access and trust material checks failed',
     );
     const hostReader = own(
       'trust',
@@ -2172,13 +2176,13 @@ async function openInstalledGcpObserverAccess(input) {
     value = published;
     accessViews2.set(published, {
       callback,
-      check: async () => {
+      check: sharePendingOriginalRead(async () => {
         await check();
         if (!initialized || !value) throw new Error('Original observer access view is not initialized');
         await assertOriginalQualifiedGcpObserverClientsContext2(value.clients, callback);
         await value.localInputs.assertOriginal();
         await check();
-      },
+      }),
     });
     initialized = true;
     return published;
@@ -2334,18 +2338,27 @@ async function readSources(sources) {
   if (callback.phase === 'after') await assertOriginalApplyCallback(callback);
   else await assertOriginalApplyLifetime(callback);
   const context = callback.original;
-  const ce = await readOriginalInstalledGcpCeAccess(sources.ce, callback);
-  const observer = await readOriginalInstalledGcpObserverAccess(sources.observer, callback);
-  const vm = await readOriginalGcpBootstrapVmSource(ce.bootstrapVm, ce.bootstrap, callback, ce.vm);
-  const target = await assertOriginalGcpCeSliTargetContext(ce.target, callback);
-  const observed = await assertOriginalGcpObserverVmCaptureCallback(observer.vm, callback);
-  const ceKey = await readOriginalGcpCeCampaignKey(ce.key, callback);
-  const observerKey = await assertOriginalGcpObserverCampaignKeyContext(observer.key, callback);
-  const ceHost = await assertOriginalGcpCeHostTrustContext2(ce.trust, callback);
-  const observerHost = await assertOriginalGcpObserverHostTrustContext(observer.trust, callback);
-  const wire = await readOriginalGcpCeWireKeys2(ce.wire);
-  const clients = await assertOriginalQualifiedGcpObserverClientsContext2(observer.clients, callback);
-  const command = await readOriginalGcpObserverSshCommand(observer.command);
+  const [ce, observer] = await prepareOriginalInputs(
+    () => readOriginalInstalledGcpCeAccess(sources.ce, callback),
+    () => readOriginalInstalledGcpObserverAccess(sources.observer, callback),
+    'Original CE and observer access checks failed',
+  );
+  const reads = [
+    readOriginalGcpBootstrapVmSource(ce.bootstrapVm, ce.bootstrap, callback, ce.vm),
+    assertOriginalGcpCeSliTargetContext(ce.target, callback),
+    assertOriginalGcpObserverVmCaptureCallback(observer.vm, callback),
+    readOriginalGcpCeCampaignKey(ce.key, callback),
+    assertOriginalGcpObserverCampaignKeyContext(observer.key, callback),
+    assertOriginalGcpCeHostTrustContext2(ce.trust, callback),
+    assertOriginalGcpObserverHostTrustContext(observer.trust, callback),
+    readOriginalGcpCeWireKeys2(ce.wire),
+    assertOriginalQualifiedGcpObserverClientsContext2(observer.clients, callback),
+    readOriginalGcpObserverSshCommand(observer.command),
+  ];
+  const refused = (await Promise.allSettled(reads)).find((result) => result.status === 'rejected');
+  if (refused) throw refused.reason;
+  const [vm, target, observed, ceKey, observerKey, ceHost, observerHost, wire, clients, command] =
+    await Promise.all(reads);
   await observer.localInputs.assertOriginal();
   if (
     ce.clients !== observer.clients ||

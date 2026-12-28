@@ -249,8 +249,8 @@ export async function openGcpCeWireKeyReader(command: unknown) {
     let admission: ExecutionCaptureAdmission | undefined,
       capture: FinalExecutionCapture | undefined,
       completion: OriginalOutputCompletion | undefined;
-    let stdout = Buffer.alloc(0),
-      stderr = Buffer.alloc(0);
+    let stdout: Buffer = Buffer.alloc(0),
+      stderr: Buffer = Buffer.alloc(0);
     const policy: SignalFreeExecutionPolicy = {
       python: original.python,
       executable: original.executable,

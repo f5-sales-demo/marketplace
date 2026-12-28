@@ -1,10 +1,15 @@
 import { createHash } from 'node:crypto';
-import { assertOriginalQualifiedGcpCeObserverScanContext, readOriginalGcpCeSliSerialSource } from './gcp-ce-sli-target';
+import {
+  assertOriginalQualifiedGcpCeObserverScanContext,
+  inspectOriginalQualifiedGcpCeObserverScanContext,
+  readOriginalGcpCeSliSerialSource,
+} from './gcp-ce-sli-target';
 import { assertOriginalGcpCeWireKeysContext } from './gcp-ce-wire-key-reader';
 import { readOriginalGcpObserverVmAndSerial } from './gcp-observer-insert-evidence';
 import { assertOriginalGcpObserverWireKeysOrigin } from './gcp-observer-wire-key-reader';
 import { type GcpSerialTextFidelity, inspectGcpSerialTextFidelity } from './gcp-serial-text-fidelity';
 import type { OriginalApplyCallbackContext } from './installed-apply-controller';
+import { prepareOriginalInputs } from './original-input-pair';
 
 const hash = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex');
 export interface OriginalGcpObserverTrustMaterial {
@@ -176,11 +181,19 @@ export async function compileOriginalGcpCeTrustMaterial(
   keys: unknown,
   callback: OriginalApplyCallbackContext,
 ) {
+  const original = inspectOriginalQualifiedGcpCeObserverScanContext(scanContext, callback);
   const collect = async (): Promise<Readonly<TrustMaterial>> => {
-    const context = await assertOriginalQualifiedGcpCeObserverScanContext(scanContext, callback);
+    const [[context, wire], source] = await prepareOriginalInputs(
+      () =>
+        prepareOriginalInputs(
+          () => assertOriginalQualifiedGcpCeObserverScanContext(scanContext, callback),
+          () => assertOriginalGcpCeWireKeysContext(keys, scanContext, callback),
+          'Original CE scope and wire checks failed',
+        ),
+      () => readOriginalGcpCeSliSerialSource(original.targetReference, serial, callback),
+      'Original CE serial and wire checks failed',
+    );
     const target = context.target;
-    const wire = await assertOriginalGcpCeWireKeysContext(keys, scanContext, callback);
-    const source = await readOriginalGcpCeSliSerialSource(context.targetReference, serial, callback);
     const bytes = Buffer.from(source.contents);
     const fidelity = inspectGcpSerialTextFidelity(source.start, source.next, source.contents);
     if (JSON.stringify(fidelity) !== JSON.stringify(source.fidelity))

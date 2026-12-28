@@ -19,6 +19,8 @@ and this project adheres to
 
 - **`gcloud`** v1.7.201 regenerates the installed runtime with the shared CE output capture implementation (#1559).
 
+- **`terraform`** v2.4.402 overlaps independent CE trust and guest binding reads and shares in-flight checks of the same observer view (#1559).
+
 - **`terraform`** v2.4.401 overlaps CE access and key scan preparation and reuses native input checks at release and output capture (#1559).
 
 - **`terraform`** v2.4.400 checks both closed CE key scan streams together while retaining original input, descriptor, and process closure verification (#1559).

@@ -198,9 +198,13 @@ export async function openInstalledGcpCeAccess(input: InstalledGcpCeAccessInput)
     const wireReader = own('wire', await measureInitialization('wire-reader', () => openGcpCeWireKeyReader(command)));
     const scanned = await measureInitialization('wire-scan', () => wireReader.scan());
     wire = scanned;
-    await measureInitialization('after-wire-inputs', check);
-    const material = await measureInitialization('trust-material', () =>
-      compileOriginalGcpCeTrustMaterial(scanContext, serial, scanned, callback),
+    const [, material] = await prepareOriginalInputs(
+      () => measureInitialization('after-wire-inputs', check),
+      () =>
+        measureInitialization('trust-material', () =>
+          compileOriginalGcpCeTrustMaterial(scanContext, serial, scanned, callback),
+        ),
+      'Original CE access and trust material checks failed',
     );
     const hostReader = own(
       'trust',

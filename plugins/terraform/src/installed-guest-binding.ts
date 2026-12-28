@@ -22,6 +22,7 @@ import { freezeAdmittedCaptureInputs } from './installed-capture-context';
 import { readOriginalInstalledGcpCeAccess } from './installed-ce-access';
 import { readOriginalInstalledGcpObserverAccess } from './installed-observer-access';
 import { assertSameOriginalInput, monitorOriginalInputs, type OriginalInputBinding } from './original-input-monitor';
+import { prepareOriginalInputs } from './original-input-pair';
 
 export interface InstalledGcpGuestBindingSources {
   readonly ce: unknown;
@@ -64,18 +65,28 @@ async function readSources(sources: InstalledGcpGuestBindingSources) {
   if (callback.phase === 'after') await assertOriginalApplyCallback(callback);
   else await assertOriginalApplyLifetime(callback);
   const context = callback.original;
-  const ce = await readOriginalInstalledGcpCeAccess(sources.ce, callback);
-  const observer = await readOriginalInstalledGcpObserverAccess(sources.observer, callback);
-  const vm = await readOriginalGcpBootstrapVmSource(ce.bootstrapVm, ce.bootstrap, callback, ce.vm);
-  const target = await assertOriginalGcpCeSliTargetContext(ce.target, callback);
-  const observed = await assertOriginalGcpObserverVmCaptureCallback(observer.vm, callback);
-  const ceKey = await readOriginalGcpCeCampaignKey(ce.key, callback);
-  const observerKey = await assertOriginalGcpObserverCampaignKeyContext(observer.key, callback);
-  const ceHost = await assertOriginalGcpCeHostTrustContext(ce.trust, callback);
-  const observerHost = await assertOriginalGcpObserverHostTrustContext(observer.trust, callback);
-  const wire = await readOriginalGcpCeWireKeys(ce.wire);
-  const clients = await assertOriginalQualifiedGcpObserverClientsContext(observer.clients, callback);
-  const command = await readOriginalGcpObserverSshCommand(observer.command);
+  const [ce, observer] = await prepareOriginalInputs(
+    () => readOriginalInstalledGcpCeAccess(sources.ce, callback),
+    () => readOriginalInstalledGcpObserverAccess(sources.observer, callback),
+    'Original CE and observer access checks failed',
+  );
+  const reads = [
+    readOriginalGcpBootstrapVmSource(ce.bootstrapVm, ce.bootstrap, callback, ce.vm),
+    assertOriginalGcpCeSliTargetContext(ce.target, callback),
+    assertOriginalGcpObserverVmCaptureCallback(observer.vm, callback),
+    readOriginalGcpCeCampaignKey(ce.key, callback),
+    assertOriginalGcpObserverCampaignKeyContext(observer.key, callback),
+    assertOriginalGcpCeHostTrustContext(ce.trust, callback),
+    assertOriginalGcpObserverHostTrustContext(observer.trust, callback),
+    readOriginalGcpCeWireKeys(ce.wire),
+    assertOriginalQualifiedGcpObserverClientsContext(observer.clients, callback),
+    readOriginalGcpObserverSshCommand(observer.command),
+  ] as const;
+  // Drain all original readers before a refusal can retire either source.
+  const refused = (await Promise.allSettled(reads)).find((result) => result.status === 'rejected');
+  if (refused) throw refused.reason;
+  const [vm, target, observed, ceKey, observerKey, ceHost, observerHost, wire, clients, command] =
+    await Promise.all(reads);
   await observer.localInputs.assertOriginal();
   if (
     ce.clients !== observer.clients ||

@@ -4034,7 +4034,7 @@ function createInstalledApplyController(original, worker, hooks) {
         await original.assertInputs();
         if (!closureInputs) throw new Error('Original acknowledged output input leases required');
         await closureInputs.assertOriginal();
-        const { assertRecordedProcessGroupAbsent } = await import('./chunk-4w2at150.js');
+        const { assertRecordedProcessGroupAbsent } = await import('./chunk-c7afheet.js');
         await assertRecordedProcessGroupAbsent(execution.identity);
         await original.assertInputs();
         await closureInputs.assertOriginal();
@@ -16164,11 +16164,19 @@ async function assertOriginalGcpCeTrustMaterialContext(value, callback) {
   return origin.read();
 }
 async function compileOriginalGcpCeTrustMaterial2(scanContext, serial, keys, callback) {
+  const original = inspectOriginalQualifiedGcpCeObserverScanContext(scanContext, callback);
   const collect = async () => {
-    const context = await assertOriginalQualifiedGcpCeObserverScanContext(scanContext, callback);
+    const [[context, wire], source] = await prepareOriginalInputs(
+      () =>
+        prepareOriginalInputs(
+          () => assertOriginalQualifiedGcpCeObserverScanContext(scanContext, callback),
+          () => assertOriginalGcpCeWireKeysContext2(keys, scanContext, callback),
+          'Original CE scope and wire checks failed',
+        ),
+      () => readOriginalGcpCeSliSerialSource2(original.targetReference, serial, callback),
+      'Original CE serial and wire checks failed',
+    );
     const target = context.target;
-    const wire = await assertOriginalGcpCeWireKeysContext2(keys, scanContext, callback);
-    const source = await readOriginalGcpCeSliSerialSource2(context.targetReference, serial, callback);
     const bytes = Buffer.from(source.contents);
     const fidelity = inspectGcpSerialTextFidelity(source.start, source.next, source.contents);
     if (JSON.stringify(fidelity) !== JSON.stringify(source.fidelity))
