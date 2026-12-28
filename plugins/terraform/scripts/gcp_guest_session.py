@@ -383,7 +383,9 @@ class GuestSession:
             )
         }
         self.check_inputs()
-        self.check_owner()
+        # The native PTY checks ownership at its single-use SSH release gate.
+        if transport is not OriginalPtySession:
+            self.check_owner()
         if (
             monotonic() >= min(self.deadlines)
             or closure_deadline_ms < operation_deadline_ms

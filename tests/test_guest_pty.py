@@ -57,13 +57,13 @@ class NaturalPtyTests(unittest.TestCase):
                 return  # Retain unresolved original evidence rather than removing it.
         shutil.rmtree(self.root)
 
-    def open(self, close_after_ms=5000, **kwargs):
+    def open(self, close_after_ms=5000, *, guards=None, **kwargs):
         self.session = module.OriginalPtySession(
             self.root / "capture",
             [str(self.exe), "-I", "-B", str(self.script)],
             options=module.PtyOptions(
                 executable_sha256=self.exe_hash,
-                guards=module.PtyGuards(lambda: None, lambda: None),
+                guards=guards or module.PtyGuards(lambda: None, lambda: None),
                 operation_deadline_ms=module.now_ms() + 5000,
                 closure_deadline_ms=module.now_ms() + close_after_ms,
                 **kwargs,
@@ -158,6 +158,38 @@ class NaturalPtyTests(unittest.TestCase):
             assert not target.exists()
         finally:
             module.sys.argv = original_arguments
+
+    def test_startup_checks_ownership_at_the_original_release_once(self) -> None:
+        capture = self.root / "capture"
+        checks: list[tuple[bool, bool, bool]] = []
+
+        def owner() -> None:
+            checks.append(
+                (
+                    (capture / "bootstrap.private.json").is_file(),
+                    (capture / "admitted.private.json").is_file(),
+                    (capture / "release-observation.private.json").exists(),
+                )
+            )
+
+        session = self.open(guards=module.PtyGuards(lambda: None, owner))
+        assert checks == [(True, True, False)]
+        assert session.actor.released
+
+    def test_ownership_refusal_never_releases_the_original_executable(self) -> None:
+        def deny() -> None:
+            message = "Fixture original ownership refused"
+            raise ValueError(message)
+
+        with pytest.raises(module.PtyStartupError) as failure:
+            self.open(guards=module.PtyGuards(lambda: None, deny))
+        self.session = failure.value.session
+        assert isinstance(failure.value.__cause__, ValueError)
+        assert (self.session.root / "admitted.private.json").is_file()
+        assert not (self.session.root / "release-observation.private.json").exists()
+        assert not self.session.actor.released
+        assert self.session.close()
+        assert not self.session.receipt()["signalsSent"]
 
     def test_unverified_executable_is_rejected_before_spawning(self) -> None:
         with pytest.raises(ValueError, match="Reviewed executable differs"):

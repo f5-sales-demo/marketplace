@@ -154,7 +154,7 @@ import {
   startOriginalGcpObserverClientAbiPreparation,
   TerraformApplyHookParser2,
   validateIntent,
-} from './chunk-te9zb8cd.js';
+} from './chunk-gxwza6h2.js';
 
 var hash = (value) => createHash('sha256').update(value).digest('hex');
 var auditReasonPrefix = Buffer.from('f2e4b2c0062f1a2d', 'hex');
@@ -3879,7 +3879,7 @@ async function openOriginalGuestWorkerSource(options, after) {
       },
     );
     while (!actor && !terminal && linuxMonotonicMs() < startup) {
-      await assertInputs();
+      await assertInputs(false);
       await Bun.sleep(10);
     }
     if (!actor || terminal || linuxMonotonicMs() >= startup)

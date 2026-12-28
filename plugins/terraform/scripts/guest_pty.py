@@ -482,7 +482,7 @@ class OriginalPtySession:
         self.actor = PtyActor()
         self.actor.exe_identity = pinned(self.argv[0], options.executable_sha256)
         options.guards.inputs()
-        options.guards.owner()
+        # The bootstrap cannot exec the pinned command until _await_gate approves it.
         if now_ms() >= construction_deadline:
             _deadline_error("Original construction budget exhausted before spawn")
         try:

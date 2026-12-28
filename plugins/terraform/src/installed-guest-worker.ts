@@ -408,7 +408,8 @@ async function openOriginalGuestWorkerSource(
       },
     );
     while (!actor && !terminal && linuxMonotonicMs() < startup) {
-      await assertInputs();
+      // Waiting only checks input identities. The release gate verifies their bytes.
+      await assertInputs(false);
       await Bun.sleep(10);
     }
     if (!actor || terminal || linuxMonotonicMs() >= startup)
