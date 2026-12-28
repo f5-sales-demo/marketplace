@@ -115,10 +115,8 @@ export async function openInstalledGcpCeAccess(input: InstalledGcpCeAccessInput)
     if (closing || closed) throw new Error('Original CE access retired');
     if (failure) throw new Error('Original CE access refused; failure retained');
   };
-  const guard = async () => {
-    await lifetime();
-    await context.assertInputs();
-    const [[currentVm, currentKey], { target: currentTarget, serial: currentSerial }] = await prepareOriginalInputs(
+  const readAccessInputs = () =>
+    prepareOriginalInputs(
       () =>
         prepareOriginalInputs(
           () => readOriginalGcpBootstrapVmSource(bootstrapVm, bootstrap, callback, vm),
@@ -128,6 +126,15 @@ export async function openInstalledGcpCeAccess(input: InstalledGcpCeAccessInput)
       () => readOriginalGcpCeSliTargetAndSerial(target, serial, callback),
       'Original CE access sources failed',
     );
+  const readTrustInputs = async () => {
+    if (clients !== undefined) await assertOriginalQualifiedGcpObserverClientsContext(clients, callback);
+    return trust ? readOriginalGcpCeHostTrust(trust) : undefined;
+  };
+  const guard = async () => {
+    await lifetime();
+    await context.assertInputs();
+    const [[[currentVm, currentKey], { target: currentTarget, serial: currentSerial }], host] =
+      await prepareOriginalInputs(readAccessInputs, readTrustInputs, 'Original CE access and trust sources failed');
     if (
       currentVm.instanceId !== originalVm.instanceId ||
       currentVm.ownershipSha256 !== originalVm.ownershipSha256 ||
@@ -136,18 +143,16 @@ export async function openInstalledGcpCeAccess(input: InstalledGcpCeAccessInput)
       currentKey.instanceId !== originalVm.instanceId
     )
       throw new Error('Original CE key/VM/SLI/serial source changed');
-    if (clients !== undefined) await assertOriginalQualifiedGcpObserverClientsContext(clients, callback);
-    if (trust) {
-      const host = await readOriginalGcpCeHostTrust(trust);
-      if (host.instanceId !== originalVm.instanceId || host.address !== originalTarget.address)
-        throw new Error('Original CE host-trust target differs');
-    }
+    if (host && (host.instanceId !== originalVm.instanceId || host.address !== originalTarget.address))
+      throw new Error('Original CE host-trust target differs');
     await lifetime();
+    return { keyInput: currentKey.key, host };
   };
   const check = async () => {
     active();
-    await guard();
+    const checked = await guard();
     active();
+    return checked;
   };
   const nativeSources: Record<string, unknown> = {};
   const own = <T extends { close(): void | Promise<void> }>(name: string, source: T): T => {
@@ -240,10 +245,11 @@ export async function openInstalledGcpCeAccess(input: InstalledGcpCeAccessInput)
         throw new Error('Original CE access not initialized');
       try {
         await check();
-        const checkedKey = await readOriginalGcpCeCampaignKey(key, callback);
-        const checkedTrust = await readOriginalGcpCeHostTrust(trust);
         const checkedWire = await readOriginalGcpCeWireKeys(wire);
-        await check();
+        // The final freshness check already reopens the original key and host
+        // trust. Publish those exact inputs after that check settles.
+        const { keyInput, host } = await check();
+        if (!host) throw new Error('Original CE access host trust unavailable');
         const view = Object.freeze({
           callback,
           vm,
@@ -254,8 +260,8 @@ export async function openInstalledGcpCeAccess(input: InstalledGcpCeAccessInput)
           wire,
           target,
           clients,
-          keyInput: checkedKey.key,
-          hostInput: checkedTrust.knownHosts,
+          keyInput,
+          hostInput: host.knownHosts,
           algorithm: checkedWire.algorithm,
           ownershipSha256: originalVm.ownershipSha256,
           guestAcceptanceComplete: false,
@@ -264,10 +270,7 @@ export async function openInstalledGcpCeAccess(input: InstalledGcpCeAccessInput)
         accessViews.set(view, {
           callback,
           check: async () => {
-            active();
-            await guard();
-            await readOriginalGcpCeCampaignKey(key, callback);
-            await readOriginalGcpCeHostTrust(view.trust);
+            await check();
             await readOriginalGcpCeWireKeys(view.wire);
             active();
           },

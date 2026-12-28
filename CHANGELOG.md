@@ -19,6 +19,8 @@ and this project adheres to
 
 - **`gcloud`** v1.7.201 regenerates the installed runtime with the shared CE output capture implementation (#1559).
 
+- **`terraform`** v2.4.409 publishes the CE key and trust inputs from the original final freshness check (#1559).
+
 - **`terraform`** v2.4.408 verifies the final CE target and serial together using the original VM reads that bracket the retained serial evidence (#1559).
 
 - **`terraform`** v2.4.407 binds the original VM across the before and final readers and uses one fresh Compute read per final VM check (#1559).
