@@ -474,8 +474,7 @@ async function openInitialInventory(
                 if (!input) throw new Error('Original bound inventory receipt unavailable');
                 assertSameOriginalInput(input, (await readOwnedInstalledInput(input.path)).binding);
               }
-              const results = [];
-              for (const entry of records) {
+              const results = await readRetainedInventory(records, async (entry) => {
                 const current = await readOwnedInstalledInput(entry.binding.path, 4 * 1024 * 1024);
                 assertSameOriginalInput(entry.binding, current.binding);
                 const decoded = decodeEvidenceObject(current.bytes);
@@ -484,44 +483,42 @@ async function openInitialInventory(
                     ? (decoded.error as { code?: unknown })
                     : {};
                 if (error.code !== 404) throw new Error('Original baseline absence differs');
-                results.push(
-                  Object.freeze({
-                    ...entry.cloud,
-                    evidence: entry.evidence,
-                    raw: Buffer.from(current.bytes),
-                    authentication: Object.freeze({
-                      accountSha256: context.authentication.accountSha256,
-                      audienceSha256: context.authentication.audienceSha256,
-                      adcSha256: context.authentication.snapshotSha256,
-                    }),
+                return Object.freeze({
+                  ...entry.cloud,
+                  evidence: entry.evidence,
+                  raw: Buffer.from(current.bytes),
+                  authentication: Object.freeze({
+                    accountSha256: context.authentication.accountSha256,
+                    audienceSha256: context.authentication.audienceSha256,
+                    adcSha256: context.authentication.snapshotSha256,
                   }),
-                );
-              }
-              for (const binding of platformBindings)
+                });
+              });
+              await readRetainedInventory(platformBindings, async (binding) => {
                 assertSameOriginalInput(
                   binding,
                   (await readOwnedInstalledInput(binding.path, 4 * 1024 * 1024)).binding,
                 );
-              for (const entry of records)
+              });
+              await readRetainedInventory(records, async (entry) => {
                 assertSameOriginalInput(
                   entry.binding,
                   (await readOwnedInstalledInput(entry.binding.path, 4 * 1024 * 1024)).binding,
                 );
+              });
               await assertOriginalGcpInventoryInputs(scope);
               await context.assertInputs();
               if (final) await assertOriginalApplyCallback(final);
               else await assertOriginalApplyLifetime(callback);
               // Recheck every retained baseline after asynchronous source and lifetime checks.
               // Earlier verification alone cannot detect a mutation during those later reads.
-              for (const input of [
-                receiptBinding,
-                boundReceipt,
-                ...platformBindings,
-                ...records.map((entry) => entry.binding),
-              ]) {
-                if (!input) throw new Error('Original bound inventory receipt unavailable');
-                assertSameOriginalInput(input, (await readOwnedInstalledInput(input.path, 4 * 1024 * 1024)).binding);
-              }
+              await readRetainedInventory(
+                [receiptBinding, boundReceipt, ...platformBindings, ...records.map((entry) => entry.binding)],
+                async (input) => {
+                  if (!input) throw new Error('Original bound inventory receipt unavailable');
+                  assertSameOriginalInput(input, (await readOwnedInstalledInput(input.path, 4 * 1024 * 1024)).binding);
+                },
+              );
               if (retired) throw new Error('Original apply-bound inventory retired');
               return Object.freeze({
                 owner,
