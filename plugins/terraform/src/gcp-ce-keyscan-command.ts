@@ -54,7 +54,7 @@ export async function readOriginalGcpCeKeyScanCommand(value: unknown) {
   return original(value).read();
 }
 export async function assertOriginalGcpCeKeyScanInputs(value: unknown) {
-  await original(value).inputs();
+  return original(value).inputs();
 }
 export async function assertOriginalGcpCeKeyScanIdentity(value: unknown) {
   await original(value).identity();

@@ -3,7 +3,6 @@ import { lstat, mkdir, open, realpath } from 'node:fs/promises';
 import { join } from 'node:path';
 import { decodeEvidenceObject } from './evidence-json';
 import { assertOriginalGcpCeKeyScanInputs, inspectOriginalGcpCeKeyScanCommand } from './gcp-ce-keyscan-command';
-import { assertOriginalQualifiedGcpCeObserverScanContext } from './gcp-ce-sli-target';
 import { type GcpObserverGuestProcess, inspectGcpObserverGuestProcess } from './gcp-observer-guest-process';
 import pins from './gcp-ssh-client-pins.json';
 import { inspectGcpWireHostKey } from './gcp-wire-key';
@@ -12,6 +11,7 @@ import { readOwnedInstalledInput } from './installed-runtime';
 import { linuxMonotonicMs } from './linux-clock';
 import { bindOriginalAccessReaderCapture, openOriginalAccessReaderCapture } from './original-access-reader-source';
 import { monitorOriginalInputs, type OriginalInputBinding } from './original-input-monitor';
+import { sharePendingOriginalRead } from './original-input-pair';
 import {
   type OriginalOutputCompletion,
   readOriginalClosedExecutionOutput,
@@ -166,19 +166,23 @@ export interface OriginalGcpCeWireKeyEvidence extends GcpCeWireKeyEvidence {
   readonly startedAt: number;
   readonly finishedAt: number;
 }
+type VerifiedWireSources = Readonly<{
+  wire: Readonly<OriginalGcpCeWireKeyEvidence>;
+  context: Awaited<ReturnType<typeof assertOriginalGcpCeKeyScanInputs>>;
+}>;
 const origins = new WeakMap<
   OriginalGcpCeWireKeys,
   {
     readonly command: unknown;
     readonly scanContext: unknown;
     readonly callback: OriginalApplyCallbackContext;
-    read(): Promise<Readonly<OriginalGcpCeWireKeyEvidence>>;
+    read(): Promise<VerifiedWireSources>;
   }
 >();
 export async function readOriginalGcpCeWireKeys(value: unknown) {
   const origin = value && typeof value === 'object' ? origins.get(value as OriginalGcpCeWireKeys) : undefined;
   if (!origin) throw new Error('Original CE wire-key provenance required');
-  return origin.read();
+  return (await origin.read()).wire;
 }
 /** The exact command-selected CE/observer context and callback must join. */
 export async function assertOriginalGcpCeWireKeysContext(
@@ -186,10 +190,18 @@ export async function assertOriginalGcpCeWireKeysContext(
   scanContext: unknown,
   callback: OriginalApplyCallbackContext,
 ) {
+  return (await readOriginalGcpCeWireKeysAndContext(value, scanContext, callback)).wire;
+}
+
+/** Return the exact context verified by the issued wire reader in this check. */
+export async function readOriginalGcpCeWireKeysAndContext(
+  value: unknown,
+  scanContext: unknown,
+  callback: OriginalApplyCallbackContext,
+) {
   const origin = value && typeof value === 'object' ? origins.get(value as OriginalGcpCeWireKeys) : undefined;
   if (!origin || origin.callback !== callback || origin.scanContext !== scanContext)
     throw new Error('Original CE wire keys, scan context and actual callback required');
-  await assertOriginalQualifiedGcpCeObserverScanContext(scanContext, callback);
   return origin.read();
 }
 /** Real original native SSH execution/output only. No executor or reply override. */
@@ -364,22 +376,22 @@ export async function openGcpCeWireKeyReader(command: unknown) {
         ...value,
         stdoutSha256: hash(stdout),
       });
-      const read = async () => {
+      const read = sharePendingOriginalRead(async () => {
         if (retired) throw new Error('Original CE keyscan reference retired');
         try {
           await guard();
           if (linuxMonotonicMs() < sourceStartedMs || linuxMonotonicMs() - sourceStartedMs > 300000)
             throw new Error('Original CE keyscan evidence is stale');
-          // The command guard includes the exact original CE/observer context.
-          await assertOriginalGcpCeKeyScanInputs(command);
+          // The command guard verifies the exact original CE/observer context.
+          const context = await assertOriginalGcpCeKeyScanInputs(command);
           await receipts?.assertOriginal();
-          return value;
+          return Object.freeze({ wire: value, context });
         } catch (error) {
           retired = true;
           receipts?.close();
           throw error;
         }
-      };
+      });
       receipts = await monitorOriginalInputs(
         Object.fromEntries(retained.map((input, index) => [String(index), input])),
       );

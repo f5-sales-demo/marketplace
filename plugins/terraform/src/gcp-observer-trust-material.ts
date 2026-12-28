@@ -1,10 +1,9 @@
 import { createHash } from 'node:crypto';
 import {
-  assertOriginalQualifiedGcpCeObserverScanContext,
   inspectOriginalQualifiedGcpCeObserverScanContext,
   readOriginalGcpCeSliSerialSource,
 } from './gcp-ce-sli-target';
-import { assertOriginalGcpCeWireKeysContext } from './gcp-ce-wire-key-reader';
+import { readOriginalGcpCeWireKeysAndContext } from './gcp-ce-wire-key-reader';
 import { readOriginalGcpObserverVmAndSerial } from './gcp-observer-insert-evidence';
 import { assertOriginalGcpObserverWireKeysOrigin } from './gcp-observer-wire-key-reader';
 import { type GcpSerialTextFidelity, inspectGcpSerialTextFidelity } from './gcp-serial-text-fidelity';
@@ -183,13 +182,8 @@ export async function compileOriginalGcpCeTrustMaterial(
 ) {
   const original = inspectOriginalQualifiedGcpCeObserverScanContext(scanContext, callback);
   const collect = async (): Promise<Readonly<TrustMaterial>> => {
-    const [[context, wire], source] = await prepareOriginalInputs(
-      () =>
-        prepareOriginalInputs(
-          () => assertOriginalQualifiedGcpCeObserverScanContext(scanContext, callback),
-          () => assertOriginalGcpCeWireKeysContext(keys, scanContext, callback),
-          'Original CE scope and wire checks failed',
-        ),
+    const [{ context, wire }, source] = await prepareOriginalInputs(
+      () => readOriginalGcpCeWireKeysAndContext(keys, scanContext, callback),
       () => readOriginalGcpCeSliSerialSource(original.targetReference, serial, callback),
       'Original CE serial and wire checks failed',
     );

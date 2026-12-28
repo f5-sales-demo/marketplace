@@ -4034,7 +4034,7 @@ function createInstalledApplyController(original, worker, hooks) {
         await original.assertInputs();
         if (!closureInputs) throw new Error('Original acknowledged output input leases required');
         await closureInputs.assertOriginal();
-        const { assertRecordedProcessGroupAbsent } = await import('./chunk-pnz1na20.js');
+        const { assertRecordedProcessGroupAbsent } = await import('./chunk-q5w356bz.js');
         await assertRecordedProcessGroupAbsent(execution.identity);
         await original.assertInputs();
         await closureInputs.assertOriginal();
@@ -15080,7 +15080,7 @@ async function readOriginalGcpCeKeyScanCommand2(value) {
   return original3(value).read();
 }
 async function assertOriginalGcpCeKeyScanInputs(value) {
-  await original3(value).inputs();
+  return original3(value).inputs();
 }
 async function assertOriginalGcpCeKeyScanIdentity(value) {
   await original3(value).identity();
@@ -15418,13 +15418,15 @@ var origins14 = new WeakMap();
 async function readOriginalGcpCeWireKeys2(value) {
   const origin = value && typeof value === 'object' ? origins14.get(value) : undefined;
   if (!origin) throw new Error('Original CE wire-key provenance required');
-  return origin.read();
+  return (await origin.read()).wire;
 }
 async function assertOriginalGcpCeWireKeysContext2(value, scanContext, callback) {
+  return (await readOriginalGcpCeWireKeysAndContext(value, scanContext, callback)).wire;
+}
+async function readOriginalGcpCeWireKeysAndContext(value, scanContext, callback) {
   const origin = value && typeof value === 'object' ? origins14.get(value) : undefined;
   if (!origin || origin.callback !== callback || origin.scanContext !== scanContext)
     throw new Error('Original CE wire keys, scan context and actual callback required');
-  await assertOriginalQualifiedGcpCeObserverScanContext(scanContext, callback);
   return origin.read();
 }
 async function openGcpCeWireKeyReader2(command) {
@@ -15596,21 +15598,21 @@ async function openGcpCeWireKeyReader2(command) {
         ...value,
         stdoutSha256: hash19(stdout),
       });
-      const read = async () => {
+      const read = sharePendingOriginalRead(async () => {
         if (retired) throw new Error('Original CE keyscan reference retired');
         try {
           await guard();
           if (linuxMonotonicMs() < sourceStartedMs || linuxMonotonicMs() - sourceStartedMs > 300000)
             throw new Error('Original CE keyscan evidence is stale');
-          await assertOriginalGcpCeKeyScanInputs(command);
+          const context = await assertOriginalGcpCeKeyScanInputs(command);
           await receipts?.assertOriginal();
-          return value;
+          return Object.freeze({ wire: value, context });
         } catch (error) {
           retired = true;
           receipts?.close();
           throw error;
         }
-      };
+      });
       receipts = await monitorOriginalInputs2(
         Object.fromEntries(retained.map((input, index) => [String(index), input])),
       );
@@ -16180,13 +16182,8 @@ async function assertOriginalGcpCeTrustMaterialContext(value, callback) {
 async function compileOriginalGcpCeTrustMaterial2(scanContext, serial, keys, callback) {
   const original = inspectOriginalQualifiedGcpCeObserverScanContext(scanContext, callback);
   const collect = async () => {
-    const [[context, wire], source] = await prepareOriginalInputs(
-      () =>
-        prepareOriginalInputs(
-          () => assertOriginalQualifiedGcpCeObserverScanContext(scanContext, callback),
-          () => assertOriginalGcpCeWireKeysContext2(keys, scanContext, callback),
-          'Original CE scope and wire checks failed',
-        ),
+    const [{ context, wire }, source] = await prepareOriginalInputs(
+      () => readOriginalGcpCeWireKeysAndContext(keys, scanContext, callback),
       () => readOriginalGcpCeSliSerialSource2(original.targetReference, serial, callback),
       'Original CE serial and wire checks failed',
     );

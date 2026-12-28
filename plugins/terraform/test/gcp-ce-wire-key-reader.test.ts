@@ -188,6 +188,7 @@ test('copied proofs, duplicate fields and extra packets cannot enter the native 
   const fake = { schemaVersion: 1, kind: 'original-gcp-ce-wire-key-reference' };
   await expect(scan.readOriginalGcpCeWireKeys(fake)).rejects.toThrow('Original');
   await expect(scan.assertOriginalGcpCeWireKeysContext(fake, {} as never, {} as never)).rejects.toThrow('Original');
+  await expect(scan.readOriginalGcpCeWireKeysAndContext(fake, {} as never, {} as never)).rejects.toThrow('Original');
   await expect(
     scan.openGcpCeWireKeyReader({ schemaVersion: 1, kind: 'original-gcp-ce-keyscan-command-reference' }),
   ).rejects.toThrow('Original');
