@@ -3036,6 +3036,59 @@ async function openOriginalGuestFifoPeer(options) {
     }
     if (failures.length) throw new AggregateError(failures, 'Original guest IPC retirement unresolved');
   };
+  const send = async (message, deadline, verifyInputs) => {
+    if (writing) throw new Error('Original guest FIFO concurrent write refused');
+    writing = true;
+    try {
+      await verifyInputs?.();
+      await check(deadline);
+      const raw = frames.encode(message);
+      await record('intent', raw);
+      for (let offset = 0; offset < raw.length; ) {
+        await check(deadline);
+        try {
+          const { bytesWritten } = await request.handle.write(raw, offset, Math.min(4096, raw.length - offset), null);
+          if (!bytesWritten) throw new Error('Original guest FIFO write interrupted');
+          await record('delivered', raw.subarray(offset, offset + bytesWritten));
+          offset += bytesWritten;
+        } catch (error) {
+          if (error.code !== 'EAGAIN') throw error;
+          await Bun.sleep(Math.min(10, Math.max(0, deadline - linuxMonotonicMs())));
+        }
+      }
+      await verifyInputs?.();
+      await check(deadline);
+    } finally {
+      writing = false;
+    }
+  };
+  const receive = async (deadline, verifyInputs) => {
+    if (reading) throw new Error('Original guest FIFO concurrent read refused');
+    reading = true;
+    try {
+      await verifyInputs?.();
+      while (!queue.length) {
+        await check(deadline);
+        const raw = Buffer.alloc(4096);
+        try {
+          const { bytesRead } = await response.handle.read(raw, 0, raw.length, null);
+          if (!bytesRead) throw new Error('Original guest FIFO frame interrupted');
+          await record('observed', raw.subarray(0, bytesRead));
+          queue.push(...frames.push(raw.subarray(0, bytesRead)));
+        } catch (error) {
+          if (error.code !== 'EAGAIN') throw error;
+          await Bun.sleep(Math.min(10, Math.max(0, deadline - linuxMonotonicMs())));
+        }
+      }
+      await verifyInputs?.();
+      await check(deadline);
+      const value = queue.shift();
+      if (!value) throw new Error('Original guest FIFO message unavailable');
+      return value;
+    } finally {
+      reading = false;
+    }
+  };
   return Object.freeze({
     bindings: Object.freeze({ root: options.root, read: request.binding, write: response.binding }),
     async assertOriginal() {
@@ -3044,55 +3097,10 @@ async function openOriginalGuestFifoPeer(options) {
       await assertFiles();
     },
     retire,
-    async send(message, deadline) {
-      if (writing) throw new Error('Original guest FIFO concurrent write refused');
-      writing = true;
-      try {
-        await check(deadline);
-        const raw = frames.encode(message);
-        await record('intent', raw);
-        for (let offset = 0; offset < raw.length; ) {
-          await check(deadline);
-          try {
-            const { bytesWritten } = await request.handle.write(raw, offset, Math.min(4096, raw.length - offset), null);
-            if (!bytesWritten) throw new Error('Original guest FIFO write interrupted');
-            await record('delivered', raw.subarray(offset, offset + bytesWritten));
-            offset += bytesWritten;
-          } catch (error) {
-            if (error.code !== 'EAGAIN') throw error;
-            await Bun.sleep(Math.min(10, Math.max(0, deadline - linuxMonotonicMs())));
-          }
-        }
-        await check(deadline);
-      } finally {
-        writing = false;
-      }
-    },
-    async receive(deadline) {
-      if (reading) throw new Error('Original guest FIFO concurrent read refused');
-      reading = true;
-      try {
-        while (!queue.length) {
-          await check(deadline);
-          const raw = Buffer.alloc(4096);
-          try {
-            const { bytesRead } = await response.handle.read(raw, 0, raw.length, null);
-            if (!bytesRead) throw new Error('Original guest FIFO frame interrupted');
-            await record('observed', raw.subarray(0, bytesRead));
-            queue.push(...frames.push(raw.subarray(0, bytesRead)));
-          } catch (error) {
-            if (error.code !== 'EAGAIN') throw error;
-            await Bun.sleep(Math.min(10, Math.max(0, deadline - linuxMonotonicMs())));
-          }
-        }
-        await check(deadline);
-        const value = queue.shift();
-        if (!value) throw new Error('Original guest FIFO message unavailable');
-        return value;
-      } finally {
-        reading = false;
-      }
-    },
+    send: (message, deadline) => send(message, deadline),
+    receive: (deadline) => receive(deadline),
+    sendWithInputs: send,
+    receiveWithInputs: receive,
   });
 }
 
@@ -3270,6 +3278,8 @@ class OriginalGuestControlParent {
     this.peer = Object.freeze({
       send: admission.peer.send.bind(admission.peer),
       receive: admission.peer.receive.bind(admission.peer),
+      sendWithInputs: admission.peer.sendWithInputs?.bind(admission.peer),
+      receiveWithInputs: admission.peer.receiveWithInputs?.bind(admission.peer),
       assertOriginal: admission.peer.assertOriginal.bind(admission.peer),
       retire: admission.peer.retire.bind(admission.peer),
     });
@@ -3289,24 +3299,40 @@ class OriginalGuestControlParent {
     if (this.state === 'failed') throw new Error('Original guest parent retired');
     if (this.clock() >= deadline) throw new Error('Original guest parent deadline exhausted');
   }
-  async check(deadline) {
-    this.within(deadline);
-    await this.peer.assertOriginal();
+  async checkInputs(deadline) {
     this.within(deadline);
     await this.guards.inputs();
     this.within(deadline);
+  }
+  async check(deadline) {
+    this.within(deadline);
+    await this.peer.assertOriginal();
+    await this.checkInputs(deadline);
     await this.peer.assertOriginal();
     this.within(deadline);
   }
   async send(message, deadline) {
+    if (this.peer.sendWithInputs) {
+      this.within(deadline);
+      await this.peer.sendWithInputs(message, deadline, () => this.checkInputs(deadline));
+      this.within(deadline);
+      return;
+    }
     await this.check(deadline);
     await this.peer.send(message, deadline);
     await this.check(deadline);
   }
   async receive(deadline) {
-    await this.check(deadline);
-    const value = await this.peer.receive(deadline);
-    await this.check(deadline);
+    let value;
+    if (this.peer.receiveWithInputs) {
+      this.within(deadline);
+      value = await this.peer.receiveWithInputs(deadline, () => this.checkInputs(deadline));
+      this.within(deadline);
+    } else {
+      await this.check(deadline);
+      value = await this.peer.receive(deadline);
+      await this.check(deadline);
+    }
     assertOriginalGuestJson(value);
     if (!object5(value)) throw new Error('Original guest control message required');
     return value;

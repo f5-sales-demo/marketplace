@@ -41,11 +41,19 @@ os.close(read); os.close(write)
   );
   try {
     const message = { id: 1, zero: 0, complete: false, text: 'é' };
-    await peer.send(message, linuxMonotonicMs() + 2000);
-    expect(await peer.receive(linuxMonotonicMs() + 2000)).toEqual({
+    const inputChecks: string[] = [];
+    await peer.sendWithInputs(message, linuxMonotonicMs() + 2000, async () => {
+      inputChecks.push('send');
+    });
+    expect(
+      await peer.receiveWithInputs(linuxMonotonicMs() + 2000, async () => {
+        inputChecks.push('receive');
+      }),
+    ).toEqual({
       received: message,
       guestAcceptanceComplete: false,
     });
+    expect(inputChecks).toEqual(['send', 'send', 'receive', 'receive']);
     const [code, errors] = await Promise.all([child.exited, new Response(child.stderr).text()]);
     expect(code).toBe(0);
     expect(errors).toBe('');
@@ -61,6 +69,27 @@ os.close(read); os.close(write)
   } finally {
     // The bounded original Python command exits itself; no timeout API sends a signal.
     await child.exited;
+    await peer.retire();
+    await rm(directory, { recursive: true });
+  }
+});
+
+test('guarded FIFO send refuses input changes before journaling or delivery', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'guest-fifo-source-'));
+  const peer = await openOriginalGuestFifoPeer({
+    root: join(directory, 'peer'),
+    session: 'a'.repeat(64),
+    assertOriginal: async () => {},
+  });
+  try {
+    await expect(
+      peer.sendWithInputs({ id: 1 }, linuxMonotonicMs() + 2000, async () => {
+        throw new Error('Original worker input changed');
+      }),
+    ).rejects.toThrow('Original worker input changed');
+    expect((await readFile(join(peer.bindings.root, 'intent.private.bin'))).length).toBe(0);
+    expect((await readFile(join(peer.bindings.root, 'delivered.private.bin'))).length).toBe(0);
+  } finally {
     await peer.retire();
     await rm(directory, { recursive: true });
   }

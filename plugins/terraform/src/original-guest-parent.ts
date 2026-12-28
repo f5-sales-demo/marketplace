@@ -6,6 +6,9 @@ type Role = 'observer' | 'ce';
 export interface OriginalGuestControlPeer {
   send(message: Message, deadline: number): Promise<void>;
   receive(deadline: number): Promise<Message>;
+  /** Owned transports can join parent input verification with their own I/O checks. */
+  sendWithInputs?(message: Message, deadline: number, verifyInputs: () => Promise<void>): Promise<void>;
+  receiveWithInputs?(deadline: number, verifyInputs: () => Promise<void>): Promise<Message>;
   /** The installed peer binds original descriptors, pinned source and process identity. */
   assertOriginal(): Promise<void>;
   /** Retire only owned IPC. Never signal an actor or claim its group is absent. */
@@ -212,6 +215,8 @@ export class OriginalGuestControlParent {
     this.peer = Object.freeze({
       send: admission.peer.send.bind(admission.peer),
       receive: admission.peer.receive.bind(admission.peer),
+      sendWithInputs: admission.peer.sendWithInputs?.bind(admission.peer),
+      receiveWithInputs: admission.peer.receiveWithInputs?.bind(admission.peer),
       assertOriginal: admission.peer.assertOriginal.bind(admission.peer),
       retire: admission.peer.retire.bind(admission.peer),
     });
@@ -231,24 +236,40 @@ export class OriginalGuestControlParent {
     if (this.state === 'failed') throw new Error('Original guest parent retired');
     if (this.clock() >= deadline) throw new Error('Original guest parent deadline exhausted');
   }
-  private async check(deadline: number): Promise<void> {
-    this.within(deadline);
-    await this.peer.assertOriginal();
+  private async checkInputs(deadline: number): Promise<void> {
     this.within(deadline);
     await this.guards.inputs();
     this.within(deadline);
+  }
+  private async check(deadline: number): Promise<void> {
+    this.within(deadline);
+    await this.peer.assertOriginal();
+    await this.checkInputs(deadline);
     await this.peer.assertOriginal();
     this.within(deadline);
   }
   private async send(message: Message, deadline: number): Promise<void> {
+    if (this.peer.sendWithInputs) {
+      this.within(deadline);
+      await this.peer.sendWithInputs(message, deadline, () => this.checkInputs(deadline));
+      this.within(deadline);
+      return;
+    }
     await this.check(deadline);
     await this.peer.send(message, deadline);
     await this.check(deadline);
   }
   private async receive(deadline: number): Promise<Message> {
-    await this.check(deadline);
-    const value = await this.peer.receive(deadline);
-    await this.check(deadline);
+    let value: Message;
+    if (this.peer.receiveWithInputs) {
+      this.within(deadline);
+      value = await this.peer.receiveWithInputs(deadline, () => this.checkInputs(deadline));
+      this.within(deadline);
+    } else {
+      await this.check(deadline);
+      value = await this.peer.receive(deadline);
+      await this.check(deadline);
+    }
     assertOriginalGuestJson(value);
     if (!object(value)) throw new Error('Original guest control message required');
     return value;

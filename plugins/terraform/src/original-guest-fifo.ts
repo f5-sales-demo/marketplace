@@ -38,9 +38,10 @@ function privateDirectory(info: Stat): boolean {
 
 /** Real owned nonblocking Linux FIFOs. Closing IPC never proves worker or descendant closure. */
 export async function openOriginalGuestFifoPeer(options: OriginalGuestFifoOptions): Promise<
-  OriginalGuestControlPeer & {
-    readonly bindings: Readonly<{ root: string; read: OriginalGuestFifoBinding; write: OriginalGuestFifoBinding }>;
-  }
+  OriginalGuestControlPeer &
+    Required<Pick<OriginalGuestControlPeer, 'sendWithInputs' | 'receiveWithInputs'>> & {
+      readonly bindings: Readonly<{ root: string; read: OriginalGuestFifoBinding; write: OriginalGuestFifoBinding }>;
+    }
 > {
   if (
     process.platform !== 'linux' ||
@@ -152,6 +153,59 @@ export async function openOriginalGuestFifoPeer(options: OriginalGuestFifoOption
     }
     if (failures.length) throw new AggregateError(failures, 'Original guest IPC retirement unresolved');
   };
+  const send = async (message: Message, deadline: number, verifyInputs?: () => Promise<void>) => {
+    if (writing) throw new Error('Original guest FIFO concurrent write refused');
+    writing = true;
+    try {
+      await verifyInputs?.();
+      await check(deadline);
+      const raw = frames.encode(message);
+      await record('intent', raw);
+      for (let offset = 0; offset < raw.length; ) {
+        await check(deadline);
+        try {
+          const { bytesWritten } = await request.handle.write(raw, offset, Math.min(4096, raw.length - offset), null);
+          if (!bytesWritten) throw new Error('Original guest FIFO write interrupted');
+          await record('delivered', raw.subarray(offset, offset + bytesWritten));
+          offset += bytesWritten;
+        } catch (error) {
+          if ((error as NodeJS.ErrnoException).code !== 'EAGAIN') throw error;
+          await Bun.sleep(Math.min(10, Math.max(0, deadline - linuxMonotonicMs())));
+        }
+      }
+      await verifyInputs?.();
+      await check(deadline);
+    } finally {
+      writing = false;
+    }
+  };
+  const receive = async (deadline: number, verifyInputs?: () => Promise<void>) => {
+    if (reading) throw new Error('Original guest FIFO concurrent read refused');
+    reading = true;
+    try {
+      await verifyInputs?.();
+      while (!queue.length) {
+        await check(deadline);
+        const raw = Buffer.alloc(4096);
+        try {
+          const { bytesRead } = await response.handle.read(raw, 0, raw.length, null);
+          if (!bytesRead) throw new Error('Original guest FIFO frame interrupted');
+          await record('observed', raw.subarray(0, bytesRead));
+          queue.push(...frames.push(raw.subarray(0, bytesRead)));
+        } catch (error) {
+          if ((error as NodeJS.ErrnoException).code !== 'EAGAIN') throw error;
+          await Bun.sleep(Math.min(10, Math.max(0, deadline - linuxMonotonicMs())));
+        }
+      }
+      await verifyInputs?.();
+      await check(deadline);
+      const value = queue.shift();
+      if (!value) throw new Error('Original guest FIFO message unavailable');
+      return value;
+    } finally {
+      reading = false;
+    }
+  };
   return Object.freeze({
     // Directions describe the worker: read parent requests, write worker responses.
     bindings: Object.freeze({ root: options.root, read: request.binding, write: response.binding }),
@@ -161,54 +215,9 @@ export async function openOriginalGuestFifoPeer(options: OriginalGuestFifoOption
       await assertFiles();
     },
     retire,
-    async send(message: Message, deadline: number) {
-      if (writing) throw new Error('Original guest FIFO concurrent write refused');
-      writing = true;
-      try {
-        await check(deadline);
-        const raw = frames.encode(message);
-        await record('intent', raw);
-        for (let offset = 0; offset < raw.length; ) {
-          await check(deadline);
-          try {
-            const { bytesWritten } = await request.handle.write(raw, offset, Math.min(4096, raw.length - offset), null);
-            if (!bytesWritten) throw new Error('Original guest FIFO write interrupted');
-            await record('delivered', raw.subarray(offset, offset + bytesWritten));
-            offset += bytesWritten;
-          } catch (error) {
-            if ((error as NodeJS.ErrnoException).code !== 'EAGAIN') throw error;
-            await Bun.sleep(Math.min(10, Math.max(0, deadline - linuxMonotonicMs())));
-          }
-        }
-        await check(deadline);
-      } finally {
-        writing = false;
-      }
-    },
-    async receive(deadline: number) {
-      if (reading) throw new Error('Original guest FIFO concurrent read refused');
-      reading = true;
-      try {
-        while (!queue.length) {
-          await check(deadline);
-          const raw = Buffer.alloc(4096);
-          try {
-            const { bytesRead } = await response.handle.read(raw, 0, raw.length, null);
-            if (!bytesRead) throw new Error('Original guest FIFO frame interrupted');
-            await record('observed', raw.subarray(0, bytesRead));
-            queue.push(...frames.push(raw.subarray(0, bytesRead)));
-          } catch (error) {
-            if ((error as NodeJS.ErrnoException).code !== 'EAGAIN') throw error;
-            await Bun.sleep(Math.min(10, Math.max(0, deadline - linuxMonotonicMs())));
-          }
-        }
-        await check(deadline);
-        const value = queue.shift();
-        if (!value) throw new Error('Original guest FIFO message unavailable');
-        return value;
-      } finally {
-        reading = false;
-      }
-    },
+    send: (message: Message, deadline: number) => send(message, deadline),
+    receive: (deadline: number) => receive(deadline),
+    sendWithInputs: send,
+    receiveWithInputs: receive,
   });
 }
