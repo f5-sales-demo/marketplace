@@ -11,6 +11,6 @@
     ]
   },
   "peerDependencies": {
-    "@f5-sales-demo/xcsh": ">=32.0.1"
+    "@f5-sales-demo/xcsh": ">=33.0.1"
   }
 }

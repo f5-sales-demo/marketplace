@@ -60,5 +60,5 @@
     "name": "Chrome Console",
     "version": "1.3.3"
   },
-  "minimumRuntimeVersion": "32.0.1"
+  "minimumRuntimeVersion": "33.0.1"
 }
