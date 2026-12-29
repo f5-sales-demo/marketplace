@@ -1,6 +1,6 @@
 {
   "name": "chrome",
-  "version": "1.3.2",
+  "version": "1.3.3",
   "description": "Inspect the XC Console and capture scoped Chrome network diagnostics",
   "license": "Apache-2.0",
   "author": {
@@ -58,7 +58,7 @@
   "extensions": ["src/index.ts"],
   "xcsh": {
     "name": "Chrome Console",
-    "version": "1.3.2"
+    "version": "1.3.3"
   },
   "minimumRuntimeVersion": "32.0.1"
 }

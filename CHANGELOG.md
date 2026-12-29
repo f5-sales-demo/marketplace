@@ -15,6 +15,8 @@ and this project adheres to
 
 ## [Unreleased]
 
+- **`chrome`** v1.3.3 documents unattended deployment verification with baseline comparison. (#2069)
+
 - **`chrome`** v1.3.2 adds scoped network capture, sanitized HARs, CSD correlation, and loopback fixtures. (#2067)
 
 - **`chrome`** v1.2.1 opens the context-authorized XC Console in Chrome on Ubuntu and macOS. (#2065)
