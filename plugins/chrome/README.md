@@ -122,6 +122,19 @@ The comparison reports whether the script domains seen in the baseline are
 observed in the other phases. Use the exported comparison for script inventory
 and header drift review.
 
+### Deployment verification
+
+Use `xcsh chrome verify scenario.json --json` to check an approved staging
+origin from CI. One scenario defines same-origin paths and the required and
+advisory checks. Each path starts in a fresh sandboxed Chrome profile.
+
+Record a baseline report before deployment. Run the candidate or restoration
+against that report to check for changes in the selected browser observations.
+A required check that fails or is inconclusive returns a nonzero exit code.
+Enable HAR export when you need sanitized offline network evidence.
+
+See the [scenario format and supported metrics](https://github.com/f5-sales-demo/xcsh/blob/main/docs/en/integrations-deployment/chrome.mdx#how-do-i-verify-a-deployment).
+
 ### Fixture and release replay
 
 `/chrome diagnostics fixture widget --preview` shows the expected difference.
