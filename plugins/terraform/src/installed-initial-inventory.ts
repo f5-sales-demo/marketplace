@@ -71,9 +71,12 @@ export interface OriginalApplyGcpInventoryView {
 }
 // Retained reads use independent immutable files. Drain each small batch before
 // publishing a bound receipt or retiring the reader on failure.
-async function readRetainedInventory<T, R>(entries: readonly T[], read: (entry: T, index: number) => Promise<R>) {
+async function readRetainedInventory<T, R>(
+  entries: readonly T[],
+  read: (entry: T, index: number) => Promise<R>,
+  batchSize = 4,
+) {
   const results: R[] = [];
-  const batchSize = 4;
   for (let offset = 0; offset < entries.length; offset += batchSize) {
     const batch = await Promise.allSettled(
       entries.slice(offset, offset + batchSize).map(async (entry, index) => read(entry, offset + index)),
@@ -474,38 +477,51 @@ async function openInitialInventory(
                 if (!input) throw new Error('Original bound inventory receipt unavailable');
                 assertSameOriginalInput(input, (await readOwnedInstalledInput(input.path)).binding);
               }
-              const results = await readRetainedInventory(records, async (entry) => {
-                const current = await readOwnedInstalledInput(entry.binding.path, 4 * 1024 * 1024);
-                assertSameOriginalInput(entry.binding, current.binding);
-                const decoded = decodeEvidenceObject(current.bytes);
-                const error =
-                  decoded.error && typeof decoded.error === 'object' && !Array.isArray(decoded.error)
-                    ? (decoded.error as { code?: unknown })
-                    : {};
-                if (error.code !== 404) throw new Error('Original baseline absence differs');
-                return Object.freeze({
-                  ...entry.cloud,
-                  evidence: entry.evidence,
-                  raw: Buffer.from(current.bytes),
-                  authentication: Object.freeze({
-                    accountSha256: context.authentication.accountSha256,
-                    audienceSha256: context.authentication.audienceSha256,
-                    adcSha256: context.authentication.snapshotSha256,
-                  }),
-                });
-              });
-              await readRetainedInventory(platformBindings, async (binding) => {
-                assertSameOriginalInput(
-                  binding,
-                  (await readOwnedInstalledInput(binding.path, 4 * 1024 * 1024)).binding,
-                );
-              });
-              await readRetainedInventory(records, async (entry) => {
-                assertSameOriginalInput(
-                  entry.binding,
-                  (await readOwnedInstalledInput(entry.binding.path, 4 * 1024 * 1024)).binding,
-                );
-              });
+              const batchSize = final ? 8 : 4;
+              const results = await readRetainedInventory(
+                records,
+                async (entry) => {
+                  const current = await readOwnedInstalledInput(entry.binding.path, 4 * 1024 * 1024);
+                  assertSameOriginalInput(entry.binding, current.binding);
+                  const decoded = decodeEvidenceObject(current.bytes);
+                  const error =
+                    decoded.error && typeof decoded.error === 'object' && !Array.isArray(decoded.error)
+                      ? (decoded.error as { code?: unknown })
+                      : {};
+                  if (error.code !== 404) throw new Error('Original baseline absence differs');
+                  return Object.freeze({
+                    ...entry.cloud,
+                    evidence: entry.evidence,
+                    raw: Buffer.from(current.bytes),
+                    authentication: Object.freeze({
+                      accountSha256: context.authentication.accountSha256,
+                      audienceSha256: context.authentication.audienceSha256,
+                      adcSha256: context.authentication.snapshotSha256,
+                    }),
+                  });
+                },
+                batchSize,
+              );
+              await readRetainedInventory(
+                platformBindings,
+                async (binding) => {
+                  assertSameOriginalInput(
+                    binding,
+                    (await readOwnedInstalledInput(binding.path, 4 * 1024 * 1024)).binding,
+                  );
+                },
+                batchSize,
+              );
+              await readRetainedInventory(
+                records,
+                async (entry) => {
+                  assertSameOriginalInput(
+                    entry.binding,
+                    (await readOwnedInstalledInput(entry.binding.path, 4 * 1024 * 1024)).binding,
+                  );
+                },
+                batchSize,
+              );
               await assertOriginalGcpInventoryInputs(scope);
               await context.assertInputs();
               if (final) await assertOriginalApplyCallback(final);
@@ -518,6 +534,7 @@ async function openInitialInventory(
                   if (!input) throw new Error('Original bound inventory receipt unavailable');
                   assertSameOriginalInput(input, (await readOwnedInstalledInput(input.path, 4 * 1024 * 1024)).binding);
                 },
+                batchSize,
               );
               if (retired) throw new Error('Original apply-bound inventory retired');
               return Object.freeze({

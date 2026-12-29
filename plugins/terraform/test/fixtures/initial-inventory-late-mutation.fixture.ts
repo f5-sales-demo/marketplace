@@ -129,3 +129,41 @@ test('inventory binding overlaps independent retained cloud evidence reads', asy
     intercept = undefined;
   }
 }, 60000);
+
+test('a final retained inventory pass admits eight readers and waits for every pass', async () => {
+  await withApplyInventory(
+    async () => {},
+    true,
+    async ({ packet, final }) => {
+      const original = await inventories.readOriginalApplyGcpInventory(packet, final);
+      const paths = new Set(original.cloud.map((row) => row.evidence.path));
+      const release = Promise.withResolvers<void>();
+      let active = 0;
+      let peak = 0;
+      let reads = 0;
+      const timeout = setTimeout(release.resolve, 5000);
+      intercept = async (path) => {
+        if (!paths.has(path)) return;
+        reads++;
+        peak = Math.max(peak, ++active);
+        if (active === 8) release.resolve();
+        try {
+          await release.promise;
+        } finally {
+          active--;
+        }
+      };
+      try {
+        const inventory = await inventories.readOriginalApplyGcpInventory(packet, final);
+        expect(peak).toBe(8);
+        expect(active).toBe(0);
+        expect(reads).toBe(paths.size * 3);
+        expect(inventory.cloud.map((row) => row.evidence.path)).toEqual([...paths]);
+      } finally {
+        release.resolve();
+        clearTimeout(timeout);
+        intercept = undefined;
+      }
+    },
+  );
+}, 60000);
