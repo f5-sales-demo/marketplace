@@ -1,5 +1,12 @@
 import { expect, mock, spyOn, test } from 'bun:test';
-import type { ExtensionAPI, ExtensionContext, IntegrationDefinition, ToolDefinition } from '@f5-sales-demo/xcsh';
+import type {
+  ExtensionAPI,
+  ExtensionCommandContext,
+  ExtensionContext,
+  IntegrationDefinition,
+  ToolDefinition,
+} from '@f5-sales-demo/xcsh';
+import { parseDiagnostics } from '../plugins/chrome/src/diagnostics';
 import chromePlugin from '../plugins/chrome/src/index';
 
 type RunConsole = NonNullable<ExtensionContext['chromeConsole']>;
@@ -7,16 +14,22 @@ type RunConsole = NonNullable<ExtensionContext['chromeConsole']>;
 function register(verify = mock(async () => {}), missing: string[] = []) {
   let integration: IntegrationDefinition<unknown> | undefined;
   let tool: ToolDefinition | undefined;
+  let diagnostics: ToolDefinition | undefined;
+  let diagnosticsCommand: Parameters<ExtensionAPI['registerCommand']>[1] | undefined;
   chromePlugin({
     chromeConsoleHost: { requirements: () => missing, verify },
+    chromeDiagnosticsAvailable: true,
     integrations: {
       register: (value: IntegrationDefinition<unknown>) => {
         integration = value;
       },
     },
-    registerCommand() {},
+    registerCommand(name: string, value: Parameters<ExtensionAPI['registerCommand']>[1]) {
+      if (name === 'chrome-diagnostics') diagnosticsCommand = value;
+    },
     registerTool(value: ToolDefinition) {
-      tool = value;
+      if (value.name === 'chrome_console') tool = value;
+      if (value.name === 'xcsh_chrome') diagnostics = value;
     },
     typebox: {
       Type: new Proxy(
@@ -30,8 +43,9 @@ function register(verify = mock(async () => {}), missing: string[] = []) {
     },
     presentation: {},
   } as unknown as ExtensionAPI);
-  if (!integration || !tool) throw new Error('Chrome Console must register an integration and tool');
-  return { integration, tool, verify };
+  if (!integration || !tool || !diagnostics || !diagnosticsCommand)
+    throw new Error('Chrome must register its integration and both tools');
+  return { integration, tool, diagnostics, diagnosticsCommand, verify };
 }
 
 test('ChatGPT optional null values preserve the requested Audit Logs view', async () => {
@@ -76,3 +90,50 @@ test.skipIf(process.platform !== 'linux')(
     }
   },
 );
+
+test('diagnostics dispatch uses explicit capture IDs and nullable tool input', async () => {
+  const { diagnostics } = register();
+  const chromeDiagnostics = mock<NonNullable<ExtensionContext['chromeDiagnostics']>>(async () => ({
+    state: 'complete',
+  }));
+  const ctx = { chromeDiagnostics } as unknown as ExtensionContext;
+  expect(parseDiagnostics('inspect network 123 type=Script failed=true')).toEqual({
+    action: 'inspect',
+    area: 'network',
+    id: '123',
+    filter: { type: 'Script', failed: true },
+  });
+  expect(() => parseDiagnostics('capture export')).toThrow('/chrome diagnostics');
+  await diagnostics.execute(
+    'inspect',
+    { action: 'inspect', area: 'network', id: '123', filter: null },
+    undefined,
+    undefined,
+    ctx,
+  );
+  expect(chromeDiagnostics).toHaveBeenCalledWith(
+    { action: 'inspect', area: 'network', id: '123', filter: undefined },
+    undefined,
+  );
+  await expect(diagnostics.execute('invalid', { action: 'capture-export' }, undefined, undefined, ctx)).rejects.toThrow(
+    'IDs',
+  );
+  expect(chromeDiagnostics).toHaveBeenCalledTimes(1);
+});
+
+test('the diagnostics slash handler dispatches local-only file import and screenshot review', async () => {
+  const { diagnosticsCommand } = register();
+  const importChromeDiagnosticsHar = mock(async () => ({ state: 'complete' }));
+  const exportChromeDiagnosticsScreenshot = mock(async () => ({ state: 'cancelled' }));
+  const notify = mock((_message: string, _level: string) => {});
+  const ctx = {
+    importChromeDiagnosticsHar,
+    exportChromeDiagnosticsScreenshot,
+    ui: { notify },
+  } as unknown as ExtensionCommandContext;
+  await diagnosticsCommand.handler('capture import https://app.example.test "/tmp/browser capture.har"', ctx);
+  await diagnosticsCommand.handler('screenshot test-session', ctx);
+  expect(importChromeDiagnosticsHar).toHaveBeenCalledWith('https://app.example.test', '/tmp/browser capture.har');
+  expect(exportChromeDiagnosticsScreenshot).toHaveBeenCalledWith('test-session');
+  expect(notify.mock.calls.map((call) => call[1])).toEqual(['info', 'info']);
+});
