@@ -3,8 +3,16 @@
   "entries": [
     {
       "id": "open-console",
-      "intent": "Open or inspect the active F5 Distributed Cloud Console in Chrome",
-      "examples": ["show XC Audit Logs for the last 7 days in Chrome", "open XC Console Home"],
+      "intent": "Open XC Console Home or Audit Logs in Chrome, inspect the current page, follow a link ID from the latest inspection, or close the Chrome Console",
+      "examples": [
+        "Bring up XC Console Home in Chrome",
+        "Show XC Audit Logs in Chrome for the past week",
+        "Pull up XC Audit Logs in Chrome for the past day",
+        "Open the last 24 hours of XC Audit Logs in Chrome",
+        "Inspect the current Chrome Console page",
+        "Follow link 2-1 from the latest Chrome Console inspection",
+        "Close the Chrome Console"
+      ],
       "capability": {
         "kind": "tool",
         "name": "chrome_console"

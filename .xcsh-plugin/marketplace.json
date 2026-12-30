@@ -2004,7 +2004,7 @@
     },
     {
       "name": "chrome",
-      "version": "1.3.3",
+      "version": "1.3.4",
       "description": "Inspect the XC Console and capture scoped Chrome network diagnostics",
       "license": "Apache-2.0",
       "author": {
@@ -2015,7 +2015,7 @@
       ],
       "xcsh": {
         "name": "Chrome Console",
-        "version": "1.3.3"
+        "version": "1.3.4"
       },
       "minimumRuntimeVersion": "33.0.1",
       "source": "./plugins/chrome",
