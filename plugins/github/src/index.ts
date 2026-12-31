@@ -56,7 +56,7 @@ const factory: ExtensionFactory = async (pi) => {
       if (!value) return status;
       // Setup may have replaced a credential that the separate account collector cached.
       account?.invalidate?.();
-      return probeGitHubEmails(value.missingScopes, signal);
+      return probeGitHubEmails(value, signal);
     },
     profile: githubEmailProfile,
   });

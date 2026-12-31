@@ -1,6 +1,15 @@
 import manifest from '../.xcsh-plugin/plugin.json';
 
-interface GitHubUser {
+const profileProperties = [
+  ['name', 'github_display_name', 'GitHub display name'],
+  ['company', 'github_company', 'GitHub company'],
+  ['location', 'github_location', 'GitHub location'],
+  ['bio', 'github_bio', 'GitHub bio'],
+  ['blog', 'github_website', 'GitHub website'],
+  ['twitter_username', 'github_twitter_handle', 'GitHub X handle'],
+] as const;
+
+interface GitHubUser extends Partial<Record<(typeof profileProperties)[number][0], string>> {
   id: number;
   login: string;
   html_url?: string;
@@ -41,21 +50,42 @@ function hasEnvironmentToken(): boolean {
     : Boolean(process.env.GH_ENTERPRISE_TOKEN || process.env.GITHUB_ENTERPRISE_TOKEN);
 }
 
+function profileText(value: unknown): string | undefined {
+  if (typeof value !== 'string') return;
+  const text = value.trim();
+  if (text.length > 0 && text.length <= 4096) return text;
+}
+
+function profileUrl(value: unknown): string | undefined {
+  const text = profileText(value);
+  if (!text || !URL.canParse(text)) return;
+  const url = new URL(text);
+  if (['https:', 'http:'].includes(url.protocol) && !url.username && !url.password) return text;
+}
+
 export function githubUserProfile(value: GitHubUser) {
-  const principalType = value.type === 'Bot' ? 'service' : 'user';
+  const principalType = value.type === 'User' ? 'user' : value.type === 'Bot' ? 'service' : 'unknown';
+  const accounts = [{ provider: 'github', identifier: String(value.id), principalType, username: value.login }];
+  if (principalType !== 'user') return { facts: { accounts }, observations: [] };
+
+  const additionalProperty = profileProperties.flatMap(([field, propertyID, name]) => {
+    const text = field === 'blog' ? profileUrl(value[field]) : profileText(value[field]);
+    return text ? [{ propertyID, name, value: text }] : [];
+  });
+  const profile = profileUrl(value.html_url);
   return {
     facts: {
-      accounts: [{ provider: 'github', identifier: String(value.id), principalType, username: value.login }],
-      ...(principalType === 'user'
-        ? { identifiers: { github: value.login }, sameAs: value.html_url ? [value.html_url] : undefined }
-        : {}),
+      accounts,
+      identifiers: { github: value.login },
+      ...(profile ? { sameAs: [profile] } : {}),
+      ...(additionalProperty.length ? { additionalProperty } : {}),
     },
     observations: [],
   };
 }
 
 export function githubEmailProfile(value: string[]) {
-  const email = [...new Set(value.map((item) => item.trim()).filter(Boolean))];
+  const email = [...new Set(value.map(profileText).filter((item): item is string => item !== undefined))].slice(0, 100);
   return { facts: email.length ? { email } : {}, observations: [] };
 }
 
@@ -191,7 +221,8 @@ export async function probeGitHubUser(signal?: AbortSignal): Promise<GitHubProbe
   if (code !== 0) return probeFailure(stderr, headers);
   try {
     const value = JSON.parse(separator ? stdout.slice(separator.index + separator[0].length) : stdout) as GitHubUser;
-    if (!Number.isInteger(value?.id) || typeof value.login !== 'string' || !value.login) {
+    const login = profileText(value?.login);
+    if (!Number.isSafeInteger(value?.id) || value.id <= 0 || !login) {
       return { state: 'error', reason: 'invalid_response' };
     }
     const scopes = header(headers, 'x-oauth-scopes');
@@ -199,25 +230,30 @@ export async function probeGitHubUser(signal?: AbortSignal): Promise<GitHubProbe
       scopes === undefined
         ? undefined
         : missingGitHubScopes(scopes, githubHost() === 'github.com' ? githubRequestedScopes : [emailScope]);
-    return {
-      state: 'ready',
-      value: {
-        id: value.id,
-        login: value.login,
-        html_url: typeof value.html_url === 'string' ? value.html_url : undefined,
-        type: typeof value.type === 'string' ? value.type : undefined,
-        missingScopes,
-      },
+    const account: GitHubAccount = {
+      id: value.id,
+      login,
+      type: profileText(value.type),
+      missingScopes,
     };
+    if (account.type === 'User') {
+      account.html_url = profileUrl(value.html_url);
+      for (const [field] of profileProperties) {
+        const text = field === 'blog' ? profileUrl(value[field]) : profileText(value[field]);
+        if (text) account[field] = text;
+      }
+    }
+    return { state: 'ready', value: account };
   } catch {
     return { state: 'error', reason: 'invalid_response' };
   }
 }
 
-export async function probeGitHubEmails(
-  missingScopes: string[] | undefined,
-  signal?: AbortSignal,
-): Promise<GitHubProbe<string[]>> {
+export async function probeGitHubEmails(account: GitHubAccount, signal?: AbortSignal): Promise<GitHubProbe<string[]>> {
+  if (account.type !== 'User') {
+    return { state: 'ready', value: [], guidance: 'GitHub associated email collection applies to user accounts.' };
+  }
+  const { missingScopes } = account;
   const { code, stdout, stderr } = await ghApi('user/emails', emailFlags, signal);
   if (code !== 0) {
     const failure = probeFailure<string[]>(stderr, '', true);
