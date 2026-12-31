@@ -80,6 +80,81 @@ describe('GitHub person-profile contributions', () => {
     });
   });
 
+  it('projects bounded profile claims from the authenticated user response', async () => {
+    spawn.mockImplementation(() =>
+      spawnResult(
+        0,
+        JSON.stringify({
+          id: 4242,
+          login: 'fixture-admin',
+          type: 'User',
+          html_url: 'https://github.com/fixture-admin',
+          name: '  Fixture Ana María de la Cruz  ',
+          company: '@fixture-org',
+          location: 'Fixture City, ZZ',
+          bio: 'A'.repeat(500),
+          blog: 'https://fixture.example.test/about',
+          twitter_username: 'fixture-handle',
+          email: 'unverified@example.test',
+          unrelated: 'ignored',
+        }),
+      ),
+    );
+    const result = await probeGitHubUser();
+    if (result.state !== 'ready') throw new Error('Expected the synthetic account probe to succeed');
+    const account = result.value;
+    expect(account).not.toHaveProperty('email');
+    expect(account).not.toHaveProperty('unrelated');
+    expect(githubUserProfile(account).facts).toEqual({
+      accounts: [{ provider: 'github', identifier: '4242', principalType: 'user', username: 'fixture-admin' }],
+      additionalProperty: [
+        { propertyID: 'github_display_name', name: 'GitHub display name', value: 'Fixture Ana María de la Cruz' },
+        { propertyID: 'github_company', name: 'GitHub company', value: '@fixture-org' },
+        { propertyID: 'github_location', name: 'GitHub location', value: 'Fixture City, ZZ' },
+        { propertyID: 'github_bio', name: 'GitHub bio', value: 'A'.repeat(500) },
+        { propertyID: 'github_website', name: 'GitHub website', value: 'https://fixture.example.test/about' },
+        { propertyID: 'github_twitter_handle', name: 'GitHub X handle', value: 'fixture-handle' },
+      ],
+      identifiers: { github: 'fixture-admin' },
+      sameAs: ['https://github.com/fixture-admin'],
+    });
+  });
+
+  it('ignores empty and malformed claims, oversized text, and non-web or credential URLs', () => {
+    const { facts } = githubUserProfile({
+      id: 4242,
+      login: 'fixture-admin',
+      type: 'User',
+      html_url: 'javascript:void(0)',
+      name: ' '.repeat(3),
+      bio: 'A'.repeat(4097),
+      blog: 'https://fixture:synthetic@fixture.example.test',
+      twitter_username: 'fixture-handle',
+    });
+    expect(facts.sameAs).toBeUndefined();
+    expect(facts.additionalProperty).toEqual([
+      { propertyID: 'github_twitter_handle', name: 'GitHub X handle', value: 'fixture-handle' },
+    ]);
+  });
+
+  it('only collects verified emails for a confirmed user principal', async () => {
+    for (const type of [undefined, 'Bot', 'Organization']) {
+      const account = { id: 42, login: 'fixture-account', name: 'Fixture Name', type };
+      expect(githubUserProfile(account).facts).toEqual({
+        accounts: [
+          {
+            provider: 'github',
+            identifier: '42',
+            username: 'fixture-account',
+            principalType: type === 'Bot' ? 'service' : 'unknown',
+          },
+        ],
+      });
+      expect(await probeGitHubEmails(account)).toMatchObject({ state: 'ready', value: [] });
+    }
+    expect(spawn).not.toHaveBeenCalled();
+  });
+
   it('does not promote service principals into person identifiers', () => {
     expect(githubUserProfile({ id: 84, login: 'fixture-bot', type: 'Bot' })).toEqual({
       facts: {
@@ -168,9 +243,9 @@ describe('GitHub setup authorization', () => {
   it('keeps account access and reports a missing grant if GitHub denies the email read', async () => {
     spawn.mockImplementation(() => spawnResult(0, userResponse('repo')));
     const account = await probeGitHubUser();
-    expect(account.state).toBe('ready');
+    if (account.state !== 'ready') throw new Error('Expected the synthetic account probe to succeed');
     spawn.mockImplementation(() => spawnResult(1, '', 'Not Found (HTTP 404)'));
-    const email = await probeGitHubEmails(account.value?.missingScopes);
+    const email = await probeGitHubEmails(account.value);
     expect(email).toMatchObject({ state: 'degraded', reason: 'permission_denied' });
     expect(email.guidance).toContain('Missing GitHub OAuth scopes');
     expect(email.guidance).not.toContain('fixture-admin');
@@ -183,7 +258,12 @@ describe('GitHub setup authorization', () => {
         '[{"email":"first@example.com","verified":true}]\n[{"email":"second@example.com","verified":true},{"email":"unverified@example.com","verified":false}]\n',
       ),
     );
-    const email = await probeGitHubEmails(['workflow']);
+    const email = await probeGitHubEmails({
+      id: 4242,
+      login: 'fixture-admin',
+      type: 'User',
+      missingScopes: ['workflow'],
+    });
     expect(email).toMatchObject({ state: 'ready', value: ['first@example.com', 'second@example.com'] });
     expect(email.guidance).toContain('Missing GitHub OAuth scopes: workflow');
     expect(email.guidance).not.toContain('@example.com');

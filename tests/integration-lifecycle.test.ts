@@ -1423,7 +1423,7 @@ describe('provider integration lifecycle', () => {
 
   it('discloses every GitHub person-profile category in its setup plan', async () => {
     const [, email] = await definitionsFor('github');
-    expect(email.setup?.profileFields).toEqual(['accounts', 'email', 'identifiers', 'sameAs']);
+    expect(email.setup?.profileFields).toEqual(['accounts', 'email', 'identifiers', 'sameAs', 'additionalProperty']);
   });
 
   it('routes Platform setup to the native xcsh context wizard', async () => {

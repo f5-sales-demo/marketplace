@@ -1,7 +1,7 @@
 {
   "name": "github",
   "description": "GitHub and Git operations with typed lifecycle stages, normalized evidence, and advisory governance",
-  "version": "3.4.1",
+  "version": "3.4.2",
   "author": {
     "name": "f5-sales-demo",
     "url": "https://github.com/f5-sales-demo"
@@ -43,7 +43,7 @@
     "requirements": ["GitHub CLI", "An authenticated GitHub account"],
     "setupRequired": true,
     "setupAuthorization": "install",
-    "collectedData": ["accounts", "email", "identifiers", "sameAs"],
+    "collectedData": ["accounts", "email", "identifiers", "sameAs", "additionalProperty"],
     "pluginDependencies": [],
     "readiness": {
       "kind": "integration",
@@ -56,6 +56,7 @@
     "setupInput": ["GitHub account and interactive sign-in"],
     "persistentChanges": [],
     "setupNotes": [
+      "For a user account, xcsh can save the profile link, verified email addresses, and supplied display name, company, location, bio, website, and X handle in its private Person profile.",
       "Linux prerequisite installation needs noninteractive sudo privileges and an apt repository carrying GitHub CLI.",
       "GitHub.com sign-in requests the OAuth scopes shown below. GitHub enforces the account's roles, organization policy, and repository rules.",
       "Existing credentials are reused. Only explicit plugin setup --force can upgrade a saved GitHub CLI authorization.",
