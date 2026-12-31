@@ -1,32 +1,65 @@
 import { afterEach, beforeEach, describe, expect, it, spyOn } from 'bun:test';
-import assert from 'node:assert/strict';
 import manifest from '../.xcsh-plugin/plugin.json';
-import github, {
+import {
   githubEmailProfile,
+  githubInstallArgv,
+  githubRequestedScopes,
   githubUserProfile,
   githubVerifiedEmails,
+  missingGitHubScopes,
+  prepareGitHubSetup,
   probeGitHubEmails,
   probeGitHubUser,
-} from '../src/index';
+} from '../src/setup';
 
-const credentialVariables = ['GH_HOST', 'GH_TOKEN', 'GITHUB_TOKEN', 'GH_ENTERPRISE_TOKEN', 'GITHUB_ENTERPRISE_TOKEN'];
+const setupEnvironment = [
+  'GH_HOST',
+  'GH_TOKEN',
+  'GITHUB_TOKEN',
+  'GH_ENTERPRISE_TOKEN',
+  'GITHUB_ENTERPRISE_TOKEN',
+  'SSH_CONNECTION',
+  'SSH_TTY',
+  'DISPLAY',
+  'WAYLAND_DISPLAY',
+];
 let previousCredentialEnvironment: Array<string | undefined>;
 
 beforeEach(() => {
-  previousCredentialEnvironment = credentialVariables.map((name) => process.env[name]);
-  for (const name of credentialVariables) delete process.env[name];
+  previousCredentialEnvironment = setupEnvironment.map((name) => process.env[name]);
+  for (const name of setupEnvironment) delete process.env[name];
+  process.env.DISPLAY = ':1';
 });
 
 afterEach(() => {
-  credentialVariables.forEach((name, index) => {
+  setupEnvironment.forEach((name, index) => {
     const value = previousCredentialEnvironment[index];
     if (value === undefined) delete process.env[name];
     else process.env[name] = value;
   });
 });
 
-const spawnResult = (exitCode: number, stdout = '', stderr = '') =>
-  ({ exitCode, stdout: Buffer.from(stdout), stderr: Buffer.from(stderr) }) as ReturnType<typeof Bun.spawnSync>;
+const fixtureUser = '{"id":4242,"login":"fixture-admin","type":"User"}';
+const userResponse = (scopes: string) => 'HTTP/2.0 200 OK\r\nX-Oauth-Scopes: ' + scopes + '\r\n\r\n' + fixtureUser;
+const spawnResult = (code: number, stdout = '', stderr = '') =>
+  ({
+    exited: Promise.resolve(code),
+    stdout: new Response(stdout).body,
+    stderr: new Response(stderr).body,
+  }) as unknown as ReturnType<typeof Bun.spawn>;
+
+let spawn: ReturnType<typeof spyOn<typeof Bun, 'spawn'>>;
+let which: ReturnType<typeof spyOn<typeof Bun, 'which'>>;
+
+beforeEach(() => {
+  spawn = spyOn(Bun, 'spawn').mockImplementation(() => spawnResult(0, userResponse(githubRequestedScopes.join(','))));
+  which = spyOn(Bun, 'which').mockReturnValue('/test/bin/gh');
+});
+
+afterEach(() => {
+  spawn.mockRestore();
+  which.mockRestore();
+});
 
 describe('GitHub person-profile contributions', () => {
   it('maps a user to schema-shaped account and identity facts without extra data', () => {
@@ -75,165 +108,134 @@ describe('GitHub person-profile contributions', () => {
       ]),
     ).toEqual(['verified@example.com', 'second@example.com']);
   });
-
-  it.each([
-    [
-      'Not Found (HTTP 404)\nTo request access, run: gh auth refresh',
-      { state: 'setup_required', reason: 'permission_denied' },
-    ],
-    ['Not Found (HTTP 404)', { state: 'degraded', reason: 'invalid_response' }],
-    ['Resource not accessible (HTTP 403)', { state: 'unavailable', reason: 'permission_denied' }],
-    ['API rate limit (HTTP 429)', { state: 'rate_limited', reason: 'rate_limited' }],
-  ])('classifies the associated-email probe error %s', (stderr, expected) => {
-    const spawn = spyOn(Bun, 'spawnSync').mockReturnValueOnce(spawnResult(1, '', stderr));
-    try {
-      expect(probeGitHubEmails()).toEqual(expected);
-      expect(spawn).toHaveBeenCalledWith(['gh', 'api', '--paginate', '--slurp', 'user/emails']);
-    } finally {
-      spawn.mockRestore();
-    }
-  });
-
-  it('repeats ready checks without invoking installation or login commands', () => {
-    const calls: string[][] = [];
-    const spawn = spyOn(Bun, 'spawnSync').mockImplementation((argv) => {
-      const command = [...argv] as string[];
-      calls.push(command);
-      if (command[0] === 'which') return spawnResult(0);
-      return spawnResult(0, JSON.stringify({ id: 4242, login: 'fixture-admin', type: 'User' }));
-    });
-    try {
-      expect(probeGitHubUser()).toMatchObject({ state: 'ready' });
-      expect(probeGitHubUser()).toMatchObject({ state: 'ready' });
-      expect(calls).toEqual([
-        ['which', 'gh'],
-        ['gh', 'api', 'user'],
-        ['which', 'gh'],
-        ['gh', 'api', 'user'],
-      ]);
-    } finally {
-      spawn.mockRestore();
-    }
-  });
-
-  it('returns normalized retry timing from a rate-limited readiness check', () => {
-    const spawn = spyOn(Bun, 'spawnSync')
-      .mockReturnValueOnce(spawnResult(0))
-      .mockReturnValueOnce(spawnResult(1, '', 'HTTP 429\nretry-after: 2'));
-    try {
-      expect(probeGitHubUser()).toEqual({ state: 'rate_limited', reason: 'rate_limited', retryAfterMs: 2000 });
-    } finally {
-      spawn.mockRestore();
-    }
-  });
 });
 
-interface SetupIntegration {
-  id: string;
-  probe(): Promise<{ state: string; reason?: string }>;
-  setup?: {
-    steps: Array<{ kind: string; argv: string[]; isSatisfied(): Promise<boolean> }>;
-  };
-}
-
-async function setupDefinitions(): Promise<Map<string, SetupIntegration>> {
-  const definitions = new Map<string, SetupIntegration>();
-  const spawn = spyOn(Bun, 'spawnSync').mockReturnValueOnce(spawnResult(1));
-  try {
-    await github({
-      setLabel() {},
-      on() {},
-      integrations: {
-        register(definition: SetupIntegration) {
-          definitions.set(definition.id, definition);
-        },
-      },
-    } as unknown as Parameters<typeof github>[0]);
-    return definitions;
-  } finally {
-    spawn.mockRestore();
-  }
-}
-
 describe('GitHub setup authorization', () => {
-  it('publishes one reviewed plan that requests email access during login and refresh', async () => {
-    const definitions = await setupDefinitions();
-    const readiness = manifest.lifecycle.readiness.id;
-    const definition = definitions.get(readiness);
-    expect([...definitions.values()].filter((item) => item.setup).map((item) => item.id)).toEqual([readiness]);
-    const commands = [
-      ['gh', 'auth', 'login', '--scopes', 'user:email'],
-      ['gh', 'auth', 'refresh', '--scopes', 'user:email'],
-    ];
-    expect(definition?.setup?.steps.filter((step) => step.kind === 'login').map((step) => step.argv)).toEqual(commands);
-    expect(manifest.lifecycle.setupEffects.filter((step) => step.kind === 'login').map((step) => step.argv)).toEqual(
-      commands,
+  it('declares exactly one terminal device sign-in for a fresh profile', async () => {
+    spawn.mockImplementation(() => spawnResult(4, '', 'To get started, run gh auth login'));
+    const plan = await prepareGitHubSetup(undefined, { force: true });
+    const device = manifest.lifecycle.setupEffects.find((effect) => effect.kind === 'login');
+    expect(plan.steps.map((step) => step.argv)).toEqual([device?.argv]);
+    expect(plan.steps[0].stdin).toBe('inherit');
+    expect(device?.argv).toContain('--web');
+    expect(await plan.steps[0].isSatisfied()).toBe(false);
+    expect(githubRequestedScopes).toContain('workflow');
+    expect(githubRequestedScopes).toContain('user');
+    expect(githubRequestedScopes).toContain('delete_repo');
+  });
+
+  it.skipIf(process.platform === 'win32')('prints a device URL on SSH and skips remote browser launch', async () => {
+    process.env.SSH_TTY = '/dev/pts/1';
+    spawn.mockImplementation(() => spawnResult(4, '', 'To get started, run gh auth login'));
+    const device = manifest.lifecycle.setupEffects.find((effect) => effect.kind === 'login');
+    const [step] = (await prepareGitHubSetup()).steps;
+    expect(step.argv).toEqual(['env', 'GH_PROMPT_DISABLED=1', ...device!.argv]);
+    expect(step.stdin).toBe('inherit');
+  });
+
+  it('bootstraps a missing CLI before sign-in and rechecks installation', async () => {
+    which.mockReturnValue(null);
+    const plan = await prepareGitHubSetup();
+    expect(plan.steps.map((step) => step.kind)).toEqual(['install', 'login']);
+    expect(plan.steps[0].argv).toEqual(githubInstallArgv());
+    expect(await plan.steps[0].isSatisfied()).toBe(false);
+    which.mockReturnValue('/test/bin/gh');
+    expect(await plan.steps[0].isSatisfied()).toBe(true);
+    expect(await plan.steps[1].isSatisfied()).toBe(true);
+  });
+
+  it('recognizes scopes GitHub normalizes and skips a forced refresh for the complete grant', async () => {
+    const normalized = githubRequestedScopes.filter((scope) => !['admin:repo_hook', 'security_events'].includes(scope));
+    spawn.mockImplementation(() => spawnResult(0, userResponse(normalized.join(', '))));
+    expect(missingGitHubScopes('user', ['user:email'])).toEqual([]);
+    expect((await probeGitHubUser()).value?.missingScopes).toEqual([]);
+    expect((await prepareGitHubSetup(undefined, { force: true })).steps).toEqual([]);
+  });
+
+  it('reuses saved partial grants until explicit force, then uses the same reviewed scope list', async () => {
+    spawn.mockImplementation(() => spawnResult(0, userResponse('repo, user')));
+    expect((await prepareGitHubSetup()).steps).toEqual([]);
+    expect((await prepareGitHubSetup()).steps).toEqual([]);
+    const plan = await prepareGitHubSetup(undefined, { force: true });
+    expect(plan.steps.map((step) => step.argv)).toEqual([
+      ['gh', 'auth', 'refresh', '--hostname', 'github.com', '--scopes', githubRequestedScopes.join(',')],
+    ]);
+    expect(await plan.steps[0].isSatisfied()).toBe(false);
+    spawn.mockImplementation(() => spawnResult(0, userResponse(githubRequestedScopes.join(','))));
+    expect(await plan.steps[0].isSatisfied()).toBe(true);
+  });
+
+  it('keeps account access and reports a missing grant if GitHub denies the email read', async () => {
+    spawn.mockImplementation(() => spawnResult(0, userResponse('repo')));
+    const account = await probeGitHubUser();
+    expect(account.state).toBe('ready');
+    spawn.mockImplementation(() => spawnResult(1, '', 'Not Found (HTTP 404)'));
+    const email = await probeGitHubEmails(account.value?.missingScopes);
+    expect(email).toMatchObject({ state: 'degraded', reason: 'permission_denied' });
+    expect(email.guidance).toContain('Missing GitHub OAuth scopes');
+    expect(email.guidance).not.toContain('fixture-admin');
+  });
+
+  it('collects verified email facts from every page with the Ubuntu GitHub CLI flags', async () => {
+    spawn.mockImplementation(() =>
+      spawnResult(
+        0,
+        '[{"email":"first@example.com","verified":true}]\n[{"email":"second@example.com","verified":true},{"email":"unverified@example.com","verified":false}]\n',
+      ),
     );
+    const email = await probeGitHubEmails(['workflow']);
+    expect(email).toMatchObject({ state: 'ready', value: ['first@example.com', 'second@example.com'] });
+    expect(email.guidance).toContain('Missing GitHub OAuth scopes: workflow');
+    expect(email.guidance).not.toContain('@example.com');
+    expect(spawn.mock.calls[0][0]).toEqual([
+      'gh',
+      'api',
+      '--hostname',
+      'github.com',
+      '--paginate',
+      '--jq',
+      '@json',
+      'user/emails',
+    ]);
   });
 
-  it('guides a signed-in account through a missing scope and becomes ready after authorization', async () => {
-    const definitions = await setupDefinitions();
-    const account = definitions.get('github');
-    const email = definitions.get('github_email');
-    assert(account && email?.setup);
-    const setupSteps = email.setup.steps.filter((step) => step.kind === 'login');
-    let emailResult = spawnResult(1, '', 'Not Found (HTTP 404)\\nTo request access, run: gh auth refresh');
-    const spawn = spyOn(Bun, 'spawnSync').mockImplementation((argv) => {
-      const command = [...argv] as string[];
-      if (command.includes('user/emails')) return emailResult;
-      return command[0] === 'gh' ? spawnResult(0, '{"id":4242,"login":"fixture"}') : spawnResult(0);
-    });
-    try {
-      expect(await account.probe()).toMatchObject({ state: 'ready' });
-      expect(await email.probe()).toMatchObject({ state: 'setup_required', reason: 'permission_denied' });
-      expect(await setupSteps[0].isSatisfied()).toBe(true);
-      expect(await setupSteps[1].isSatisfied()).toBe(false);
-
-      emailResult = spawnResult(0, '[[{"email":"verified@example.com","verified":true}]]');
-      expect(await email.probe()).toMatchObject({ state: 'ready' });
-      expect(await setupSteps[1].isSatisfied()).toBe(true);
-    } finally {
-      spawn.mockRestore();
-    }
-  });
-
-  it('signs in when needed and skips refresh when login grants the scope', async () => {
-    const definitions = await setupDefinitions();
-    const email = definitions.get('github_email');
-    assert(email?.setup);
-    const [login, refresh] = email.setup.steps.filter((step) => step.kind === 'login');
-    const spawn = spyOn(Bun, 'spawnSync').mockImplementation((argv) => {
-      const command = [...argv] as string[];
-      if (command.includes('user/emails')) return spawnResult(0, '[[]]');
-      return command[0] === 'gh' ? spawnResult(1, '', 'gh auth login required') : spawnResult(0);
-    });
-    try {
-      expect(await email.probe()).toMatchObject({ state: 'setup_required', reason: 'not_authenticated' });
-      expect(await login.isSatisfied()).toBe(false);
-      expect(await refresh.isSatisfied()).toBe(true);
-    } finally {
-      spawn.mockRestore();
-    }
-  });
-
-  it('keeps an environment credential out of the refresh flow', async () => {
-    const definitions = await setupDefinitions();
-    const email = definitions.get('github_email');
-    assert(email?.setup);
-    const [, refresh] = email.setup.steps.filter((step) => step.kind === 'login');
+  it('reuses environment credentials and identifies rejected credentials without starting authorization', async () => {
     process.env.GH_TOKEN = 'test-credential';
-    const spawn = spyOn(Bun, 'spawnSync').mockImplementation((argv) => {
-      const command = [...argv] as string[];
-      if (command.includes('user/emails')) {
-        return spawnResult(1, '', 'Not Found (HTTP 404)\nTo request access, run: gh auth refresh');
-      }
-      return command[0] === 'gh' ? spawnResult(0, '{"id":4242,"login":"fixture"}') : spawnResult(0);
-    });
-    try {
-      expect(await email.probe()).toMatchObject({ state: 'unavailable', reason: 'permission_denied' });
-      await expect(refresh.isSatisfied()).rejects.toThrow('credential supplied by the environment');
-    } finally {
-      spawn.mockRestore();
-    }
+    spawn.mockImplementation(() => spawnResult(0, userResponse('repo')));
+    expect((await prepareGitHubSetup(undefined, { force: true })).steps).toEqual([]);
+    spawn.mockImplementation(() => spawnResult(1, 'HTTP/2.0 401 Unauthorized\r\n\r\n', 'Bad credentials (HTTP 401)'));
+    const account = await probeGitHubUser();
+    expect(account).toMatchObject({ state: 'unavailable', reason: 'permission_denied' });
+    expect(account.guidance).toContain('Replace the rejected GitHub environment credential at its source');
+    expect((await prepareGitHubSetup()).steps).toEqual([]);
+  });
+
+  it('recovers a rejected saved login through one device authorization', async () => {
+    spawn.mockImplementation(() => spawnResult(1, 'HTTP/2.0 401 Unauthorized\r\n\r\n', 'Bad credentials (HTTP 401)'));
+    const plan = await prepareGitHubSetup();
+    expect(plan.steps.map((step) => step.argv.slice(0, 3))).toEqual([['gh', 'auth', 'login']]);
+  });
+
+  it('uses active enterprise environment credentials without requesting GitHub.com scopes', async () => {
+    process.env.GH_HOST = 'github.example.com';
+    process.env.GH_ENTERPRISE_TOKEN = 'test-credential';
+    spawn.mockImplementation(() => spawnResult(0, userResponse('user')));
+    expect((await probeGitHubUser()).value?.missingScopes).toEqual([]);
+    expect(spawn.mock.calls[0][0]).toEqual(['gh', 'api', '--hostname', 'github.example.com', '--include', 'user']);
+    expect((await prepareGitHubSetup(undefined, { force: true })).steps).toEqual([]);
+  });
+
+  it('identifies rate limits from headers and gives a distinct connectivity action', async () => {
+    spawn.mockImplementation(() =>
+      spawnResult(1, 'HTTP/2.0 403 Forbidden\r\nX-RateLimit-Remaining: 0\r\nRetry-After: 2\r\n\r\n'),
+    );
+    expect(await probeGitHubUser()).toMatchObject({ state: 'rate_limited', retryAfterMs: 2000 });
+    expect(spawn.mock.calls.map(([argv]) => argv)).toEqual([
+      ['gh', 'api', '--hostname', 'github.com', '--include', 'user'],
+    ]);
+    expect((await prepareGitHubSetup()).steps).toEqual([]);
+    spawn.mockImplementation(() => spawnResult(1, '', 'dial tcp: lookup api.github.com: no such host'));
+    expect(await probeGitHubUser()).toMatchObject({ state: 'unavailable', reason: 'network' });
+    expect((await prepareGitHubSetup()).steps).toEqual([]);
   });
 });
