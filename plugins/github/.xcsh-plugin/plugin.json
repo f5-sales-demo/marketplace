@@ -1,7 +1,7 @@
 {
   "name": "github",
   "description": "GitHub and Git operations with typed lifecycle stages, normalized evidence, and advisory governance",
-  "version": "3.4.0",
+  "version": "3.4.1",
   "author": {
     "name": "f5-sales-demo",
     "url": "https://github.com/f5-sales-demo"
@@ -58,7 +58,8 @@
     "setupNotes": [
       "Linux prerequisite installation needs noninteractive sudo privileges and an apt repository carrying GitHub CLI.",
       "GitHub.com sign-in requests the OAuth scopes shown below. GitHub enforces the account's roles, organization policy, and repository rules.",
-      "Existing credentials are reused. Only explicit plugin setup --force can upgrade a saved GitHub CLI authorization."
+      "Existing credentials are reused. Only explicit plugin setup --force can upgrade a saved GitHub CLI authorization.",
+      "On SSH or Linux without a desktop, open the activation URL shown in your terminal in a browser on your computer."
     ],
     "setupEffects": [
       {

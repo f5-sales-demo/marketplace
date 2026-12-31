@@ -12,16 +12,27 @@ import {
   probeGitHubUser,
 } from '../src/setup';
 
-const credentialVariables = ['GH_HOST', 'GH_TOKEN', 'GITHUB_TOKEN', 'GH_ENTERPRISE_TOKEN', 'GITHUB_ENTERPRISE_TOKEN'];
+const setupEnvironment = [
+  'GH_HOST',
+  'GH_TOKEN',
+  'GITHUB_TOKEN',
+  'GH_ENTERPRISE_TOKEN',
+  'GITHUB_ENTERPRISE_TOKEN',
+  'SSH_CONNECTION',
+  'SSH_TTY',
+  'DISPLAY',
+  'WAYLAND_DISPLAY',
+];
 let previousCredentialEnvironment: Array<string | undefined>;
 
 beforeEach(() => {
-  previousCredentialEnvironment = credentialVariables.map((name) => process.env[name]);
-  for (const name of credentialVariables) delete process.env[name];
+  previousCredentialEnvironment = setupEnvironment.map((name) => process.env[name]);
+  for (const name of setupEnvironment) delete process.env[name];
+  process.env.DISPLAY = ':1';
 });
 
 afterEach(() => {
-  credentialVariables.forEach((name, index) => {
+  setupEnvironment.forEach((name, index) => {
     const value = previousCredentialEnvironment[index];
     if (value === undefined) delete process.env[name];
     else process.env[name] = value;
@@ -111,6 +122,15 @@ describe('GitHub setup authorization', () => {
     expect(githubRequestedScopes).toContain('workflow');
     expect(githubRequestedScopes).toContain('user');
     expect(githubRequestedScopes).toContain('delete_repo');
+  });
+
+  it.skipIf(process.platform === 'win32')('prints a device URL on SSH and skips remote browser launch', async () => {
+    process.env.SSH_TTY = '/dev/pts/1';
+    spawn.mockImplementation(() => spawnResult(4, '', 'To get started, run gh auth login'));
+    const device = manifest.lifecycle.setupEffects.find((effect) => effect.kind === 'login');
+    const [step] = (await prepareGitHubSetup()).steps;
+    expect(step.argv).toEqual(['env', 'GH_PROMPT_DISABLED=1', ...device!.argv]);
+    expect(step.stdin).toBe('inherit');
   });
 
   it('bootstraps a missing CLI before sign-in and rechecks installation', async () => {

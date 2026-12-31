@@ -267,6 +267,15 @@ export function githubInstallArgv(platform = process.platform): string[] {
   return effects.find((effect) => effect.kind === 'install' && effect.platform === platform)?.argv ?? [];
 }
 
+function githubAuthorizationCommand(argv: readonly string[]): readonly string[] {
+  const remote = process.env.SSH_CONNECTION || process.env.SSH_TTY;
+  const linuxWithoutDesktop = process.platform === 'linux' && !process.env.DISPLAY && !process.env.WAYLAND_DISPLAY;
+  // gh still prints the device code and polls. It skips optional terminal prompts and browser launch.
+  return process.platform !== 'win32' && (remote || linuxWithoutDesktop)
+    ? ['env', 'GH_PROMPT_DISABLED=1', ...argv]
+    : argv;
+}
+
 export async function prepareGitHubSetup(signal?: AbortSignal, options?: { force?: boolean }) {
   const account = await probeGitHubUser(signal);
   const steps: SetupStep[] = [];
@@ -286,10 +295,11 @@ export async function prepareGitHubSetup(signal?: AbortSignal, options?: { force
   if (account.state === 'setup_required' && !hasEnvironmentToken()) {
     steps.push({
       kind: 'login',
-      argv:
+      argv: githubAuthorizationCommand(
         host === 'github.com'
           ? githubLogin
           : ['gh', 'auth', 'login', '--hostname', host, '--git-protocol', 'https', '--web', '--scopes', scopes],
+      ),
       timeoutMs: 300_000,
       stdin: 'inherit',
       async isSatisfied(abort) {
@@ -310,7 +320,7 @@ export async function prepareGitHubSetup(signal?: AbortSignal, options?: { force
     const accountId = account.value.id;
     steps.push({
       kind: 'login',
-      argv: ['gh', 'auth', 'refresh', '--hostname', host, '--scopes', scopes],
+      argv: githubAuthorizationCommand(['gh', 'auth', 'refresh', '--hostname', host, '--scopes', scopes]),
       timeoutMs: 300_000,
       stdin: 'inherit',
       async isSatisfied(abort) {

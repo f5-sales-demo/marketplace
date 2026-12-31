@@ -15,7 +15,7 @@ and this project adheres to
 
 ## [Unreleased]
 
-- **`github`** v3.4.0 uses one GitHub.com device sign-in, reports OAuth scope coverage, and reuses saved or environment credentials. (#2073)
+- **`github`** v3.4.1 uses one GitHub.com device sign-in, reports OAuth scope coverage, and reuses saved or environment credentials. (#2073)
 
 - **`chrome`** v1.3.4 describes natural-language Console actions, Audit Logs ranges, and current link IDs. (#2071)
 
