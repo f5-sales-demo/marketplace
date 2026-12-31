@@ -1,7 +1,7 @@
 {
   "name": "github",
   "description": "GitHub and Git operations with typed lifecycle stages, normalized evidence, and advisory governance",
-  "version": "3.3.6",
+  "version": "3.4.0",
   "author": {
     "name": "f5-sales-demo",
     "url": "https://github.com/f5-sales-demo"
@@ -49,15 +49,16 @@
       "kind": "integration",
       "id": "github_email",
       "action": "setup",
-      "check": "Verify GitHub account and associated email access"
+      "check": "Verify the GitHub account, associated email access, and reported OAuth grants"
     },
     "hosts": ["Linux", "macOS", "Windows"],
     "platforms": ["linux", "darwin", "win32"],
     "setupInput": ["GitHub account and interactive sign-in"],
     "persistentChanges": [],
     "setupNotes": [
-      "Linux package installation requires sudo and an apt repository carrying the CLI.",
-      "Setup requests user:email for associated email access and refreshes existing authorization only when needed."
+      "Linux prerequisite installation needs noninteractive sudo privileges and an apt repository carrying GitHub CLI.",
+      "GitHub.com sign-in requests the OAuth scopes shown below. GitHub enforces the account's roles, organization policy, and repository rules.",
+      "Existing credentials are reused. Only explicit plugin setup --force can upgrade a saved GitHub CLI authorization."
     ],
     "setupEffects": [
       {
@@ -70,9 +71,22 @@
       {
         "description": "Install GitHub CLI",
         "kind": "install",
-        "argv": ["sudo", "apt-get", "install", "--yes", "gh"],
+        "argv": [
+          "sudo",
+          "-n",
+          "env",
+          "DEBIAN_FRONTEND=noninteractive",
+          "NEEDRESTART_MODE=l",
+          "apt-get",
+          "-o",
+          "DPkg::Lock::Timeout=120",
+          "install",
+          "--yes",
+          "gh"
+        ],
         "persists": "GitHub CLI",
-        "platform": "linux"
+        "platform": "linux",
+        "unattended": true
       },
       {
         "description": "Install GitHub CLI",
@@ -82,16 +96,20 @@
         "platform": "win32"
       },
       {
-        "description": "Sign in to GitHub with associated email access",
+        "description": "Sign in on GitHub.com with GitHub CLI device authorization",
         "kind": "login",
-        "argv": ["gh", "auth", "login", "--scopes", "user:email"],
-        "persists": "GitHub CLI authentication",
-        "stdin": "inherit"
-      },
-      {
-        "description": "Refresh GitHub authorization for associated email access when needed",
-        "kind": "login",
-        "argv": ["gh", "auth", "refresh", "--scopes", "user:email"],
+        "argv": [
+          "gh",
+          "auth",
+          "login",
+          "--hostname",
+          "github.com",
+          "--git-protocol",
+          "https",
+          "--web",
+          "--scopes",
+          "repo,workflow,admin:org,admin:enterprise,admin:repo_hook,admin:org_hook,admin:public_key,admin:gpg_key,write:packages,delete:packages,project,codespace,read:audit_log,notifications,gist,user,delete_repo,security_events"
+        ],
         "persists": "GitHub CLI authentication",
         "stdin": "inherit"
       }
