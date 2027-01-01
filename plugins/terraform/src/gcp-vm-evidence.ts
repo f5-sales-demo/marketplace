@@ -28,6 +28,7 @@ import {
   assertOriginalApplyGcpInventoryCallback,
   type OriginalApplyGcpInventory,
   readOriginalApplyGcpInventory,
+  readOriginalApplyGcpInventoryForCallback,
 } from './installed-initial-inventory';
 import { readOwnedInstalledInput } from './installed-runtime';
 import { assertSameOriginalInput, type OriginalInputBinding } from './original-input-monitor';
@@ -631,10 +632,10 @@ export async function collectOriginalEarlyGcpVmEvidence(input: OriginalEarlyGcpV
 async function collectOriginalGcpVmEvidence(input: OriginalEarlyGcpVmInput, before?: OriginalGcpVm) {
   const { identity, baseline, callback, reader } = input;
   const guard = async () => {
-    await assertOriginalApplyGcpInventoryCallback(baseline, callback);
+    const view = await readOriginalApplyGcpInventoryForCallback(baseline, callback);
     await assertOriginalInstalledGcpCloudReader(reader, callback.original);
-    await readOriginalEarlyGcpInsertIdentity(identity);
-    const view = await readOriginalApplyGcpInventory(baseline, callback.phase === 'after' ? callback : undefined);
+    // The body reader verifies the same issued identity and its original insert source.
+    const bodies = await readOriginalEarlyGcpInsertBodies(identity);
     if (
       identity.directory !== callback.execution.directory ||
       identity.directory !== callback.original.executionDirectory ||
@@ -655,7 +656,6 @@ async function collectOriginalGcpVmEvidence(input: OriginalEarlyGcpVmInput, befo
         row.target.name === identity.nodeName,
     );
     if (matches.length !== 1) throw new Error('Original declared VM absence required');
-    const bodies = await readOriginalEarlyGcpInsertBodies(identity);
     const request = decodeEvidenceObject(Buffer.from(bodies.requestBody));
     if (object(request.labels)['xcsh-deployment'] !== view.owner.deploymentId)
       throw new Error('Original VM deployment ownership differs');

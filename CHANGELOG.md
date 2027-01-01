@@ -29,6 +29,8 @@ and this project adheres to
 
 - **`gcloud`** v1.7.201 regenerates the installed runtime with the shared CE output capture implementation (#1559).
 
+- **`terraform`** v2.4.424 reuses verified GCP CE inventory and observer peer evidence during capture and ABI renewal (#1559).
+
 - **`terraform`** v2.4.423 preserves the original CE guest binding across final handoff and verifies observer ABI renewal against the issued peer challenge (#1559).
 
 - **`terraform`** v2.4.419 uses the issued keyscan binding at setup and freshly verifies the original VM before spawn and release (#1559).

@@ -7,13 +7,14 @@ import {
   readOriginalGcpObserverClientInstallation,
 } from './gcp-observer-client-delivery';
 import { projectOriginalGcpGuestDeliveryDeadline } from './gcp-observer-client-delivery-command';
-import { readOriginalGcpObserverSshCommand } from './gcp-observer-ssh-command';
+import type { readOriginalGcpObserverSshCommand } from './gcp-observer-ssh-command';
 import { openOriginalGcpObserverSshInputLease } from './gcp-observer-ssh-local-inputs';
 import { assertOriginalVerifiedGcpObserverPeerContext } from './gcp-observer-ssh-peer';
 import type { OriginalApplyCallbackContext } from './installed-apply-controller';
 import { readOwnedInstalledInput } from './installed-runtime';
 import { linuxMonotonicMs } from './linux-clock';
 import { monitorOriginalInputs } from './original-input-monitor';
+import { prepareOriginalInputs } from './original-input-pair';
 import { inspectFinalReaderReserve } from './reader-final-reserve';
 
 const peerChallengeDigest = (challenge: string) => createHash('sha256').update(challenge).digest('hex');
@@ -35,6 +36,7 @@ interface CommandView {
 const origins = new WeakMap<
   OriginalGcpObserverClientAbiRenewalCommand,
   {
+    inspect(): Promise<Readonly<CommandView>>;
     read(): Promise<Readonly<CommandView>>;
     inputs(): Promise<void>;
     identity(): Promise<void>;
@@ -48,6 +50,9 @@ function original(value: unknown) {
   if (!origin) throw new Error('Original observer ABI renewal command required');
   return origin;
 }
+export async function inspectOriginalGcpObserverClientAbiRenewalCommand(value: unknown) {
+  return original(value).inspect();
+}
 export async function readOriginalGcpObserverClientAbiRenewalCommand(value: unknown) {
   return original(value).read();
 }
@@ -57,11 +62,17 @@ export async function assertOriginalGcpObserverClientAbiRenewalInputs(value: unk
 export async function assertOriginalGcpObserverClientAbiRenewalIdentity(value: unknown) {
   await original(value).identity();
 }
-export async function checkoutOriginalGcpObserverClientAbiRenewalCommand(value: unknown) {
+function claim(value: unknown) {
   const origin = original(value);
   if (origin.used) throw new Error('Original observer ABI renewal command is single-use');
   origin.used = true;
-  return origin.read();
+  return origin;
+}
+export async function checkoutOriginalGcpObserverClientAbiRenewalCommand(value: unknown) {
+  return claim(value).read();
+}
+export async function claimOriginalGcpObserverClientAbiRenewalCommand(value: unknown) {
+  return claim(value).inspect();
 }
 export function closeOriginalGcpObserverClientAbiRenewalCommand(value: unknown) {
   original(value).close();
@@ -73,9 +84,14 @@ export async function openOriginalGcpObserverClientAbiRenewalCommand(
   freshPeer: unknown,
   callback: OriginalApplyCallbackContext,
 ) {
-  const installed = await assertOriginalGcpObserverClientInstallationContext(installation, callback);
-  const peer = await assertOriginalVerifiedGcpObserverPeerContext(freshPeer, callback);
-  const source = await readOriginalGcpObserverSshCommand(peer.command);
+  const readSources = () =>
+    prepareOriginalInputs(
+      () => assertOriginalGcpObserverClientInstallationContext(installation, callback),
+      () => assertOriginalVerifiedGcpObserverPeerContext(freshPeer, callback),
+      'Original observer installation and renewed peer checks failed',
+    );
+  const [installed, peer] = await readSources();
+  const source = peer.commandView;
   const helper = await readOwnedInstalledInput(join(import.meta.dir, '../scripts/gcp_observer_client_abi_renewal.py'));
   const abi = await readOwnedInstalledInput(join(import.meta.dir, '../scripts/gcp_observer_client_abi.py'));
   if (
@@ -159,14 +175,38 @@ export async function openOriginalGcpObserverClientAbiRenewalCommand(
     await monitor.assertOriginalIdentity();
     await sshInputs.assertOriginalIdentity();
   };
+  const view: Readonly<CommandView> = Object.freeze({
+    callback,
+    installation,
+    peer: freshPeer,
+    python: Object.freeze({ ...source.python }),
+    executable: Object.freeze({ ...source.executable }),
+    args,
+    sourceDeadlineMs: budget.sourceDeadlineMs,
+    request,
+  });
+  const assertAvailable = () => {
+    if (retired) throw new Error('Original observer ABI renewal command retired');
+    if (linuxMonotonicMs() >= view.sourceDeadlineMs)
+      throw new Error('Original observer ABI renewal command deadline exhausted');
+  };
+  const inspect = async () => {
+    try {
+      assertAvailable();
+      await identity();
+      assertAvailable();
+      return view;
+    } catch (error) {
+      retired = true;
+      throw error;
+    }
+  };
   const read = async (): Promise<Readonly<CommandView>> => {
     if (retired) throw new Error('Original observer ABI renewal command retired');
     try {
       await inputs();
-      if (linuxMonotonicMs() >= budget.sourceDeadlineMs)
-        throw new Error('Original observer ABI renewal command deadline exhausted');
-      const current = await assertOriginalGcpObserverClientInstallationContext(installation, callback);
-      const currentPeer = await assertOriginalVerifiedGcpObserverPeerContext(freshPeer, callback);
+      assertAvailable();
+      const [current, currentPeer] = await readSources();
       if (
         current.context !== installed.context ||
         current.installation.receiptSha256 !== request.installationReceiptSha256 ||
@@ -177,16 +217,8 @@ export async function openOriginalGcpObserverClientAbiRenewalCommand(
       )
         throw new Error('Original ABI renewal installation or fresh peer binding changed');
       await monitor.assertOriginal();
-      return Object.freeze({
-        callback,
-        installation,
-        peer: freshPeer,
-        python: source.python,
-        executable: source.executable,
-        args,
-        sourceDeadlineMs: budget.sourceDeadlineMs,
-        request,
-      });
+      assertAvailable();
+      return view;
     } catch (error) {
       retired = true;
       throw error;
@@ -202,9 +234,9 @@ export async function openOriginalGcpObserverClientAbiRenewalCommand(
     monitor.close();
     sshInputs.close();
   };
-  origins.set(ref, { read, inputs, identity, used: false, close });
+  origins.set(ref, { inspect, read, inputs, identity, used: false, close });
   try {
-    await read();
+    await inspect();
   } catch (error) {
     close();
     throw error;

@@ -1753,7 +1753,8 @@ export async function signalFreeGcpObserverClientAbiExecutor(
 import {
   assertOriginalGcpObserverClientAbiRenewalIdentity,
   assertOriginalGcpObserverClientAbiRenewalInputs,
-  checkoutOriginalGcpObserverClientAbiRenewalCommand,
+  claimOriginalGcpObserverClientAbiRenewalCommand,
+  inspectOriginalGcpObserverClientAbiRenewalCommand,
   readOriginalGcpObserverClientAbiRenewalCommand,
 } from './gcp-observer-client-abi-renewal-command';
 
@@ -1761,7 +1762,7 @@ export async function signalFreeGcpObserverClientAbiRenewalExecutor(
   input: SignalFreeExecutionPolicy,
   command: unknown,
 ): Promise<Executor> {
-  const source = await readOriginalGcpObserverClientAbiRenewalCommand(command);
+  const source = await inspectOriginalGcpObserverClientAbiRenewalCommand(command);
   if (
     input.python.path !== source.python.path ||
     input.python.sha256 !== source.python.sha256 ||
@@ -1784,7 +1785,7 @@ export async function signalFreeGcpObserverClientAbiRenewalExecutor(
     async (invocation) => {
       if (JSON.stringify(invocation.args) !== JSON.stringify(source.args))
         throw new Error('Original observer ABI renewal arguments differ');
-      await checkoutOriginalGcpObserverClientAbiRenewalCommand(command);
+      await claimOriginalGcpObserverClientAbiRenewalCommand(command);
       const remaining = source.sourceDeadlineMs - now();
       if (remaining <= 0) throw new Error('Original observer ABI renewal deadline exhausted');
       const policy: SignalFreeExecutionPolicy = {
@@ -1805,7 +1806,8 @@ export async function signalFreeGcpObserverClientAbiRenewalExecutor(
           await (input.assertFinalInputs ?? input.assertOriginal)();
         },
         beforeRelease: async (admission) => {
-          await readOriginalGcpObserverClientAbiRenewalCommand(command);
+          // The native release boundary rechecks the full renewal sources after this callback.
+          await assertOriginalGcpObserverClientAbiRenewalIdentity(command);
           if (admission.stdin !== undefined) throw new Error('Original observer ABI renewal stdin admission differs');
           await input.beforeRelease?.(admission);
         },

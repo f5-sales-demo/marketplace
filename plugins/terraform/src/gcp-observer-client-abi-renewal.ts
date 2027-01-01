@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { decodeEvidenceObject } from './evidence-json';
 import {
   assertOriginalGcpObserverClientAbiRenewalInputs,
-  readOriginalGcpObserverClientAbiRenewalCommand,
+  inspectOriginalGcpObserverClientAbiRenewalCommand,
 } from './gcp-observer-client-abi-renewal-command';
 import { assertOriginalGcpObserverClientInstallationContext } from './gcp-observer-client-delivery';
 import { type GcpObserverGuestProcess, inspectGcpObserverGuestProcess } from './gcp-observer-guest-process';
@@ -224,7 +224,7 @@ export async function assertOriginalGcpObserverClientAbiRenewalContext(
 }
 /** Real original native SSH execution/output only. No executor or reply override. */
 export async function openGcpObserverClientAbiRenewal(command: unknown) {
-  const original = await readOriginalGcpObserverClientAbiRenewalCommand(command);
+  const original = await inspectOriginalGcpObserverClientAbiRenewalCommand(command);
   const root = join(original.callback.original.executionDirectory, `gcp-observer-abi-renewal-captures-${randomUUID()}`);
   await mkdir(root, { mode: 0o700 });
   const directory = await lstat(root, { bigint: true });

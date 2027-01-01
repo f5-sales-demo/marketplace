@@ -1,4 +1,4 @@
 // @bun
-import { readGcpCapturedTeardownOrigin2 } from './chunk-h0hm01pt.js';
+import { readGcpCapturedTeardownOrigin2 } from './chunk-19rpk3rz.js';
 
 export { readGcpCapturedTeardownOrigin2 as readGcpCapturedTeardownOrigin };

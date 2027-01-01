@@ -4034,7 +4034,7 @@ function createInstalledApplyController(original, worker, hooks) {
         await original.assertInputs();
         if (!closureInputs) throw new Error('Original acknowledged output input leases required');
         await closureInputs.assertOriginal();
-        const { assertRecordedProcessGroupAbsent } = await import('./chunk-qntz0g92.js');
+        const { assertRecordedProcessGroupAbsent } = await import('./chunk-vpy1ndtp.js');
         await assertRecordedProcessGroupAbsent(execution.identity);
         await original.assertInputs();
         await closureInputs.assertOriginal();
@@ -6193,10 +6193,13 @@ async function readRetainedInventory(entries, read, batchSize = 4) {
 }
 var applyInventories = new WeakMap();
 var applyInventoryCallbacks = new WeakMap();
-async function assertOriginalApplyGcpInventoryCallback2(packet, callback) {
+async function readOriginalApplyGcpInventoryForCallback(packet, callback) {
   const verify = packet && typeof packet === 'object' ? applyInventoryCallbacks.get(packet) : undefined;
   if (!verify) throw new Error('Original apply-bound inventory required');
-  await verify(callback);
+  return verify(callback);
+}
+async function assertOriginalApplyGcpInventoryCallback2(packet, callback) {
+  await readOriginalApplyGcpInventoryForCallback(packet, callback);
 }
 async function readOriginalApplyGcpInventory2(packet, final) {
   const read = packet && typeof packet === 'object' ? applyInventories.get(packet) : undefined;
@@ -6614,8 +6617,12 @@ async function openInitialInventory(input, options = {}) {
               ['pid', 'group', 'start', 'boot'].some((key) => current.execution.identity[key] !== identity[key])
             )
               throw new Error('Original baseline apply callback differs');
-            await readOriginalApplyGcpInventory2(packet, current.phase === 'after' ? current : undefined);
+            const checked = await readOriginalApplyGcpInventory2(
+              packet,
+              current.phase === 'after' ? current : undefined,
+            );
             await assertCallback();
+            return checked;
           });
           applyPacket = packet;
           return packet;
@@ -6830,8 +6837,7 @@ async function collectOriginalGcpObserverInsertIdentity2(input) {
       const current = final ?? callback;
       if (final && (final.phase !== 'after' || final.original !== context || final.nonce !== callback.nonce))
         throw new Error('Original observer final callback differs');
-      await assertOriginalApplyGcpInventoryCallback2(baseline, current);
-      const inventory = await readOriginalApplyGcpInventory2(baseline, final);
+      const inventory = await readOriginalApplyGcpInventoryForCallback(baseline, current);
       if (
         inventory.planSha256 !== plan.receipt.planSha256 ||
         inventory.resources.length !== 21 ||
@@ -11092,6 +11098,9 @@ function original2(value) {
   if (!origin) throw new Error('Original observer ABI renewal command required');
   return origin;
 }
+async function inspectOriginalGcpObserverClientAbiRenewalCommand(value) {
+  return original2(value).inspect();
+}
 async function readOriginalGcpObserverClientAbiRenewalCommand2(value) {
   return original2(value).read();
 }
@@ -11101,19 +11110,27 @@ async function assertOriginalGcpObserverClientAbiRenewalInputs(value) {
 async function assertOriginalGcpObserverClientAbiRenewalIdentity(value) {
   await original2(value).identity();
 }
-async function checkoutOriginalGcpObserverClientAbiRenewalCommand(value) {
+function claim3(value) {
   const origin = original2(value);
   if (origin.used) throw new Error('Original observer ABI renewal command is single-use');
   origin.used = true;
-  return origin.read();
+  return origin;
+}
+async function claimOriginalGcpObserverClientAbiRenewalCommand(value) {
+  return claim3(value).inspect();
 }
 function closeOriginalGcpObserverClientAbiRenewalCommand2(value) {
   original2(value).close();
 }
 async function openOriginalGcpObserverClientAbiRenewalCommand2(installation, freshPeer, callback) {
-  const installed = await assertOriginalGcpObserverClientInstallationContext2(installation, callback);
-  const peer = await assertOriginalVerifiedGcpObserverPeerContext(freshPeer, callback);
-  const source = await readOriginalGcpObserverSshCommand(peer.command);
+  const readSources = () =>
+    prepareOriginalInputs(
+      () => assertOriginalGcpObserverClientInstallationContext2(installation, callback),
+      () => assertOriginalVerifiedGcpObserverPeerContext(freshPeer, callback),
+      'Original observer installation and renewed peer checks failed',
+    );
+  const [installed, peer] = await readSources();
+  const source = peer.commandView;
   const helper = await owned(join21(import.meta.dir, '../scripts/gcp_observer_client_abi_renewal.py'));
   const abi = await owned(join21(import.meta.dir, '../scripts/gcp_observer_client_abi.py'));
   if (
@@ -11202,14 +11219,38 @@ print(json.dumps(result,sort_keys=True))
     await monitor.assertOriginalIdentity();
     await sshInputs.assertOriginalIdentity();
   };
+  const view = Object.freeze({
+    callback,
+    installation,
+    peer: freshPeer,
+    python: Object.freeze({ ...source.python }),
+    executable: Object.freeze({ ...source.executable }),
+    args,
+    sourceDeadlineMs: budget.sourceDeadlineMs,
+    request,
+  });
+  const assertAvailable = () => {
+    if (retired) throw new Error('Original observer ABI renewal command retired');
+    if (linuxMonotonicMs() >= view.sourceDeadlineMs)
+      throw new Error('Original observer ABI renewal command deadline exhausted');
+  };
+  const inspect = async () => {
+    try {
+      assertAvailable();
+      await identity();
+      assertAvailable();
+      return view;
+    } catch (error) {
+      retired = true;
+      throw error;
+    }
+  };
   const read = async () => {
     if (retired) throw new Error('Original observer ABI renewal command retired');
     try {
       await inputs();
-      if (linuxMonotonicMs() >= budget.sourceDeadlineMs)
-        throw new Error('Original observer ABI renewal command deadline exhausted');
-      const current = await assertOriginalGcpObserverClientInstallationContext2(installation, callback);
-      const currentPeer = await assertOriginalVerifiedGcpObserverPeerContext(freshPeer, callback);
+      assertAvailable();
+      const [current, currentPeer] = await readSources();
       if (
         current.context !== installed.context ||
         current.installation.receiptSha256 !== request.installationReceiptSha256 ||
@@ -11220,16 +11261,8 @@ print(json.dumps(result,sort_keys=True))
       )
         throw new Error('Original ABI renewal installation or fresh peer binding changed');
       await monitor.assertOriginal();
-      return Object.freeze({
-        callback,
-        installation,
-        peer: freshPeer,
-        python: source.python,
-        executable: source.executable,
-        args,
-        sourceDeadlineMs: budget.sourceDeadlineMs,
-        request,
-      });
+      assertAvailable();
+      return view;
     } catch (error) {
       retired = true;
       throw error;
@@ -11245,9 +11278,9 @@ print(json.dumps(result,sort_keys=True))
     monitor.close();
     sshInputs.close();
   };
-  origins10.set(ref, { read, inputs, identity, used: false, close });
+  origins10.set(ref, { inspect, read, inputs, identity, used: false, close });
   try {
-    await read();
+    await inspect();
   } catch (error) {
     close();
     throw error;
@@ -11395,7 +11428,7 @@ async function assertOriginalGcpObserverClientAbiRenewalContext2(value, callback
   });
 }
 async function openGcpObserverClientAbiRenewal2(command) {
-  const original = await readOriginalGcpObserverClientAbiRenewalCommand2(command);
+  const original = await inspectOriginalGcpObserverClientAbiRenewalCommand(command);
   const root = join22(
     original.callback.original.executionDirectory,
     `gcp-observer-abi-renewal-captures-${randomUUID11()}`,
@@ -14598,10 +14631,9 @@ async function collectOriginalEarlyGcpVmEvidence2(input) {
 async function collectOriginalGcpVmEvidence(input, before) {
   const { identity, baseline, callback, reader } = input;
   const guard = async () => {
-    await assertOriginalApplyGcpInventoryCallback2(baseline, callback);
+    const view = await readOriginalApplyGcpInventoryForCallback(baseline, callback);
     await assertOriginalInstalledGcpCloudReader2(reader, callback.original);
-    await readOriginalEarlyGcpInsertIdentity2(identity);
-    const view = await readOriginalApplyGcpInventory2(baseline, callback.phase === 'after' ? callback : undefined);
+    const bodies = await readOriginalEarlyGcpInsertBodies2(identity);
     if (
       identity.directory !== callback.execution.directory ||
       identity.directory !== callback.original.executionDirectory ||
@@ -14622,7 +14654,6 @@ async function collectOriginalGcpVmEvidence(input, before) {
         row.target.name === identity.nodeName,
     );
     if (matches.length !== 1) throw new Error('Original declared VM absence required');
-    const bodies = await readOriginalEarlyGcpInsertBodies2(identity);
     const request = decodeEvidenceObject(Buffer.from(bodies.requestBody));
     if (object10(request.labels)['xcsh-deployment'] !== view.owner.deploymentId)
       throw new Error('Original VM deployment ownership differs');
@@ -20943,7 +20974,7 @@ async function signalFreeGcpObserverClientAbiExecutor(input, command) {
   );
 }
 async function signalFreeGcpObserverClientAbiRenewalExecutor(input, command) {
-  const source = await readOriginalGcpObserverClientAbiRenewalCommand2(command);
+  const source = await inspectOriginalGcpObserverClientAbiRenewalCommand(command);
   if (
     input.python.path !== source.python.path ||
     input.python.sha256 !== source.python.sha256 ||
@@ -20966,7 +20997,7 @@ async function signalFreeGcpObserverClientAbiRenewalExecutor(input, command) {
     async (invocation) => {
       if (JSON.stringify(invocation.args) !== JSON.stringify(source.args))
         throw new Error('Original observer ABI renewal arguments differ');
-      await checkoutOriginalGcpObserverClientAbiRenewalCommand(command);
+      await claimOriginalGcpObserverClientAbiRenewalCommand(command);
       const remaining = source.sourceDeadlineMs - now();
       if (remaining <= 0) throw new Error('Original observer ABI renewal deadline exhausted');
       const policy = {
@@ -20987,7 +21018,7 @@ async function signalFreeGcpObserverClientAbiRenewalExecutor(input, command) {
           await (input.assertFinalInputs ?? input.assertOriginal)();
         },
         beforeRelease: async (admission) => {
-          await readOriginalGcpObserverClientAbiRenewalCommand2(command);
+          await assertOriginalGcpObserverClientAbiRenewalIdentity(command);
           if (admission.stdin !== undefined) throw new Error('Original observer ABI renewal stdin admission differs');
           await input.beforeRelease?.(admission);
         },

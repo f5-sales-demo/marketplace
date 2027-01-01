@@ -262,14 +262,15 @@ export async function openInstalledGcpObserverAccess(input: InstalledGcpObserver
       'Original observer wire admission failed',
     );
     const wire = await measure('wire-scan', () => wireReader.scan());
-    const [, material] = await prepareOriginalInputs(
+    const [, trustReader] = await prepareOriginalInputs(
       () => measure('after-wire-inputs', () => checkOriginal()),
-      () => measure('trust-material', () => compileOriginalGcpObserverTrustMaterial(vm, serial, wire, callback)),
-      'Original observer wire and trust material checks failed',
-    );
-    const trustReader = own(
-      'trust',
-      await measure('trust-reader', () => openGcpObserverHostTrustReader(material, callback)),
+      async () => {
+        const material = await measure('trust-material', () =>
+          compileOriginalGcpObserverTrustMaterial(vm, serial, wire, callback),
+        );
+        return own('trust', await measure('trust-reader', () => openGcpObserverHostTrustReader(material, callback)));
+      },
+      'Original observer wire and trust reader preparation failed',
     );
     const trust = await measure('trust-verification', () => trustReader.verify());
     const [, command] = await prepareOriginalInputs(
@@ -301,14 +302,23 @@ export async function openInstalledGcpObserverAccess(input: InstalledGcpObserver
         );
     let clients: AccessView['clients'];
     if (!payload) {
-      await checkOriginal('peer-handoff');
-      const abiCommand = ownReference(
-        'renewal-command',
-        await openOriginalGcpObserverClientAbiRenewalCommand(installation, peer, callback),
-        closeOriginalGcpObserverClientAbiRenewalCommand,
+      const [, abiCommand] = await prepareOriginalInputs(
+        () => checkOriginal('peer-handoff'),
+        async () =>
+          ownReference(
+            'renewal-command',
+            await measure('renewal-command', () =>
+              openOriginalGcpObserverClientAbiRenewalCommand(installation, peer, callback),
+            ),
+            closeOriginalGcpObserverClientAbiRenewalCommand,
+          ),
+        'Original observer renewal handoff failed',
       );
-      const abiReader = own('renewal', await openGcpObserverClientAbiRenewal(abiCommand));
-      clients = await abiReader.verify();
+      const abiReader = own(
+        'renewal',
+        await measure('renewal-reader', () => openGcpObserverClientAbiRenewal(abiCommand)),
+      );
+      clients = await measure('renewal-verification', () => abiReader.verify());
     } else {
       const [, deliveryCommand] = await prepareOriginalInputs(
         () => checkOriginal('peer-handoff'),

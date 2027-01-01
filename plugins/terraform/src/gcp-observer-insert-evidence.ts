@@ -29,6 +29,7 @@ import {
   assertOriginalApplyGcpInventoryCallback,
   type OriginalApplyGcpInventory,
   readOriginalApplyGcpInventory,
+  readOriginalApplyGcpInventoryForCallback,
 } from './installed-initial-inventory';
 import { readOwnedInstalledInput } from './installed-runtime';
 import {
@@ -288,8 +289,7 @@ export async function collectOriginalGcpObserverInsertIdentity(input: OriginalGc
       const current = final ?? callback;
       if (final && (final.phase !== 'after' || final.original !== context || final.nonce !== callback.nonce))
         throw new Error('Original observer final callback differs');
-      await assertOriginalApplyGcpInventoryCallback(baseline, current);
-      const inventory = await readOriginalApplyGcpInventory(baseline, final);
+      const inventory = await readOriginalApplyGcpInventoryForCallback(baseline, current);
       if (
         inventory.planSha256 !== plan.receipt.planSha256 ||
         inventory.resources.length !== 21 ||

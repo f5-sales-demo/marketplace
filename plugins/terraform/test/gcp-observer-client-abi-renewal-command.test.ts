@@ -15,6 +15,8 @@ test('caller installation and fresh-looking peer packets cannot authorize ABI re
 test('copied renewal commands cannot provide byte, deadline or native execution authority', async () => {
   const fake = { schemaVersion: 2, kind: 'original-gcp-observer-client-abi-renewal-command-reference' };
   await expect(command.readOriginalGcpObserverClientAbiRenewalCommand(fake)).rejects.toThrow('Original');
+  await expect(command.inspectOriginalGcpObserverClientAbiRenewalCommand(fake)).rejects.toThrow('Original');
+  await expect(command.claimOriginalGcpObserverClientAbiRenewalCommand(fake)).rejects.toThrow('Original');
   await expect(command.assertOriginalGcpObserverClientAbiRenewalInputs(fake)).rejects.toThrow('Original');
   await expect(command.checkoutOriginalGcpObserverClientAbiRenewalCommand(fake)).rejects.toThrow('Original');
   await expect(native.signalFreeGcpObserverClientAbiRenewalExecutor({} as never, fake)).rejects.toThrow('Original');

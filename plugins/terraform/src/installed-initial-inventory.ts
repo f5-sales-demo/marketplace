@@ -98,17 +98,25 @@ const applyInventories = new WeakMap<
 >();
 const applyInventoryCallbacks = new WeakMap<
   OriginalApplyGcpInventory,
-  (callback: OriginalApplyCallbackContext) => Promise<void>
+  (callback: OriginalApplyCallbackContext) => Promise<OriginalApplyGcpInventoryView>
 >();
+/** Read the retained inventory under the exact original apply or final callback. */
+export async function readOriginalApplyGcpInventoryForCallback(
+  packet: unknown,
+  callback: OriginalApplyCallbackContext,
+): Promise<OriginalApplyGcpInventoryView> {
+  const verify =
+    packet && typeof packet === 'object' ? applyInventoryCallbacks.get(packet as OriginalApplyGcpInventory) : undefined;
+  if (!verify) throw new Error('Original apply-bound inventory required');
+  return verify(callback);
+}
+
 /** Bind an independent read to the actual original apply or final callback. */
 export async function assertOriginalApplyGcpInventoryCallback(
   packet: unknown,
   callback: OriginalApplyCallbackContext,
 ): Promise<void> {
-  const verify =
-    packet && typeof packet === 'object' ? applyInventoryCallbacks.get(packet as OriginalApplyGcpInventory) : undefined;
-  if (!verify) throw new Error('Original apply-bound inventory required');
-  await verify(callback);
+  await readOriginalApplyGcpInventoryForCallback(packet, callback);
 }
 
 export async function readOriginalApplyGcpInventory(packet: unknown, final?: OriginalApplyCallbackContext) {
@@ -574,8 +582,12 @@ async function openInitialInventory(
               )
             )
               throw new Error('Original baseline apply callback differs');
-            await readOriginalApplyGcpInventory(packet, current.phase === 'after' ? current : undefined);
+            const checked = await readOriginalApplyGcpInventory(
+              packet,
+              current.phase === 'after' ? current : undefined,
+            );
             await assertCallback();
+            return checked;
           });
           applyPacket = packet;
           return packet;
