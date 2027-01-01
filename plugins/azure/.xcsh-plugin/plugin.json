@@ -1,7 +1,7 @@
 {
   "name": "azure",
   "description": "Azure CLI integration and deterministic F5 Customer Edge discovery, planning, lifecycle, and diagnostics",
-  "version": "4.7.5",
+  "version": "4.7.6",
   "homepage": "https://github.com/f5-sales-demo/marketplace/tree/main/plugins/azure",
   "license": "Apache-2.0",
   "author": {
@@ -40,8 +40,21 @@
         "platform": "linux",
         "description": "Install Azure CLI",
         "kind": "install",
-        "argv": ["sudo", "apt-get", "install", "--yes", "azure-cli"],
-        "persists": "Azure CLI"
+        "argv": [
+          "sudo",
+          "-n",
+          "env",
+          "DEBIAN_FRONTEND=noninteractive",
+          "NEEDRESTART_MODE=l",
+          "apt-get",
+          "-o",
+          "DPkg::Lock::Timeout=120",
+          "install",
+          "--yes",
+          "azure-cli"
+        ],
+        "persists": "Azure CLI",
+        "unattended": true
       },
       {
         "platform": "win32",
@@ -61,7 +74,8 @@
         "description": "Add the Resource Graph extension",
         "kind": "install",
         "argv": ["az", "extension", "add", "--name", "resource-graph"],
-        "persists": "Resource Graph extension"
+        "persists": "Resource Graph extension",
+        "unattended": true
       }
     ],
     "collectedData": ["accounts", "worksFor", "jobTitle", "additionalProperty"],
@@ -80,7 +94,8 @@
       "Linux CLI installation requires sudo and a configured Azure CLI apt repository.",
       "Existing credentials and the installed Resource Graph extension are reused.",
       "For SSH, open the device sign-in URL shown in the terminal in a browser. Select the intended tenant and subscription.",
-      "During Person collection, Azure can contribute a human operator’s organization, job title, display name, and labelled Microsoft Entra mail or UPN claims."
+      "During Person collection, Azure can contribute a human operator’s organization, job title, display name, and labelled Microsoft Entra mail or UPN claims.",
+      "Linux prerequisite installation uses noninteractive sudo and requires an apt repository that supplies the package."
     ],
     "setupAuthorization": "install"
   },

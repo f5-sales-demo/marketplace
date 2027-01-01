@@ -54,7 +54,19 @@ export function retryAfterMsFromHeaders(text: string, now = Date.now()): number 
 export function awsInstallArgv(platform = process.platform): string[] {
   if (platform === 'darwin') return ['brew', 'install', 'awscli'];
   if (platform === 'win32') return ['winget', 'install', '--exact', '--id', 'Amazon.AWSCLI'];
-  return ['sudo', 'apt-get', 'install', '--yes', 'awscli'];
+  return [
+    'sudo',
+    '-n',
+    'env',
+    'DEBIAN_FRONTEND=noninteractive',
+    'NEEDRESTART_MODE=l',
+    'apt-get',
+    '-o',
+    'DPkg::Lock::Timeout=120',
+    'install',
+    '--yes',
+    'awscli',
+  ];
 }
 
 /**

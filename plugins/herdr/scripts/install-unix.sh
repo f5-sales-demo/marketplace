@@ -75,9 +75,16 @@ bootstrap_linux_prerequisites() {
   # shellcheck disable=SC1091
   . /etc/os-release
   [ "${ID:-}" = ubuntu ] || fail "missing_prerequisite:$missing"
-  if [ "$(id -u)" -eq 0 ]; then SUDO=; elif command -v sudo >/dev/null 2>&1; then SUDO=sudo; else fail missing_prerequisite:sudo; fi
-  DEBIAN_FRONTEND=noninteractive $SUDO apt-get update -y
-  DEBIAN_FRONTEND=noninteractive $SUDO apt-get install -y ca-certificates curl python3 coreutils
+  apt_without_input() {
+    if [ "$(id -u)" -eq 0 ]; then
+      env DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=l apt-get "$@" </dev/null
+    else
+      command -v sudo >/dev/null 2>&1 || fail missing_prerequisite:sudo
+      sudo -n env DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=l apt-get "$@" </dev/null
+    fi
+  }
+  apt_without_input update -y || fail prerequisite_install_failed
+  apt_without_input install -y ca-certificates curl python3 coreutils || fail prerequisite_install_failed
 }
 
 if [ "$PLATFORM" = linux ]; then
