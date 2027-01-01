@@ -27,6 +27,14 @@ command -v bun >/dev/null 2>&1 || {
   exit 2
 }
 
+for plugin_dir in plugins/*; do
+  if find "$plugin_dir" -name '*.test.ts' -not -path '*/node_modules/*' -print -quit | grep -q . &&
+    [[ ! -f "$plugin_dir/bun.lock" ]]; then
+    printf 'FATAL: %s has Bun tests but no bun.lock\n' "$plugin_dir" >&2
+    exit 1
+  fi
+done
+
 # Keep the plugin dependency graphs frozen. Use the same current xcsh host for
 # declarations, registration, and plugin tests, including coordinated source changes.
 TEST_DEPS="$(mktemp -d)" || exit 1
@@ -175,13 +183,6 @@ for suite in plugins/*/scripts/tests/run-tests.sh; do
 
   # Only run bun tests where the plugin actually has some.
   if find "plugins/$plugin" -name '*.test.ts' -not -path '*/node_modules/*' -print -quit | grep -q .; then
-    # Every Bun-tested plugin must declare an exact reproducible dependency graph. Without
-    # a lockfile, imports can resolve from workstation leftovers and hide a broken checkout.
-    if [ ! -f "plugins/$plugin/bun.lock" ]; then
-      printf 'FATAL: %s has Bun tests but no bun.lock\n' "$plugin" >&2
-      exit 1
-    fi
-
     (cd "plugins/$plugin" && bun test .) || ok=1
   fi
 

@@ -16,10 +16,10 @@ fail() {
   exit 1
 }
 
-if grep -Fq 'bun_version=1.4.4' "$INSTALLER"; then
-  pass "plugin CI uses current Bun 1.4.4"
+if grep -Fq 'bun_version=1.5.0' "$INSTALLER"; then
+  pass "plugin CI uses current Bun 1.5.0"
 else
-  fail "plugin CI must use current Bun 1.4.4"
+  fail "plugin CI must use current Bun 1.5.0"
 fi
 
 if grep -Fq 'run: ./scripts/install-ci-bun.sh' "$WORKFLOW" &&
@@ -31,9 +31,9 @@ fi
 
 if [ -x "$INSTALLER" ] &&
   grep -Fq 'RUNNER_TEMP' "$INSTALLER" &&
-  grep -Fq 'bf8ccbfb2b0b80159e0f9a6d15c55317add8077534dbc6130a3edb52fccb395c' \
+  grep -Fq 'a88270d43012c3dd0bf41f1977af753851c383b179c889ae1dba822c43533b8e' \
     "$INSTALLER" &&
-  grep -Fq 'baa6bb36f51d6e58561e02bbea825038a9df454f673d6d776e8bbf86f8c7850e' \
+  grep -Fq '24f0230bcb70747cf48920197a22ba4e057d67636381a3a764b6a77f7062f159' \
     "$INSTALLER"; then
   pass "Bun installer binds the verified artifact to runner temp"
 else
@@ -70,7 +70,7 @@ new_fixture() {
     "$root/plugins/demo/test" \
     "$root/bin" \
     "$root/tools" \
-    "$root/state"
+    "$root/state" "$root/runtime" "$root/scripts/agent-validation-runtime"
   cp "$SOURCE_ROOT/scripts/run-plugin-tests.sh" "$root/scripts/run-plugin-tests.sh"
   cp "$SOURCE_ROOT/scripts/check-plugin-runtime-dependencies.sh" \
     "$root/scripts/check-plugin-runtime-dependencies.sh"
@@ -80,11 +80,13 @@ new_fixture() {
     cp "$SOURCE_ROOT/plugins/$plugin/package.json" "$root/plugins/$plugin/package.json"
     cp "$SOURCE_ROOT/plugins/$plugin/bun.lock" "$root/plugins/$plugin/bun.lock"
   done
+  touch "$root/scripts/agent-validation-runtime/bun.lock"
+  printf '%s\n' '{"name":"@f5-sales-demo/xcsh","version":"99.0.0"}' >"$root/runtime/package.json"
   printf '#!/bin/sh\nexit 0\n' >"$root/plugins/demo/scripts/tests/run-tests.sh"
   printf 'test("demo", () => {});\n' >"$root/plugins/demo/test/demo.test.ts"
   printf '#!/bin/sh\nset -eu\nprintf "%%s|%%s\\n" "$*" "${PUPPETEER_SKIP_DOWNLOAD:-}" >>"$TEST_STATE/calls"\nif [ "${1:-}" = install ]; then exit "${INSTALL_EXIT:-0}"; fi\nif [ "${1:-}" = test ]; then touch "$TEST_STATE/test-ran"; fi\n' >"$root/bin/bun"
   chmod +x "$root/bin/bun" "$root/plugins/demo/scripts/tests/run-tests.sh"
-  for tool in bash basename dirname find git grep jq ln mktemp rm sort; do
+  for tool in bash basename dirname find git grep jq ln mkdir mktemp mv readlink rm sort; do
     ln -s "$(command -v "$tool")" "$root/tools/$tool"
   done
   printf '%s\n' "$root"
@@ -93,7 +95,7 @@ new_fixture() {
 INSTALL_FAILURE=$(new_fixture install-failure)
 printf '{"lockfileVersion":2}\n' >"$INSTALL_FAILURE/plugins/demo/bun.lock"
 if PATH="$INSTALL_FAILURE/bin:$INSTALL_FAILURE/tools" \
-  TEST_STATE="$INSTALL_FAILURE/state" INSTALL_EXIT=9 \
+  XCSH_TEST_RUNTIME_ROOT="$INSTALL_FAILURE/runtime" TEST_STATE="$INSTALL_FAILURE/state" INSTALL_EXIT=9 \
   bash "$INSTALL_FAILURE/scripts/run-plugin-tests.sh" >/dev/null 2>&1; then
   fail "an install failure must fail the runner"
 fi
@@ -102,14 +104,14 @@ if [ -e "$INSTALL_FAILURE/state/test-ran" ]; then
 else
   pass "an install failure stops before bun tests"
 fi
-if grep -Eq 'install( --force)? --frozen-lockfile\|(true|1)' "$INSTALL_FAILURE/state/calls"; then
+if grep -Eq 'install --frozen-lockfile( --ignore-scripts)?\|(true|1)' "$INSTALL_FAILURE/state/calls"; then
   pass "dependency installs disable browser downloads"
 else
   fail "dependency installs must set PUPPETEER_SKIP_DOWNLOAD=true"
 fi
 
 MISSING_LOCK=$(new_fixture missing-lock)
-if PATH="$MISSING_LOCK/bin:$MISSING_LOCK/tools" TEST_STATE="$MISSING_LOCK/state" \
+if PATH="$MISSING_LOCK/bin:$MISSING_LOCK/tools" XCSH_TEST_RUNTIME_ROOT="$MISSING_LOCK/runtime" TEST_STATE="$MISSING_LOCK/state" \
   bash "$MISSING_LOCK/scripts/run-plugin-tests.sh" >/dev/null 2>&1; then
   fail "a Bun-tested plugin without a lockfile must fail the runner"
 fi
@@ -120,17 +122,17 @@ else
 fi
 
 # Exercise the runner's actual final lane without repeating unrelated plugin suites.
-# A failing minimum-runtime check must not fall through to the success message.
-sed -n '/^# Salesforce.*reviewed configuration API/,$p' \
+# A failing hermetic check must not fall through to the success message.
+sed -n '/^# Keep the chosen host linked/,$p' \
   "$SOURCE_ROOT/scripts/run-plugin-tests.sh" >"$WORK/minimum-tail.sh"
-test -s "$WORK/minimum-tail.sh" || fail "minimum-runtime lane is missing"
+test -s "$WORK/minimum-tail.sh" || fail "hermetic lane is missing"
 mkdir -p "$WORK/minimum-bin"
 printf '#!/bin/sh\nexit 7\n' >"$WORK/minimum-bin/bash"
 chmod +x "$WORK/minimum-bin/bash"
 if PATH="$WORK/minimum-bin:$PATH" "$(command -v bash)" "$WORK/minimum-tail.sh" >"$WORK/minimum.log" 2>&1; then
-  fail "a minimum-runtime failure must fail the runner"
+  fail "a hermetic failure must fail the runner"
 fi
 if grep -Fq 'All plugin suites passed.' "$WORK/minimum.log"; then
-  fail "a minimum-runtime failure must not print success"
+  fail "a hermetic failure must not print success"
 fi
-pass "a minimum-runtime failure stops the runner before success"
+pass "a hermetic failure stops the runner before success"
