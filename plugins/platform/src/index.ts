@@ -66,7 +66,8 @@ const factory: ExtensionFactory = async (pi) => {
         const local = base.protocol === 'http:' && ['localhost', '127.0.0.1', '[::1]'].includes(base.hostname);
         if ((base.protocol !== 'https:' && !local) || base.username || base.password || base.search || base.hash)
           return { state: 'setup_required', reason: 'invalid_configuration' };
-        endpoint = new URL('/api/web/namespaces', base);
+        endpoint = new URL(base);
+        endpoint.pathname = base.pathname.replace(/\/+$/, '') + '/api/web/namespaces';
       } catch {
         return { state: 'setup_required', reason: 'invalid_configuration' };
       }

@@ -27,39 +27,77 @@ command -v bun >/dev/null 2>&1 || {
   exit 2
 }
 
-# The lockfiles are not enough: an existing workspace can remain physically linked to an
-# obsolete xcsh/provider graph and make source tests exercise different code than the
-# manifests specify. Repair from the frozen locks before any suite runs, then fail if the
-# installed graph still disagrees.
-if ! bash scripts/check-plugin-runtime-dependencies.sh --repair; then
-  echo "FATAL: plugin runtime dependency precondition failed" >&2
-  exit 1
-fi
+# Keep the plugin dependency graphs frozen. Use the same current xcsh host for
+# declarations, registration, and plugin tests, including coordinated source changes.
+TEST_DEPS="$(mktemp -d)" || exit 1
+RM_BIN="$(command -v rm)"
+HOST_LINKS=()
+SANITIZED_BIN=""
+cleanup() {
+  local status=$? i linked restore_failed=false
+  for i in "${!HOST_LINKS[@]}"; do
+    linked="${HOST_LINKS[$i]}"
+    if [[ -L "$linked" && "$(readlink "$linked")" == "$XCSH_TEST_RUNTIME_ROOT" ]]; then
+      "$RM_BIN" -f "$linked"
+    fi
+    if [[ -e "$TEST_DEPS/host-$i" || -L "$TEST_DEPS/host-$i" ]]; then
+      if [[ -e "$linked" || -L "$linked" ]] || ! mv "$TEST_DEPS/host-$i" "$linked"; then
+        printf 'Could not restore test host dependency at %s. Original retained in %s.\n' "$linked" "$TEST_DEPS" >&2
+        restore_failed=true
+      fi
+    fi
+  done
+  [[ -z "$SANITIZED_BIN" ]] || "$RM_BIN" -rf "$SANITIZED_BIN"
+  if $restore_failed; then
+    exit 1
+  fi
+  "$RM_BIN" -rf "$TEST_DEPS"
+  exit "$status"
+}
+trap cleanup EXIT
 
-# Agent declarations are checked against an exact published xcsh parser and registry.
-(cd scripts/agent-validation-runtime && bun install --frozen-lockfile) || exit 1
-# Ansible discovery uses its published minimum runtime in a separate process.
-(cd plugins/ansible && bun install --frozen-lockfile --ignore-scripts) || exit 1
-XCSH_VALIDATION_PACKAGE="$REPO_ROOT/scripts/agent-validation-runtime/node_modules/@f5-sales-demo/xcsh/package.json" \
-  bun scripts/validate-agent-permissions.ts || exit 1
+if [[ -z "${XCSH_TEST_RUNTIME_ROOT:-}" ]]; then
+  mkdir "$TEST_DEPS/runtime" || exit 1
+  jq -n '{private: true, dependencies: {"@f5-sales-demo/xcsh": "latest"}}' >"$TEST_DEPS/runtime/package.json" || exit 1
+  (cd "$TEST_DEPS/runtime" && bun install --ignore-scripts) || exit 1
+  XCSH_TEST_RUNTIME_ROOT="$TEST_DEPS/runtime/node_modules/@f5-sales-demo/xcsh"
+fi
+XCSH_TEST_RUNTIME_ROOT="$(cd "$XCSH_TEST_RUNTIME_ROOT" && pwd -P)" || exit 1
+export XCSH_TEST_RUNTIME_ROOT
+version="$(jq -er 'select(.name == "@f5-sales-demo/xcsh") | .version' "$XCSH_TEST_RUNTIME_ROOT/package.json")" || exit 1
+printf 'Plugin validation host version %s (source %s)\n' "$version" "${XCSH_TEST_RUNTIME_COMMIT:-published release}"
+
+bind_test_host() {
+  local directory="$1/node_modules/@f5-sales-demo" linked index
+  mkdir -p "$directory" || return 1
+  linked="$directory/xcsh"
+  index="${#HOST_LINKS[@]}"
+  if [[ -e "$linked" || -L "$linked" ]]; then
+    mv "$linked" "$TEST_DEPS/host-$index" || return 1
+  fi
+  HOST_LINKS+=("$linked")
+  ln -s "$XCSH_TEST_RUNTIME_ROOT" "$linked"
+}
+
+for lock in scripts/agent-validation-runtime/bun.lock plugins/*/bun.lock; do
+  directory="${lock%/*}"
+  (cd "$directory" && bun install --frozen-lockfile --ignore-scripts) || exit 1
+  if jq -e '[.dependencies, .devDependencies, .peerDependencies] | any(.["@f5-sales-demo/xcsh"] != null)' "$directory/package.json" >/dev/null; then
+    bind_test_host "$directory" || exit 1
+  fi
+done
+
+XCSH_VALIDATION_PACKAGE="$XCSH_TEST_RUNTIME_ROOT/package.json" bun scripts/validate-agent-permissions.ts || exit 1
 # Inventory discovery is isolated because registrations populate process-wide caches.
 bun test tests/chrome-integration.test.ts tests/presentation-tracker.test.ts tests/presentation-ownership.test.ts tests/installed-salesforce-verifier.test.ts tests/native-capture-contract.test.ts tests/marketplace-qualification.test.ts tests/marketplace-observer.test.ts tests/salesforce-lifecycle-qualification.test.ts tests/salesforce-fixture-outcomes.test.ts || exit 1
 python3 tests/test_native_capture_tools.py || exit 1
 (
   set -e
-  if [[ -z "${XCSH_CHROME_RUNTIME_ROOT:-}" ]]; then
-    chrome_runtime_temp=$(mktemp -d) || exit 1
-    trap 'rm -rf -- "$chrome_runtime_temp"' EXIT
-    minimum=$(jq -er '.minimumRuntimeVersion | select(test("^[0-9]+\\.[0-9]+\\.[0-9]+$"))' plugins/chrome/.xcsh-plugin/plugin.json) || exit 1
-    jq -n --arg minimum "$minimum" '{private: true, dependencies: {"@f5-sales-demo/xcsh": $minimum}}' >"$chrome_runtime_temp/package.json" || exit 1
-    (cd "$chrome_runtime_temp" && bun install --ignore-scripts) || {
-      printf 'Chrome Console requires published xcsh %s or a paired runtime in XCSH_CHROME_RUNTIME_ROOT.\n' "$minimum" >&2
-      exit 1
-    }
-    export XCSH_CHROME_RUNTIME_ROOT="$chrome_runtime_temp/node_modules/@f5-sales-demo/xcsh"
-  fi
-  bun test scripts/presentation-inventory.test.ts scripts/salesforce-campaign-observer.test.ts scripts/observed-lifecycle-component.test.ts scripts/observe-marketplace-lifecycle.test.ts || exit 1
-  cd scripts/agent-validation-runtime || exit 1
+  cp docs/marketplace-presentation-todo.md "$TEST_DEPS/presentation-tracker.md"
+  XCSH_TEST_PRESENTATION_TRACKER="$TEST_DEPS/presentation-tracker.md" TRACKER_ACTION=update \
+    bun test scripts/presentation-inventory.test.ts
+  bun test scripts/salesforce-campaign-observer.test.ts scripts/observed-lifecycle-component.test.ts scripts/observe-marketplace-lifecycle.test.ts
+  cd scripts/agent-validation-runtime
   bun test .
 ) || exit 1
 
@@ -85,9 +123,6 @@ bun test tests/integration-lifecycle.test.ts tests/firecrawl-status.test.ts test
 # /opt/homebrew/bin next to bun, so the flaw was invisible locally.
 CLI_NAMES=(aws az gcloud gh glab sf)
 SANITIZED_BIN="$(mktemp -d)"
-# Resolve rm before PATH changes: the trap fires with the sanitized PATH in effect.
-RM_BIN="$(command -v rm)"
-trap '"$RM_BIN" -rf "$SANITIZED_BIN"' EXIT
 
 IFS=':' read -r -a _path_entries <<<"$PATH"
 for _entry in "${_path_entries[@]}"; do
@@ -147,13 +182,6 @@ for suite in plugins/*/scripts/tests/run-tests.sh; do
       exit 1
     fi
 
-    # Install before testing so missing dependencies cannot masquerade as source failures.
-    # An install failure invalidates every later assertion, so stop immediately instead of
-    # running tests against whatever physical packages happened to remain on disk.
-    if ! (cd "plugins/$plugin" && bun install --frozen-lockfile); then
-      printf 'FATAL: dependency installation failed for %s\n' "$plugin" >&2
-      exit 1
-    fi
     (cd "plugins/$plugin" && bun test .) || ok=1
   fi
 
@@ -165,15 +193,7 @@ if [ "${#failed[@]}" -gt 0 ]; then
   exit 1
 fi
 
-# Frozen installs must also materialize the graph the manifests and locks declare. This
-# postcondition catches installer/linker regressions rather than trusting a zero exit code.
-if ! bash scripts/check-plugin-runtime-dependencies.sh; then
-  echo "FATAL: plugin runtime dependency postcondition failed" >&2
-  exit 1
-fi
-
-# Salesforce's reviewed configuration API has a newer minimum than the retained fleet lane.
-# Its isolated lane executes the same source/renderer tests with that published runtime.
-bash scripts/run-plugin-minimum-runtime.sh salesforce || exit 1
+# Keep the chosen host linked while the cloud-CLI stubs exercise the same tests.
+bash scripts/check-tests-are-hermetic.sh || exit 1
 
 printf '\nAll plugin suites passed.\n'

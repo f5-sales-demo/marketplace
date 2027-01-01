@@ -86,14 +86,22 @@ jobs:
           plugin_test_python_site=$("$plugin_test_python_root/bin/python3" -c 'import sysconfig; print(sysconfig.get_path("purelib"))')
           printf 'PYTHONPATH=%s\n' "$plugin_test_python_site" >> "$GITHUB_ENV"
 
+      - name: Prepare current xcsh host
+        env:
+          # The login contract is under development on this branch. After its
+          # merge and branch cleanup this job follows xcsh main.
+          XCSH_DEVELOPMENT_BRANCH: refactor/issue-7382-f5-login-profiles
+        run: ./scripts/prepare-plugin-test-host.sh
+
       - name: Run plugin test suites
         run: ./scripts/run-plugin-tests.sh
 
-      # The runner ships aws, az, gcloud and gh. A test that quietly spawns one passes here
-      # and fails on a machine where that CLI is slower or absent — which is how this job
-      # broke twice. Replacing the CLIs with sleeping stubs makes any such test name itself.
-      - name: Check tests do not depend on a real cloud CLI
-        run: ./scripts/check-tests-are-hermetic.sh
+      - name: Remove test host scratch
+        if: always()
+        run: |
+          case "${XCSH_TEST_RUNTIME_SCRATCH:-}" in
+            "$RUNNER_TEMP"/xcsh-plugin-host.*) rm -rf -- "$XCSH_TEST_RUNTIME_SCRATCH" ;;
+          esac
 
   release-tags:
     name: Check published versions are tagged

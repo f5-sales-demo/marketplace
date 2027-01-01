@@ -1,15 +1,11 @@
 # Plugin presentation acceptance
 
-The 22-plugin catalog uses the shared presentation API. The current verified
-stable development and installed qualification runtime is xcsh 23.9.5
-(checked 2026-10-20). Registration discovery remains pinned to 23.8.0;
-each changed plugin also runs a separate lane at its declared minimum runtime.
-These lanes establish different evidence and must be recorded separately.
-The [current foundation receipt](receipts/marketplace-1731-foundation-20261020.md)
-records catalog and installed inventory. Existing per-plugin development pins
-remain until their individual migration; the latest stable lane does not
-retroactively qualify them. Devcontainer is retired with preserved historical
-tracker IDs.
+The 25-plugin catalog uses the shared presentation API. Hosted tests use the current
+xcsh development host. A coordinated change can select its xcsh feature branch,
+and the job resolves that branch to one commit before installing or loading its
+packages. The job follows xcsh main after the feature branch is removed.
+[Historical foundation receipt](receipts/marketplace-1731-foundation-20261020.md)
+
 Executable plugins provide
 presentation data; xcsh owns terminal layout, preview policy, theme and fallback
 rendering. Content and integration plugins use the shared message and lifecycle
@@ -17,27 +13,19 @@ surfaces.
 
 ## Reproducible synthetic checks
 
-Use the repository-pinned Bun 1.4.4. Run:
+Use the Bun version selected by the repository CI installer.
 
 ```sh
-PUPPETEER_SKIP_DOWNLOAD=true bun install --frozen-lockfile --cwd scripts/agent-validation-runtime
-bash scripts/check-plugin-runtime-dependencies.sh
 bash scripts/check-ci-bun-lockfile-compatibility.sh
 bash scripts/run-plugin-tests.sh
 bash scripts/validate-plugins.sh
-bash scripts/check-tests-are-hermetic.sh
 ```
 
-The plugin runner exercises every catalog plugin through the pinned published
-runtime's discovery loader with synthetic executable availability. It checks presentation registration,
-zero, false and null values without executing cloud commands. Plugin suites
-cover domain mappings and integration lifecycle fixtures.
-
-If a fresh worktree lacks plugin dependencies, materialize its generated graph
-from frozen locks using `bash scripts/check-plugin-runtime-dependencies.sh --repair`.
-Review the affected graph first: repair rebuilds generated runtime-plugin
-`node_modules`. It does not repair credentials or prove installed acceptance.
-Run `bash scripts/run-plugin-minimum-runtime.sh <plugin>` for changed runtime plugins.
+Local tests resolve the latest published xcsh once for the run. To test unpublished
+host changes, set `XCSH_TEST_RUNTIME_ROOT` to the bootstrapped xcsh worktree’s
+`packages/coding-agent` directory. The runner restores the plugin dependency
+links after testing. Registration discovery and the isolated cloud CLI checks
+exercise the same host.
 
 The historical shared renderer regression suite and synthetic ANSI captures are in
 [xcsh PR #4874](https://github.com/f5-sales-demo/xcsh/pull/4874). They cover

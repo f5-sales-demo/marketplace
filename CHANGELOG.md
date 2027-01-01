@@ -15,7 +15,7 @@ and this project adheres to
 
 ## [Unreleased]
 
-- **`platform`** bumped to v6.2.5
+- **`platform`** bumped to v6.2.6
 
 - **`kvm`** bumped to v3.2.5
 
