@@ -15,6 +15,21 @@ and this project adheres to
 
 ## [Unreleased]
 
+- **`asm-migration`** bumped to v2.3.6
+
+- **`platform`** bumped to v6.2.6
+
+- **`kvm`** bumped to v3.2.6
+
+- **`gcloud`** bumped to v1.6.8
+
+- **`chrome`** bumped to v1.3.6
+
+- **`aws`** bumped to v2.3.8
+
+- **`artex`** bumped to v0.8.2
+- **`azure`** v4.7.6 documents the F5 login prerequisite.
+
 - **`herdr`** v1.3.7 installs missing Ubuntu tools with noninteractive sudo. (#2081)
 
 - **`aws`** v2.3.7 declares noninteractive Linux prerequisite installation. (#2081)

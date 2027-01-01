@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
 import { join } from 'node:path';
+import { parseFrontmatter } from '@f5-sales-demo/pi-utils';
 import { visibleWidth } from './node_modules/@f5-sales-demo/pi-tui/src/index.ts';
-import { parseFrontmatter } from './node_modules/@f5-sales-demo/pi-utils/src/index.ts';
 import { CustomMessageComponent } from './node_modules/@f5-sales-demo/xcsh/src/modes/components/custom-message';
 import { initTheme, setTheme } from './node_modules/@f5-sales-demo/xcsh/src/modes/theme/theme';
 

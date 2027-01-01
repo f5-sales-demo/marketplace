@@ -1,7 +1,7 @@
 ---
 
 name: chrome-console
-description: Open or inspect Console Home and Audit Logs in Chrome using the active xcsh context.
+description: Open or inspect Console Home and Audit Logs in Chrome using the active F5 login profile.
 ---
 
 Use `chrome_console` when the user asks what Chrome renders in the F5 Distributed
@@ -11,5 +11,5 @@ page labels and headings as evidence from the active tenant.
 
 To navigate, select a link ID returned by the latest inspection. If xcsh
 reports a missing or changed context, ask the user to select the intended
-profile or managed tenant with `/context`. Close the Chrome session when the
+profile or managed tenant with `/login`. Close the Chrome session when the
 user asks to close it.

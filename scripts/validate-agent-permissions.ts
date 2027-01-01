@@ -1,27 +1,27 @@
 import { readdir, readFile } from 'node:fs/promises';
 import path from 'node:path';
 
-// Use an exact installed published runtime, including its actual parser and registry declaration.
+// Use the selected validation host, including its actual parser and registry declaration.
 const runtimePackage = process.env.XCSH_VALIDATION_PACKAGE;
-if (!runtimePackage) throw new Error('Set XCSH_VALIDATION_PACKAGE to the published xcsh package.json');
+if (!runtimePackage) throw new Error('Set XCSH_VALIDATION_PACKAGE to the selected xcsh package.json');
 const runtimeRoot = path.dirname(runtimePackage);
-const { parseFrontmatter } = await import(path.resolve(runtimeRoot, '../pi-utils/src/index.ts'));
+const { parseFrontmatter } = await import(Bun.resolveSync('@f5-sales-demo/pi-utils', runtimeRoot));
 const { parseAgent } = await import(path.join(runtimeRoot, 'src/task/agents.ts'));
-// Read the published registry declaration without importing optional UI workspaces.
+// Read the host registry declaration without importing optional UI workspaces.
 const registrySource = await readFile(path.join(runtimeRoot, 'src/tools/index.ts'), 'utf8');
 const registryBlocks = [
   ...registrySource.matchAll(/export const (?:BUILTIN_TOOLS|HIDDEN_TOOLS):[^=]+=[ ]*\{([\s\S]*?)\n\};/g),
 ];
-if (registryBlocks.length !== 2) throw new Error('Published runtime registry contract changed');
+if (registryBlocks.length !== 2) throw new Error('Host registry contract changed');
 const root = process.argv[2] ?? path.join(import.meta.dir, '..');
 const pluginRoot = path.join(root, 'plugins');
 const knownTools = new Set(
   registryBlocks.flatMap((block) => [...block[1].matchAll(/^\s*(\w+):/gm)].map((match) => match[1])),
 );
-// The browser factory registers puppeteer; inspect the published class name.
+// The browser factory registers puppeteer; inspect the selected class name.
 const browserSource = await readFile(path.join(runtimeRoot, 'src/tools/browser.ts'), 'utf8');
 const browserName = browserSource.match(/readonly name = "([^"]+)"/)?.[1];
-if (!browserName) throw new Error('Published browser tool name unavailable');
+if (!browserName) throw new Error('Browser tool name unavailable');
 knownTools.delete('browser');
 knownTools.add(browserName);
 const agents: Array<{ name: string; tools: string[]; spawns?: string[] }> = [];
@@ -83,5 +83,5 @@ if (errors.length) {
   process.exit(1);
 }
 console.log(
-  `Validated ${agents.length} agents against published xcsh ${JSON.parse(await readFile(runtimePackage, 'utf8')).version}`,
+  `Validated ${agents.length} agents against xcsh ${JSON.parse(await readFile(runtimePackage, 'utf8')).version}`,
 );

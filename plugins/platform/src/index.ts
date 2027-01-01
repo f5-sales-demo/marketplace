@@ -13,7 +13,7 @@ interface PlatformExtensionApi extends PlatformToolApi {
 
 type ExtensionFactory = (pi: PlatformExtensionApi) => void | Promise<void>;
 
-function activeContextEnvironment(
+function activeLoginEnvironment(
   pi: PlatformExtensionApi,
   settings?: PlatformToolContext['settings'],
 ): Record<string, string | undefined> {
@@ -38,7 +38,7 @@ const factory: ExtensionFactory = async (pi) => {
   pi.on?.('context', observeSession);
   const makeDriver = (context?: PlatformToolContext) => {
     if (context?.settings) sessionSettings = context.settings;
-    return new HttpCeV2Driver(activeContextEnvironment(pi, context?.settings ?? sessionSettings));
+    return new HttpCeV2Driver(activeLoginEnvironment(pi, context?.settings ?? sessionSettings));
   };
   pi.integrations.register({
     id: 'platform',
@@ -51,14 +51,14 @@ const factory: ExtensionFactory = async (pi) => {
       profileFields: [],
       steps: [],
       verification: [],
-      guidedAction: { kind: 'context_wizard' },
+      guidedAction: { kind: 'login_wizard' },
     },
     async probe(signal?: AbortSignal) {
       const {
         XCSH_API_URL: url,
         XCSH_API_TOKEN: token,
         XCSH_TENANT: tenant,
-      } = activeContextEnvironment(pi, sessionSettings);
+      } = activeLoginEnvironment(pi, sessionSettings);
       if (!url || !token || !tenant) return { state: 'setup_required', reason: 'not_authenticated' };
       let endpoint: URL;
       try {
@@ -66,7 +66,8 @@ const factory: ExtensionFactory = async (pi) => {
         const local = base.protocol === 'http:' && ['localhost', '127.0.0.1', '[::1]'].includes(base.hostname);
         if ((base.protocol !== 'https:' && !local) || base.username || base.password || base.search || base.hash)
           return { state: 'setup_required', reason: 'invalid_configuration' };
-        endpoint = new URL('/api/web/namespaces', base);
+        endpoint = new URL(base);
+        endpoint.pathname = base.pathname.replace(/\/+$/, '') + '/api/web/namespaces';
       } catch {
         return { state: 'setup_required', reason: 'invalid_configuration' };
       }

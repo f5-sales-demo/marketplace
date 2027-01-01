@@ -206,7 +206,7 @@ test('integration setup remains required until the owned deployment is accepted'
   }
 });
 
-test('integration readiness probe uses the active xcsh context environment', async () => {
+test('integration readiness probe uses the active F5 login profile environment', async () => {
   let integration:
     | {
         probe?: () => Promise<{ state: string; reason?: string; value?: unknown }>;

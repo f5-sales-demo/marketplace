@@ -213,90 +213,61 @@ else
 fi
 
 mkdir -p "$BAD_INSTALL/scripts" "$BAD_INSTALL/plugins/aws/scripts/tests"
-cp "$CHECK" "$BAD_INSTALL/scripts/check-plugin-runtime-dependencies.sh"
 cp "$RUNNER" "$BAD_INSTALL/scripts/run-plugin-tests.sh"
-mkdir -p "$BAD_INSTALL/scripts/agent-validation-runtime" "$BAD_INSTALL/plugins/ansible"
-# The canonical runner now includes a real Python capture regression before Bun suites.
-mkdir -p "$BAD_INSTALL/tests"
-cp "$REPO_ROOT/tests/test_native_capture_tools.py" "$BAD_INSTALL/tests/test_native_capture_tools.py"
-cp "$REPO_ROOT/scripts/drive-salesforce-capture.py" "$BAD_INSTALL/scripts/drive-salesforce-capture.py"
-cp "$REPO_ROOT/scripts/drive-salesforce-campaign.py" "$BAD_INSTALL/scripts/drive-salesforce-campaign.py"
-cp "$REPO_ROOT/scripts/drive-salesforce-surface-capture.py" "$BAD_INSTALL/scripts/drive-salesforce-surface-capture.py"
-cp "$REPO_ROOT/scripts/start-salesforce-capture.py" "$BAD_INSTALL/scripts/start-salesforce-capture.py"
+mkdir -p "$BAD_INSTALL/scripts/agent-validation-runtime" "$BAD_INSTALL/docs"
+touch "$BAD_INSTALL/scripts/agent-validation-runtime/bun.lock"
+touch "$BAD_INSTALL/docs/marketplace-presentation-todo.md"
+printf '%s\n' '{"dependencies":{"@f5-sales-demo/xcsh":"latest"}}' >"$BAD_INSTALL/scripts/agent-validation-runtime/package.json"
 
+# Exercise the runner's host binding without installing or executing a real package.
+mkdir -p "$BAD_INSTALL/current-xcsh" "$BAD_INSTALL/test-bin"
+printf '%s\n' '{"name":"@f5-sales-demo/xcsh","version":"99.0.0"}' >"$BAD_INSTALL/current-xcsh/package.json"
 cat >"$BAD_INSTALL/plugins/aws/scripts/tests/run-tests.sh" <<'EOF'
 #!/usr/bin/env bash
+set -euo pipefail
+[ "$(readlink plugins/aws/node_modules/@f5-sales-demo/xcsh)" = "$XCSH_TEST_RUNTIME_ROOT" ]
 touch "$RUNNER_TEST_MARKER"
 EOF
-chmod +x "$BAD_INSTALL/plugins/aws/scripts/tests/run-tests.sh"
-mkdir -p "$BAD_INSTALL/test-bin"
 cat >"$BAD_INSTALL/test-bin/bun" <<'EOF'
 #!/usr/bin/env bash
 set -euo pipefail
-if [ "${1:-}" = "test" ] || [ "${1:-}" = "scripts/validate-agent-permissions.ts" ]; then
-  exit 0
-fi
-if [ "${2:-}" = "--frozen-lockfile" ]; then
-  case "$PWD" in
-  */scripts/agent-validation-runtime | */plugins/ansible) exit 0 ;;
-  esac
-fi
-[ "${PUPPETEER_SKIP_DOWNLOAD:-}" = "1" ]
-[ "${1:-}" = "install" ]
-case " $* " in
-  *" --force "*) ;;
+case "${1:-}" in
+  install)
+    [[ " $* " == *" --frozen-lockfile "* ]]
+    mkdir -p node_modules/@f5-sales-demo/xcsh
+    printf '%s\n' '{"version":"1.0.0"}' >node_modules/@f5-sales-demo/xcsh/package.json
+    ;;
+  scripts/validate-agent-permissions.ts)
+    [ "$XCSH_VALIDATION_PACKAGE" = "$XCSH_TEST_RUNTIME_ROOT/package.json" ]
+    ;;
+  test) ;;
   *) exit 2 ;;
 esac
-case " $* " in
-  *" --frozen-lockfile "*) ;;
-  *) exit 2 ;;
-esac
-mkdir -p \
-  node_modules/@f5-sales-demo/xcsh \
-  node_modules/@f5-sales-demo/pi-utils \
-  node_modules/@anthropic-ai/sdk \
-  node_modules/@agentclientprotocol/sdk \
-  node_modules/@google/genai \
-  node_modules/@sinclair/typebox \
-  node_modules/bun-types
-xcsh_version=$(jq -er '.devDependencies["@f5-sales-demo/xcsh"]' package.json)
-pi_utils_version="$xcsh_version"
-anthropic_version="0.124.0"
-acp_version="1.4.0"
-google_genai_version="2.21.0"
-if [ "$xcsh_version" = "25.2.0" ]; then
-  anthropic_version="1.14.0"
-  acp_version="2.6.0"
-  google_genai_version="3.3.0"
-fi
-jq -n --arg version "$xcsh_version" '{version: $version}' >node_modules/@f5-sales-demo/xcsh/package.json
-jq -n --arg version "$pi_utils_version" '{version: $version}' >node_modules/@f5-sales-demo/pi-utils/package.json
-printf '{"version":"%s"}\n' "$anthropic_version" >node_modules/@anthropic-ai/sdk/package.json
-printf '{"version":"%s"}\n' "$acp_version" >node_modules/@agentclientprotocol/sdk/package.json
-printf '{"version":"%s"}\n' "$google_genai_version" >node_modules/@google/genai/package.json
-printf '{"version":"0.34.52"}\n' >node_modules/@sinclair/typebox/package.json
-printf '{"version":"1.4.4"}\n' >node_modules/bun-types/package.json
 EOF
-chmod +x "$BAD_INSTALL/test-bin/bun"
-cat >"$BAD_INSTALL/scripts/run-plugin-minimum-runtime.sh" <<'EOF'
+cat >"$BAD_INSTALL/test-bin/python3" <<'EOF'
 #!/usr/bin/env bash
-touch "$RUNNER_MINIMUM_TEST_MARKER"
+exit 0
 EOF
-mkdir -p "$BAD_INSTALL/chrome-runtime"
-if ! PATH="$BAD_INSTALL/test-bin:$PATH" XCSH_CHROME_RUNTIME_ROOT="$BAD_INSTALL/chrome-runtime" \
-  RUNNER_TEST_MARKER="$BAD_INSTALL/suite-ran" RUNNER_MINIMUM_TEST_MARKER="$BAD_INSTALL/minimum-ran" \
+cat >"$BAD_INSTALL/scripts/check-tests-are-hermetic.sh" <<'EOF'
+#!/usr/bin/env bash
+set -euo pipefail
+[ "$(readlink plugins/aws/node_modules/@f5-sales-demo/xcsh)" = "$XCSH_TEST_RUNTIME_ROOT" ]
+touch "$RUNNER_HERMETIC_TEST_MARKER"
+EOF
+chmod +x "$BAD_INSTALL/test-bin/"*
+if ! PATH="$BAD_INSTALL/test-bin:$PATH" XCSH_TEST_RUNTIME_ROOT="$BAD_INSTALL/current-xcsh" \
+  RUNNER_TEST_MARKER="$BAD_INSTALL/suite-ran" RUNNER_HERMETIC_TEST_MARKER="$BAD_INSTALL/hermetic-ran" \
   bash "$BAD_INSTALL/scripts/run-plugin-tests.sh" >"$BAD_INSTALL/runner.log" 2>&1; then
   cat "$BAD_INSTALL/runner.log" >&2
-  fail "the canonical plugin runner must repair stale physical dependencies"
+  fail "the plugin runner must test against the selected current host"
 fi
-if [ ! -e "$BAD_INSTALL/suite-ran" ]; then
-  fail "the plugin runner did not continue after dependency repair"
+if [[ -e "$BAD_INSTALL/suite-ran" && -e "$BAD_INSTALL/hermetic-ran" ]]; then
+  pass "plugin and hermetic tests use the same current host"
 else
-  pass "the plugin runner repairs stale physical dependencies before tests"
+  fail "the plugin runner skipped a test lane"
 fi
-
-if [ ! -e "$BAD_INSTALL/minimum-ran" ]; then
-  fail "the plugin runner did not execute the isolated minimum-runtime lane"
+if [[ "$(jq -r .version "$BAD_INSTALL/plugins/aws/node_modules/@f5-sales-demo/xcsh/package.json")" == "1.0.0" ]]; then
+  pass "the plugin runner restores the dependency link after testing"
 else
-  pass "the plugin runner executes the isolated minimum-runtime lane"
+  fail "the plugin runner changed the dependency after testing"
 fi

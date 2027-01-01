@@ -53,7 +53,7 @@ export function validateIntent(intent: GcpCeIntent) {
     'project',
     'region',
     'deploymentName',
-    'platformContext',
+    'loginProfile',
     'engine',
     'operation',
     'sites',
@@ -72,7 +72,14 @@ export function validateIntent(intent: GcpCeIntent) {
   validateScope(intent.project, intent.region);
   name(intent.deploymentName);
   name(intent.machineType);
-  if (!/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,62}$/.test(intent.platformContext)) throw new Error('Explicit F5 context required');
+  if (
+    typeof intent.loginProfile !== 'string' ||
+    !/^[a-z0-9][a-z0-9_.-]{0,252}(?:@[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})?$/i.test(
+      intent.loginProfile,
+    )
+  ) {
+    throw new Error('Explicit F5 login profile required');
+  }
   if (!['native', 'terraform'].includes(intent.engine)) throw new Error('Explicit owning engine required');
   if (!GCP_CE_OPERATIONS.includes(intent.operation)) throw new Error('Unsupported CE operation');
   if (intent.ipForwarding !== true) throw new Error('CE requires IP forwarding');

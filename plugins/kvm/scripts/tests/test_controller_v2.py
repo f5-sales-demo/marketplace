@@ -847,7 +847,7 @@ class ControllerContractTests(unittest.TestCase):
             ):
                 with self.assertRaisesRegex(
                     controller.ControllerError,
-                    "active xcsh context must provide XCSH_API_URL and XCSH_API_TOKEN",
+                    "active F5 login profile must provide XCSH_API_URL and XCSH_API_TOKEN",
                 ):
                     controller.dispatch("setup", "apply", {}, store, runner)
         install_bundle.assert_not_called()

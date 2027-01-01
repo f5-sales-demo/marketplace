@@ -27,12 +27,12 @@ export type ControllerInvoker = (
   environment?: Record<string, string | undefined>,
 ) => ControllerEnvelope;
 
-const CONTROLLER_CONTEXT_KEYS = [
+const CONTROLLER_LOGIN_KEYS = [
   'XCSH_API_URL',
   'XCSH_API_TOKEN',
   'XCSH_NAMESPACE',
   'XCSH_TENANT',
-  'XCSH_CONTEXT_NAME',
+  'XCSH_LOGIN_PROFILE',
 ] as const;
 
 export function controllerEnvironment(ctx?: ToolExecutionContext): Record<string, string | undefined> {
@@ -40,7 +40,7 @@ export function controllerEnvironment(ctx?: ToolExecutionContext): Record<string
   const active = ctx?.settings?.get('bash.environment');
   if (!active || typeof active !== 'object' || Array.isArray(active)) return environment;
   const values = active as Record<string, unknown>;
-  for (const name of CONTROLLER_CONTEXT_KEYS) {
+  for (const name of CONTROLLER_LOGIN_KEYS) {
     const value = values[name];
     if (!environment[name] && typeof value === 'string' && value) environment[name] = value;
   }

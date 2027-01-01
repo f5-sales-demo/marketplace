@@ -2,7 +2,7 @@
 # Install the pinned CI Bun release without mutating a persistent runner user's home.
 set -euo pipefail
 
-bun_version=1.4.4
+bun_version=1.5.0
 node_gyp_version=13.0.2
 
 if [[ -z "${RUNNER_TEMP:-}" || "$RUNNER_TEMP" != /* || "$RUNNER_TEMP" == *$'\n'* ]]; then
@@ -24,11 +24,11 @@ done
 case "$(uname -m)" in
 x86_64)
   bun_asset=bun-linux-x64.zip
-  expected_sha256=bf8ccbfb2b0b80159e0f9a6d15c55317add8077534dbc6130a3edb52fccb395c
+  expected_sha256=a88270d43012c3dd0bf41f1977af753851c383b179c889ae1dba822c43533b8e
   ;;
 aarch64 | arm64)
   bun_asset=bun-linux-aarch64.zip
-  expected_sha256=baa6bb36f51d6e58561e02bbea825038a9df454f673d6d776e8bbf86f8c7850e
+  expected_sha256=24f0230bcb70747cf48920197a22ba4e057d67636381a3a764b6a77f7062f159
   ;;
 *)
   echo "Unsupported Linux architecture: $(uname -m)" >&2

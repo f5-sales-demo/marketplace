@@ -40,7 +40,7 @@ type Definition = {
     profileFields: string[];
     steps: Array<{ kind: string; argv: string[]; timeoutMs: number }>;
     verification: Array<{ argv: string[]; timeoutMs: number }>;
-    guidedAction?: { kind: 'context_wizard' };
+    guidedAction?: { kind: 'login_wizard' };
   };
   probe(signal?: AbortSignal): Promise<{ state: string; reason?: string; retryAfterMs?: number; value?: unknown }>;
   profile?(value: unknown): { facts: Record<string, unknown>; observations: unknown[] };
@@ -1446,7 +1446,7 @@ describe('provider integration lifecycle', () => {
       requiredEnvironment: ['XCSH_API_URL', 'XCSH_API_TOKEN', 'XCSH_TENANT'],
       steps: [],
       verification: [],
-      guidedAction: { kind: 'context_wizard' },
+      guidedAction: { kind: 'login_wizard' },
     });
   });
 

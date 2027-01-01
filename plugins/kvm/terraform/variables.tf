@@ -19,7 +19,7 @@ variable "application_namespace" {
 }
 
 variable "xc_api_url" {
-  description = "API URL from the active xcsh context."
+  description = "API URL from the active F5 login profile."
   type        = string
 }
 

@@ -61,7 +61,7 @@ test('native capability execution reads the active context from its session, not
   );
 });
 
-test('platform readiness reads the active xcsh context contract', async () => {
+test('platform readiness reads the active F5 login profile contract', async () => {
   delete process.env.XCSH_API_URL;
   delete process.env.XCSH_API_TOKEN;
   delete process.env.XCSH_TENANT;
@@ -121,6 +121,8 @@ test('platform observes active context switches and explicit environment precede
   expect((await probe?.())?.state).toBe('setup_required');
   active = { XCSH_API_URL: 'https://context-one.test', XCSH_API_TOKEN: 'fixture', XCSH_TENANT: 'one' };
   expect((await probe?.())?.state).toBe('ready');
+  active = { ...active, XCSH_API_URL: 'https://context-one.test/managed_tenant/customer-a' };
+  expect((await probe?.())?.state).toBe('ready');
   active = {};
   expect((await probe?.())?.state).toBe('setup_required');
   process.env.XCSH_API_URL = 'https://explicit.test';
@@ -128,5 +130,9 @@ test('platform observes active context switches and explicit environment precede
   process.env.XCSH_TENANT = 'explicit';
   active = { XCSH_API_URL: 'not-a-url', XCSH_API_TOKEN: 'ignored', XCSH_TENANT: 'ignored' };
   expect((await probe?.())?.state).toBe('ready');
-  expect(requests).toEqual(['https://context-one.test/api/web/namespaces', 'https://explicit.test/api/web/namespaces']);
+  expect(requests).toEqual([
+    'https://context-one.test/api/web/namespaces',
+    'https://context-one.test/managed_tenant/customer-a/api/web/namespaces',
+    'https://explicit.test/api/web/namespaces',
+  ]);
 });
