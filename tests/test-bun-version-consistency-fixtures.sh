@@ -10,8 +10,8 @@ fixture() {
   local root="$work/$name"
   mkdir -p "$root/scripts" "$root/tests" "$root/plugins/example"
   cp "$source_root/tests/test-bun-version-consistency.sh" "$root/tests/"
-  printf 'bun_version=1.4.5\n' >"$root/scripts/install-ci-bun.sh"
-  printf 'expected_bun_version="1.4.5"\nsupported_lockfile_versions="2"\n' \
+  printf 'bun_version=1.5.0\n' >"$root/scripts/install-ci-bun.sh"
+  printf 'expected_bun_version="1.5.0"\nsupported_lockfile_versions="2"\n' \
     >"$root/scripts/check-ci-bun-lockfile-compatibility.sh"
   jq -n --arg declared "$declared" '{devDependencies: {"bun-types": $declared}}' \
     >"$root/plugins/example/package.json"
@@ -40,7 +40,7 @@ fixture compatible-exact 1.4.4 1.4.4
 expect_status compatible-exact 0
 fixture stale-api '^1.3.13' 1.3.13
 expect_status stale-api 1
-fixture future-runtime 1.4.6 1.4.6
+fixture future-runtime 1.5.1 1.5.1
 expect_status future-runtime 1
 fixture exact-lock-mismatch 1.4.5 1.4.4
 expect_status exact-lock-mismatch 1

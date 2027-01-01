@@ -92,74 +92,72 @@ const factory: ExtensionFactory = async (pi) => {
     if (context?.settings) sessionSettings = context.settings;
     return new HttpCeV2Driver(activeLoginEnvironment(pi, context?.settings ?? sessionSettings));
   };
-  const integration = {
-    id: 'platform',
-    name: 'F5 Distributed Cloud Platform',
-    plugin: 'platform',
-    kind: 'local',
-    setup: {
-      pluginDependencies: [],
-      requiredEnvironment: ['XCSH_API_URL', 'XCSH_API_TOKEN', 'XCSH_TENANT'],
-      profileFields: [],
-      steps: [],
-      verification: [],
-      guidedAction: { kind: 'login_wizard' },
-    },
-    async probe(signal?: AbortSignal) {
-      const {
-        XCSH_API_URL: url,
-        XCSH_API_TOKEN: token,
-        XCSH_TENANT: tenant,
-      } = activeLoginEnvironment(pi, sessionSettings);
-      if (!url || !token || !tenant) return { state: 'setup_required', reason: 'not_authenticated' };
-      let endpoint: URL;
-      try {
-        const base = new URL(url);
-        const local = base.protocol === 'http:' && ['localhost', '127.0.0.1', '[::1]'].includes(base.hostname);
-        if ((base.protocol !== 'https:' && !local) || base.username || base.password || base.search || base.hash)
+  const registerPlatform = (kind: 'login_wizard' | 'context_wizard') =>
+    pi.integrations.register({
+      id: 'platform',
+      name: 'F5 Distributed Cloud Platform',
+      plugin: 'platform',
+      kind: 'local',
+      setup: {
+        pluginDependencies: [],
+        requiredEnvironment: ['XCSH_API_URL', 'XCSH_API_TOKEN', 'XCSH_TENANT'],
+        profileFields: [],
+        steps: [],
+        verification: [],
+        guidedAction: { kind },
+      },
+      async probe(signal?: AbortSignal) {
+        const {
+          XCSH_API_URL: url,
+          XCSH_API_TOKEN: token,
+          XCSH_TENANT: tenant,
+        } = activeLoginEnvironment(pi, sessionSettings);
+        if (!url || !token || !tenant) return { state: 'setup_required', reason: 'not_authenticated' };
+        let endpoint: URL;
+        try {
+          const base = new URL(url);
+          const local = base.protocol === 'http:' && ['localhost', '127.0.0.1', '[::1]'].includes(base.hostname);
+          if ((base.protocol !== 'https:' && !local) || base.username || base.password || base.search || base.hash)
+            return { state: 'setup_required', reason: 'invalid_configuration' };
+          endpoint = new URL(base);
+          endpoint.pathname = base.pathname.replace(/\/+$/, '') + '/api/web/namespaces';
+        } catch {
           return { state: 'setup_required', reason: 'invalid_configuration' };
-        endpoint = new URL(base);
-        endpoint.pathname = base.pathname.replace(/\/+$/, '') + '/api/web/namespaces';
-      } catch {
-        return { state: 'setup_required', reason: 'invalid_configuration' };
-      }
-      const timeout = AbortSignal.timeout(10_000);
-      let response: Response;
-      try {
-        response = await fetch(endpoint, {
-          headers: { Accept: 'application/json', Authorization: `APIToken ${token}` },
-          redirect: 'manual',
-          signal: signal ? AbortSignal.any([timeout, signal]) : timeout,
-        });
-      } catch {
-        signal?.throwIfAborted();
-        return { state: 'unavailable', reason: 'network' };
-      }
-      if (response.status === 401) return { state: 'setup_required', reason: 'expired' };
-      if (response.status === 403) return { state: 'unavailable', reason: 'permission_denied' };
-      if (response.status === 429) return { state: 'rate_limited', reason: 'rate_limited' };
-      if (response.status >= 500) return { state: 'unavailable', reason: 'network' };
-      if (!response.ok) return { state: 'error', reason: 'invalid_response' };
-      try {
-        const body: unknown = await response.json();
-        if (body && typeof body === 'object' && 'items' in body && Array.isArray(body.items))
-          return { state: 'ready', value: { tenantConfigured: true } };
-      } catch {
-        signal?.throwIfAborted();
-        if (timeout.aborted) return { state: 'unavailable', reason: 'network' };
-      }
-      return { state: 'error', reason: 'invalid_response' };
-    },
-  };
+        }
+        const timeout = AbortSignal.timeout(10_000);
+        let response: Response;
+        try {
+          response = await fetch(endpoint, {
+            headers: { Accept: 'application/json', Authorization: `APIToken ${token}` },
+            redirect: 'manual',
+            signal: signal ? AbortSignal.any([timeout, signal]) : timeout,
+          });
+        } catch {
+          signal?.throwIfAborted();
+          return { state: 'unavailable', reason: 'network' };
+        }
+        if (response.status === 401) return { state: 'setup_required', reason: 'expired' };
+        if (response.status === 403) return { state: 'unavailable', reason: 'permission_denied' };
+        if (response.status === 429) return { state: 'rate_limited', reason: 'rate_limited' };
+        if (response.status >= 500) return { state: 'unavailable', reason: 'network' };
+        if (!response.ok) return { state: 'error', reason: 'invalid_response' };
+        try {
+          const body: unknown = await response.json();
+          if (body && typeof body === 'object' && 'items' in body && Array.isArray(body.items))
+            return { state: 'ready', value: { tenantConfigured: true } };
+        } catch {
+          signal?.throwIfAborted();
+          if (timeout.aborted) return { state: 'unavailable', reason: 'network' };
+        }
+        return { state: 'error', reason: 'invalid_response' };
+      },
+    });
   try {
-    pi.integrations.register(integration);
+    registerPlatform('login_wizard');
   } catch (error) {
     // Published hosts validate the setup plan before registering the integration.
     if (!(error instanceof Error) || error.message !== 'Invalid integration setup plan') throw error;
-    pi.integrations.register({
-      ...integration,
-      setup: { ...integration.setup, guidedAction: { kind: 'context_wizard' } },
-    });
+    registerPlatform('context_wizard');
   }
   if (typeof pi.registerTool !== 'function') return;
   const { createF5xcCeV2SiteTool } = await import('./tools/f5xc-ce-v2-site');
