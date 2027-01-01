@@ -19,7 +19,7 @@ and this project adheres to
 
 - **`platform`** bumped to v6.2.6
 
-- **`kvm`** bumped to v3.2.5
+- **`kvm`** bumped to v3.2.6
 
 - **`gcloud`** bumped to v1.6.8
 

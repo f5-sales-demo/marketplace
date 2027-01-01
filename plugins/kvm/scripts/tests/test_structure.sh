@@ -101,6 +101,11 @@ test_kvm_installed_cache_executes() {
     (cd / && python3 "$installed/kvm/scripts/tests/test_controller_v2.py") || exit 1
     (cd / && python3 "$installed/kvm/scripts/tests/test_home_lan.py") || exit 1
     (cd "$installed/kvm" && bun install --frozen-lockfile) || exit 1
+    if [[ -n "${XCSH_TEST_RUNTIME_ROOT:-}" ]]; then
+      runtime="$installed/kvm/node_modules/@f5-sales-demo/xcsh"
+      mv "$runtime" "$installed/frozen-xcsh" || exit 1
+      ln -s "$XCSH_TEST_RUNTIME_ROOT" "$runtime" || exit 1
+    fi
     (cd / && bun test "$installed/kvm/test/knowledge.test.ts" "$installed/kvm/test/v2-contract.test.ts") || exit 1
   )
 }
