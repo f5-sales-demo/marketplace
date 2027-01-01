@@ -1,9 +1,21 @@
-import { describe, expect, it } from 'bun:test';
+import { describe, expect, it, spyOn } from 'bun:test';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { basename, join } from 'node:path';
+import { Type } from '@sinclair/typebox';
 import type { AzExecApi } from '../../src/az/exec';
+import { resolveActionArgs } from '../../src/ce/apply';
+import type { AzureCeToolContext } from '../../src/ce/artifacts';
 import {
   type AzureComputeDiscoveryInput,
   discoverAzureCompute as discoverAzureComputeWithOfficialResearch,
 } from '../../src/ce/discovery';
+import type { AzureCeIntent, AzureCePlan } from '../../src/ce/types';
+import { createAzureCeApplyTool } from '../../src/tools/azure-ce-apply';
+import { createAzureCeDiagnoseTool } from '../../src/tools/azure-ce-diagnose';
+import { createAzureCePlanTool } from '../../src/tools/azure-ce-plan';
+import { createAzureCeStatusTool } from '../../src/tools/azure-ce-status';
+import { createAzureComputeDiscoverTool } from '../../src/tools/azure-compute-discover';
 
 const officialFetch = (async (input: RequestInfo | URL) => {
   const url = String(input);
@@ -361,5 +373,345 @@ describe('discoverAzureCompute', () => {
         api(baseFixtures),
       ),
     ).rejects.toThrow(/subscription/i);
+  });
+});
+
+function lifecycleFixture(operation: 'deploy' | 'teardown', brownfield?: AzureCeIntent['brownfield']): AzureCeIntent {
+  return {
+    schemaVersion: 2,
+    operation,
+    subscriptionId,
+    deploymentName: 'ce-demo',
+    siteName: 'ce-demo',
+    namespace: 'system',
+    resourceGroup: 'rg-ce-demo',
+    region: 'canadacentral',
+    topology: { ha: false },
+    nics: [{ name: 'slo', role: 'slo', subnet: { mode: 'greenfield', cidr: '10.20.0.0/24', name: 'slo' } }],
+    egress: { mode: 'public-ip' },
+    routing: { mode: 'udr', destinationCidrs: [] },
+    securityRules: [],
+    image: { publisher: 'f5-networks', offer: 'f5xc_customer_edge', plan: 'f5xc-ce-crt-20260201' },
+    vm: { size: 'Standard_D8s_v5' },
+    brownfield: brownfield ?? { resourceIds: [], routeChanges: [] },
+  };
+}
+
+async function runLifecycle(
+  intent: AzureCeIntent,
+  fixture: AzExecApi,
+  run: (ctx: AzureCeToolContext, plan: AzureCePlan) => Promise<void>,
+) {
+  const dir = await mkdtemp(join(tmpdir(), 'azure-ce-test-'));
+  const evidence = spyOn(globalThis, 'fetch').mockImplementation(officialFetch);
+  let seq = 0;
+  const files = new Map();
+  const ctx = {
+    cwd: dir,
+    hasUI: true,
+    ui: { confirm: async () => true },
+    sessionManager: {
+      getSessionId: () => basename(dir),
+      getArtifactsDir: () => dir,
+      async saveArtifact(content: string, tool: string) {
+        const id = String(++seq);
+        const path = join(dir, `${id}.${tool}.log`);
+        await writeFile(path, content, { mode: 0o600 });
+        files.set(id, path);
+        return id;
+      },
+      getArtifactPath: async (id: string) => files.get(id) ?? null,
+    },
+  };
+  try {
+    const discovery = createAzureComputeDiscoverTool(plugin, () => fixture);
+    const result = await discovery.execute(
+      'discovery',
+      {
+        ...intent.image,
+        subscriptionId,
+        deploymentName: intent.deploymentName,
+        resourceGroup: intent.resourceGroup,
+        requiredNics: intent.nics.length,
+        nodeCount: 1,
+        vmSize: intent.vm.size,
+        brownfieldResourceIds: intent.brownfield.resourceIds,
+      },
+      undefined,
+      undefined,
+      ctx,
+    );
+    if (result.isError) throw new Error(result.content[0].text);
+    const artifact = result.details.artifactId;
+    if (!artifact) throw new Error('Missing discovery artifact');
+    const planResult = await createAzureCePlanTool(plugin).execute(
+      'plan',
+      {
+        discoveryArtifactId: artifact,
+        intent,
+      },
+      undefined,
+      undefined,
+      ctx,
+    );
+    if (planResult.isError) throw new Error(planResult.content[0].text);
+    if (!planResult.details.plan) throw new Error(planResult.content[0].text);
+    await run(ctx, planResult.details.plan);
+  } finally {
+    evidence.mockRestore();
+    await rm(dir, { recursive: true, force: true });
+  }
+}
+
+const plugin = { typebox: { Type } };
+const ok = (stdout: unknown = {}) => ({ stdout: JSON.stringify(stdout), stderr: '', exitCode: 0 });
+const notFound = { stdout: '', stderr: '(ResourceNotFound) Resource was not found', exitCode: 1 };
+
+it.each(['command_failed', 'cancelled'] as const)(
+  'reconciles a confirmed create after %s and reports only durably checkpointed actions',
+  async (failure) => {
+    const controller = new AbortController();
+    const configured = api(baseFixtures);
+    const resources = new Map<string, Record<string, unknown>>();
+    const mutations: string[] = [];
+    let plan: AzureCePlan | undefined;
+    const fixture: AzExecApi = {
+      async exec(command, args, options) {
+        const isRead = (args[0] === 'group' && args[1] === 'show') || (args[0] === 'resource' && args[1] === 'show');
+        if (plan && isRead) {
+          const resourceId =
+            args[0] === 'group'
+              ? plan.actions.find((action) => action.kind === 'resource-group-create')?.resourceId
+              : args[args.indexOf('--ids') + 1];
+          const resource = resources.get(resourceId ?? '');
+          return resource ? ok(resource) : notFound;
+        }
+        const action = plan?.actions.find(
+          (candidate) =>
+            candidate.args &&
+            JSON.stringify(resolveActionArgs(candidate.args, plan?.planSha256 ?? '')) === JSON.stringify(args),
+        );
+        if (!action || !plan) return configured.exec(command, args, options);
+        mutations.push(action.id);
+        if (action.resourceId)
+          resources.set(action.resourceId, {
+            id: action.resourceId,
+            tags: {
+              'xcsh-managed-by': 'azure-ce',
+              'xcsh-deployment-id': plan.deploymentName,
+              'xcsh-plan-sha256': plan.planSha256,
+            },
+            properties: { provisioningState: 'Succeeded' },
+          });
+        if (action.kind === 'vnet-create') {
+          if (failure === 'cancelled') {
+            expect(options?.signal).toBe(controller.signal);
+            controller.abort();
+            return ok();
+          }
+          return { stdout: '', stderr: 'private diagnostic fixture', exitCode: 1 };
+        }
+        return ok();
+      },
+    };
+    await runLifecycle(lifecycleFixture('deploy'), fixture, async (ctx, compiled) => {
+      plan = compiled;
+      const tool = createAzureCeApplyTool(plugin, () => fixture);
+      const input = { planId: plan.planId, planSha256: plan.planSha256 };
+      const first = await tool.execute('apply', input, controller.signal, undefined, ctx);
+      expect(first.isError).toBe(true);
+      expect(first.details.checkpoint).toMatchObject({
+        state: 'partial',
+        completedActionIds: [plan.actions[0].id],
+        inFlightActionId: plan.actions[1].id,
+      });
+      expect(first.details.failure).toMatchObject({ kind: failure });
+      expect(JSON.stringify(first)).not.toContain('private diagnostic fixture');
+
+      const resumed = await tool.execute('resume', input, undefined, undefined, ctx);
+      expect(resumed.isError).toBe(true);
+      expect(resumed.content[0].text).toContain('just-in-time bootstrap reference');
+      expect(resumed.details.checkpoint?.completedActionIds).toContain(plan.actions[1].id);
+      expect(mutations.filter((id) => id === plan?.actions[1].id)).toHaveLength(1);
+      expect(resumed.details.checkpoint?.inFlightActionId).toBeNull();
+    });
+  },
+);
+
+it('surfaces an in-flight unconfirmed child operation through status and passive diagnosis', async () => {
+  const configured = api(baseFixtures);
+  const controller = new AbortController();
+  const mutations: string[] = [];
+  let plan: AzureCePlan | undefined;
+  const fixture: AzExecApi = {
+    async exec(command, args, options) {
+      if (args[0] === 'resource' && args[1] === 'show') return notFound;
+      if (args[0] === 'resource' && args[1] === 'list' && args.includes('--resource-group')) return ok([]);
+      if (args[0] === 'vm' && args[1] === 'list') return ok([]);
+      if (args[0] === 'vm' && ['get-instance-view', 'boot-diagnostics'].includes(args[1])) return ok({});
+      if (
+        args[0] === 'network' &&
+        args[1] === 'nic' &&
+        ['list-effective-nsg', 'show-effective-route-table'].includes(args[2])
+      )
+        return ok([]);
+      const action = plan?.actions.find(
+        (candidate) =>
+          candidate.args &&
+          JSON.stringify(resolveActionArgs(candidate.args, plan?.planSha256 ?? '')) === JSON.stringify(args),
+      );
+      if (!action) return configured.exec(command, args, options);
+      mutations.push(action.id);
+      if (action.kind === 'subnet-create') controller.abort();
+      return ok();
+    },
+  };
+  await runLifecycle(lifecycleFixture('deploy'), fixture, async (ctx, compiled) => {
+    plan = compiled;
+    const tool = createAzureCeApplyTool(plugin, () => fixture);
+    const input = { planId: plan.planId, planSha256: plan.planSha256 };
+    const interrupted = await tool.execute('apply', input, controller.signal, undefined, ctx);
+    const actionId = interrupted.details.checkpoint?.inFlightActionId;
+    expect(actionId).toBe(plan.actions.find((action) => action.kind === 'subnet-create')?.id);
+
+    const resume = await tool.execute('resume', input, undefined, undefined, ctx);
+    expect(resume.details.failure).toMatchObject({ kind: 'ambiguous', nextStep: 'diagnose' });
+    expect(mutations.filter((id) => id === actionId)).toHaveLength(1);
+    const status = await createAzureCeStatusTool(plugin, () => fixture).execute(
+      'status',
+      input,
+      undefined,
+      undefined,
+      ctx,
+    );
+    expect(status.details.evidence?.checkpoint).toMatchObject({ inFlightActionId: actionId, state: 'partial' });
+    const diagnosis = await createAzureCeDiagnoseTool(plugin, () => fixture).execute(
+      'diagnose',
+      { ...input, mode: 'passive' },
+      undefined,
+      undefined,
+      ctx,
+    );
+    expect(diagnosis.details.checkpoint).toMatchObject({ inFlightActionId: actionId });
+    expect(diagnosis.details.diagnostics).toHaveLength(4);
+  });
+});
+
+it('plans teardown from the original deployment and verifies brownfield restoration before deleting owned resources', async () => {
+  const scope = `/subscriptions/${subscriptionId}/resourceGroups/rg-workload/providers/Microsoft.Network`;
+  const routeTableId = `${scope}/routeTables/workload-rt`.toLowerCase();
+  const subnetId = `${scope}/virtualNetworks/workload/subnets/subnet`.toLowerCase();
+  const brownfield = {
+    resourceIds: [routeTableId, subnetId],
+    routeChanges: [{ routeTableId, subnetId, routeName: 'to-ce', destinationCidr: '10.30.0.0/16' }],
+  };
+  const deploy = lifecycleFixture('deploy', brownfield);
+  const configured = api(baseFixtures);
+  const existingRoute = { name: 'keep', properties: { addressPrefix: '10.40.0.0/16', nextHopType: 'VnetLocal' } };
+  const ceRoute = {
+    name: 'to-ce',
+    properties: { addressPrefix: '10.30.0.0/16', nextHopType: 'VirtualAppliance', nextHopIpAddress: '192.0.2.12' },
+  };
+  const owned =
+    `/subscriptions/${subscriptionId}/resourceGroups/rg-ce-demo/providers/Microsoft.Network/publicIPAddresses/ce-demo-1-pip`.toLowerCase();
+  let routes = [existingRoute];
+  let attached: { id: string } | null = null;
+  let deployed: AzureCePlan | undefined;
+  let ownedDeleted = false;
+  const mutations: string[] = [];
+  const fixture: AzExecApi = {
+    async exec(command, args, options) {
+      if (args[0] === 'resource' && args[1] === 'show') {
+        const id = args[args.indexOf('--ids') + 1];
+        if (id === routeTableId) return ok({ id, type: 'Microsoft.Network/routeTables', properties: { routes } });
+        if (id === subnetId)
+          return ok({ id, type: 'Microsoft.Network/virtualNetworks/subnets', properties: { routeTable: attached } });
+        if (id === owned && deployed && !ownedDeleted) return ok(ownedResource(deployed));
+        return notFound;
+      }
+      if (args[0] === 'resource' && args[1] === 'list' && deployed)
+        return ok(ownedDeleted ? [] : [ownedResource(deployed)]);
+      if (args.slice(0, 4).join(' ') === 'network route-table route delete') {
+        routes = routes.filter((route) => route.name !== 'to-ce');
+        mutations.push('route');
+        return ok();
+      }
+      if (args.slice(0, 4).join(' ') === 'network vnet subnet update') {
+        expect(args).toContain('--remove');
+        attached = null;
+        mutations.push('subnet');
+        return ok();
+      }
+      if (args[0] === 'resource' && args[1] === 'delete') {
+        expect(args).toContain(owned);
+        expect(routes).toEqual([existingRoute]);
+        expect(attached).toBeNull();
+        ownedDeleted = true;
+        mutations.push('owned');
+        return ok();
+      }
+      return configured.exec(command, args, options);
+    },
+  };
+  function ownedResource(plan: AzureCePlan) {
+    return {
+      id: owned,
+      tags: {
+        'xcsh-managed-by': 'azure-ce',
+        'xcsh-deployment-id': plan.deploymentName,
+        'xcsh-plan-sha256': plan.planSha256,
+      },
+      properties: { provisioningState: 'Succeeded' },
+    };
+  }
+
+  await runLifecycle(deploy, fixture, async (ctx, plan) => {
+    deployed = plan;
+    routes = [...routes, ceRoute];
+    attached = { id: routeTableId };
+    const discovery = await createAzureComputeDiscoverTool(plugin, () => fixture).execute(
+      'observe',
+      {
+        ...deploy.image,
+        subscriptionId,
+        deploymentName: deploy.deploymentName,
+        resourceGroup: deploy.resourceGroup,
+        requiredNics: 1,
+        nodeCount: 1,
+        brownfieldResourceIds: brownfield.resourceIds,
+        vmSize: deploy.vm.size,
+      },
+      undefined,
+      undefined,
+      ctx,
+    );
+    const discoveryArtifactId = discovery.details.artifactId;
+    if (!discoveryArtifactId) throw new Error(discovery.content[0].text);
+    const teardown = await createAzureCePlanTool(plugin).execute(
+      'plan',
+      {
+        discoveryArtifactId,
+        intent: lifecycleFixture('teardown', brownfield),
+      },
+      undefined,
+      undefined,
+      ctx,
+    );
+    const compiled = teardown.details.plan;
+    if (!compiled) throw new Error(teardown.content[0].text);
+    expect(compiled.rollback).toEqual(plan.rollback);
+    const applied = await createAzureCeApplyTool(plugin, () => fixture).execute(
+      'teardown',
+      {
+        planId: compiled.planId,
+        planSha256: compiled.planSha256,
+      },
+      undefined,
+      undefined,
+      ctx,
+    );
+    if (applied.isError) throw new Error(applied.content[0].text);
+    expect(applied.details.checkpoint?.state).toBe('complete');
+    expect(mutations).toEqual(['route', 'subnet', 'owned']);
   });
 });

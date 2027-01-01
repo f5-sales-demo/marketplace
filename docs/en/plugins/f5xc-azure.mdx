@@ -16,7 +16,8 @@ Inspect Azure resources and plan F5 Distributed Cloud Customer Edge deployments.
 ## Requirements
 
 - Azure CLI, `az`, authenticated to the intended AzureCloud subscription.
-- The Platform plugin with F5 Distributed Cloud authentication.
+- The Resource Graph extension for Resource Graph queries.
+- The Platform plugin with F5 Distributed Cloud authentication for Customer Edge workflows.
 - An authorized lab or demo target.
 
 ## Install
@@ -25,7 +26,26 @@ Inspect Azure resources and plan F5 Distributed Cloud Customer Edge deployments.
 xcsh plugin install azure@f5-sales-demo-marketplace
 ```
 
-Check readiness and complete [integration setup](/marketplace/en/getting-started/#complete-setup) if required.
+Review and run setup from your terminal if readiness requires it.
+
+```bash
+xcsh plugin setup azure
+```
+
+Setup reuses working Azure CLI credentials and installed prerequisites. If
+Azure requires sign-in, the foreground Azure CLI command prints a device URL
+and code. Over SSH, open the URL in a browser on your computer, enter the
+code, and select the intended Azure tenant and subscription. Setup verifies
+the selected account and Resource Graph read access. Account, resource and
+Activity Log reads remain available without the Resource Graph extension.
+Use `az_account_show` to confirm the active scope from xcsh.
+
+When Azure is selected for Person collection, xcsh saves the account
+association in the private Person profile. For a human principal with Entra
+directory access it can also collect the display name, organization, job
+title and labelled mail or UPN claims. A denied directory read leaves the
+account association available. Use xcsh's Person controls to inspect or
+forget collected values.
 
 ## Inspect resources and plan a site
 
@@ -53,7 +73,10 @@ Brownfield plans record the exact routing state to restore at teardown.
 
 `az_vm_list` separates optional power state from default-hidden network
 identifiers. Resource Graph's Kusto Query Language (KQL) query is passed with
-`--graph-query`; the global `--query` option projects the result with JMESPath.
+`--graph-query`. The global `--query` option projects the response with JMESPath.
+The Graph summary shows coverage and pagination when the response includes
+those fields. Expand tool results to inspect the effective command and
+sanitized evidence. Use `az_exec` for read-only Azure CLI commands outside the typed tools.
 
 Headless mutation requires `XCSH_CE_HEADLESS_MUTATIONS=1` and the exact plan
 hash. Terms acceptance also requires `XCSH_CE_ACCEPT_MARKETPLACE_TERMS=1`;
@@ -67,9 +90,16 @@ Use `azure_ce_status`, `f5xc_ce_v2_status`, and passive
 `azure_ce_diagnose`. Confirm node count, registration, health, peer state,
 effective routes, and the checkpoint against the approved plan.
 
+When apply is interrupted, use the same plan ID and SHA-256. xcsh reads the
+current state before resuming the in-flight action and checks the completed
+actions in order. If Azure cannot confirm the outcome, inspect the action
+with `azure_ce_status` and passive `azure_ce_diagnose` before proceeding.
+
 ## Finish the task
 
-Create and approve a `teardown` plan. Confirm that routing is drained,
+Create and approve a `teardown` plan. For brownfield routing, use the
+original deployment session so the plan can recover the recorded predeployment
+route and subnet association. Confirm that routing is drained,
 recorded brownfield associations are restored, and only owned Azure and F5
 resources are removed.
 

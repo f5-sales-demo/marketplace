@@ -1,4 +1,4 @@
-import type { AzExecApi } from '../az/exec';
+import { type AzExecApi, withAzCancellation } from '../az/exec';
 import type { PluginInterface } from '../az/types';
 import { type AzureCeToolContext, loadCheckpoint, loadPlanArtifact } from '../ce/artifacts';
 import { sha256Hex } from '../ce/canonical';
@@ -89,13 +89,14 @@ export function createAzureCeStatusTool(pi: PluginInterface, makeApi: (cwd: stri
     async execute(
       _id: string,
       params: { planId: string; planSha256: string; f5Evidence?: unknown },
-      _signal: AbortSignal | undefined,
+      signal: AbortSignal | undefined,
       _update: unknown,
       ctx: AzureCeToolContext,
     ) {
       try {
+        signal?.throwIfAborted();
         const { plan } = await loadPlanArtifact(ctx.sessionManager, params.planId, params.planSha256);
-        const api = makeApi(ctx.cwd);
+        const api = withAzCancellation(makeApi(ctx.cwd), signal);
         const [resources, vms, peers, checkpoint] = await Promise.all([
           commandJson(api, [
             'resource',
@@ -131,6 +132,7 @@ export function createAzureCeStatusTool(pi: PluginInterface, makeApi: (cwd: stri
           loadCheckpoint(ctx.sessionManager, plan.planId, plan.planSha256),
         ]);
         const azure = azureSummary(resources, vms, peers);
+        const actionId = checkpoint?.failedActionId ?? checkpoint?.inFlightActionId;
         const evidence = {
           planId: plan.planId,
           routingMode: plan.routing.mode,
@@ -142,7 +144,7 @@ export function createAzureCeStatusTool(pi: PluginInterface, makeApi: (cwd: stri
           content: [
             {
               type: 'text' as const,
-              text: `Azure CE ${plan.deploymentName}: ${azure.vms.length}/${plan.topology.nodeCount} VM records, ${azure.routeServerPeers.length} Route Server peers, checkpoint ${evidence.checkpoint.state}. Coverage: resources ${azure.coverage.resources}, VMs ${azure.coverage.vms}, Route Server peers ${azure.coverage.routeServerPeers}.`,
+              text: `Azure CE ${plan.deploymentName}: ${azure.vms.length}/${plan.topology.nodeCount} VM records, ${azure.routeServerPeers.length} Route Server peers, checkpoint ${evidence.checkpoint.state}${actionId ? ` at action ${actionId}` : ''}. Coverage: resources ${azure.coverage.resources}, VMs ${azure.coverage.vms}, Route Server peers ${azure.coverage.routeServerPeers}.`,
             },
           ],
           details: { tool: 'azure_ce_status', evidence },
@@ -152,7 +154,7 @@ export function createAzureCeStatusTool(pi: PluginInterface, makeApi: (cwd: stri
           content: [
             {
               type: 'text' as const,
-              text: `Azure CE status failed: ${error instanceof Error ? error.message : String(error)}`,
+              text: `Azure CE status failed: ${signal?.aborted ? 'operation cancelled' : error instanceof Error ? error.message : String(error)}`,
             },
           ],
           isError: true,

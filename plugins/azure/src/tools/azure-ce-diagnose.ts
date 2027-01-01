@@ -1,6 +1,6 @@
-import type { AzExecApi } from '../az/exec';
+import { type AzExecApi, withAzCancellation } from '../az/exec';
 import type { PluginInterface } from '../az/types';
-import { type AzureCeToolContext, loadPlanArtifact } from '../ce/artifacts';
+import { type AzureCeToolContext, loadCheckpoint, loadPlanArtifact } from '../ce/artifacts';
 import { sha256Hex } from '../ce/canonical';
 import { summarizeF5Evidence } from './azure-ce-status';
 import { makeExecApi } from './shared';
@@ -111,11 +111,12 @@ export function createAzureCeDiagnoseTool(pi: PluginInterface, makeApi: (cwd: st
         activeTarget?: ActiveTarget;
         f5Evidence?: unknown;
       },
-      _signal: AbortSignal | undefined,
+      signal: AbortSignal | undefined,
       _update: unknown,
       ctx: AzureCeToolContext,
     ) {
       try {
+        signal?.throwIfAborted();
         const { plan } = await loadPlanArtifact(ctx.sessionManager, params.planId, params.planSha256);
         if (params.mode === 'active') {
           if (!ctx.hasUI && process.env.XCSH_CE_HEADLESS_MUTATIONS !== '1')
@@ -130,7 +131,8 @@ export function createAzureCeDiagnoseTool(pi: PluginInterface, makeApi: (cwd: st
             throw new Error('Active diagnostics were not approved');
           if (params.activeTarget) validateActiveTarget(params.activeTarget);
         }
-        const api = makeApi(ctx.cwd);
+        const checkpoint = await loadCheckpoint(ctx.sessionManager, plan.planId, plan.planSha256);
+        const api = withAzCancellation(makeApi(ctx.cwd), signal);
         const commands: Array<{ category: string; args: string[] }> = [];
         for (let node = 1; node <= plan.topology.nodeCount; node++) {
           const vmName = `${plan.deploymentName}-${node}`;
@@ -330,6 +332,7 @@ export function createAzureCeDiagnoseTool(pi: PluginInterface, makeApi: (cwd: st
             tool: 'azure_ce_diagnose',
             mode: params.mode,
             diagnostics,
+            checkpoint,
             f5: summarizeF5Evidence(params.f5Evidence),
           },
         };
@@ -338,7 +341,7 @@ export function createAzureCeDiagnoseTool(pi: PluginInterface, makeApi: (cwd: st
           content: [
             {
               type: 'text' as const,
-              text: `Azure CE diagnostics failed safely: ${error instanceof Error ? error.message : String(error)}`,
+              text: `Azure CE diagnostics failed safely: ${signal?.aborted ? 'operation cancelled' : error instanceof Error ? error.message : String(error)}`,
             },
           ],
           isError: true,

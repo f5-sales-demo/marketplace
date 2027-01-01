@@ -221,3 +221,13 @@ describe('az_resource_graph_query preflight and outcomes', () => {
     expect((await execute(api, { query: 'Resources' })).details.outcome).toBe('execution_failure');
   });
 });
+
+it.each([false, 0, null, '', { data: [{ name: 'visible' }], marker: false }])(
+  'preserves the exact JMESPath output projection %j',
+  async (projection) => {
+    const { api } = mockApi({ stdout: JSON.stringify(projection), stderr: '', exitCode: 0 });
+    const result = await execute(api, { query: 'Resources', output_projection: 'count' });
+    expect(result.details.projection).toEqual(projection);
+    expect(JSON.parse(result.content[0].text)).toEqual(projection);
+  },
+);
