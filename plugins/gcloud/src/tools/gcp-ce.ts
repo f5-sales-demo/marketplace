@@ -50,8 +50,20 @@ import { openPublicTerraformRuntime } from '../ce/terraform-public-runtime';
 import { applyPublicTerraformTeardown, planPublicTerraformTeardown } from '../ce/terraform-public-teardown';
 import { resumeGcpTerraformSession } from '../ce/terraform-session';
 import { applyGcpTerraformTeardown, planGcpTerraformTeardown } from '../ce/terraform-teardown';
-import { GCP_CE_OPERATIONS, type GcpCeEngine, type GcpCeIntent, type GcpCeOperation } from '../ce/types';
-import { validateIntent, validateScope } from '../ce/validation';
+import {
+  GCP_CE_OPERATIONS,
+  type GcpCeEngine,
+  type GcpCeIntent,
+  type GcpCeIntentInput,
+  type GcpCeOperation,
+} from '../ce/types';
+import {
+  isF5LoginProfileSelector,
+  normalizeGcpCeIntent,
+  selectF5LoginProfile,
+  validateIntent,
+  validateScope,
+} from '../ce/validation';
 import { inventoryArgs } from '../gcloud/arguments';
 import { execGcloudJson, type GcloudExecApi, GcloudExecError } from '../gcloud/exec';
 import type { PluginInterface } from '../gcloud/types';
@@ -167,8 +179,9 @@ export function createGcpCeTools(
       deploymentName: Type.Optional(
         Type.String({ description: 'Exact deployment label; required for inventory/status/diagnose' }),
       ),
+      loginProfile: Type.Optional(Type.String({ description: 'Explicit active F5 login profile selector' })),
       platformContext: Type.Optional(
-        Type.String({ description: 'Persisted F5 context; use with explicit region for ledger-bound status/diagnose' }),
+        Type.String({ description: 'Existing F5 context selector for legacy deployment records' }),
       ),
       sshSourceCidr: Type.Optional(
         Type.String({ description: 'One canonical IPv4 /32 source for campaign observer SSH' }),
@@ -182,6 +195,7 @@ export function createGcpCeTools(
         Type.Object(
           {
             engine: Type.Optional(Type.Union([Type.Literal('native'), Type.Literal('terraform')])),
+            loginProfile: Type.Optional(Type.String({ description: 'Explicit active F5 login profile selector' })),
           },
           {
             additionalProperties: true,
@@ -226,14 +240,15 @@ export function createGcpCeTools(
     }),
     async execute(
       _id: string,
-      params: {
+      input: {
         project: string;
         region?: string;
         deploymentName?: string;
+        loginProfile?: string;
         platformContext?: string;
         sshSourceCidr?: string;
         engine?: GcpCeEngine;
-        intent?: GcpCeIntent;
+        intent?: GcpCeIntentInput;
         operation?: GcpCeOperation;
         qualification?: 'initial-terraform-ha';
         approvedPlanHash?: string;
@@ -245,8 +260,13 @@ export function createGcpCeTools(
       _update: unknown,
       ctx: { cwd: string },
     ) {
+      const { loginProfile, intent, ...rest } = input;
+      const params: typeof rest & { intent?: GcpCeIntent } = rest;
       let mutationAttempted = false;
       try {
+        const selector = selectF5LoginProfile(loginProfile, rest.platformContext);
+        if (selector !== undefined) params.platformContext = selector;
+        if (intent !== undefined) params.intent = normalizeGcpCeIntent(intent);
         validateScope(params.project, params.region);
         if (params.engine !== undefined && !['native', 'terraform'].includes(params.engine))
           throw new Error('Invalid owning engine');
@@ -730,7 +750,7 @@ export function createGcpCeTools(
             !params.deploymentName ||
             !/^[a-z][a-z0-9-]{0,62}$/.test(params.deploymentName) ||
             !params.platformContext ||
-            !/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,62}$/.test(params.platformContext)
+            !isF5LoginProfileSelector(params.platformContext)
           )
             throw new Error('Explicit persisted teardown scope required');
           const platform = await getPlatform();
@@ -941,7 +961,7 @@ export function createGcpCeTools(
           if (!params.deploymentName || !/^[a-z][a-z0-9-]{0,62}$/.test(params.deploymentName))
             throw new Error('Exact deployment name required');
           if (['gcp_ce_status', 'gcp_ce_diagnose'].includes(tool) && params.platformContext) {
-            if (!params.region || !/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,62}$/.test(params.platformContext))
+            if (!params.region || !isF5LoginProfileSelector(params.platformContext))
               throw new Error('Explicit region and persisted platform context required');
             const platform = await getPlatform();
             if (!platform.gcpObservations) throw new Error('Shared GCP observations unavailable');

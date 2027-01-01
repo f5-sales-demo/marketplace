@@ -23,6 +23,7 @@ export interface XcContext {
   apiUrl: string;
   token: string;
   namespace?: string;
+  loginProfile?: string;
   /** Which source supplied the values. */
   source: 'context' | 'environment' | 'context+environment';
 }
@@ -54,9 +55,16 @@ export function xcContext(host: { settings?: SettingsLike; environment?: Environ
   const fromEnvironment = CONTEXT_KEYS.filter((name) => context[name] === undefined && pick(name) !== undefined).length;
   const source: XcContext['source'] =
     fromContext > 0 && fromEnvironment > 0 ? 'context+environment' : fromContext > 0 ? 'context' : 'environment';
-  if (!apiUrl) throw new XcError('XCSH_API_URL is not configured; apply an xcsh context or set the variable');
-  if (!token) throw new XcError('XCSH_API_TOKEN is not configured; apply an xcsh context or set the variable');
-  return { apiUrl, token, ...(namespace ? { namespace } : {}), source } satisfies XcContext;
+  if (!apiUrl) throw new XcError('XCSH_API_URL is not configured; apply an F5 login profile or set the variable');
+  if (!token) throw new XcError('XCSH_API_TOKEN is not configured; apply an F5 login profile or set the variable');
+  const loginProfile = pick('XCSH_LOGIN_PROFILE');
+  return {
+    apiUrl,
+    token,
+    ...(namespace ? { namespace } : {}),
+    ...(loginProfile ? { loginProfile } : {}),
+    source,
+  } satisfies XcContext;
 }
 
 export interface XcClientOptions {

@@ -24,6 +24,11 @@ export interface GcpCeInterface {
   subnet: string;
   cidr: string;
 }
+export type GcpCeIntentInput = Omit<GcpCeIntent, 'platformContext'> & {
+  loginProfile?: string;
+  platformContext?: string;
+};
+
 export interface GcpCeIntent {
   schemaVersion: 1 | 2;
   /** Version2 original HA observer scope; forbidden in legacy version1 intents. */

@@ -1395,6 +1395,12 @@ function validateImage(image) {
 function keys(value, allowed) {
   if (Object.keys(value).some((key) => !allowed.includes(key))) throw new Error('Unsupported intent field');
 }
+function isF5LoginProfileSelector(value) {
+  return (
+    typeof value === 'string' &&
+    /^[a-z0-9][a-z0-9_.-]{0,252}(?:@[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})?$/i.test(value)
+  );
+}
 function validateIntent(intent) {
   if (intent?.schemaVersion !== 1 && intent?.schemaVersion !== 2) throw new Error('Unsupported GCP CE intent version');
   if (
@@ -1429,7 +1435,7 @@ function validateIntent(intent) {
   validateScope(intent.project, intent.region);
   name4(intent.deploymentName);
   name4(intent.machineType);
-  if (!/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,62}$/.test(intent.platformContext)) throw new Error('Explicit F5 context required');
+  if (!isF5LoginProfileSelector(intent.platformContext)) throw new Error('Explicit F5 context required');
   if (!['native', 'terraform'].includes(intent.engine)) throw new Error('Explicit owning engine required');
   if (!GCP_CE_OPERATIONS.includes(intent.operation)) throw new Error('Unsupported CE operation');
   if (intent.ipForwarding !== true) throw new Error('CE requires IP forwarding');
@@ -2882,7 +2888,6 @@ var init_gcp_observer_client_abi_renewal_command = __esm(() => {
   init_gcp_observer_client_abi_renewal_pins();
   init_gcp_observer_client_delivery();
   init_gcp_observer_client_delivery_command();
-  init_gcp_observer_ssh_command();
   init_gcp_observer_ssh_local_inputs();
   init_gcp_observer_ssh_peer();
   init_installed_runtime();
@@ -3052,7 +3057,6 @@ var _origins14;
 var init_gcp_ce_wire_key_reader = __esm(() => {
   init_evidence_json();
   init_gcp_ce_keyscan_command();
-  init_gcp_ce_sli_target();
   init_gcp_observer_guest_process();
   init_gcp_ssh_client_pins();
   init_gcp_wire_key();
@@ -11109,7 +11113,7 @@ function firstFailure(schemaValue, value, document) {
       return 'exclusiveMaximum';
     if (typeof schemaValue.multipleOf === 'number') {
       const quotient = value / schemaValue.multipleOf;
-      if (!Number.isFinite(quotient) || Math.abs(quotient - Math.round(quotient)) > 0.000000000001) return 'multipleOf';
+      if (!Number.isFinite(quotient) || Math.abs(quotient - Math.round(quotient)) > 1e-12) return 'multipleOf';
     }
   }
   if (Array.isArray(value)) {
@@ -11805,6 +11809,23 @@ class VerifiedCeContract {
 // plugins/platform/src/ce/service.ts
 var CE_SERVICE_CHANNEL = 'xcsh:ce-platform:v2:service';
 async function context(env, contextName) {
+  if (contextName && env.XCSH_LOGIN_PROFILE !== undefined) {
+    if (env.XCSH_LOGIN_PROFILE !== contextName) throw new Error('Requested F5 login profile is not active');
+    const { XCSH_API_URL: url, XCSH_API_TOKEN: credential } = env;
+    if (!url || !credential) throw new Error('Active F5 login profile has no supported API credential');
+    const endpoint = new URL(url);
+    if (
+      endpoint.protocol !== 'https:' ||
+      endpoint.username ||
+      endpoint.password ||
+      endpoint.search ||
+      endpoint.hash ||
+      endpoint.pathname !== '/'
+    ) {
+      throw new Error('Named CE operations require a direct F5 tenant origin');
+    }
+    return { url, credential };
+  }
   if (contextName) {
     if (!/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,62}$/.test(contextName)) throw new Error('Invalid F5 context name');
     const directory = join9(env.XDG_CONFIG_HOME ?? join9(homedir3(), '.config'), 'xcsh', 'contexts');
@@ -12246,12 +12267,29 @@ function presentTool(tool, p) {
 }
 
 // plugins/platform/src/index.ts
-function activeContextEnvironment(pi, settings) {
+function activeLoginEnvironment(pi, settings) {
   const environment = { ...process.env };
-  const configured = (settings ?? pi.settings)?.get('bash.environment');
+  const selectedSettings = settings ?? pi.settings;
+  const profileAuthority = selectedSettings?.get('xcsh.loginAuthority') === 'profile';
+  const configured = selectedSettings?.get('bash.environment');
+  const profileKeys = new Set([
+    'XCSH_LOGIN_PROFILE',
+    'XCSH_API_URL',
+    'XCSH_API_TOKEN',
+    'XCSH_TENANT',
+    'XCSH_NAMESPACE',
+  ]);
+  if (profileAuthority) {
+    for (const key of profileKeys) delete environment[key];
+    environment.XCSH_LOGIN_PROFILE = '';
+  }
   if (!configured || typeof configured !== 'object' || Array.isArray(configured)) return environment;
   for (const [name, value] of Object.entries(configured)) {
-    if (/^XCSH_[A-Z0-9_]+$/.test(name) && typeof value === 'string' && process.env[name] === undefined)
+    if (
+      /^XCSH_[A-Z0-9_]+$/.test(name) &&
+      typeof value === 'string' &&
+      ((profileAuthority && profileKeys.has(name)) || environment[name] === undefined)
+    )
       environment[name] = value;
   }
   return environment;
@@ -12266,7 +12304,7 @@ var factory = async (pi) => {
   pi.on?.('session_start', observeSession);
   pi.on?.('context', observeSession);
   if (pi.events) {
-    const service = () => createCePlatformService(activeContextEnvironment(pi, sessionSettings));
+    const service = () => createCePlatformService(activeLoginEnvironment(pi, sessionSettings));
     registerCePlatformService(pi.events, {
       gcpBootstrapSource: () => {
         const active = service();
@@ -12295,9 +12333,9 @@ var factory = async (pi) => {
   }
   const makeDriver = (context) => {
     if (context?.settings) sessionSettings = context.settings;
-    return new HttpCeV2Driver(activeContextEnvironment(pi, context?.settings ?? sessionSettings));
+    return new HttpCeV2Driver(activeLoginEnvironment(pi, context?.settings ?? sessionSettings));
   };
-  pi.integrations.register({
+  const integration = {
     id: 'platform',
     name: 'F5 Distributed Cloud Platform',
     plugin: 'platform',
@@ -12308,14 +12346,14 @@ var factory = async (pi) => {
       profileFields: [],
       steps: [],
       verification: [],
-      guidedAction: { kind: 'context_wizard' },
+      guidedAction: { kind: 'login_wizard' },
     },
     async probe(signal) {
       const {
         XCSH_API_URL: url,
         XCSH_API_TOKEN: token,
         XCSH_TENANT: tenant,
-      } = activeContextEnvironment(pi, sessionSettings);
+      } = activeLoginEnvironment(pi, sessionSettings);
       if (!url || !token || !tenant) return { state: 'setup_required', reason: 'not_authenticated' };
       let endpoint;
       try {
@@ -12323,7 +12361,8 @@ var factory = async (pi) => {
         const local = base.protocol === 'http:' && ['localhost', '127.0.0.1', '[::1]'].includes(base.hostname);
         if ((base.protocol !== 'https:' && !local) || base.username || base.password || base.search || base.hash)
           return { state: 'setup_required', reason: 'invalid_configuration' };
-        endpoint = new URL('/api/web/namespaces', base);
+        endpoint = new URL(base);
+        endpoint.pathname = `${base.pathname.replace(/\/+$/, '')}/api/web/namespaces`;
       } catch {
         return { state: 'setup_required', reason: 'invalid_configuration' };
       }
@@ -12354,7 +12393,16 @@ var factory = async (pi) => {
       }
       return { state: 'error', reason: 'invalid_response' };
     },
-  });
+  };
+  try {
+    pi.integrations.register(integration);
+  } catch (error) {
+    if (!(error instanceof Error) || error.message !== 'Invalid integration setup plan') throw error;
+    pi.integrations.register({
+      ...integration,
+      setup: { ...integration.setup, guidedAction: { kind: 'context_wizard' } },
+    });
+  }
   if (typeof pi.registerTool !== 'function') return;
   await Promise.resolve().then(() => init_f5xc_ce_v2_site());
   await Promise.resolve().then(() => init_f5xc_ce_v2_bootstrap());
@@ -12365,14 +12413,14 @@ var factory = async (pi) => {
   pi.registerTool(presentTool2(createF5xcCeV2BootstrapTool(pi, makeDriver)));
   pi.registerTool(presentTool2(createF5xcCeV2StatusTool(pi)));
 };
-var src_default = factory;
+var index_default = factory;
 
 export {
   assertOriginalGcpPlatformHttpBody,
   createGcpLifecycleHttpPort,
+  index_default as default,
   inspectOriginalGcpBootstrap,
   openGcpLifecycleHttpCapture,
   openOriginalGcpBootstrapObservation,
   readOriginalGcpBootstrapJwt,
-  src_default as default,
 };

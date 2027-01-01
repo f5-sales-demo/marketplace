@@ -40,7 +40,7 @@ type Definition = {
     profileFields: string[];
     steps: Array<{ kind: string; argv: string[]; timeoutMs: number }>;
     verification: Array<{ argv: string[]; timeoutMs: number }>;
-    guidedAction?: { kind: 'context_wizard' };
+    guidedAction?: { kind: 'login_wizard' };
   };
   probe(signal?: AbortSignal): Promise<{ state: string; reason?: string; retryAfterMs?: number; value?: unknown }>;
   profile?(value: unknown): { facts: Record<string, unknown>; observations: unknown[] };
@@ -244,15 +244,6 @@ async function withCliProbe(
   const quote = (value: string) => "'" + value.replaceAll("'", "'\\''") + "'";
   try {
     writeFileSync(join(directory, 'which'), '#!/bin/sh\ncommand -v "$1"\n', { mode: 0o755 });
-    if (provider.plugin === 'azure' && steps.length) {
-      steps = [
-        ...steps,
-        {
-          args: ['extension', 'show', '--name', 'resource-graph', '--output', 'json'],
-          stdout: '{"name":"resource-graph","version":"1"}',
-        },
-      ];
-    }
     const branches = steps.map((step, index) => {
       const exactArgs = step.args.map((arg, i) => '[ "$' + (i + 1) + '" = ' + quote(arg) + ' ]').join(' && ');
       const delay = step.waitForTermination ? 'exec /bin/sleep 5' : '/bin/sleep ' + (step.delay ?? 0);
@@ -1415,10 +1406,47 @@ describe('provider integration lifecycle', () => {
     }
   });
 
+  it('binds unattended Linux installers to the catalog with noninteractive sudo', async () => {
+    if (process.platform !== 'linux') return;
+    for (const plugin of ['aws', 'azure', 'gcloud', 'gitlab']) {
+      const manifest = await Bun.file(
+        join(import.meta.dir, '..', 'plugins', plugin, '.xcsh-plugin/plugin.json'),
+      ).json();
+      const effects = manifest.lifecycle.setupEffects.filter(
+        (effect: { platform?: string; unattended?: boolean }) => effect.platform === 'linux' && effect.unattended,
+      );
+      expect(effects).toHaveLength(1);
+      expect(effects[0].argv.slice(0, 5)).toEqual([
+        'sudo',
+        '-n',
+        'env',
+        'DEBIAN_FRONTEND=noninteractive',
+        'NEEDRESTART_MODE=l',
+      ]);
+      const definitions = await definitionsFor(plugin);
+      const plan = definitions.find((definition) => definition.setup)?.setup;
+      expect(plan?.steps.some((step) => JSON.stringify(step.argv) === JSON.stringify(effects[0].argv))).toBe(true);
+    }
+
+    const terraformRoot = join(import.meta.dir, '..', 'plugins', 'terraform');
+    const manifest = await Bun.file(join(terraformRoot, '.xcsh-plugin/plugin.json')).json();
+    const effects = manifest.lifecycle.setupEffects.filter(
+      (effect: { platform?: string; unattended?: boolean }) => effect.platform === 'linux' && effect.unattended,
+    );
+    const definitions = await definitionsFor('terraform');
+    const plan = definitions.find((definition) => definition.setup)?.setup;
+    expect(effects).toHaveLength(3);
+    expect(
+      plan?.steps.map((step) =>
+        step.argv?.map((arg) => (arg.startsWith(terraformRoot + '/') ? arg.slice(terraformRoot.length + 1) : arg)),
+      ),
+    ).toEqual(effects.map((effect: { argv: string[] }) => effect.argv));
+  });
+
   it('registers exactly the manifest-declared provider integrations', async () => {
     for (const [plugin, ids] of [
       ['aws', ['aws']],
-      ['azure', ['azure']],
+      ['azure', ['azure', 'azure_resource_graph']],
       ['gcloud', ['gcloud']],
       ['github', ['github', 'github_email']],
       ['gitlab', ['gitlab']],
@@ -1439,7 +1467,7 @@ describe('provider integration lifecycle', () => {
       requiredEnvironment: ['XCSH_API_URL', 'XCSH_API_TOKEN', 'XCSH_TENANT'],
       steps: [],
       verification: [],
-      guidedAction: { kind: 'context_wizard' },
+      guidedAction: { kind: 'login_wizard' },
     });
   });
 
@@ -1453,7 +1481,7 @@ describe('provider integration lifecycle', () => {
     for (const [plugin, ids] of [
       ['asm-migration', ['asm_migration']],
       ['aws', ['aws']],
-      ['azure', ['azure']],
+      ['azure', ['azure', 'azure_resource_graph']],
       ['cloudstatus', ['cloudstatus']],
       ['firecrawl', ['firecrawl']],
       ['gcloud', ['gcloud']],

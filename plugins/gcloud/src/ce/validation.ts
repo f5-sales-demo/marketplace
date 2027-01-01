@@ -2,7 +2,13 @@ import { PROJECT_ID_PATTERN } from '../gcloud/types';
 import { assertGcpTerraformObserverScope, gcpTerraformObserverIdentity } from './observer-scope';
 import { assertGcpPublisherImageSupportStructure } from './publisher-image-support';
 import { validateGcpSiteAccess } from './site-access';
-import { GCP_CE_IMAGE_PROJECT, GCP_CE_OPERATIONS, type GcpCeImage, type GcpCeIntent } from './types';
+import {
+  GCP_CE_IMAGE_PROJECT,
+  GCP_CE_OPERATIONS,
+  type GcpCeImage,
+  type GcpCeIntent,
+  type GcpCeIntentInput,
+} from './types';
 
 const NAME = /^[a-z][a-z0-9-]{0,61}[a-z0-9]$|^[a-z]$/;
 export function validateScope(project: string, region?: string) {
@@ -47,6 +53,29 @@ export function validateImage(image: GcpCeImage) {
 function keys(value: object, allowed: string[]) {
   if (Object.keys(value).some((key) => !allowed.includes(key))) throw new Error('Unsupported intent field');
 }
+export function isF5LoginProfileSelector(value: unknown): value is string {
+  return (
+    typeof value === 'string' &&
+    /^[a-z0-9][a-z0-9_.-]{0,252}(?:@[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})?$/i.test(value)
+  );
+}
+
+export function selectF5LoginProfile(loginProfile?: string, platformContext?: string) {
+  if (loginProfile !== undefined && !isF5LoginProfileSelector(loginProfile))
+    throw new Error('Explicit F5 login profile required');
+  if (loginProfile !== undefined && platformContext !== undefined && loginProfile !== platformContext)
+    throw new Error('F5 login profile and persisted context selector differ');
+  return loginProfile ?? platformContext;
+}
+
+/** Normalize tool input to the original persisted field before computing ownership hashes. */
+export function normalizeGcpCeIntent(input: GcpCeIntentInput): GcpCeIntent {
+  if (!input || typeof input !== 'object' || Array.isArray(input) || !Object.hasOwn(input, 'loginProfile'))
+    return input as GcpCeIntent;
+  const { loginProfile, platformContext, ...original } = input;
+  return { ...original, platformContext: selectF5LoginProfile(loginProfile, platformContext)! };
+}
+
 export function validateIntent(intent: GcpCeIntent) {
   if (intent?.schemaVersion !== 1 && intent?.schemaVersion !== 2) throw new Error('Unsupported GCP CE intent version');
   if (
@@ -81,7 +110,7 @@ export function validateIntent(intent: GcpCeIntent) {
   validateScope(intent.project, intent.region);
   name(intent.deploymentName);
   name(intent.machineType);
-  if (!/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,62}$/.test(intent.platformContext)) throw new Error('Explicit F5 context required');
+  if (!isF5LoginProfileSelector(intent.platformContext)) throw new Error('Explicit F5 context required');
   if (!['native', 'terraform'].includes(intent.engine)) throw new Error('Explicit owning engine required');
   if (!GCP_CE_OPERATIONS.includes(intent.operation)) throw new Error('Unsupported CE operation');
   if (intent.ipForwarding !== true) throw new Error('CE requires IP forwarding');

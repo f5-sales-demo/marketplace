@@ -1,6 +1,8 @@
-import type { AzExecApi } from '../az/exec';
+import { sanitizeAzureArgv, sanitizeAzureOutput, sanitizeAzureText } from '../az/evidence';
+import { type AzExecApi, detectAzError } from '../az/exec';
 import type { PluginInterface } from '../az/types';
 import azExecDescription from '../prompts/az-exec.md' with { type: 'text' };
+import { RESOURCE_GRAPH_ENV } from './az-resource-graph-query';
 import { detectErrorType, errorResult, makeExecApi, textResult } from './shared';
 
 const MAX_OUTPUT_LENGTH = 50000;
@@ -172,7 +174,7 @@ export function createAzExecTool(pi: PluginInterface, makeApi: (cwd: string) => 
 
       for (const arg of params.args) {
         if (hasControlChars(arg)) {
-          return errorResult(`Error: argument contains a control character and cannot be passed to az: "${arg}"`, base);
+          return errorResult('Error: an argument contains a control character and cannot be passed to az.', base);
         }
       }
 
@@ -195,24 +197,36 @@ export function createAzExecTool(pi: PluginInterface, makeApi: (cwd: string) => 
 
       const api = makeApi(ctx.cwd);
       const args = buildAzArgs(params.args);
+      const command = sanitizeAzureArgv(['az', ...args]);
 
       try {
-        const result = await api.exec('az', args, { signal });
+        const result = await api.exec('az', args, { signal, env: RESOURCE_GRAPH_ENV });
         if (result.exitCode !== 0) {
-          return errorResult(`az command failed (exit ${result.exitCode}): ${result.stderr || result.stdout}`, {
+          const error = detectAzError(result.stderr || result.stdout, result.exitCode);
+          return errorResult(`az command failed (exit ${result.exitCode}): ${error.message}`, {
             ...base,
-            errorType: 'exec_error',
+            command,
+            errorType: detectErrorType(error),
+            ...(result.stdout && result.stderr ? { fullOutput: sanitizeAzureOutput(result.stdout) } : {}),
           });
         }
-        let output = result.stdout;
-        const fullOutput = output;
+        const fullOutput = sanitizeAzureOutput(result.stdout);
+        const stderr = sanitizeAzureOutput(result.stderr).trim();
+        let output = fullOutput;
         if (output.length > MAX_OUTPUT_LENGTH) {
           output = `${output.slice(0, MAX_OUTPUT_LENGTH)}\n\n[Output truncated at ${MAX_OUTPUT_LENGTH} characters]`;
         }
-        return textResult(output, { ...base, fullOutput, modelPreviewTruncated: output !== fullOutput });
-      } catch (err) {
-        return errorResult(`Error: ${err instanceof Error ? err.message : String(err)}`, {
+        return textResult(output, {
           ...base,
+          command,
+          fullOutput,
+          ...(stderr ? { stderr } : {}),
+          modelPreviewTruncated: output !== fullOutput,
+        });
+      } catch (err) {
+        return errorResult(`Error: ${sanitizeAzureText(err instanceof Error ? err.message : String(err))}`, {
+          ...base,
+          command,
           errorType: detectErrorType(err),
         });
       }

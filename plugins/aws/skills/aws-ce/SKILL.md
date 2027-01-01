@@ -13,7 +13,7 @@ description: >-
 Apply this workflow to the requested CE operation. Source inspection, public
 research, ordinary cloud reads, and unrelated follow-ups execute directly and
 do not require live identity, discovery, or Platform readiness. Cross-plane
-site and bootstrap operations require Platform capability/context; missing
+site and bootstrap operations require the Platform capability and an F5 login profile; missing
 prerequisites affect only those operations.
 
 For native CE lifecycle operations, use Secure Mesh Site v2. Read the [AWS provider contract](references/contracts.md) before

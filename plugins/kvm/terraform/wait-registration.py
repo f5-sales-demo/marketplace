@@ -55,7 +55,7 @@ def main() -> int:
     api_url = os.environ.get("XCSH_API_URL", "").rstrip("/")
     token = os.environ.get("XCSH_API_TOKEN", "")
     if not api_url.startswith("https://") or len(token) < MIN_TOKEN_LENGTH:
-        sys.stderr.write("active xcsh context is unavailable\n")
+        sys.stderr.write("active F5 login profile is unavailable\n")
         return 1
     path = (
         "/api/register/namespaces/system/registrations_by_site/"

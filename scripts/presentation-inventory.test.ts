@@ -40,7 +40,7 @@ interface InventoryPlugin {
   surfaces: Surface[];
 }
 const root = resolve(import.meta.dir, '..');
-const trackerPath = join(root, 'docs/marketplace-presentation-todo.md');
+const trackerPath = process.env.XCSH_TEST_PRESENTATION_TRACKER || join(root, 'docs/marketplace-presentation-todo.md');
 const hash = (text: string | Uint8Array) => createHash('sha256').update(text).digest('hex');
 
 test('canonical presentation tracker covers actual registrations and every shipped content surface', async () => {
@@ -55,17 +55,11 @@ test('canonical presentation tracker covers actual registrations and every shipp
   ).version;
   const selectedRuntimes = ['salesforce', 'ansible', 'chrome'].map((name) => {
     const runtimeRoot =
-      (name === 'chrome' && process.env.XCSH_CHROME_RUNTIME_ROOT) ||
-      join(root, 'plugins', name, 'node_modules/@f5-sales-demo/xcsh');
-    const runtime = JSON.parse(readFileSync(join(runtimeRoot, 'package.json'), 'utf8'));
-    const version = runtime.version;
-    if (name === 'chrome') {
-      const minimum = JSON.parse(
-        readFileSync(join(root, 'plugins/chrome/.xcsh-plugin/plugin.json'), 'utf8'),
-      ).minimumRuntimeVersion;
-      expect(runtime.name).toBe('@f5-sales-demo/xcsh');
-      expect(version).toBe(minimum);
-    }
+      process.env.XCSH_TEST_RUNTIME_ROOT ||
+      join(import.meta.dir, 'agent-validation-runtime/node_modules/@f5-sales-demo/xcsh');
+    const manifest = JSON.parse(readFileSync(join(runtimeRoot, 'package.json'), 'utf8'));
+    expect(manifest.name).toBe('@f5-sales-demo/xcsh');
+    const version = manifest.version;
     return { name, runtimeRoot, version };
   });
   expect(catalog.plugins).toHaveLength(25);

@@ -92,6 +92,9 @@ export function ceSummary(name: string, details: Record<string, unknown>): Secti
           State: checkpoint.state,
           'Completed actions': count(checkpoint.completedActionIds),
           'Failed action': checkpoint.failedActionId,
+          'In-flight action': checkpoint.inFlightActionId ?? undefined,
+          Failure: record(details.failure).kind ?? record(checkpoint.failure).kind,
+          'Next step': details.nextStep,
         },
         'Checkpoint',
       ),
@@ -106,6 +109,8 @@ export function ceSummary(name: string, details: Record<string, unknown>): Secti
           'Plan ID': evidence.planId,
           State: record(evidence.checkpoint).state,
           'Completed actions': count(record(evidence.checkpoint).completedActionIds),
+          'Failed action': record(evidence.checkpoint).failedActionId,
+          'In-flight action': record(evidence.checkpoint).inFlightActionId ?? undefined,
           'Resource records': count(azure.resources),
           'VM records': count(azure.vms),
           Coverage: azure.coverage,
@@ -124,6 +129,8 @@ export function ceSummary(name: string, details: Record<string, unknown>): Secti
       fields(
         {
           Mode: details.mode,
+          'Failed action': checkpoint.failedActionId,
+          'In-flight action': checkpoint.inFlightActionId ?? undefined,
           Checks: details.diagnostics.length,
           Findings: details.diagnostics.filter((value) => {
             const item = record(value);

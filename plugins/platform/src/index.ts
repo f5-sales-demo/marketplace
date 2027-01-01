@@ -20,15 +20,32 @@ interface PlatformExtensionApi extends PlatformToolApi {
 
 type ExtensionFactory = (pi: PlatformExtensionApi) => void | Promise<void>;
 
-function activeContextEnvironment(
+function activeLoginEnvironment(
   pi: PlatformExtensionApi,
   settings?: PlatformToolContext['settings'],
 ): Record<string, string | undefined> {
   const environment = { ...process.env };
-  const configured = (settings ?? pi.settings)?.get('bash.environment');
+  const selectedSettings = settings ?? pi.settings;
+  const profileAuthority = selectedSettings?.get('xcsh.loginAuthority') === 'profile';
+  const configured = selectedSettings?.get('bash.environment');
+  const profileKeys = new Set([
+    'XCSH_LOGIN_PROFILE',
+    'XCSH_API_URL',
+    'XCSH_API_TOKEN',
+    'XCSH_TENANT',
+    'XCSH_NAMESPACE',
+  ]);
+  if (profileAuthority) {
+    for (const key of profileKeys) delete environment[key];
+    environment.XCSH_LOGIN_PROFILE = '';
+  }
   if (!configured || typeof configured !== 'object' || Array.isArray(configured)) return environment;
   for (const [name, value] of Object.entries(configured as Record<string, unknown>)) {
-    if (/^XCSH_[A-Z0-9_]+$/.test(name) && typeof value === 'string' && process.env[name] === undefined)
+    if (
+      /^XCSH_[A-Z0-9_]+$/.test(name) &&
+      typeof value === 'string' &&
+      ((profileAuthority && profileKeys.has(name)) || environment[name] === undefined)
+    )
       environment[name] = value;
   }
   return environment;
@@ -44,7 +61,7 @@ const factory: ExtensionFactory = async (pi) => {
   pi.on?.('session_start', observeSession);
   pi.on?.('context', observeSession);
   if (pi.events) {
-    const service = () => createCePlatformService(activeContextEnvironment(pi, sessionSettings));
+    const service = () => createCePlatformService(activeLoginEnvironment(pi, sessionSettings));
     registerCePlatformService(pi.events, {
       gcpBootstrapSource: () => {
         const active = service();
@@ -73,9 +90,9 @@ const factory: ExtensionFactory = async (pi) => {
   }
   const makeDriver = (context?: PlatformToolContext) => {
     if (context?.settings) sessionSettings = context.settings;
-    return new HttpCeV2Driver(activeContextEnvironment(pi, context?.settings ?? sessionSettings));
+    return new HttpCeV2Driver(activeLoginEnvironment(pi, context?.settings ?? sessionSettings));
   };
-  pi.integrations.register({
+  const integration = {
     id: 'platform',
     name: 'F5 Distributed Cloud Platform',
     plugin: 'platform',
@@ -86,14 +103,14 @@ const factory: ExtensionFactory = async (pi) => {
       profileFields: [],
       steps: [],
       verification: [],
-      guidedAction: { kind: 'context_wizard' },
+      guidedAction: { kind: 'login_wizard' },
     },
     async probe(signal?: AbortSignal) {
       const {
         XCSH_API_URL: url,
         XCSH_API_TOKEN: token,
         XCSH_TENANT: tenant,
-      } = activeContextEnvironment(pi, sessionSettings);
+      } = activeLoginEnvironment(pi, sessionSettings);
       if (!url || !token || !tenant) return { state: 'setup_required', reason: 'not_authenticated' };
       let endpoint: URL;
       try {
@@ -101,7 +118,8 @@ const factory: ExtensionFactory = async (pi) => {
         const local = base.protocol === 'http:' && ['localhost', '127.0.0.1', '[::1]'].includes(base.hostname);
         if ((base.protocol !== 'https:' && !local) || base.username || base.password || base.search || base.hash)
           return { state: 'setup_required', reason: 'invalid_configuration' };
-        endpoint = new URL('/api/web/namespaces', base);
+        endpoint = new URL(base);
+        endpoint.pathname = base.pathname.replace(/\/+$/, '') + '/api/web/namespaces';
       } catch {
         return { state: 'setup_required', reason: 'invalid_configuration' };
       }
@@ -132,7 +150,17 @@ const factory: ExtensionFactory = async (pi) => {
       }
       return { state: 'error', reason: 'invalid_response' };
     },
-  });
+  };
+  try {
+    pi.integrations.register(integration);
+  } catch (error) {
+    // Published hosts validate the setup plan before registering the integration.
+    if (!(error instanceof Error) || error.message !== 'Invalid integration setup plan') throw error;
+    pi.integrations.register({
+      ...integration,
+      setup: { ...integration.setup, guidedAction: { kind: 'context_wizard' } },
+    });
+  }
   if (typeof pi.registerTool !== 'function') return;
   const { createF5xcCeV2SiteTool } = await import('./tools/f5xc-ce-v2-site');
   const { createF5xcCeV2BootstrapTool } = await import('./tools/f5xc-ce-v2-bootstrap');

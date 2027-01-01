@@ -1,6 +1,6 @@
 {
   "name": "chrome",
-  "version": "1.3.4",
+  "version": "1.3.6",
   "description": "Inspect the XC Console and capture scoped Chrome network diagnostics",
   "license": "Apache-2.0",
   "author": {
@@ -44,21 +44,23 @@
         "kind": "install",
         "argv": ["/bin/bash", "<plugin>/scripts/setup-linux.sh", "display"],
         "persists": "Ubuntu Xvfb and xauth packages",
-        "platform": "linux"
+        "platform": "linux",
+        "unattended": true
       },
       {
         "description": "Install Google Chrome when missing",
         "kind": "install",
         "argv": ["/bin/bash", "<plugin>/scripts/setup-linux.sh", "chrome"],
         "persists": "Vendor Google Chrome Debian package",
-        "platform": "linux"
+        "platform": "linux",
+        "unattended": true
       }
     ]
   },
   "extensions": ["src/index.ts"],
   "xcsh": {
     "name": "Chrome Console",
-    "version": "1.3.4"
+    "version": "1.3.6"
   },
   "minimumRuntimeVersion": "33.0.1"
 }

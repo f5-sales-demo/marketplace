@@ -2,7 +2,8 @@
 set -euo pipefail
 
 source_root=$(cd "$(dirname "$0")/.." && pwd)
-expected_bun_version="1.4.5"
+expected_bun_version="1.5.0"
+expected_bun_types_version="1.4.4"
 expected_lockfile_version="2"
 
 pass() {
@@ -34,7 +35,7 @@ pass "every tracked Bun lockfile uses format $expected_lockfile_version"
 # Types must match the locked declaration and the selected runtime API family.
 # Exact and caret specifications are supported; newer patch releases qualify
 # immediately after the CI runtime and its verified artifacts are updated.
-python3 - "$source_root" "$expected_bun_version" <<'PY'
+python3 - "$source_root" "$expected_bun_version" "$expected_bun_types_version" <<'PY'
 from pathlib import Path
 import json
 import re
@@ -51,6 +52,7 @@ def version(value):
 
 
 runtime = version(sys.argv[2])
+types_floor = version(sys.argv[3])
 try:
     for manifest in sorted((root / "plugins").glob("*/package.json")):
         data = json.loads(manifest.read_text())
@@ -73,7 +75,7 @@ try:
         if len(matches) != 1:
             raise ValueError("requires one unambiguous locked bun-types package")
         locked = version(matches[0])
-        if (locked[:2] != runtime[:2] or minimum[:2] != runtime[:2]
+        if (locked < types_floor or minimum < types_floor or locked[0] != runtime[0] or minimum > runtime
                 or locked > runtime or locked < minimum
                 or (not caret and locked != minimum)):
             raise ValueError("bun-types declaration, lock and CI runtime are incompatible")

@@ -4,11 +4,11 @@ import { assertGcpCorporateFundingCurrent, type GcpCorporateFundingReceipt } fro
 import { fingerprint } from './discovery';
 import type { GcpPolicyReceipt } from './policy';
 import type { GcpLaunchPreflight } from './preflight';
-import { GCP_CE_POLICY, type GcpCeDiscovery, type GcpCeIntent, type GcpCePlan } from './types';
-import { validateIntent } from './validation';
+import { GCP_CE_POLICY, type GcpCeDiscovery, type GcpCeIntentInput, type GcpCePlan } from './types';
+import { normalizeGcpCeIntent, validateIntent } from './validation';
 
 export function planGcpCe(
-  intent: GcpCeIntent,
+  input: GcpCeIntentInput,
   discovery: GcpCeDiscovery,
   now = Date.now(),
   policyReceipt?: GcpPolicyReceipt,
@@ -16,6 +16,7 @@ export function planGcpCe(
   fundingReceipt?: GcpCorporateFundingReceipt,
   byolAuthorization?: Awaited<ReturnType<typeof authorizeGcpByolTerms>>,
 ): GcpCePlan {
+  const intent = normalizeGcpCeIntent(input);
   validateIntent(intent);
   if (fundingReceipt)
     assertGcpCorporateFundingCurrent(fundingReceipt, intent.project, fundingReceipt.billingAccountName);

@@ -61,7 +61,7 @@ test('native capability execution reads the active context from its session, not
   );
 });
 
-test('platform readiness reads the active xcsh context contract', async () => {
+test('platform readiness reads the active F5 login profile contract', async () => {
   delete process.env.XCSH_API_URL;
   delete process.env.XCSH_API_TOKEN;
   delete process.env.XCSH_TENANT;
@@ -104,11 +104,12 @@ test('platform observes active context switches and explicit environment precede
     return Response.json({ items: [] });
   }) as typeof fetch;
   let active: Record<string, string> = {};
+  let profileAuthority = false;
   let probe: (() => Promise<{ state: string }>) | undefined;
   await platformExtension({
     presentation,
     typebox: { Type: new Proxy({}, { get: () => () => ({}) }) as never },
-    settings: { get: () => active },
+    settings: { get: (key: string) => (key === 'xcsh.loginAuthority' && profileAuthority ? 'profile' : active) },
     setLabel: () => {},
     registerTool: () => {},
     integrations: {
@@ -121,6 +122,8 @@ test('platform observes active context switches and explicit environment precede
   expect((await probe?.())?.state).toBe('setup_required');
   active = { XCSH_API_URL: 'https://context-one.test', XCSH_API_TOKEN: 'fixture', XCSH_TENANT: 'one' };
   expect((await probe?.())?.state).toBe('ready');
+  active = { ...active, XCSH_API_URL: 'https://context-one.test/managed_tenant/customer-a' };
+  expect((await probe?.())?.state).toBe('ready');
   active = {};
   expect((await probe?.())?.state).toBe('setup_required');
   process.env.XCSH_API_URL = 'https://explicit.test';
@@ -128,7 +131,43 @@ test('platform observes active context switches and explicit environment precede
   process.env.XCSH_TENANT = 'explicit';
   active = { XCSH_API_URL: 'not-a-url', XCSH_API_TOKEN: 'ignored', XCSH_TENANT: 'ignored' };
   expect((await probe?.())?.state).toBe('ready');
-  expect(requests).toEqual(['https://context-one.test/api/web/namespaces', 'https://explicit.test/api/web/namespaces']);
+  profileAuthority = true;
+  active = {
+    XCSH_LOGIN_PROFILE: 'profile',
+    XCSH_API_URL: 'https://profile.test',
+    XCSH_API_TOKEN: 'fixture',
+    XCSH_TENANT: 'profile',
+  };
+  expect((await probe?.())?.state).toBe('ready');
+  delete active.XCSH_API_TOKEN;
+  expect((await probe?.())?.state).toBe('setup_required');
+  expect(requests).toEqual([
+    'https://context-one.test/api/web/namespaces',
+    'https://context-one.test/managed_tenant/customer-a/api/web/namespaces',
+    'https://explicit.test/api/web/namespaces',
+    'https://profile.test/api/web/namespaces',
+  ]);
+});
+
+test('platform registers the guided setup name accepted by the installed runtime', async () => {
+  for (const acceptsLogin of [true, false]) {
+    const attempts: string[] = [];
+    await platformExtension({
+      presentation,
+      typebox: { Type: new Proxy({}, { get: () => () => ({}) }) as never },
+      setLabel: () => {},
+      registerTool: () => {},
+      integrations: {
+        register(definition) {
+          const { kind } = (definition as { setup: { guidedAction: { kind: string } } }).setup.guidedAction;
+          attempts.push(kind);
+          if (!acceptsLogin && kind === 'login_wizard') throw new Error('Invalid integration setup plan');
+          return definition;
+        },
+      },
+    });
+    expect(attempts).toEqual(acceptsLogin ? ['login_wizard'] : ['login_wizard', 'context_wizard']);
+  }
 });
 
 test('shared CE service registration remains available without tools and uses current session context', async () => {

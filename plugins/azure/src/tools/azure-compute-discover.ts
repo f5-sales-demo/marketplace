@@ -28,12 +28,13 @@ export function createAzureComputeDiscoverTool(pi: PluginInterface, makeApi: (cw
     async execute(
       _id: string,
       params: AzureComputeDiscoveryInput,
-      _signal: AbortSignal | undefined,
+      signal: AbortSignal | undefined,
       _update: unknown,
       ctx: { cwd: string; sessionManager: Parameters<typeof saveDiscoveryArtifact>[0] },
     ) {
       try {
-        const observation = await discoverAzureCompute(params, makeApi(ctx.cwd));
+        const observation = await discoverAzureCompute(params, makeApi(ctx.cwd), fetch, signal);
+        signal?.throwIfAborted();
         const artifactId = await saveDiscoveryArtifact(ctx.sessionManager, observation);
         const ranked = observation.regions
           .map(
@@ -63,7 +64,7 @@ export function createAzureComputeDiscoverTool(pi: PluginInterface, makeApi: (cw
           content: [
             {
               type: 'text' as const,
-              text: `Azure CE discovery failed: ${error instanceof Error ? error.message : String(error)}`,
+              text: `Azure CE discovery failed: ${signal?.aborted ? 'operation cancelled' : error instanceof Error ? error.message : String(error)}`,
             },
           ],
           isError: true,

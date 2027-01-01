@@ -54,6 +54,23 @@ async function context(
   env: Record<string, string | undefined>,
   contextName?: string,
 ): Promise<{ url: string; credential: string }> {
+  if (contextName && env.XCSH_LOGIN_PROFILE !== undefined) {
+    if (env.XCSH_LOGIN_PROFILE !== contextName) throw new Error('Requested F5 login profile is not active');
+    const { XCSH_API_URL: url, XCSH_API_TOKEN: credential } = env;
+    if (!url || !credential) throw new Error('Active F5 login profile has no supported API credential');
+    const endpoint = new URL(url);
+    if (
+      endpoint.protocol !== 'https:' ||
+      endpoint.username ||
+      endpoint.password ||
+      endpoint.search ||
+      endpoint.hash ||
+      endpoint.pathname !== '/'
+    ) {
+      throw new Error('Named CE operations require a direct F5 tenant origin');
+    }
+    return { url, credential };
+  }
   if (contextName) {
     if (!/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,62}$/.test(contextName)) throw new Error('Invalid F5 context name');
     const directory = join(env.XDG_CONFIG_HOME ?? join(homedir(), '.config'), 'xcsh', 'contexts');

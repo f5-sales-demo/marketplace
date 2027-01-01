@@ -1570,6 +1570,25 @@ function validateImage(image) {
 function keys(value, allowed) {
   if (Object.keys(value).some((key) => !allowed.includes(key))) throw new Error('Unsupported intent field');
 }
+function isF5LoginProfileSelector(value) {
+  return (
+    typeof value === 'string' &&
+    /^[a-z0-9][a-z0-9_.-]{0,252}(?:@[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})?$/i.test(value)
+  );
+}
+function selectF5LoginProfile(loginProfile, platformContext) {
+  if (loginProfile !== undefined && !isF5LoginProfileSelector(loginProfile))
+    throw new Error('Explicit F5 login profile required');
+  if (loginProfile !== undefined && platformContext !== undefined && loginProfile !== platformContext)
+    throw new Error('F5 login profile and persisted context selector differ');
+  return loginProfile ?? platformContext;
+}
+function normalizeGcpCeIntent(input) {
+  if (!input || typeof input !== 'object' || Array.isArray(input) || !Object.hasOwn(input, 'loginProfile'))
+    return input;
+  const { loginProfile, platformContext, ...original } = input;
+  return { ...original, platformContext: selectF5LoginProfile(loginProfile, platformContext) };
+}
 function validateIntent(intent) {
   if (intent?.schemaVersion !== 1 && intent?.schemaVersion !== 2) throw new Error('Unsupported GCP CE intent version');
   if (
@@ -1604,7 +1623,7 @@ function validateIntent(intent) {
   validateScope(intent.project, intent.region);
   name(intent.deploymentName);
   name(intent.machineType);
-  if (!/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,62}$/.test(intent.platformContext)) throw new Error('Explicit F5 context required');
+  if (!isF5LoginProfileSelector(intent.platformContext)) throw new Error('Explicit F5 context required');
   if (!['native', 'terraform'].includes(intent.engine)) throw new Error('Explicit owning engine required');
   if (!GCP_CE_OPERATIONS.includes(intent.operation)) throw new Error('Unsupported CE operation');
   if (intent.ipForwarding !== true) throw new Error('CE requires IP forwarding');
@@ -6052,7 +6071,6 @@ var init_gcp_observer_client_abi_renewal_command = __esm(() => {
   init_gcp_observer_client_abi_renewal_pins();
   init_gcp_observer_client_delivery();
   init_gcp_observer_client_delivery_command();
-  init_gcp_observer_ssh_command();
   init_gcp_observer_ssh_local_inputs();
   init_gcp_observer_ssh_peer();
   init_installed_runtime();
@@ -6251,7 +6269,6 @@ var _origins14;
 var init_gcp_ce_wire_key_reader = __esm(() => {
   init_evidence_json();
   init_gcp_ce_keyscan_command();
-  init_gcp_ce_sli_target();
   init_gcp_observer_guest_process();
   init_gcp_ssh_client_pins();
   init_gcp_wire_key();
@@ -12779,7 +12796,8 @@ var init_native_deploy = __esm(() => {
 });
 
 // plugins/gcloud/src/ce/planner.ts
-function planGcpCe(intent, discovery, now = Date.now(), policyReceipt, preflight, fundingReceipt, byolAuthorization) {
+function planGcpCe(input, discovery, now = Date.now(), policyReceipt, preflight, fundingReceipt, byolAuthorization) {
+  const intent = normalizeGcpCeIntent(input);
   validateIntent(intent);
   if (fundingReceipt)
     assertGcpCorporateFundingCurrent(fundingReceipt, intent.project, fundingReceipt.billingAccountName);
@@ -23419,8 +23437,9 @@ function createGcpCeTools(
       deploymentName: Type.Optional(
         Type.String({ description: 'Exact deployment label; required for inventory/status/diagnose' }),
       ),
+      loginProfile: Type.Optional(Type.String({ description: 'Explicit active F5 login profile selector' })),
       platformContext: Type.Optional(
-        Type.String({ description: 'Persisted F5 context; use with explicit region for ledger-bound status/diagnose' }),
+        Type.String({ description: 'Existing F5 context selector for legacy deployment records' }),
       ),
       sshSourceCidr: Type.Optional(
         Type.String({ description: 'One canonical IPv4 /32 source for campaign observer SSH' }),
@@ -23434,6 +23453,7 @@ function createGcpCeTools(
         Type.Object(
           {
             engine: Type.Optional(Type.Union([Type.Literal('native'), Type.Literal('terraform')])),
+            loginProfile: Type.Optional(Type.String({ description: 'Explicit active F5 login profile selector' })),
           },
           {
             additionalProperties: true,
@@ -23476,9 +23496,14 @@ function createGcpCeTools(
         }),
       ),
     }),
-    async execute(_id, params, signal, _update, ctx) {
+    async execute(_id, input, signal, _update, ctx) {
+      const { loginProfile, intent, ...rest } = input;
+      const params = rest;
       let mutationAttempted = false;
       try {
+        const selector = selectF5LoginProfile(loginProfile, rest.platformContext);
+        if (selector !== undefined) params.platformContext = selector;
+        if (intent !== undefined) params.intent = normalizeGcpCeIntent(intent);
         validateScope(params.project, params.region);
         if (params.engine !== undefined && !['native', 'terraform'].includes(params.engine))
           throw new Error('Invalid owning engine');
@@ -23960,7 +23985,7 @@ function createGcpCeTools(
             !params.deploymentName ||
             !/^[a-z][a-z0-9-]{0,62}$/.test(params.deploymentName) ||
             !params.platformContext ||
-            !/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,62}$/.test(params.platformContext)
+            !isF5LoginProfileSelector(params.platformContext)
           )
             throw new Error('Explicit persisted teardown scope required');
           const platform = await getPlatform();
@@ -24171,7 +24196,7 @@ function createGcpCeTools(
           if (!params.deploymentName || !/^[a-z][a-z0-9-]{0,62}$/.test(params.deploymentName))
             throw new Error('Exact deployment name required');
           if (['gcp_ce_status', 'gcp_ce_diagnose'].includes(tool) && params.platformContext) {
-            if (!params.region || !/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,62}$/.test(params.platformContext))
+            if (!params.region || !isF5LoginProfileSelector(params.platformContext))
               throw new Error('Explicit region and persisted platform context required');
             const platform = await getPlatform();
             if (!platform.gcpObservations) throw new Error('Shared GCP observations unavailable');
@@ -25458,7 +25483,19 @@ function retryAfterMsFromHeaders(text, now = Date.now()) {
 function gcloudInstallArgv(platform = process.platform) {
   if (platform === 'darwin') return ['brew', 'install', '--cask', 'google-cloud-sdk'];
   if (platform === 'win32') return ['winget', 'install', '--exact', '--id', 'Google.CloudSDK'];
-  return ['sudo', 'apt-get', 'install', '--yes', 'google-cloud-cli'];
+  return [
+    'sudo',
+    '-n',
+    'env',
+    'DEBIAN_FRONTEND=noninteractive',
+    'NEEDRESTART_MODE=l',
+    'apt-get',
+    '-o',
+    'DPkg::Lock::Timeout=120',
+    'install',
+    '--yes',
+    'google-cloud-cli',
+  ];
 }
 function withErrorType(tool) {
   const originalExecute = tool.execute.bind(tool);
@@ -25619,11 +25656,12 @@ var factory = async (pi) => {
     });
   }
 };
-var src_default = factory;
+var index_default = factory;
 
 export {
   createGcpCaptureCleanupCli,
   gcloudInstallArgv,
+  index_default as default,
   openGcpAppliedCleanupRuntime,
   openGcpAppliedSourceTeardownOrigin,
   openGcpCaptureCleanupAdmission,
@@ -25642,6 +25680,5 @@ export {
   resumeGcpCaptureCleanupOrigin,
   resumeInitialGcpAppliedCleanupRuntime,
   retryAfterMsFromHeaders,
-  src_default as default,
   withErrorType,
 };

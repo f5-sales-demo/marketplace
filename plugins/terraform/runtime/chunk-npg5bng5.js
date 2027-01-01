@@ -420,6 +420,12 @@ function validateImage(image) {
 function keys(value, allowed) {
   if (Object.keys(value).some((key) => !allowed.includes(key))) throw new Error('Unsupported intent field');
 }
+function isF5LoginProfileSelector(value) {
+  return (
+    typeof value === 'string' &&
+    /^[a-z0-9][a-z0-9_.-]{0,252}(?:@[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})?$/i.test(value)
+  );
+}
 function validateIntent(intent) {
   if (intent?.schemaVersion !== 1 && intent?.schemaVersion !== 2) throw new Error('Unsupported GCP CE intent version');
   if (
@@ -454,7 +460,7 @@ function validateIntent(intent) {
   validateScope(intent.project, intent.region);
   name(intent.deploymentName);
   name(intent.machineType);
-  if (!/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,62}$/.test(intent.platformContext)) throw new Error('Explicit F5 context required');
+  if (!isF5LoginProfileSelector(intent.platformContext)) throw new Error('Explicit F5 context required');
   if (!['native', 'terraform'].includes(intent.engine)) throw new Error('Explicit owning engine required');
   if (!GCP_CE_OPERATIONS.includes(intent.operation)) throw new Error('Unsupported CE operation');
   if (intent.ipForwarding !== true) throw new Error('CE requires IP forwarding');
@@ -4034,7 +4040,7 @@ function createInstalledApplyController(original, worker, hooks) {
         await original.assertInputs();
         if (!closureInputs) throw new Error('Original acknowledged output input leases required');
         await closureInputs.assertOriginal();
-        const { assertRecordedProcessGroupAbsent } = await import('./chunk-vpy1ndtp.js');
+        const { assertRecordedProcessGroupAbsent } = await import('./chunk-rc5ta8pa.js');
         await assertRecordedProcessGroupAbsent(execution.identity);
         await original.assertInputs();
         await closureInputs.assertOriginal();

@@ -1,15 +1,32 @@
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import type { AzExecApi } from '../az/exec';
+import { sanitizeAzureText } from '../az/evidence';
+import { type AzExecApi, withAzCancellation } from '../az/exec';
 import type { PluginInterface } from '../az/types';
-import { assertActionOwnership, assertApplyAllowed, assertObservationFresh, resolveActionArgs } from '../ce/apply';
-import { type AzureCeToolContext, loadCheckpoint, loadPlanArtifact, saveCheckpoint } from '../ce/artifacts';
-import { fingerprintObservation, sha256Hex } from '../ce/canonical';
+import {
+  assertActionOwnership,
+  assertApplyAllowed,
+  assertObservationFresh,
+  changesBrownfield,
+  changesComputeCapacity,
+  nonCapacityFingerprint,
+  reconcileInterruptedAction,
+  resolveActionArgs,
+  verifyBrownfieldResult,
+} from '../ce/apply';
+import {
+  type AzureCeToolContext,
+  loadBrownfieldBaseline,
+  loadCheckpoint,
+  loadPlanArtifact,
+  saveCheckpoint,
+} from '../ce/artifacts';
+import { canonicalStringify, fingerprintObservation, sha256Hex } from '../ce/canonical';
 import { renderCeCloudInit } from '../ce/cloud-init';
 import { discoverAzureCompute } from '../ce/discovery';
 import { consumeBootstrapRef } from '../ce/token-consumer';
-import type { AzureCeCheckpoint, AzureCePlan } from '../ce/types';
+import type { AzureCeAction, AzureCeCheckpoint, AzureCePlan } from '../ce/types';
 import { AZURE_CE_SCHEMA_VERSION } from '../ce/types';
 import { makeExecApi } from './shared';
 
@@ -54,7 +71,23 @@ async function replacementsFor(args: string[], api: AzExecApi, plan: AzureCePlan
   return replacements;
 }
 
-async function executeApply(params: ApplyParams, ctx: AzureCeToolContext, api: AzExecApi) {
+const applying = new Set<string>();
+
+class ActionFailure extends Error {
+  constructor(
+    message: string,
+    readonly evidence: NonNullable<AzureCeCheckpoint['failure']>,
+  ) {
+    super(message);
+  }
+}
+
+function diagnose(message: string): ActionFailure {
+  return new ActionFailure(message, { kind: 'ambiguous', nextStep: 'diagnose' });
+}
+
+async function executeApply(params: ApplyParams, ctx: AzureCeToolContext, api: AzExecApi, signal?: AbortSignal) {
+  signal?.throwIfAborted();
   const { plan, observation } = await loadPlanArtifact(ctx.sessionManager, params.planId, params.planSha256);
   assertApplyAllowed(plan, {
     planId: params.planId,
@@ -63,14 +96,27 @@ async function executeApply(params: ApplyParams, ctx: AzureCeToolContext, api: A
     env: process.env,
   });
   const existing = await loadCheckpoint(ctx.sessionManager, plan.planId, plan.planSha256);
+  const completed = existing?.completedActionIds ?? [];
+  const next = plan.actions[completed.length];
+  const inFlight =
+    existing && Object.hasOwn(existing, 'inFlightActionId')
+      ? existing.inFlightActionId
+      : next?.mutates
+        ? existing?.failedActionId
+        : undefined;
   if (existing) {
-    const expectedPrefix = plan.actions.slice(0, existing.completedActionIds.length).map((action) => action.id);
-    if (JSON.stringify(existing.completedActionIds) !== JSON.stringify(expectedPrefix))
+    const expectedPrefix = plan.actions.slice(0, completed.length).map((action) => action.id);
+    if (
+      JSON.stringify(completed) !== JSON.stringify(expectedPrefix) ||
+      (existing.failedActionId && existing.failedActionId !== next?.id) ||
+      (inFlight && inFlight !== next?.id)
+    )
       throw new Error('Persisted checkpoint is not an ordered prefix of the immutable plan');
-    if (existing.observationFingerprint && !/^[a-f0-9]{64}$/.test(existing.observationFingerprint))
-      throw new Error('Persisted checkpoint has an invalid observation fingerprint');
+    for (const fingerprint of [existing.observationFingerprint, existing.inFlightNonCapacityFingerprint]) {
+      if (fingerprint && !/^[a-f0-9]{64}$/.test(fingerprint))
+        throw new Error('Persisted checkpoint has an invalid observation fingerprint');
+    }
   }
-  const completed = new Set(existing?.completedActionIds ?? []);
   const observe = () =>
     discoverAzureCompute(
       {
@@ -88,26 +134,49 @@ async function executeApply(params: ApplyParams, ctx: AzureCeToolContext, api: A
         resourceGroup: plan.intent.resourceGroup,
       },
       api,
+      fetch,
+      signal,
     );
-  const current = await observe();
-  if (
+  let current = await observe();
+  const baseline = await loadBrownfieldBaseline(ctx.sessionManager, plan.intent, current);
+  if (baseline && canonicalStringify(baseline) !== canonicalStringify(plan.rollback.brownfieldRoutes))
+    throw new Error('Create a fresh teardown plan from the verified deployment routing baseline');
+  const pendingTerms = inFlight && next?.kind === 'marketplace-terms-accept';
+  const legacyTerms =
     !existing?.observationFingerprint &&
-    completed.has(plan.actions.find((action) => action.kind === 'marketplace-terms-accept')?.id ?? '')
-  )
-    current.image.termsAccepted = observation.image.termsAccepted;
-  assertObservationFresh(plan, current, existing?.observationFingerprint);
+    completed.includes(plan.actions.find((action) => action.kind === 'marketplace-terms-accept')?.id ?? '');
+  const comparison =
+    pendingTerms || legacyTerms
+      ? { ...current, image: { ...current.image, termsAccepted: observation.image.termsAccepted } }
+      : current;
+  let capacityChanged = false;
+  try {
+    assertObservationFresh(plan, comparison, existing?.observationFingerprint);
+  } catch (error) {
+    if (!inFlight) throw error;
+    if (
+      !next ||
+      !changesComputeCapacity(next) ||
+      existing?.inFlightNonCapacityFingerprint !== nonCapacityFingerprint(plan, current)
+    )
+      throw diagnose(`Azure observations changed while action ${inFlight} was in flight`);
+    capacityChanged = true;
+  }
 
+  signal?.throwIfAborted();
   if (ctx.hasUI) {
     const confirmed = await ctx.ui.confirm(
       'Apply immutable Azure CE plan',
-      `${plan.planId}\n${plan.planSha256}\n${plan.actions.length - completed.size} action(s) remain.`,
+      `${plan.planId}\n${plan.planSha256}\n${plan.actions.length - completed.length} action(s) remain.`,
     );
+    signal?.throwIfAborted();
     if (!confirmed) throw new Error('Apply was not approved');
-    if (plan.actions.some((action) => action.kind === 'marketplace-terms-accept' && !completed.has(action.id))) {
+    if (plan.actions.some((action) => action.kind === 'marketplace-terms-accept' && !completed.includes(action.id))) {
       const terms = await ctx.ui.confirm(
         'Accept Azure Marketplace terms',
         `Accept the legal terms for ${plan.image.urn}?`,
       );
+      signal?.throwIfAborted();
       if (!terms) throw new Error('Marketplace terms were not approved');
     }
     if (plan.intent.operation === 'teardown') {
@@ -115,71 +184,122 @@ async function executeApply(params: ApplyParams, ctx: AzureCeToolContext, api: A
         'Tear down Customer Edge',
         `Drain routing, restore approved brownfield state, and delete only resources owned by ${plan.deploymentName}?`,
       );
+      signal?.throwIfAborted();
       if (!destroy) throw new Error('Teardown was not approved');
     }
   }
 
-  const checkpoint: AzureCeCheckpoint = {
+  let checkpoint: AzureCeCheckpoint = {
     schemaVersion: AZURE_CE_SCHEMA_VERSION,
     planId: plan.planId,
     planSha256: plan.planSha256,
     completedActionIds: [...completed],
+    inFlightActionId: inFlight ?? null,
+    inFlightNonCapacityFingerprint: existing?.inFlightNonCapacityFingerprint,
     observationFingerprint: existing?.observationFingerprint,
     state: 'running',
   };
-  for (const action of plan.actions) {
-    if (completed.has(action.id)) continue;
+  const persist = async (updated: AzureCeCheckpoint) => {
+    await saveCheckpoint(ctx.sessionManager, updated);
+    checkpoint = updated;
+  };
+
+  for (const action of plan.actions.slice(completed.length)) {
     let launchDir: string | undefined;
     try {
-      await assertActionOwnership(plan, action, api);
-      if (action.kind === 'health-gate' && action.node && !params.f5Evidence?.healthyNodes?.includes(action.node))
-        throw new Error(`F5 health evidence is missing for node ${action.node}`);
-      if (action.kind === 'bgp-gate' && !params.f5Evidence?.bgpEstablished)
-        throw new Error('F5 BGP evidence is not established');
-      if (action.kind === 'traffic-gate' && !params.f5Evidence?.trafficHealthy)
-        throw new Error('End-to-end traffic evidence is not healthy');
-      if (action.command && action.args) {
-        const replacements = await replacementsFor(action.args, api, plan);
-        if (action.requiresBootstrap && action.node) {
-          const reference = params.bootstrapRefs?.find((item) => item.node === action.node)?.reference;
-          if (!reference) throw new Error(`A just-in-time bootstrap reference is required for node ${action.node}`);
-          const token = await consumeBootstrapRef(reference, ctx.sessionManager.getSessionId());
-          const sessionRoot = join(
-            tmpdir(),
-            'xcsh-azure-ce-launch',
-            sha256Hex(ctx.sessionManager.getSessionId()).slice(0, 24),
-          );
-          await mkdir(sessionRoot, { recursive: true, mode: 0o700 });
-          launchDir = await mkdtemp(join(sessionRoot, 'node-'));
-          const bootstrapPath = join(launchDir, 'cloud-init.yaml');
-          await writeFile(
-            bootstrapPath,
-            renderCeCloudInit({ siteName: plan.siteName, nodeName: `${plan.deploymentName}-${action.node}`, token }),
-            { mode: 0o600 },
-          );
-          replacements.__BOOTSTRAP_FILE__ = bootstrapPath;
-        }
-        const result = await api.exec(action.command, resolveActionArgs(action.args, plan.planSha256, replacements));
-        if (result.exitCode !== 0) throw new Error(`Azure action ${action.id} failed: ${result.stderr.slice(0, 500)}`);
+      signal?.throwIfAborted();
+      let confirmed = false;
+      if (checkpoint.inFlightActionId === action.id) {
+        const outcome = await reconcileInterruptedAction(plan, action, current, api);
+        if (outcome === 'ambiguous' || (capacityChanged && outcome !== 'confirmed'))
+          throw diagnose('Azure could not confirm the interrupted action or establish that it can be replayed safely');
+        confirmed = outcome === 'confirmed';
       }
-      completed.add(action.id);
-      checkpoint.completedActionIds = [...completed];
-      checkpoint.failedActionId = undefined;
-      const changesFingerprint =
-        action.kind === 'marketplace-terms-accept' ||
-        action.kind === 'route-association-update' ||
-        action.kind === 'brownfield-restore' ||
-        (action.kind === 'route-create' && plan.intent.brownfield.routeChanges.length > 0);
-      if (changesFingerprint)
-        checkpoint.observationFingerprint = fingerprintObservation(await observe(), plan.intent.brownfield.resourceIds);
-      await saveCheckpoint(ctx.sessionManager, checkpoint);
+      let args: string[] | undefined;
+      if (!confirmed) {
+        await assertActionOwnership(plan, action, api);
+        assertHealthEvidence(action, params.f5Evidence);
+        if (action.command && action.args) {
+          const replacements = await replacementsFor(action.args, api, plan);
+          if (action.requiresBootstrap && action.node) {
+            signal?.throwIfAborted();
+            const reference = params.bootstrapRefs?.find((item) => item.node === action.node)?.reference;
+            if (!reference) throw new Error(`A just-in-time bootstrap reference is required for node ${action.node}`);
+            const token = await consumeBootstrapRef(reference, ctx.sessionManager.getSessionId());
+            launchDir = await mkdtemp(join(tmpdir(), 'xcsh-azure-ce-launch-'));
+            const bootstrapPath = join(launchDir, 'cloud-init.yaml');
+            await writeFile(
+              bootstrapPath,
+              renderCeCloudInit({ siteName: plan.siteName, nodeName: `${plan.deploymentName}-${action.node}`, token }),
+              { mode: 0o600 },
+            );
+            replacements.__BOOTSTRAP_FILE__ = bootstrapPath;
+          }
+          args = resolveActionArgs(action.args, plan.planSha256, replacements);
+          signal?.throwIfAborted();
+          if (action.mutates)
+            await persist({
+              ...checkpoint,
+              inFlightActionId: action.id,
+              inFlightNonCapacityFingerprint: changesComputeCapacity(action)
+                ? nonCapacityFingerprint(plan, current)
+                : undefined,
+              failedActionId: undefined,
+              failure: undefined,
+            });
+          const result = await api.exec(action.command, args);
+          if (result.exitCode !== 0)
+            throw new ActionFailure(`Azure CLI exited with code ${result.exitCode}`, {
+              kind: 'command_failed',
+              nextStep: 'resume',
+              exitCode: result.exitCode,
+              evidenceSha256: sha256Hex(JSON.stringify([result.stdout, result.stderr])),
+            });
+        }
+      }
+      let observationFingerprint = checkpoint.observationFingerprint;
+      if (action.kind === 'marketplace-terms-accept') {
+        const updated = confirmed ? current : await observe();
+        if (!updated.image.termsAccepted) throw diagnose('Azure did not confirm acceptance of the pinned image terms');
+        assertObservationFresh(
+          plan,
+          { ...updated, image: { ...updated.image, termsAccepted: comparison.image.termsAccepted } },
+          observationFingerprint,
+        );
+        current = updated;
+        observationFingerprint = fingerprintObservation(current, plan.intent.brownfield.resourceIds);
+      } else if (changesComputeCapacity(action)) {
+        const updated = confirmed ? current : await observe();
+        if (checkpoint.inFlightNonCapacityFingerprint !== nonCapacityFingerprint(plan, updated))
+          throw diagnose('Azure observations outside compute capacity changed during the action');
+        current = updated;
+        observationFingerprint = fingerprintObservation(current, plan.intent.brownfield.resourceIds);
+      } else if (args && changesBrownfield(plan, action)) {
+        const updated = await observe();
+        verifyBrownfieldResult(plan, action, args, current, updated);
+        current = updated;
+        observationFingerprint = fingerprintObservation(current, plan.intent.brownfield.resourceIds);
+      }
+      signal?.throwIfAborted();
+      await persist({
+        ...checkpoint,
+        completedActionIds: [...checkpoint.completedActionIds, action.id],
+        observationFingerprint,
+        inFlightActionId: null,
+        inFlightNonCapacityFingerprint: undefined,
+        failedActionId: undefined,
+        failure: undefined,
+      });
     } catch (error) {
-      checkpoint.state = 'partial';
-      checkpoint.failedActionId = action.id;
-      await saveCheckpoint(ctx.sessionManager, checkpoint);
-      throw new Error(
-        `${error instanceof Error ? error.message : String(error)}. Resume with the same plan ID and SHA-256; ${completed.size}/${plan.actions.length} actions are checkpointed.`,
-      );
+      const failure = signal?.aborted
+        ? { kind: 'cancelled' as const, nextStep: 'resume' as const }
+        : error instanceof ActionFailure
+          ? error.evidence
+          : checkpoint.inFlightActionId === action.id
+            ? { kind: 'ambiguous' as const, nextStep: 'diagnose' as const }
+            : { kind: 'blocked' as const, nextStep: 'resume' as const };
+      await persist({ ...checkpoint, state: 'partial', failedActionId: action.id, failure });
+      throw new ActionFailure(signal?.aborted ? 'Azure CE operation cancelled' : safeFailureMessage(error), failure);
     } finally {
       if (launchDir) await rm(launchDir, { recursive: true, force: true });
     }
@@ -187,6 +307,18 @@ async function executeApply(params: ApplyParams, ctx: AzureCeToolContext, api: A
   checkpoint.state = 'complete';
   await saveCheckpoint(ctx.sessionManager, checkpoint);
   return { plan, checkpoint };
+}
+
+function assertHealthEvidence(action: AzureCeAction, evidence: ApplyParams['f5Evidence']) {
+  if (action.kind === 'health-gate' && action.node && !evidence?.healthyNodes?.includes(action.node))
+    throw new Error(`F5 health evidence is missing for node ${action.node}`);
+  if (action.kind === 'bgp-gate' && !evidence?.bgpEstablished) throw new Error('F5 BGP evidence is not established');
+  if (action.kind === 'traffic-gate' && !evidence?.trafficHealthy)
+    throw new Error('End-to-end traffic evidence is not healthy');
+}
+
+function safeFailureMessage(error: unknown) {
+  return error instanceof Error ? sanitizeAzureText(error.message) : 'Azure CE operation stopped';
 }
 
 export function createAzureCeApplyTool(pi: PluginInterface, makeApi: (cwd: string) => AzExecApi = makeExecApi) {
@@ -211,12 +343,21 @@ export function createAzureCeApplyTool(pi: PluginInterface, makeApi: (cwd: strin
     async execute(
       _id: string,
       params: ApplyParams,
-      _signal: AbortSignal | undefined,
+      signal: AbortSignal | undefined,
       _update: unknown,
       ctx: AzureCeToolContext,
     ) {
+      const lock = JSON.stringify([ctx.sessionManager.getSessionId(), params.planId]);
+      const ownsLock = !applying.has(lock);
+      if (ownsLock) applying.add(lock);
       try {
-        const { plan, checkpoint } = await executeApply(params, ctx, makeApi(ctx.cwd));
+        if (!ownsLock) throw new Error('An apply for this plan is already running');
+        const { plan, checkpoint } = await executeApply(
+          params,
+          ctx,
+          withAzCancellation(makeApi(ctx.cwd), signal),
+          signal,
+        );
         return {
           content: [
             {
@@ -227,16 +368,33 @@ export function createAzureCeApplyTool(pi: PluginInterface, makeApi: (cwd: strin
           details: { tool: 'azure_ce_apply', planId: plan.planId, checkpoint },
         };
       } catch (error) {
+        const checkpoint = await loadCheckpoint(ctx.sessionManager, params.planId, params.planSha256);
+        const failure =
+          error instanceof ActionFailure
+            ? error.evidence
+            : signal?.aborted
+              ? { kind: 'cancelled', nextStep: 'resume' }
+              : undefined;
+        const actionId = checkpoint?.failedActionId ?? checkpoint?.inFlightActionId;
+        const progress = checkpoint?.completedActionIds.length ?? 0;
+        const nextStep =
+          failure?.nextStep === 'diagnose'
+            ? 'Run azure_ce_status and passive azure_ce_diagnose with the same plan before proceeding.'
+            : failure?.nextStep === 'resume'
+              ? 'Correct the reported condition, then resume with the same plan ID and SHA-256.'
+              : 'Review the plan binding and current Azure state before applying again.';
         return {
           content: [
             {
               type: 'text' as const,
-              text: `Azure CE apply stopped safely: ${error instanceof Error ? error.message : String(error)}`,
+              text: `Azure CE apply stopped${actionId ? ` at action ${actionId}` : ''}: ${signal?.aborted ? 'operation cancelled' : safeFailureMessage(error)}. ${progress} action(s) checkpointed. ${nextStep}`,
             },
           ],
           isError: true,
-          details: { tool: 'azure_ce_apply', planId: params.planId },
+          details: { tool: 'azure_ce_apply', planId: params.planId, checkpoint, failure, nextStep },
         };
+      } finally {
+        if (ownsLock) applying.delete(lock);
       }
     },
   };

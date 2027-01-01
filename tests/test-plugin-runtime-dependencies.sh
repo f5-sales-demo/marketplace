@@ -259,8 +259,10 @@ else
 fi
 
 mkdir -p "$BAD_INSTALL/scripts" "$BAD_INSTALL/plugins/aws/scripts/tests"
-cp "$CHECK" "$BAD_INSTALL/scripts/check-plugin-runtime-dependencies.sh"
+mkdir -p "$BAD_INSTALL/plugins/aws/test"
+printf '// The test stub owns execution.\n' >"$BAD_INSTALL/plugins/aws/test/runner.test.ts"
 cp "$RUNNER" "$BAD_INSTALL/scripts/run-plugin-tests.sh"
+cp "$REPO_ROOT/scripts/check-plugin-runtime-dependencies.sh" "$BAD_INSTALL/scripts/check-plugin-runtime-dependencies.sh"
 cp "$REPO_ROOT/scripts/ci_gcp_test_prerequisites.py" "$BAD_INSTALL/scripts/ci_gcp_test_prerequisites.py"
 mkdir -p "$BAD_INSTALL/scripts/agent-validation-runtime" "$BAD_INSTALL/plugins/ansible"
 # The canonical runner now includes a real Python capture regression before Bun suites.
@@ -281,28 +283,47 @@ cp "$REPO_ROOT/scripts/drive-salesforce-capture.py" "$BAD_INSTALL/scripts/drive-
 cp "$REPO_ROOT/scripts/drive-salesforce-campaign.py" "$BAD_INSTALL/scripts/drive-salesforce-campaign.py"
 cp "$REPO_ROOT/scripts/drive-salesforce-surface-capture.py" "$BAD_INSTALL/scripts/drive-salesforce-surface-capture.py"
 cp "$REPO_ROOT/scripts/start-salesforce-capture.py" "$BAD_INSTALL/scripts/start-salesforce-capture.py"
+mkdir -p "$BAD_INSTALL/docs"
+touch "$BAD_INSTALL/docs/marketplace-presentation-todo.md" "$BAD_INSTALL/scripts/agent-validation-runtime/bun.lock"
+printf '%s\n' '{"dependencies":{"@f5-sales-demo/xcsh":"latest"}}' >"$BAD_INSTALL/scripts/agent-validation-runtime/package.json"
+cat >"$BAD_INSTALL/scripts/run-plugin-minimum-runtime.sh" <<'EOF'
+#!/usr/bin/env bash
+test "$1" = salesforce
+touch "$RUNNER_MINIMUM_TEST_MARKER"
+EOF
 
+# Exercise the runner's host binding without installing or executing a real package.
+mkdir -p "$BAD_INSTALL/current-xcsh" "$BAD_INSTALL/test-bin"
+printf '%s\n' '{"name":"@f5-sales-demo/xcsh","version":"99.0.0"}' >"$BAD_INSTALL/current-xcsh/package.json"
 cat >"$BAD_INSTALL/plugins/aws/scripts/tests/run-tests.sh" <<'EOF'
 #!/usr/bin/env bash
+set -euo pipefail
+[ "$(readlink plugins/aws/node_modules/@f5-sales-demo/xcsh)" = "$XCSH_TEST_RUNTIME_ROOT" ]
 touch "$RUNNER_TEST_MARKER"
 EOF
-chmod +x "$BAD_INSTALL/plugins/aws/scripts/tests/run-tests.sh"
-mkdir -p "$BAD_INSTALL/test-bin"
 cat >"$BAD_INSTALL/test-bin/bun" <<'EOF'
 #!/usr/bin/env bash
 set -euo pipefail
-if [ "${1:-}" = "test" ] || [ "${1:-}" = "scripts/validate-agent-permissions.ts" ]; then
-  exit 0
-fi
-if [ "${2:-}" = "--frozen-lockfile" ]; then
-  case "$PWD" in
-  */scripts/agent-validation-runtime | */plugins/ansible) exit 0 ;;
-  esac
-fi
-[ "${PUPPETEER_SKIP_DOWNLOAD:-}" = "1" ]
-[ "${1:-}" = "install" ]
-case " $* " in
-  *" --force "*) ;;
+case "${1:-}" in
+  install)
+    [[ " $* " == *" --frozen-lockfile "* ]]
+    if [[ "$PWD" == */scripts/agent-validation-runtime ]]; then
+      mkdir -p node_modules/@f5-sales-demo/xcsh
+      printf '%s\n' '{"version":"1.0.0"}' >node_modules/@f5-sales-demo/xcsh/package.json
+      exit 0
+    fi
+    ;;
+  scripts/validate-agent-permissions.ts)
+    [ "$XCSH_VALIDATION_PACKAGE" = "$XCSH_TEST_RUNTIME_ROOT/package.json" ]
+    exit
+    ;;
+  test)
+    if [[ -n "${XCSH_HERMETIC_STUB_CALLS:-}" && "$PWD" == */plugins/aws ]]; then
+      [ "$(readlink node_modules/@f5-sales-demo/xcsh)" = "$XCSH_TEST_RUNTIME_ROOT" ]
+      touch "$RUNNER_HERMETIC_TEST_MARKER"
+    fi
+    exit 0
+    ;;
   *) exit 2 ;;
 esac
 case " $* " in
@@ -345,11 +366,12 @@ printf '{"version":"%s"}\n' "$google_genai_version" >node_modules/@google/genai/
 printf '{"version":"0.34.52"}\n' >node_modules/@sinclair/typebox/package.json
 printf '{"version":"%s"}\n' "$bun_types_version" >node_modules/bun-types/package.json
 EOF
-chmod +x "$BAD_INSTALL/test-bin/bun"
-cat >"$BAD_INSTALL/scripts/run-plugin-minimum-runtime.sh" <<'EOF'
+cat >"$BAD_INSTALL/test-bin/python3" <<'EOF'
 #!/usr/bin/env bash
-touch "$RUNNER_MINIMUM_TEST_MARKER"
+exit 0
 EOF
+export XCSH_TEST_RUNTIME_ROOT="$BAD_INSTALL/current-xcsh"
+export RUNNER_HERMETIC_TEST_MARKER="$BAD_INSTALL/hermetic-ran"
 export RUNNER_MINIMUM_TEST_MARKER="$BAD_INSTALL/minimum-ran"
 # This fixture verifies driver dispatch and dependency repair. Actual interpreter,
 # archive and isolated actor qualification run in the separate native regressions.
@@ -377,7 +399,7 @@ if [[ " $* " = *' ci_gcp_test_prerequisites.py '* ]] ||
   [[ " $* " = *' scripts/ci_gcp_test_prerequisites.py '* ]]; then exit 65; fi
 exec "$GCP_FIXTURE_REAL_PYTHON" "$@"
 PYTHON
-chmod +x "$BAD_INSTALL/test-bin/python3"
+chmod +x "$BAD_INSTALL/test-bin/python3" "$BAD_INSTALL/test-bin/bun"
 export GCP_FIXTURE_REAL_PYTHON="$fixture_python"
 export GCP_PREREQUISITE_MARKER="$BAD_INSTALL/gcp-prerequisite-calls"
 export GCP_SYNTHETIC_ARCHIVE="$BAD_INSTALL/synthetic-archive"
@@ -388,18 +410,20 @@ if ! PATH="$BAD_INSTALL/test-bin:$PATH" \
   RUNNER_TEST_MARKER="$BAD_INSTALL/suite-ran" \
   bash "$BAD_INSTALL/scripts/run-plugin-tests.sh" >"$BAD_INSTALL/runner.log" 2>&1; then
   cat "$BAD_INSTALL/runner.log" >&2
-  fail "the canonical plugin runner must repair stale physical dependencies"
+  fail "the plugin runner must test against the selected current host"
 fi
-if [ ! -e "$BAD_INSTALL/suite-ran" ]; then
-  fail "the plugin runner did not continue after dependency repair"
+if [[ -e "$BAD_INSTALL/suite-ran" && -e "$BAD_INSTALL/hermetic-ran" ]]; then
+  pass "plugin and hermetic tests use the same current host"
 else
-  pass "the plugin runner repairs stale physical dependencies before tests"
+  fail "the plugin runner skipped a test lane"
 fi
-
-if [ ! -e "$BAD_INSTALL/minimum-ran" ]; then
-  fail "the plugin runner did not execute the isolated minimum-runtime lane"
+restored_host="$BAD_INSTALL/plugins/aws/node_modules/@f5-sales-demo/xcsh"
+restored_version=$(jq -r .version "$restored_host/package.json")
+declared_version=$(jq -r '.devDependencies["@f5-sales-demo/xcsh"]' "$BAD_INSTALL/plugins/aws/package.json")
+if [[ ! -L "$restored_host" && "$restored_version" == "$declared_version" ]]; then
+  pass "the plugin runner restores the dependency link after testing"
 else
-  pass "the plugin runner executes the isolated minimum-runtime lane"
+  fail "the plugin runner changed the dependency after testing"
 fi
 if [ "$(cat "$GCP_PREREQUISITE_MARKER")" != $'verify-runtime\npytest' ]; then
   fail "the repaired runner must invoke both exact GCP prerequisite checks"

@@ -36,7 +36,19 @@ export function retryAfterMsFromHeaders(text: string, now = Date.now()): number 
 export function gcloudInstallArgv(platform = process.platform): string[] {
   if (platform === 'darwin') return ['brew', 'install', '--cask', 'google-cloud-sdk'];
   if (platform === 'win32') return ['winget', 'install', '--exact', '--id', 'Google.CloudSDK'];
-  return ['sudo', 'apt-get', 'install', '--yes', 'google-cloud-cli'];
+  return [
+    'sudo',
+    '-n',
+    'env',
+    'DEBIAN_FRONTEND=noninteractive',
+    'NEEDRESTART_MODE=l',
+    'apt-get',
+    '-o',
+    'DPkg::Lock::Timeout=120',
+    'install',
+    '--yes',
+    'google-cloud-cli',
+  ];
 }
 
 /**

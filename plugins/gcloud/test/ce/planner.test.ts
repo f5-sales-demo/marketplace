@@ -80,6 +80,20 @@ describe('GCP readiness boundary', () => {
     expect(tf.unavailable).toContain('shared_terraform_gcp_runner_not_available');
     expect(tf.planHash).not.toBe(native.planHash);
   });
+  it('binds the F5 login selector without changing the original intent hash representation', () => {
+    const current = intent();
+    const observed = discovery();
+    const planned = planGcpCe(current, observed);
+    const { platformContext, ...publicIntent } = current;
+    expect(planGcpCe({ ...publicIntent, loginProfile: platformContext }, observed).planHash).toBe(planned.planHash);
+    const selector = 'lab@00000000-0000-4000-8000-000000000001';
+    const updated = planGcpCe({ ...publicIntent, loginProfile: selector }, observed);
+    expect(updated.intent.platformContext).toBe(selector);
+    expect(updated.planHash).not.toBe(planned.planHash);
+    expect(() => planGcpCe({ ...current, loginProfile: selector }, observed)).toThrow(
+      'F5 login profile and persisted context selector differ',
+    );
+  });
   it('rejects overlap, shared VPC and non-boundary CIDRs', () => {
     for (const mutation of [
       (i: GcpCeIntent) => {

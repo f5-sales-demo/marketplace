@@ -1831,7 +1831,7 @@ def _credentials() -> tuple[str, str]:
                 token = value
     if not api_url or not token:
         raise ControllerError(
-            "active xcsh context must provide XCSH_API_URL and XCSH_API_TOKEN"
+            "active F5 login profile must provide XCSH_API_URL and XCSH_API_TOKEN"
         )
     return api_url.rstrip("/"), token
 
@@ -2005,7 +2005,7 @@ def _config(store: StateStore, params: dict[str, Any]) -> dict[str, Any]:
         if not isinstance(selected_namespace, str) or not selected_namespace:
             raise ControllerError(
                 "persisted deployment is missing application namespace; "
-                "destroy and deploy it again from an active XC context"
+                "destroy and deploy it again from an active F5 login profile"
             )
         if (
             params.get("applicationNamespace")

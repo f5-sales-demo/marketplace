@@ -3,12 +3,33 @@
   "entries": [
     {
       "id": "inventory",
-      "intent": "Read Azure resource inventory through the selected Azure connection",
-      "examples": ["list Azure resource groups", "show my Azure subscriptions"],
-      "capability": {
-        "kind": "integration",
-        "name": "azure"
-      }
+      "intent": "Read Azure accounts, subscriptions, resource groups, resources, or virtual machines",
+      "examples": ["list Azure resource groups", "show my Azure subscriptions", "list Azure virtual machines"],
+      "capability": { "kind": "integration", "name": "azure" }
+    },
+    {
+      "id": "resource_graph",
+      "intent": "Query Azure Resource Graph with Kusto Query Language across subscriptions",
+      "examples": ["run an Azure Resource Graph query", "query Azure resources with KQL"],
+      "capability": { "kind": "tool", "name": "az_resource_graph_query" }
+    },
+    {
+      "id": "resource_graph_setup",
+      "intent": "Set up or check Azure CLI authentication and Resource Graph readiness",
+      "examples": ["set up the Azure plugin over SSH", "check Azure Resource Graph readiness"],
+      "capability": { "kind": "integration", "name": "azure_resource_graph" }
+    },
+    {
+      "id": "activity",
+      "intent": "Look up Azure Activity Log events and their coverage",
+      "examples": ["who created this Azure resource group", "review Azure Activity Log changes"],
+      "capability": { "kind": "tool", "name": "az_activity_log_list" }
+    },
+    {
+      "id": "customer_edge",
+      "intent": "Discover, inventory, plan, verify, or diagnose F5 Customer Edge on Azure",
+      "examples": ["inspect Customer Edge nodes in Azure", "plan an Azure Customer Edge site"],
+      "capability": { "kind": "skill", "name": "azure-ce" }
     }
   ]
 }

@@ -7,6 +7,13 @@ fixture_root=$(mktemp -d)
 trap 'rm -rf "$fixture_root"' EXIT
 mkdir -p "$fixture_root/scripts/agent-validation-runtime" "$fixture_root/plugins/ansible" "$fixture_root/plugins/native-only" "$fixture_root/bin" "$fixture_root/tests"
 cp "$test_repo_root/scripts/run-plugin-tests.sh" "$fixture_root/scripts/run-plugin-tests.sh"
+mkdir -p "$fixture_root/docs" "$fixture_root/current-host"
+printf '%s\n' '{"name":"@f5-sales-demo/xcsh","version":"99.0.0"}' >"$fixture_root/current-host/package.json"
+printf '%s\n' '{"dependencies":{"@f5-sales-demo/xcsh":"latest"}}' >"$fixture_root/scripts/agent-validation-runtime/package.json"
+touch "$fixture_root/scripts/agent-validation-runtime/bun.lock" "$fixture_root/docs/marketplace-presentation-todo.md"
+printf '%s\n' '{"name":"native-only"}' >"$fixture_root/plugins/native-only/package.json"
+printf '#!/bin/sh\nexit 0\n' >"$fixture_root/scripts/check-tests-are-hermetic.sh"
+export XCSH_TEST_RUNTIME_ROOT="$fixture_root/current-host"
 printf '#!/bin/sh\nexit 0\n' >"$fixture_root/scripts/check-plugin-runtime-dependencies.sh"
 cat >"$fixture_root/scripts/run-plugin-minimum-runtime.sh" <<'MINIMUM'
 #!/bin/sh

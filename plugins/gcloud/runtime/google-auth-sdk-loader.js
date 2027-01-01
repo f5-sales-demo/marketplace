@@ -6,7 +6,7 @@ if (
   packed.version !== '11.3.4' ||
   typeof packed.source !== 'string' ||
   createHash('sha256').update(packed.source).digest('hex') !==
-    'dbf372453367f1af4fbf832c8894f6e6cd1573c4921191e39f7fe3c361bb2687'
+    'f458e32c827f4c3b19fc291aeaf76aee8b1acf8b3385bad562f6706e71ede0ad'
 )
   throw new Error('Original packaged Google auth SDK differs');
 const sdk = await import(`data:text/javascript;base64,${Buffer.from(packed.source).toString('base64')}`);
