@@ -26,7 +26,15 @@ function activeLoginEnvironment(
 ): Record<string, string | undefined> {
   const environment = { ...process.env };
   const selectedSettings = settings ?? pi.settings;
-  const profileAuthority = selectedSettings?.get('xcsh.loginAuthority') === 'profile';
+  let profileAuthority = false;
+  try {
+    profileAuthority = selectedSettings?.get('xcsh.loginAuthority') === 'profile';
+  } catch (error) {
+    // Older published hosts throw for unknown keys and declare contextAuthority instead.
+    if (!(error instanceof TypeError) || !selectedSettings) throw error;
+    const legacy = selectedSettings.get('xcsh.contextAuthority');
+    if (legacy !== 'context' && legacy !== 'environment') throw error;
+  }
   const configured = selectedSettings?.get('bash.environment');
   const profileKeys = new Set([
     'XCSH_LOGIN_PROFILE',

@@ -109,7 +109,17 @@ test('platform observes active context switches and explicit environment precede
   await platformExtension({
     presentation,
     typebox: { Type: new Proxy({}, { get: () => () => ({}) }) as never },
-    settings: { get: (key: string) => (key === 'xcsh.loginAuthority' && profileAuthority ? 'profile' : active) },
+    settings: {
+      get(key: string) {
+        if (key === 'bash.environment') return active;
+        if (key === 'xcsh.loginAuthority') {
+          if (profileAuthority) return 'profile';
+          throw new TypeError('Unknown setting');
+        }
+        if (key === 'xcsh.contextAuthority') return 'environment';
+        throw new Error('Unexpected setting');
+      },
+    },
     setLabel: () => {},
     registerTool: () => {},
     integrations: {

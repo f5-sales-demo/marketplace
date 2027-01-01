@@ -12270,7 +12270,14 @@ function presentTool(tool, p) {
 function activeLoginEnvironment(pi, settings) {
   const environment = { ...process.env };
   const selectedSettings = settings ?? pi.settings;
-  const profileAuthority = selectedSettings?.get('xcsh.loginAuthority') === 'profile';
+  let profileAuthority = false;
+  try {
+    profileAuthority = selectedSettings?.get('xcsh.loginAuthority') === 'profile';
+  } catch (error) {
+    if (!(error instanceof TypeError) || !selectedSettings) throw error;
+    const legacy = selectedSettings.get('xcsh.contextAuthority');
+    if (legacy !== 'context' && legacy !== 'environment') throw error;
+  }
   const configured = selectedSettings?.get('bash.environment');
   const profileKeys = new Set([
     'XCSH_LOGIN_PROFILE',
