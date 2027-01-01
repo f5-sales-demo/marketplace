@@ -188,7 +188,7 @@
     {
       "name": "platform",
       "description": "Provider-neutral F5 Distributed Cloud Secure Mesh Site v2 capabilities, configuration, bootstrap, and status tools",
-      "version": "6.2.6",
+      "version": "6.2.7",
       "homepage": "https://github.com/f5-sales-demo/marketplace/tree/main/plugins/platform",
       "license": "Apache-2.0",
       "author": {
@@ -230,8 +230,8 @@
         "hosts": ["Linux", "macOS", "Windows"],
         "platforms": ["linux", "darwin", "win32"],
         "setupInput": ["An F5 Distributed Cloud tenant and a credential with namespace read access"],
-        "persistentChanges": ["The xcsh context and its stored credentials"],
-        "setupNotes": ["Open the native xcsh context wizard."],
+        "persistentChanges": ["The F5 login profile and its stored credentials"],
+        "setupNotes": ["Open the native F5 login profile wizard."],
         "guidedSetup": "login_wizard",
         "setupEnvironment": ["XCSH_API_URL", "XCSH_API_TOKEN", "XCSH_TENANT"]
       }
@@ -1292,7 +1292,7 @@
     {
       "name": "artex",
       "description": "Deterministic F5 Distributed Cloud security verification with curated ARTEX attack traffic and recorded evidence.",
-      "version": "0.8.2",
+      "version": "0.8.3",
       "author": {
         "name": "f5-sales-demo"
       },
@@ -1303,7 +1303,7 @@
       "extensions": ["src/index.ts"],
       "xcsh": {
         "name": "ARTEX",
-        "version": "0.8.2"
+        "version": "0.8.3"
       },
       "minimumRuntimeVersion": "23.5.1",
       "source": "./plugins/artex",

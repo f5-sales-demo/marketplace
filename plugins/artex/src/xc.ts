@@ -1,6 +1,6 @@
 // F5 Distributed Cloud configuration access for remediation.
 //
-// The applied xcsh context is the source of truth for the API base, the token,
+// The applied F5 login profile is the source of truth for the API base, the token,
 // and the namespace; the process environment is the fallback. The campaign
 // found the opposite precedence: an exported XCSH_* value silently beat the
 // context the operator had selected, and remediation wrote to the wrong tenant.
