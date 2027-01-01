@@ -72,7 +72,9 @@ export function azurePersonCollector(probes: ReturnType<typeof azureProbes>) {
       const ready = { state: 'ready' as const };
       if (principalType(original.user.type) !== 'user' || !profileText(original.tenantId))
         return { ...azureAccountProfile(original), sourceState: ready };
-      const directory = await probes.directory(original.id, signal);
+      // The Entra command uses Azure CLI's active account and does not accept --subscription.
+      // Neither command changes the default selection; bracket the directory lookup with scope reads.
+      const directory = await probes.directory(signal);
       if (directory.state !== 'ready') return { ...azureAccountProfile(original), sourceState: ready };
       const current = await probes.account(signal, 5_000);
       const unchanged =

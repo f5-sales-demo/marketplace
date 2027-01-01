@@ -15,7 +15,7 @@ and this project adheres to
 
 ## [Unreleased]
 
-- **`azure`** v4.7.1 verifies Azure CLI authentication and Resource Graph separately, contributes scoped Entra claims to Person, improves tool evidence, and revalidates interrupted Customer Edge actions. (#2079)
+- **`azure`** v4.7.2 verifies Azure CLI authentication and Resource Graph separately, contributes scoped Entra claims to Person, improves tool evidence, and revalidates interrupted Customer Edge actions. (#2079)
 
 - **`github`** v3.4.2 contributes source-labelled GitHub profile details to xcsh’s private Person profile. (#2075)
 

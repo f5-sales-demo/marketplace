@@ -145,13 +145,8 @@ export function azureProbes(api: AzureProbeApi, findCli = () => Bun.which('az', 
 
   const account = (signal?: AbortSignal, timeoutMs?: number) =>
     run(accountArgs, (stdout) => selectedAccount(jsonObject(stdout)), signal, timeoutMs);
-  const directory = (subscription: string, signal?: AbortSignal) =>
-    run(
-      ['ad', 'signed-in-user', 'show', '--subscription', subscription, '--query', directoryFields, '--output', 'json'],
-      jsonObject,
-      signal,
-      8_000,
-    );
+  const directory = (signal?: AbortSignal) =>
+    run(['ad', 'signed-in-user', 'show', '--query', directoryFields, '--output', 'json'], jsonObject, signal, 8_000);
   const extension = (signal?: AbortSignal) =>
     run(
       extensionArgs,

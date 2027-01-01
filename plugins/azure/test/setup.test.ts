@@ -145,7 +145,8 @@ it('collects scoped allow-listed Entra facts and folds matching mail and UPN cla
       { propertyID: 'azure_entra_mail', name: 'Microsoft Entra mail claim', value: 'operator@example.com' },
     ],
   });
-  expect(calls[1].slice(0, 5)).toEqual(['ad', 'signed-in-user', 'show', '--subscription', initialAccount.id]);
+  expect(calls[1].slice(0, 4)).toEqual(['ad', 'signed-in-user', 'show', '--query']);
+  expect(calls[2]).toEqual(['account', 'show', '--output', 'json']);
 });
 
 it.each([
