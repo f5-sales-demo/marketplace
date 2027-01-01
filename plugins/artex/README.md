@@ -85,7 +85,7 @@ still reports every stage.
 A configured key alone is not readiness: the provider stage runs ARTEX's own
 `POST /api/llm/test` and reports its latency.
 
-- For telemetry and remediation: an applied xcsh context (or `XCSH_API_URL`,
+- For telemetry and remediation: an applied F5 login profile (or `XCSH_API_URL`,
   `XCSH_API_TOKEN`, and the target's namespace). The context is read first and
   the process environment second, so an exported variable cannot silently
   redirect remediation to another tenant.

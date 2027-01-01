@@ -17,7 +17,7 @@ and this project adheres to
 
 - **`asm-migration`** bumped to v2.3.6
 
-- **`platform`** bumped to v6.2.6
+- **`platform`** bumped to v6.2.7. Use F5 login profile terminology in guided setup.
 
 - **`kvm`** bumped to v3.2.6
 
@@ -27,7 +27,7 @@ and this project adheres to
 
 - **`aws`** bumped to v2.3.9
 
-- **`artex`** bumped to v0.8.2
+- **`artex`** bumped to v0.8.3. Use F5 login profile terminology in the operator guide.
 - **`azure`** v4.7.6 documents the F5 login prerequisite.
 
 - **`herdr`** v1.3.7 installs missing Ubuntu tools with noninteractive sudo. (#2081)
@@ -54,6 +54,8 @@ and this project adheres to
 - **`chrome`** v1.2.1 opens the context-authorized XC Console in Chrome on Ubuntu and macOS. (#2065)
 
 - **`gcloud`** v1.7.201 regenerates the installed runtime with the shared CE output capture implementation (#1559).
+
+- **`platform`** v6.3.124 describes the stored credentials as part of the F5 login profile (#1559).
 
 - **`gcloud`** v1.7.202, **`platform`** v6.3.123, and **`terraform`** v2.4.425 reconcile F5 login profiles and noninteractive prerequisites with the reviewed GCP CE lifecycle (#1559).
 

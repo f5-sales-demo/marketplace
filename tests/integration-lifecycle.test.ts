@@ -1461,7 +1461,7 @@ describe('provider integration lifecycle', () => {
     expect(email.setup?.profileFields).toEqual(['accounts', 'email', 'identifiers', 'sameAs', 'additionalProperty']);
   });
 
-  it('routes Platform setup to the native xcsh context wizard', async () => {
+  it('routes Platform setup to the native F5 login profile wizard', async () => {
     const [platform] = await definitionsFor('platform');
     expect(platform.setup).toMatchObject({
       requiredEnvironment: ['XCSH_API_URL', 'XCSH_API_TOKEN', 'XCSH_TENANT'],

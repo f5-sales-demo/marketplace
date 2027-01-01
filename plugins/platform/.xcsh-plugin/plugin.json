@@ -1,7 +1,7 @@
 {
   "name": "platform",
   "description": "Provider-neutral F5 Distributed Cloud Secure Mesh Site v2 capabilities, configuration, bootstrap, and status tools",
-  "version": "6.3.123",
+  "version": "6.3.124",
   "homepage": "https://github.com/f5-sales-demo/marketplace/tree/main/plugins/platform",
   "license": "Apache-2.0",
   "author": {
@@ -52,7 +52,7 @@
     "hosts": ["Linux", "macOS", "Windows"],
     "platforms": ["linux", "darwin", "win32"],
     "setupInput": ["An F5 Distributed Cloud tenant and a credential with namespace read access"],
-    "persistentChanges": ["The xcsh context and its stored credentials"],
+    "persistentChanges": ["The F5 login profile and its stored credentials"],
     "setupNotes": ["Use the F5 sign-in wizard offered by the installed xcsh runtime."],
     "setupEnvironment": ["XCSH_API_URL", "XCSH_API_TOKEN", "XCSH_TENANT"]
   },

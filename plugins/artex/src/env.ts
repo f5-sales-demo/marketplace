@@ -11,7 +11,7 @@ export interface SettingsHost {
 const ENVIRONMENT_NAME = /^(XCSH|ARTEX)_[A-Z0-9_]+$/;
 
 /**
- * Process environment with the values an applied xcsh context contributes under
+ * Process environment with the values an applied F5 login profile contributes under
  * `bash.environment`. A real process value always wins, and only XC and ARTEX
  * variables are copied so an unrelated setting cannot leak into a request.
  */
