@@ -7678,6 +7678,7 @@ var require_dist = __commonJS(function(exports, module) {
 // node_modules/ipaddr.js/lib/ipaddr.js
 var require_ipaddr = __commonJS(function(exports, module) {
   (function(root) {
+    "use strict";
     const ipv4Part = "(0?\\d+|0x[a-f0-9]+)";
     const ipv4Regexes = {
       fourOctet: new RegExp(`^${ipv4Part}\\.${ipv4Part}\\.${ipv4Part}\\.${ipv4Part}$`, "i"),
@@ -7691,7 +7692,7 @@ var require_ipaddr = __commonJS(function(exports, module) {
     const ipv6Part = "(?:[0-9a-f]+::?)+";
     const ipv6Regexes = {
       zoneIndex: new RegExp(zoneIndex, "i"),
-      native: new RegExp(`^(::)?(${ipv6Part})?([0-9a-f]+)?(::)?(${zoneIndex})?$`, "i"),
+      "native": new RegExp(`^(::)?(${ipv6Part})?([0-9a-f]+)?(::)?(${zoneIndex})?$`, "i"),
       deprecatedTransitional: new RegExp(`^(?:::)(${ipv4Part}\\.${ipv4Part}\\.${ipv4Part}\\.${ipv4Part}(${zoneIndex})?)$`, "i"),
       transitional: new RegExp(`^((?:${ipv6Part})|(?:::)(?:${ipv6Part})?)${ipv4Part}\\.${ipv4Part}\\.${ipv4Part}\\.${ipv4Part}(${zoneIndex})?$`, "i")
     };
@@ -7803,7 +7804,7 @@ var require_ipaddr = __commonJS(function(exports, module) {
         linkLocal: [[new IPv4([169, 254, 0, 0]), 16]],
         loopback: [[new IPv4([127, 0, 0, 0]), 8]],
         carrierGradeNat: [[new IPv4([100, 64, 0, 0]), 10]],
-        private: [
+        "private": [
           [new IPv4([10, 0, 0, 0]), 8],
           [new IPv4([172, 16, 0, 0]), 12],
           [new IPv4([192, 168, 0, 0]), 16]
@@ -18367,7 +18368,7 @@ function enriched(value, schema, parts, index, kind, issues) {
         if (!extension.startsWith("x-ves-oneof-field-") || typeof encoded !== "string")
           continue;
         const choices = JSON.parse(encoded);
-        const present = choices.filter((choice) => (choice in record));
+        const present = choices.filter((choice) => choice in record);
         if (present.length > 1)
           addIssue(issues, index, kind, parts, `mutually exclusive fields are present: ${present.join(", ")}`);
       }
@@ -19841,7 +19842,7 @@ var METADATA_SYMBOL;
 if (typeof Symbol !== "function") {
   METADATA_SYMBOL = "@@xmlMetadata";
 } else {
-  METADATA_SYMBOL = Symbol("XML Node Metadata");
+  METADATA_SYMBOL = /* @__PURE__ */ Symbol("XML Node Metadata");
 }
 
 class XmlNode {

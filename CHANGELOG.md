@@ -15,6 +15,8 @@ and this project adheres to
 
 ## [Unreleased]
 
+- **`asm-migration`** bumped to v2.3.6
+
 - **`platform`** bumped to v6.2.6
 
 - **`kvm`** bumped to v3.2.5
