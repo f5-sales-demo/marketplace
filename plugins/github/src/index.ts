@@ -1,43 +1,21 @@
 import type { ExtensionFactory } from '@f5-sales-demo/xcsh';
 import { detectGhErrorType } from './gh/exec';
 import { presentTool as enrichTool } from './presentation';
+import {
+  githubEmailProfile,
+  githubSetupPlan,
+  githubUserProfile,
+  prepareGitHubSetup,
+  probeGitHubEmails,
+  probeGitHubUser,
+} from './setup';
 import { renderError, ToolAbortError } from './utils/tool-errors';
 
-interface GitHubUser {
-  id: number;
-  login: string;
-  html_url?: string;
-  type?: string;
-}
-
-export function githubUserProfile(value: GitHubUser) {
-  const principalType = value.type === 'Bot' ? 'service' : 'user';
-  return {
-    facts: {
-      accounts: [{ provider: 'github', identifier: String(value.id), principalType, username: value.login }],
-      ...(principalType === 'user'
-        ? { identifiers: { github: value.login }, sameAs: value.html_url ? [value.html_url] : undefined }
-        : {}),
-    },
-    observations: [],
-  };
-}
-
-export function githubEmailProfile(value: string[]) {
-  const email = [...new Set(value.map((item) => item.trim()).filter(Boolean))];
-  return { facts: email.length ? { email } : {}, observations: [] };
-}
-
-export function githubVerifiedEmails(pages: Array<Array<{ email?: string; verified?: boolean }>>): string[] {
-  return pages
-    .flat()
-    .filter((row): row is { email: string; verified?: boolean } => Boolean(row.verified && row.email))
-    .map((row) => row.email);
-}
+export { githubInstallArgv } from './setup';
 
 interface IntegrationApi {
   integrations: {
-    register<T>(definition: unknown): { get(signal?: AbortSignal): Promise<{ state: string; value?: T }> };
+    register(definition: unknown): { invalidate(): void };
   };
 }
 
@@ -48,164 +26,37 @@ function githubRepoFromRemote(remote: string): string | undefined {
 
 function sanitizeHintField(value: unknown, maxLen = 200): string {
   if (typeof value !== 'string') return '';
+  // biome-ignore lint/suspicious/noControlCharactersInRegex: repository hints contain only printable ASCII
   return value.replace(/[^\x20-\x7E]/g, '').slice(0, maxLen);
-}
-
-export function retryAfterMsFromHeaders(text: string, now = Date.now()): number | undefined {
-  const retryAfter = text.match(/(?:^|\r?\n)retry-after:\s*([^\r\n]+)/i)?.[1]?.trim();
-  if (retryAfter && /^\d+$/.test(retryAfter)) return Number(retryAfter) * 1000;
-  if (retryAfter) {
-    const retryAt = Date.parse(retryAfter);
-    if (Number.isFinite(retryAt)) return Math.max(0, retryAt - now);
-  }
-  const reset = text.match(/(?:^|\r?\n)x-ratelimit-reset:\s*(\d+)/i)?.[1];
-  return reset ? Math.max(0, Number(reset) * 1000 - now) : undefined;
-}
-
-export function githubInstallArgv(platform = process.platform): string[] {
-  if (platform === 'darwin') return ['brew', 'install', 'gh'];
-  if (platform === 'win32') return ['winget', 'install', '--exact', '--id', 'GitHub.cli'];
-  return ['sudo', 'apt-get', 'install', '--yes', 'gh'];
-}
-
-export function probeGitHubUser() {
-  const checker = process.platform === 'win32' ? 'where' : 'which';
-  if (Bun.spawnSync([checker, 'gh']).exitCode !== 0) return { state: 'setup_required', reason: 'cli_missing' };
-  const result = Bun.spawnSync(['gh', 'api', 'user']);
-  if (result.exitCode !== 0) {
-    const rawError = new TextDecoder().decode(result.stderr);
-    const error = rawError.toLowerCase();
-    if (error.includes('rate limit') || error.includes('429'))
-      return { state: 'rate_limited', reason: 'rate_limited', retryAfterMs: retryAfterMsFromHeaders(rawError) };
-    if (error.includes('expired')) return { state: 'setup_required', reason: 'expired' };
-    if (error.includes('403') || error.includes('forbidden'))
-      return { state: 'unavailable', reason: 'permission_denied' };
-    if (error.includes('connect') || error.includes('network')) return { state: 'unavailable', reason: 'network' };
-    return { state: 'setup_required', reason: 'not_authenticated' };
-  }
-  try {
-    const value = JSON.parse(new TextDecoder().decode(result.stdout)) as GitHubUser;
-    if (!Number.isInteger(value.id) || !value.login) return { state: 'error', reason: 'invalid_response' };
-    return { state: 'ready', value };
-  } catch {
-    return { state: 'error', reason: 'invalid_response' };
-  }
-}
-
-const githubEmailScope = 'user:email';
-
-function hasEnvironmentToken(): boolean {
-  const host = process.env.GH_HOST ?? 'github.com';
-  return host === 'github.com' || host.endsWith('.ghe.com')
-    ? Boolean(process.env.GH_TOKEN || process.env.GITHUB_TOKEN)
-    : Boolean(process.env.GH_ENTERPRISE_TOKEN || process.env.GITHUB_ENTERPRISE_TOKEN);
-}
-
-export function probeGitHubEmails() {
-  const result = Bun.spawnSync(['gh', 'api', '--paginate', '--slurp', 'user/emails']);
-  if (result.exitCode !== 0) {
-    const rawError = new TextDecoder().decode(result.stderr);
-    const error = rawError.toLowerCase();
-    if (error.includes('rate limit') || error.includes('429'))
-      return { state: 'rate_limited', reason: 'rate_limited', retryAfterMs: retryAfterMsFromHeaders(rawError) };
-    const denied = error.includes('403') || error.includes('forbidden');
-    if ((denied || error.includes('http 404')) && error.includes('gh auth refresh')) {
-      return { state: hasEnvironmentToken() ? 'unavailable' : 'setup_required', reason: 'permission_denied' };
-    }
-    if (denied) return { state: 'unavailable', reason: 'permission_denied' };
-    return { state: 'degraded', reason: 'invalid_response' };
-  }
-  try {
-    const pages = JSON.parse(new TextDecoder().decode(result.stdout)) as Array<
-      Array<{ email?: string; verified?: boolean }>
-    >;
-    const value = githubVerifiedEmails(pages);
-    return { state: 'ready', value };
-  } catch {
-    return { state: 'error', reason: 'invalid_response' };
-  }
 }
 
 const factory: ExtensionFactory = async (pi) => {
   const presentTool = <T extends { name: string; label?: string }>(tool: T) => enrichTool(tool, pi.presentation);
   pi.setLabel('GitHub');
   const integrations = (pi as typeof pi & IntegrationApi).integrations;
-  let ghAvailable = false;
-  try {
-    const checker = process.platform === 'win32' ? 'where' : 'which';
-    ghAvailable = Bun.spawnSync([checker, 'gh']).exitCode === 0;
-  } catch {
-    // gh not available
-  }
-  integrations.register<GitHubUser>({
+  const ghAvailable = Boolean(Bun.which('gh'));
+  const account = integrations.register({
     id: 'github',
     name: 'GitHub',
     plugin: 'github',
     kind: 'network',
-    async probe() {
-      return probeGitHubUser();
-    },
+    probe: probeGitHubUser,
     profile: githubUserProfile,
   });
-  integrations.register<string[]>({
+  integrations.register({
     id: 'github_email',
     name: 'GitHub associated email',
     plugin: 'github',
     kind: 'network',
     successTtlMs: 24 * 60 * 60_000,
-    setup: {
-      pluginDependencies: [],
-      requiredEnvironment: [],
-      profileFields: ['accounts', 'email', 'identifiers', 'sameAs'],
-      steps: [
-        ...(ghAvailable
-          ? []
-          : [
-              {
-                kind: 'install' as const,
-                argv: githubInstallArgv(),
-                isSatisfied: async () => Boolean(Bun.which('gh', { PATH: process.env.PATH })),
-                timeoutMs: 300_000,
-              },
-            ]),
-        {
-          kind: 'login',
-          argv: ['gh', 'auth', 'login', '--scopes', githubEmailScope],
-          isSatisfied: async () => {
-            const status = probeGitHubUser();
-            if (status.state === 'ready') return true;
-            if (hasEnvironmentToken()) throw new Error('Update the GitHub credential supplied by the environment.');
-            if (status.state !== 'setup_required')
-              throw new Error('Authentication could not be checked. Retry readiness.');
-            return false;
-          },
-          timeoutMs: 300_000,
-          stdin: 'inherit',
-        },
-        {
-          kind: 'login',
-          argv: ['gh', 'auth', 'refresh', '--scopes', githubEmailScope],
-          isSatisfied: async () => {
-            const status = probeGitHubEmails();
-            if (status.state === 'ready') return true;
-            if (hasEnvironmentToken()) throw new Error('Update the GitHub credential supplied by the environment.');
-            if (status.state !== 'setup_required')
-              throw new Error('GitHub email authorization could not be checked. Retry readiness.');
-            return false;
-          },
-          timeoutMs: 300_000,
-          stdin: 'inherit',
-        },
-      ],
-      verification: [
-        { argv: ['gh', 'api', 'user', '--silent'], timeoutMs: 30_000 },
-        { argv: ['gh', 'api', 'user/emails', '--silent'], timeoutMs: 30_000 },
-      ],
-    },
-    async probe() {
-      const account = probeGitHubUser();
-      if (account.state === 'ready') return probeGitHubEmails();
-      return { state: account.state, reason: account.reason, retryAfterMs: account.retryAfterMs };
+    setup: githubSetupPlan(),
+    prepareSetup: prepareGitHubSetup,
+    async probe(signal?: AbortSignal) {
+      const { value, ...status } = await probeGitHubUser(signal);
+      if (!value) return status;
+      // Setup may have replaced a credential that the separate account collector cached.
+      account?.invalidate?.();
+      return probeGitHubEmails(value, signal);
     },
     profile: githubEmailProfile,
   });

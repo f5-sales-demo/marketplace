@@ -3,11 +3,82 @@
   "entries": [
     {
       "id": "open-console",
-      "intent": "Open or inspect the active F5 Distributed Cloud Console in Chrome",
-      "examples": ["show XC Audit Logs for the last 7 days in Chrome", "open XC Console Home"],
+      "intent": "Open XC Console Home or Audit Logs in Chrome, inspect the current page, follow a link ID from the latest inspection, or close the Chrome Console",
+      "examples": [
+        "Bring up XC Console Home in Chrome",
+        "Show XC Audit Logs in Chrome for the past week",
+        "Pull up XC Audit Logs in Chrome for the past day",
+        "Open the last 24 hours of XC Audit Logs in Chrome",
+        "Inspect the current Chrome Console page",
+        "Follow link 2-1 from the latest Chrome Console inspection",
+        "Close the Chrome Console"
+      ],
       "capability": {
         "kind": "tool",
         "name": "chrome_console"
+      }
+    },
+    {
+      "id": "network-evidence",
+      "intent": "Capture, filter and export browser network evidence from a selected origin",
+      "examples": [
+        "capture requests in Chrome before navigating",
+        "export a redacted HAR from the last browser capture",
+        "show failed script requests and response cache headers"
+      ],
+      "capability": {
+        "kind": "tool",
+        "name": "xcsh_chrome"
+      }
+    },
+    {
+      "id": "browser-inspection",
+      "intent": "Correlate browser errors, accessibility, performance, storage and scripts",
+      "examples": [
+        "explain the browser CORS error from this capture",
+        "list the scripts and initiators for this page",
+        "inspect service workers and browser cache usage"
+      ],
+      "capability": {
+        "kind": "tool",
+        "name": "xcsh_chrome"
+      }
+    },
+    {
+      "id": "client-side-defense",
+      "intent": "Correlate a stopped Chrome capture with active XC Client-Side Defense telemetry",
+      "examples": [
+        "check if Client-Side Defense instrumentation and beacons appeared",
+        "correlate this protected page with CSD script risk in the active namespace"
+      ],
+      "capability": {
+        "kind": "tool",
+        "name": "xcsh_chrome"
+      }
+    },
+    {
+      "id": "compare-captures",
+      "intent": "Compare stopped browser captures for the same origin",
+      "examples": [
+        "compare baseline, mitigation and restoration browser captures",
+        "show script and header changes between these HAR captures"
+      ],
+      "capability": {
+        "kind": "tool",
+        "name": "xcsh_chrome"
+      }
+    },
+    {
+      "id": "loopback-fixture",
+      "intent": "Run repeatable local Chrome header, widget and network-condition experiments",
+      "examples": [
+        "run the Chrome request header fixture",
+        "compare checkout widget versions in the local fixture",
+        "replay the offline Chrome fixture"
+      ],
+      "capability": {
+        "kind": "tool",
+        "name": "xcsh_chrome"
       }
     }
   ]

@@ -1430,7 +1430,7 @@ describe('provider integration lifecycle', () => {
 
   it('discloses every GitHub person-profile category in its setup plan', async () => {
     const [, email] = await definitionsFor('github');
-    expect(email.setup?.profileFields).toEqual(['accounts', 'email', 'identifiers', 'sameAs']);
+    expect(email.setup?.profileFields).toEqual(['accounts', 'email', 'identifiers', 'sameAs', 'additionalProperty']);
   });
 
   it('routes Platform setup to the native xcsh context wizard', async () => {
@@ -1443,28 +1443,10 @@ describe('provider integration lifecycle', () => {
     });
   });
 
-  it('does not request package-manager privileges when GitHub CLI is already installed', async () => {
-    const [, email] = await definitionsFor('github', true);
-    expect(email.setup?.steps).toMatchObject([
-      {
-        kind: 'login',
-        argv: ['gh', 'auth', 'login', '--scopes', 'user:email'],
-        timeoutMs: 300000,
-        stdin: 'inherit',
-        isSatisfied: expect.any(Function),
-      },
-      {
-        kind: 'login',
-        argv: ['gh', 'auth', 'refresh', '--scopes', 'user:email'],
-        timeoutMs: 300000,
-        stdin: 'inherit',
-        isSatisfied: expect.any(Function),
-      },
-    ]);
-
-    const [, missingCli] = await definitionsFor('github');
-    expect(missingCli.setup?.steps.map((step) => step.kind)).toEqual(['install', 'login', 'login']);
-    expect(missingCli.setup?.steps[0]?.argv).toContain('gh');
+  it('defers GitHub authorization planning until setup is requested', async () => {
+    const [, email] = await definitionsFor('github');
+    expect(email.setup?.steps).toEqual([]);
+    expect(email.setup?.verification.map((step) => step.argv.at(-1))).toEqual(['user', 'user/emails']);
   });
 
   it('registers every runtime integration declared by the marketplace manifests', async () => {
@@ -2015,37 +1997,22 @@ describe('provider integration lifecycle', () => {
     expect(automated.facts.role).toBeUndefined();
   });
 
-  it('uses exact provider argv and propagates retry headers without extra probes', async () => {
-    for (const [plugin, integrationId, executable, probeArgv] of [
-      ['github', 'github', 'gh', ['gh', 'api', 'user']],
-      ['salesforce', 'salesforce', 'sf', ['sf', 'org', 'display', '--json']],
-    ] as const) {
-      const definition = (await definitionsFor(plugin)).find((candidate) => candidate.id === integrationId);
-      if (!definition) throw new Error(`${plugin} did not register ${integrationId}`);
-      const calls: string[][] = [];
-      const spawn = spyOn(Bun, 'spawnSync').mockImplementation((argv) => {
-        calls.push([...argv] as string[]);
-        if (plugin !== 'salesforce' && calls.length === 1) return { exitCode: 0 } as ReturnType<typeof Bun.spawnSync>;
-        return {
-          exitCode: 1,
-          stdout: new Uint8Array(),
-          stderr: new TextEncoder().encode('HTTP 429\nRetry-After: 120'),
-        } as ReturnType<typeof Bun.spawnSync>;
+  it('uses exact Salesforce probe argv and propagates retry headers', async () => {
+    const [definition] = await definitionsFor('salesforce');
+    const spawn = spyOn(Bun, 'spawnSync').mockReturnValue({
+      exitCode: 1,
+      stdout: new Uint8Array(),
+      stderr: new TextEncoder().encode('HTTP 429\nRetry-After: 120'),
+    } as ReturnType<typeof Bun.spawnSync>);
+    try {
+      expect(await definition.probe()).toEqual({
+        state: 'rate_limited',
+        reason: 'rate_limited',
+        retryAfterMs: 120_000,
       });
-      try {
-        expect(await definition.probe()).toEqual({
-          state: 'rate_limited',
-          reason: 'rate_limited',
-          retryAfterMs: 120_000,
-        });
-        expect(calls).toEqual(
-          plugin === 'salesforce'
-            ? [[...probeArgv]]
-            : [[process.platform === 'win32' ? 'where' : 'which', executable], [...probeArgv]],
-        );
-      } finally {
-        spawn.mockRestore();
-      }
+      expect(spawn.mock.calls.map(([argv]) => [...argv])).toEqual([['sf', 'org', 'display', '--json']]);
+    } finally {
+      spawn.mockRestore();
     }
   });
 

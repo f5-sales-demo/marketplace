@@ -15,6 +15,16 @@ and this project adheres to
 
 ## [Unreleased]
 
+- **`github`** v3.4.2 contributes source-labelled GitHub profile details to xcsh’s private Person profile. (#2075)
+
+- **`github`** v3.4.1 uses one GitHub.com device sign-in, reports OAuth scope coverage, and reuses saved or environment credentials. (#2073)
+
+- **`chrome`** v1.3.4 describes natural-language Console actions, Audit Logs ranges, and current link IDs. (#2071)
+
+- **`chrome`** v1.3.3 documents unattended deployment verification with baseline comparison. (#2069)
+
+- **`chrome`** v1.3.2 adds scoped network capture, sanitized HARs, CSD correlation, and loopback fixtures. (#2067)
+
 - **`chrome`** v1.2.1 opens the context-authorized XC Console in Chrome on Ubuntu and macOS. (#2065)
 
 - **`gcloud`** v1.7.201 regenerates the installed runtime with the shared CE output capture implementation (#1559).
