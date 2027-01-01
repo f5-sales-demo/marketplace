@@ -1,3 +1,4 @@
+import { sanitizeAzureArgv, sanitizeAzureValue } from '../az/evidence';
 import type { AzExecApi } from '../az/exec';
 import { detectAzError, parseAzJsonOutput } from '../az/exec';
 import { RESOURCE_GRAPH_REQUIRED_FLAGS } from '../az/resource-graph';
@@ -147,7 +148,9 @@ export function createAzResourceGraphQueryTool(pi: PluginInterface, makeApi: (cw
           },
         );
       }
-      const result = await api.exec('az', buildResourceGraphArgs(params), options);
+      const args = buildResourceGraphArgs(params);
+      const command = sanitizeAzureArgv(['az', ...args]);
+      const result = await api.exec('az', args, options);
       if (result.exitCode !== 0) {
         const error = detectAzError(result.stderr || result.stdout, result.exitCode);
         const throttled = /throttl|too many requests|\b429\b/i.test(`${result.stderr}\n${result.stdout}`);
@@ -158,6 +161,7 @@ export function createAzResourceGraphQueryTool(pi: PluginInterface, makeApi: (cw
             : 'Azure Resource Graph query failed.',
           {
             tool: 'az_resource_graph_query',
+            command,
             outcome: throttled
               ? 'throttled'
               : errorType === 'auth_required' || errorType === 'session_expired'
@@ -171,8 +175,14 @@ export function createAzResourceGraphQueryTool(pi: PluginInterface, makeApi: (cw
         );
       }
       try {
-        const payload = parseAzJsonOutput<Record<string, unknown> | unknown[]>(result.stdout);
-        const envelope = Array.isArray(payload) ? { data: payload } : payload;
+        const payload = sanitizeAzureValue(parseAzJsonOutput<unknown>(result.stdout));
+        const envelope = Array.isArray(payload)
+          ? { data: payload }
+          : payload && typeof payload === 'object'
+            ? (payload as Record<string, unknown>)
+            : {};
+        const projected = params.output_projection !== undefined;
+        if (!projected && !Array.isArray(envelope.data)) throw new Error('Invalid Resource Graph envelope');
         const data = Array.isArray(envelope.data) ? envelope.data : [];
         const partial = /partial scope|inaccessible scope|not authorized for all/i.test(result.stderr);
         const rawSkipToken = envelope.skip_token ?? envelope.skipToken;
@@ -181,8 +191,18 @@ export function createAzResourceGraphQueryTool(pi: PluginInterface, makeApi: (cw
         const count = typeof envelope.count === 'number' ? envelope.count : data.length;
         const totalRecords = typeof totalRecordsValue === 'number' ? totalRecordsValue : count;
         const truncatedMarker = envelope.result_truncated ?? envelope.resultTruncated;
+        if (projected)
+          return textResult(JSON.stringify(payload), {
+            tool: 'az_resource_graph_query',
+            command,
+            outcome: partial ? 'partial_scope' : 'success',
+            projection: payload,
+            ...(Array.isArray(envelope.data) ? { data } : {}),
+            extension: extensionInfo,
+          });
         return textResult(JSON.stringify(data), {
           tool: 'az_resource_graph_query',
+          command,
           outcome: partial ? 'partial_scope' : 'success',
           data,
           count,
@@ -197,6 +217,7 @@ export function createAzResourceGraphQueryTool(pi: PluginInterface, makeApi: (cw
       } catch {
         return errorResult('Azure Resource Graph returned invalid JSON.', {
           tool: 'az_resource_graph_query',
+          command,
           outcome: 'execution_failure',
         });
       }

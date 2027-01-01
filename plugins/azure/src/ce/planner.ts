@@ -858,6 +858,7 @@ function buildLifecycleActions(
   intent: AzureCeIntent,
   observation: AzureCeObservation,
   zones: string[],
+  rollbackRoutes: AzureCePlan['rollback']['brownfieldRoutes'],
 ): AzureCeAction[] {
   const next = actionFactory();
   const nodeCount = intent.topology.ha ? 3 : 1;
@@ -1126,8 +1127,15 @@ function buildLifecycleActions(
     for (const change of [...intent.brownfield.routeChanges].reverse()) {
       const table = routeTableParts(change.routeTableId);
       const subnet = subnetParts(change.subnetId);
-      const tableState = resourceById(observation, change.routeTableId)?.state ?? {};
-      const subnetState = resourceById(observation, change.subnetId)?.state ?? {};
+      const baseline = rollbackRoutes.find(
+        (route) =>
+          route.routeTableId.toLowerCase() === change.routeTableId.toLowerCase() &&
+          route.subnetId.toLowerCase() === change.subnetId.toLowerCase() &&
+          route.routeName === change.routeName,
+      );
+      if (!baseline) fail('brownfield teardown requires the original approved routing baseline');
+      const tableState = baseline.before;
+      const subnetState = baseline.beforeSubnet;
       const routes = Array.isArray(tableState.routes) ? (tableState.routes as Array<Record<string, unknown>>) : [];
       const previous = routes.find(
         (route) =>
@@ -1256,7 +1264,11 @@ function buildLifecycleActions(
   return actions;
 }
 
-export function compileAzureCePlan(input: AzureCeIntent, observation: AzureCeObservation): AzureCePlan {
+export function compileAzureCePlan(
+  input: AzureCeIntent,
+  observation: AzureCeObservation,
+  brownfieldBaseline?: AzureCePlan['rollback']['brownfieldRoutes'],
+): AzureCePlan {
   const intent = normalizeIntent(input);
   if (observation.schemaVersion !== AZURE_CE_SCHEMA_VERSION) fail('unsupported observation schema');
   const requiredResearchCommands = [
@@ -1394,19 +1406,21 @@ export function compileAzureCePlan(input: AzureCeIntent, observation: AzureCeObs
   if (!intent.topology.ha && ['resize', 'replace-node', 'update-network'].includes(intent.operation))
     warnings.push('This single-node lifecycle operation is disruptive and requires a maintenance window');
 
-  const rollbackRoutes = intent.brownfield.routeChanges.map((change) => {
-    const observed = resourceById(observation, change.routeTableId);
-    if (!observed?.exists) fail(`route table was not observed: ${change.routeTableId}`);
-    const observedSubnet = resourceById(observation, change.subnetId);
-    if (!observedSubnet?.exists) fail(`subnet was not observed: ${change.subnetId}`);
-    return {
-      routeTableId: change.routeTableId,
-      subnetId: change.subnetId,
-      routeName: change.routeName,
-      before: observed.state,
-      beforeSubnet: observedSubnet.state,
-    };
-  });
+  const rollbackRoutes =
+    brownfieldBaseline ??
+    intent.brownfield.routeChanges.map((change) => {
+      const observed = resourceById(observation, change.routeTableId);
+      if (!observed?.exists) fail(`route table was not observed: ${change.routeTableId}`);
+      const observedSubnet = resourceById(observation, change.subnetId);
+      if (!observedSubnet?.exists) fail(`subnet was not observed: ${change.subnetId}`);
+      return {
+        routeTableId: change.routeTableId,
+        subnetId: change.subnetId,
+        routeName: change.routeName,
+        before: observed.state,
+        beforeSubnet: observedSubnet.state,
+      };
+    });
   const ownershipInventory: AzureCePlanDraft['ownershipInventory'] = intent.brownfield.resourceIds.map(
     (resourceId) => ({
       resourceId,
@@ -1422,6 +1436,8 @@ export function compileAzureCePlan(input: AzureCeIntent, observation: AzureCeObs
   );
 
   const routeServerCidr = routingMode === 'route-server' ? routeServerSubnetCidr(intent) : undefined;
+  if (intent.operation === 'teardown' && intent.brownfield.routeChanges.length && !brownfieldBaseline)
+    fail('brownfield teardown requires the original deployment routing baseline');
   const actions = ['deploy'].includes(intent.operation)
     ? buildDeployActions(
         intent,
@@ -1433,7 +1449,7 @@ export function compileAzureCePlan(input: AzureCeIntent, observation: AzureCeObs
         routeServerCidr,
         !targetGroup?.exists,
       )
-    : buildLifecycleActions(intent, observation, zones);
+    : buildLifecycleActions(intent, observation, zones, rollbackRoutes);
   for (const action of actions) {
     if (
       !action.resourceId ||

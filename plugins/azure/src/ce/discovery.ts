@@ -1,4 +1,4 @@
-import type { AzExecApi } from '../az/exec';
+import { type AzExecApi, withAzCancellation } from '../az/exec';
 import { canonicalStringify, sha256Hex } from './canonical';
 import type {
   AzureCeObservation,
@@ -46,20 +46,23 @@ export function normalizeResearchDocument(body: string): string {
   return `${normalized}\n`;
 }
 
-async function verifyOfficialSources(fetcher: typeof fetch): Promise<AzureCeObservation['research']> {
+async function verifyOfficialSources(
+  fetcher: typeof fetch,
+  signal?: AbortSignal,
+): Promise<AzureCeObservation['research']> {
   const sourceUrls = [...OFFICIAL_SOURCES, AZURE_CE_SHARED_CONTRACT_URL];
   const sourceReceipts = await Promise.all(
     sourceUrls.map(async (url) => {
-      const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), 15_000);
+      const timeout = AbortSignal.timeout(15_000);
       try {
         const response = await fetcher(url, {
           redirect: 'follow',
-          signal: controller.signal,
+          signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
           headers: { 'user-agent': 'xcsh-azure-ce-research/3' },
         });
         if (!response.ok) throw new Error(`HTTP ${response.status}`);
         const body = await response.text();
+        signal?.throwIfAborted();
         if (body.trim().length < 100) throw new Error('response was empty');
         const normalized = normalizeResearchDocument(body);
         if (
@@ -71,11 +74,10 @@ async function verifyOfficialSources(fetcher: typeof fetch): Promise<AzureCeObse
           throw new Error('document did not advertise f5xc-ce-automation/v1');
         return { url, normalizedSha256: sha256Hex(normalized) };
       } catch (error) {
+        signal?.throwIfAborted();
         throw new Error(
           `Official CE research failed for ${url}: ${error instanceof Error ? error.message : String(error)}`,
         );
-      } finally {
-        clearTimeout(timer);
       }
     }),
   );
@@ -116,7 +118,8 @@ function normalizeLocation(value: unknown): string {
 
 async function json<T>(api: AzExecApi, args: string[]): Promise<T> {
   const result = await api.exec('az', [...args, '--output', 'json']);
-  if (result.exitCode !== 0) throw new Error(`Azure discovery command failed: az ${args.join(' ')}: ${result.stderr}`);
+  if (result.exitCode !== 0)
+    throw new Error(`Azure discovery command failed: az ${args.join(' ')}: ${result.exitCode}`);
   try {
     return JSON.parse(result.stdout) as T;
   } catch {
@@ -395,7 +398,7 @@ async function observeResource(
   if (result.exitCode !== 0) {
     if (/not found|could not be found|resourcegroupnotfound/i.test(result.stderr))
       return { id: id.toLowerCase(), exists: false, owned: false, tags: {}, state: {} };
-    throw new Error(`Azure resource observation failed for ${id}: ${result.stderr}`);
+    throw new Error(`Azure resource observation failed for ${id}: ${result.exitCode}`);
   }
   const raw = JSON.parse(result.stdout) as Record<string, unknown>;
   const tags = (raw.tags as Record<string, string> | undefined) ?? {};
@@ -438,12 +441,15 @@ function validateInput(input: AzureComputeDiscoveryInput): void {
 
 export async function discoverAzureCompute(
   input: AzureComputeDiscoveryInput,
-  api: AzExecApi,
+  executor: AzExecApi,
   fetcher: typeof fetch = fetch,
+  signal?: AbortSignal,
 ): Promise<AzureCeObservation> {
+  signal?.throwIfAborted();
+  const api = withAzCancellation(executor, signal);
   validateInput(input);
   const subscriptionId = input.subscriptionId.toLowerCase();
-  const research = await verifyOfficialSources(fetcher);
+  const research = await verifyOfficialSources(fetcher, signal);
   const [account, locations, rawSkus, provider, policies] = await Promise.all([
     json<Record<string, unknown>>(api, ['account', 'show', '--subscription', subscriptionId]),
     json<{ value?: Array<Record<string, unknown>> }>(api, [

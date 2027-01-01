@@ -209,3 +209,28 @@ describe('az_exec execute', () => {
     }
   });
 });
+
+it('keeps literal JMESPath argv and retains sanitized successful warnings and complete output', async () => {
+  const args = ['vm', 'list', '--query', '[?count == `0` || enabled == `false`] | [0]'];
+  const fixture = createAzExecTool({ typebox: mockTypebox }, () => ({
+    async exec(command, argv) {
+      expect(command).toBe('az');
+      expect(argv).toEqual([...args, '--output', 'json']);
+      return {
+        stdout: JSON.stringify({ count: 0, enabled: false, empty: '', nested: { accessToken: 'synthetic-value' } }),
+        stderr: 'warning: Authorization: Bearer synthetic-value',
+        exitCode: 0,
+      };
+    },
+  }));
+  const result = await fixture.execute('raw', { args }, undefined, undefined, { cwd: '/synthetic' });
+  expect(result.details.command).toEqual(['az', ...args, '--output', 'json']);
+  expect(JSON.parse(result.details.fullOutput ?? '')).toEqual({
+    count: 0,
+    enabled: false,
+    empty: '',
+    nested: { accessToken: '[redacted]' },
+  });
+  expect(result.details.stderr).toBe('warning: Authorization: Bearer [redacted]');
+  expect(JSON.stringify(result)).not.toContain('synthetic-value');
+});
