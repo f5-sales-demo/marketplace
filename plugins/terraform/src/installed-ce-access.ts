@@ -4,7 +4,7 @@ import { readOriginalGcpBootstrapVmSource } from './gcp-bootstrap-vm-binding';
 import {
   closeOriginalGcpCeCampaignKey,
   openOriginalGcpCeCampaignKey,
-  readOriginalGcpCeCampaignKey,
+  readOriginalGcpCeCampaignKeySources,
 } from './gcp-ce-campaign-key';
 import { closeOriginalGcpCeKeyScanCommand, openOriginalGcpCeKeyScanCommand } from './gcp-ce-keyscan-command';
 import {
@@ -32,7 +32,7 @@ type OriginalInstalledGcpCeAccessView = Awaited<
 type CeBindingSources = Readonly<{
   vm: Awaited<ReturnType<typeof readOriginalGcpBootstrapVmSource>>;
   target: Awaited<ReturnType<typeof readOriginalGcpCeSliTargetAndSerial>>['target'];
-  key: Awaited<ReturnType<typeof readOriginalGcpCeCampaignKey>>;
+  key: Awaited<ReturnType<typeof readOriginalGcpCeCampaignKeySources>>['key'];
   host: Awaited<ReturnType<typeof readOriginalGcpCeHostTrust>>;
   wire: Awaited<ReturnType<typeof readOriginalGcpCeWireKeys>>;
 }>;
@@ -90,7 +90,7 @@ export async function openInstalledGcpCeAccess(input: InstalledGcpCeAccessInput)
         'Original CE bootstrap VM and SLI target preparation failed',
       ),
     async () => {
-      preparedKey = await openOriginalGcpCeCampaignKey({ vm: bootstrapVm, bootstrap, callback, store });
+      preparedKey = await openOriginalGcpCeCampaignKey({ vm: bootstrapVm, capturedVm: vm, bootstrap, callback, store });
       return preparedKey;
     },
     'Original CE key and target preparation failed',
@@ -132,12 +132,7 @@ export async function openInstalledGcpCeAccess(input: InstalledGcpCeAccessInput)
   };
   const readAccessInputs = () =>
     prepareOriginalInputs(
-      () =>
-        prepareOriginalInputs(
-          () => readOriginalGcpBootstrapVmSource(bootstrapVm, bootstrap, callback, vm),
-          () => readOriginalGcpCeCampaignKey(key, callback),
-          'Original CE VM and campaign key checks failed',
-        ),
+      () => readOriginalGcpCeCampaignKeySources(key, callback),
       () => readOriginalGcpCeSliTargetAndSerial(target, serial, callback),
       'Original CE access sources failed',
     );
@@ -154,7 +149,7 @@ export async function openInstalledGcpCeAccess(input: InstalledGcpCeAccessInput)
   const guard = async () => {
     await lifetime();
     await context.assertInputs();
-    const [[[currentVm, currentKey], { target: currentTarget, serial: currentSerial }], host] =
+    const [[{ vm: currentVm, key: currentKey }, { target: currentTarget, serial: currentSerial }], host] =
       await prepareOriginalInputs(readAccessInputs, readTrustInputs, 'Original CE access and trust sources failed');
     if (
       currentVm.instanceId !== originalVm.instanceId ||
@@ -267,13 +262,8 @@ export async function openInstalledGcpCeAccess(input: InstalledGcpCeAccessInput)
       if (!initialized || !trust || !wire || clients === undefined)
         throw new Error('Original CE access not initialized');
       try {
-        const [, checkedWire] = await prepareOriginalInputs(
-          check,
-          () => readOriginalGcpCeWireKeys(wire),
-          'Original CE access and publication wire checks failed',
-        );
-        // The final freshness check already reopens the original key and host
-        // trust. Publish those exact inputs after that check settles.
+        const checkedWire = await readOriginalGcpCeWireKeys(wire);
+        // Reopen the original key and host trust after reading the wire proof.
         const { key: checkedKey, host } = await check();
         if (!host) throw new Error('Original CE access host trust unavailable');
         const view = Object.freeze({

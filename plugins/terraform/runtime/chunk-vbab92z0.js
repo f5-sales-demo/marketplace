@@ -155,7 +155,7 @@ import {
   startOriginalGcpObserverClientAbiPreparation,
   TerraformApplyHookParser2,
   validateIntent,
-} from './chunk-npg5bng5.js';
+} from './chunk-b9wz7zcf.js';
 
 var hash = (value) => createHash('sha256').update(value).digest('hex');
 var auditReasonPrefix = Buffer.from('f2e4b2c0062f1a2d', 'hex');
@@ -1482,7 +1482,7 @@ import { createHash as createHash4, randomUUID as randomUUID2 } from 'node:crypt
 import { join } from 'node:path';
 
 var origins = new WeakMap();
-async function readOriginalGcpCeCampaignKey(value, callback) {
+async function readOriginalGcpCeCampaignKeySources(value, callback) {
   const origin = value && typeof value === 'object' ? origins.get(value) : undefined;
   if (!origin || origin.callback !== callback) throw new Error('Original CE campaign key and actual callback required');
   return origin.read();
@@ -1493,11 +1493,11 @@ function closeOriginalGcpCeCampaignKey(value) {
   origin.close();
 }
 async function openOriginalGcpCeCampaignKey(input) {
-  const { vm, bootstrap, callback, store } = input;
+  const { vm, capturedVm, bootstrap, callback, store } = input;
   const context = callback.original;
   const lifetime = () =>
     callback.phase === 'after' ? assertOriginalApplyCallback(callback) : assertOriginalApplyLifetime(callback);
-  const readVm = () => readOriginalGcpBootstrapVmSource(vm, bootstrap, callback);
+  const readVm = () => readOriginalGcpBootstrapVmSource(vm, bootstrap, callback, capturedVm);
   await lifetime();
   const [observed, site] = await prepareOriginalInputs(
     readVm,
@@ -1581,7 +1581,7 @@ async function openOriginalGcpCeCampaignKey(input) {
         throw new Error('Original CE Site/key/VM source changed');
       await monitor.assertOriginal();
       await lifetime();
-      return Object.freeze({
+      const key = Object.freeze({
         instanceId: observed.instanceId,
         nodeName: observed.nodeName,
         siteName: site.siteName,
@@ -1593,6 +1593,7 @@ async function openOriginalGcpCeCampaignKey(input) {
         guestAcceptanceComplete: false,
         executionAuthorized: false,
       });
+      return Object.freeze({ key, vm: currentVm });
     } catch (error) {
       retired = true;
       monitor.close();
@@ -1654,7 +1655,7 @@ async function openInstalledGcpCeAccess(input) {
         'Original CE bootstrap VM and SLI target preparation failed',
       ),
     async () => {
-      preparedKey = await openOriginalGcpCeCampaignKey({ vm: bootstrapVm, bootstrap, callback, store });
+      preparedKey = await openOriginalGcpCeCampaignKey({ vm: bootstrapVm, capturedVm: vm, bootstrap, callback, store });
       return preparedKey;
     },
     'Original CE key and target preparation failed',
@@ -1694,12 +1695,7 @@ async function openInstalledGcpCeAccess(input) {
   };
   const readAccessInputs = () =>
     prepareOriginalInputs(
-      () =>
-        prepareOriginalInputs(
-          () => readOriginalGcpBootstrapVmSource(bootstrapVm, bootstrap, callback, vm),
-          () => readOriginalGcpCeCampaignKey(key, callback),
-          'Original CE VM and campaign key checks failed',
-        ),
+      () => readOriginalGcpCeCampaignKeySources(key, callback),
       () => readOriginalGcpCeSliTargetAndSerial(target, serial, callback),
       'Original CE access sources failed',
     );
@@ -1716,7 +1712,7 @@ async function openInstalledGcpCeAccess(input) {
   const guard = async () => {
     await lifetime();
     await context.assertInputs();
-    const [[[currentVm, currentKey], { target: currentTarget, serial: currentSerial }], host] =
+    const [[{ vm: currentVm, key: currentKey }, { target: currentTarget, serial: currentSerial }], host] =
       await prepareOriginalInputs(readAccessInputs, readTrustInputs, 'Original CE access and trust sources failed');
     if (
       currentVm.instanceId !== originalVm.instanceId ||
@@ -1822,11 +1818,7 @@ async function openInstalledGcpCeAccess(input) {
       if (!initialized || !trust || !wire || clients === undefined)
         throw new Error('Original CE access not initialized');
       try {
-        const [, checkedWire] = await prepareOriginalInputs(
-          check,
-          () => readOriginalGcpCeWireKeys2(wire),
-          'Original CE access and publication wire checks failed',
-        );
+        const checkedWire = await readOriginalGcpCeWireKeys2(wire);
         const { key: checkedKey, host } = await check();
         if (!host) throw new Error('Original CE access host trust unavailable');
         const view = Object.freeze({
@@ -2223,17 +2215,22 @@ async function openInstalledGcpObserverAccess(input) {
         }),
       );
     });
+    const checkBindingSources = sharePendingOriginalRead(async () => {
+      const [checked, commandSources] = await prepareOriginalInputs(
+        checkView,
+        () => readOriginalGcpObserverSshCommandSources(published.command, published.trust, published.key, callback),
+        'Original observer view and SSH sources failed',
+      );
+      return Object.freeze({ ...checked, ...commandSources });
+    });
     accessViews2.set(published, {
       callback,
       check: checkView,
       readBindingSources: async () => {
-        const [checked, commandSources] = await prepareOriginalInputs(
-          checkView,
-          () => readOriginalGcpObserverSshCommandSources(published.command, published.trust, published.key, callback),
-          'Original observer view and SSH sources failed',
-        );
         assertActive();
-        return Object.freeze({ ...checked, ...commandSources });
+        const checked = await checkBindingSources();
+        assertActive();
+        return checked;
       },
     });
     initialized = true;

@@ -400,17 +400,22 @@ export async function openInstalledGcpObserverAccess(input: InstalledGcpObserver
         }),
       );
     });
+    const checkBindingSources = sharePendingOriginalRead(async () => {
+      const [checked, commandSources] = await prepareOriginalInputs(
+        checkView,
+        () => readOriginalGcpObserverSshCommandSources(published.command, published.trust, published.key, callback),
+        'Original observer view and SSH sources failed',
+      );
+      return Object.freeze({ ...checked, ...commandSources });
+    });
     accessViews.set(published, {
       callback,
       check: checkView,
       readBindingSources: async () => {
-        const [checked, commandSources] = await prepareOriginalInputs(
-          checkView,
-          () => readOriginalGcpObserverSshCommandSources(published.command, published.trust, published.key, callback),
-          'Original observer view and SSH sources failed',
-        );
         assertActive();
-        return Object.freeze({ ...checked, ...commandSources });
+        const checked = await checkBindingSources();
+        assertActive();
+        return checked;
       },
     });
     initialized = true;

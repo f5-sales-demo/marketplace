@@ -4040,7 +4040,7 @@ function createInstalledApplyController(original, worker, hooks) {
         await original.assertInputs();
         if (!closureInputs) throw new Error('Original acknowledged output input leases required');
         await closureInputs.assertOriginal();
-        const { assertRecordedProcessGroupAbsent } = await import('./chunk-rc5ta8pa.js');
+        const { assertRecordedProcessGroupAbsent } = await import('./chunk-4cw9932b.js');
         await assertRecordedProcessGroupAbsent(execution.identity);
         await original.assertInputs();
         await closureInputs.assertOriginal();
@@ -13806,7 +13806,7 @@ async function collectOriginalEarlyGcpInsertIdentity2(input) {
   const { originalPlan, response } = input;
   const binding = Object.freeze({ ...input.binding });
   let refused = false;
-  const verify = async () => {
+  const verify = sharePendingOriginalRead(async () => {
     if (refused) throw new Error('Original early insertion identity refused');
     try {
       await assertOriginalTerraformPlanProjection(originalPlan);
@@ -13855,7 +13855,7 @@ async function collectOriginalEarlyGcpInsertIdentity2(input) {
       refused = true;
       throw error;
     }
-  };
+  });
   const joined = await verify();
   const candidate = Object.freeze({
     schemaVersion: 1,
@@ -18173,7 +18173,7 @@ async function joinCreationBody(input, final) {
     early ? readOriginalInstalledXcshTarget(result) : readOriginalInstalledXcshCreation2(result);
   let refused = false;
   const lifetime = () => (final ? assertOriginalApplyCallback(final.callback) : context.assertWithinDeadline());
-  const verify = async () => {
+  const verify = sharePendingOriginalRead(async () => {
     if (refused) throw new Error('Original creation body evidence retired');
     try {
       assertPreparedCreationScopeContext(packet, context);
@@ -18260,7 +18260,7 @@ async function joinCreationBody(input, final) {
       refused = true;
       throw error;
     }
-  };
+  });
   const original = await verify();
   const evidence = Object.freeze({
     ...(final ? { schemaVersion: 3, capturePhase: 'after' } : { schemaVersion: 2 }),

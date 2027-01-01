@@ -18,6 +18,7 @@ import {
   resolveInstalledGcpVersionProfile,
 } from './installed-version-profile';
 import { corroborateOriginalGoogleRpcProvider } from './original-google-provider-source';
+import { sharePendingOriginalRead } from './original-input-pair';
 import type { PlanReceipt } from './runner';
 import { assertOriginalTerraformPlanProjection, type OriginalTerraformPlanProjection } from './runner';
 import type { TerraformApplyHookCandidate } from './terraform-apply-hooks';
@@ -313,7 +314,7 @@ export async function collectOriginalEarlyGcpInsertIdentity(input: {
     response = input.response;
   const binding = Object.freeze({ ...input.binding });
   let refused = false;
-  const verify = async () => {
+  const verify = sharePendingOriginalRead(async () => {
     if (refused) throw new Error('Original early insertion identity refused');
     try {
       await assertOriginalTerraformPlanProjection(originalPlan);
@@ -362,7 +363,7 @@ export async function collectOriginalEarlyGcpInsertIdentity(input: {
       refused = true;
       throw error;
     }
-  };
+  });
   const joined = await verify();
   const candidate: OriginalEarlyGcpInsertIdentity = Object.freeze({
     schemaVersion: 1,

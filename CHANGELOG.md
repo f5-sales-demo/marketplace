@@ -57,6 +57,8 @@ and this project adheres to
 
 - **`platform`** v6.3.124 describes the stored credentials as part of the F5 login profile (#1559).
 
+- **`terraform`** v2.4.426 reuses verified CE VM and observer sources during the original guest capture (#1559).
+
 - **`gcloud`** v1.7.202, **`platform`** v6.3.123, and **`terraform`** v2.4.425 reconcile F5 login profiles and noninteractive prerequisites with the reviewed GCP CE lifecycle (#1559).
 
 - **`terraform`** v2.4.424 reuses verified GCP CE inventory and observer peer evidence during capture and ABI renewal (#1559).

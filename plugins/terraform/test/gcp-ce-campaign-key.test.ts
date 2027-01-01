@@ -12,6 +12,7 @@ import {
   closeOriginalGcpCeCampaignKey,
   openOriginalGcpCeCampaignKey,
   readOriginalGcpCeCampaignKey,
+  readOriginalGcpCeCampaignKeySources,
 } from '../src/gcp-ce-campaign-key';
 import { collectOriginalEarlyGcpSerialEvidence, collectOriginalEarlyGcpVmEvidence } from '../src/gcp-vm-evidence';
 import { openInstalledGcpCeAccess } from '../src/installed-ce-access';
@@ -63,7 +64,13 @@ async function campaign(mode = 'ok') {
           bootstrap: bootstrap.value,
           vm,
         });
-        const request = { vm: bound, bootstrap: bootstrap.value, callback: input.callback, store: input.store };
+        const request = {
+          vm: bound,
+          capturedVm: vm,
+          bootstrap: bootstrap.value,
+          callback: input.callback,
+          store: input.store,
+        };
         if (mode !== 'ok' && mode !== 'wire-ok') {
           await expect(openOriginalGcpCeCampaignKey(request)).rejects.toThrow('Site SSH');
           return;
@@ -78,6 +85,11 @@ async function campaign(mode = 'ok') {
           );
           const view = await readOriginalGcpCeCampaignKey(key, input.callback);
           expect(view.instanceId).toBe(String(input.state.vm.id));
+          const sources = await readOriginalGcpCeCampaignKeySources(key, input.callback);
+          expect(sources.key).toEqual(view);
+          expect(sources.vm.instanceId).toBe(view.instanceId);
+          expect(sources.vm.nodeName).toBe(view.nodeName);
+          await expect(openOriginalGcpCeCampaignKey({ ...request, capturedVm: { ...vm } })).rejects.toThrow('Original');
           expect(view.nodeName).toBe(input.identity.nodeName);
           expect(view.siteName).toBe(intent.sites[0].name);
           expect(view.publicKeySha256).toBe(createHash('sha256').update(intent.initialAccess.publicKey).digest('hex'));

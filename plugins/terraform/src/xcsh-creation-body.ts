@@ -17,6 +17,7 @@ import {
   readOriginalInstalledXcshTarget,
 } from './installed-xcsh-creation-reader';
 import { linuxMonotonicMs } from './linux-clock';
+import { sharePendingOriginalRead } from './original-input-pair';
 import { assertPreparedCreationScopeContext, inspectPreparedCreationScope } from './prepared-creation-scope';
 
 type Target = Readonly<{ type_name: 'xcsh_token' | 'xcsh_securemesh_site_v2'; namespace: 'system'; name: string }>;
@@ -114,7 +115,7 @@ async function joinCreationBody(
       : readOriginalInstalledXcshCreation(result as InstalledXcshCreationResult);
   let refused = false;
   const lifetime = () => (final ? assertOriginalApplyCallback(final.callback) : context.assertWithinDeadline());
-  const verify = async () => {
+  const verify = sharePendingOriginalRead(async () => {
     if (refused) throw new Error('Original creation body evidence retired');
     try {
       assertPreparedCreationScopeContext(packet, context);
@@ -201,7 +202,7 @@ async function joinCreationBody(
       refused = true;
       throw error;
     }
-  };
+  });
   const original = await verify();
   const evidence = Object.freeze({
     ...(final ? { schemaVersion: 3 as const, capturePhase: 'after' as const } : { schemaVersion: 2 as const }),

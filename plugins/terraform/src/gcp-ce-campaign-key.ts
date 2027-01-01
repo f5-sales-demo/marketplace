@@ -32,15 +32,22 @@ interface KeyView {
   readonly guestAcceptanceComplete: false;
   readonly executionAuthorized: false;
 }
+type KeySources = Readonly<{
+  key: Readonly<KeyView>;
+  vm: Awaited<ReturnType<typeof readOriginalGcpBootstrapVmSource>>;
+}>;
 const origins = new WeakMap<
   OriginalGcpCeCampaignKey,
   {
     callback: OriginalApplyCallbackContext;
-    read(): Promise<Readonly<KeyView>>;
+    read(): Promise<KeySources>;
     close(): void;
   }
 >();
 export async function readOriginalGcpCeCampaignKey(value: unknown, callback: OriginalApplyCallbackContext) {
+  return (await readOriginalGcpCeCampaignKeySources(value, callback)).key;
+}
+export async function readOriginalGcpCeCampaignKeySources(value: unknown, callback: OriginalApplyCallbackContext) {
   const origin = value && typeof value === 'object' ? origins.get(value as OriginalGcpCeCampaignKey) : undefined;
   if (!origin || origin.callback !== callback) throw new Error('Original CE campaign key and actual callback required');
   return origin.read();
@@ -54,15 +61,16 @@ export function closeOriginalGcpCeCampaignKey(value: unknown) {
  * campaign key. No GCP SSH metadata, guest account, key generation or fallback. */
 export async function openOriginalGcpCeCampaignKey(input: {
   vm: unknown;
+  capturedVm?: unknown;
   bootstrap: unknown;
   callback: OriginalApplyCallbackContext;
   store: Pick<CeDeploymentStore, 'directory' | 'owner' | 'verify'>;
 }) {
-  const { vm, bootstrap, callback, store } = input;
+  const { vm, capturedVm, bootstrap, callback, store } = input;
   const context = callback.original;
   const lifetime = () =>
     callback.phase === 'after' ? assertOriginalApplyCallback(callback) : assertOriginalApplyLifetime(callback);
-  const readVm = () => readOriginalGcpBootstrapVmSource(vm, bootstrap, callback);
+  const readVm = () => readOriginalGcpBootstrapVmSource(vm, bootstrap, callback, capturedVm);
   await lifetime();
   const [observed, site] = await prepareOriginalInputs(
     readVm,
@@ -126,7 +134,7 @@ export async function openOriginalGcpCeCampaignKey(input: {
   const publicHash = createHash('sha256').update(site.publicKey).digest('hex');
   const monitor = await monitorOriginalInputs({ ...access.inputs, intent: binding });
   let retired = false;
-  const read = async (): Promise<Readonly<KeyView>> => {
+  const read = async (): Promise<KeySources> => {
     if (retired) throw new Error('Original CE campaign key retired');
     try {
       await lifetime();
@@ -150,7 +158,7 @@ export async function openOriginalGcpCeCampaignKey(input: {
         throw new Error('Original CE Site/key/VM source changed');
       await monitor.assertOriginal();
       await lifetime();
-      return Object.freeze({
+      const key = Object.freeze({
         instanceId: observed.instanceId,
         nodeName: observed.nodeName,
         siteName: site.siteName,
@@ -162,6 +170,7 @@ export async function openOriginalGcpCeCampaignKey(input: {
         guestAcceptanceComplete: false,
         executionAuthorized: false,
       });
+      return Object.freeze({ key, vm: currentVm });
     } catch (error) {
       retired = true;
       monitor.close();
