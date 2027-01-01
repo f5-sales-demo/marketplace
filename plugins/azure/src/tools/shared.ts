@@ -25,6 +25,9 @@ export type AzToolName =
 
 export interface AzToolDetails {
   fullOutput?: string;
+  stderr?: string;
+  command?: string[];
+  projection?: unknown;
   modelPreviewTruncated?: boolean;
   tool: AzToolName;
   action?: string;

@@ -1,5 +1,5 @@
 import type { PluginInterface } from '../az/types';
-import { loadDiscoveryArtifact, savePlanArtifact } from '../ce/artifacts';
+import { loadBrownfieldBaseline, loadDiscoveryArtifact, savePlanArtifact } from '../ce/artifacts';
 import { compileAzureCePlan } from '../ce/planner';
 import type { AzureCeIntent } from '../ce/types';
 import { AZURE_CE_SCHEMA_VERSION } from '../ce/types';
@@ -93,13 +93,17 @@ export function createAzureCePlanTool(pi: PluginInterface) {
     async execute(
       _id: string,
       params: { discoveryArtifactId: string; intent: AzureCeIntent },
-      _signal: AbortSignal | undefined,
+      signal: AbortSignal | undefined,
       _update: unknown,
       ctx: { sessionManager: Parameters<typeof loadDiscoveryArtifact>[0] },
     ) {
       try {
+        signal?.throwIfAborted();
         const observation = await loadDiscoveryArtifact(ctx.sessionManager, params.discoveryArtifactId);
-        const plan = compileAzureCePlan(params.intent, observation);
+        signal?.throwIfAborted();
+        const baseline = await loadBrownfieldBaseline(ctx.sessionManager, params.intent, observation);
+        signal?.throwIfAborted();
+        const plan = compileAzureCePlan(params.intent, observation, baseline);
         const artifactId = await savePlanArtifact(ctx.sessionManager, plan, observation);
         const warnings = plan.warnings.length
           ? `\nWarnings:\n${plan.warnings.map((warning) => `- ${warning}`).join('\n')}`
@@ -119,7 +123,7 @@ export function createAzureCePlanTool(pi: PluginInterface) {
           content: [
             {
               type: 'text' as const,
-              text: `Azure CE planning failed: ${error instanceof Error ? error.message : String(error)}`,
+              text: `Azure CE planning failed: ${signal?.aborted ? 'operation cancelled' : error instanceof Error ? error.message : String(error)}`,
             },
           ],
           isError: true,

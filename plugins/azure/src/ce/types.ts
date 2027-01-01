@@ -221,6 +221,15 @@ export interface AzureCeCheckpoint {
   planSha256: string;
   completedActionIds: string[];
   failedActionId?: string;
+  // null records that no mutating command was in flight. Older checkpoints omit the property.
+  inFlightActionId?: string | null;
+  inFlightNonCapacityFingerprint?: string;
+  failure?: {
+    kind: 'cancelled' | 'blocked' | 'command_failed' | 'ambiguous';
+    nextStep: 'resume' | 'diagnose';
+    exitCode?: number;
+    evidenceSha256?: string;
+  };
   observationFingerprint?: string;
   state: 'running' | 'partial' | 'complete';
 }

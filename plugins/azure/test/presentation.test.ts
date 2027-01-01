@@ -222,3 +222,21 @@ test.each(['[{"name":"last-row"}]', 'leading line\nlast-row'])(
     expect(evidence).not.toContain('model-only-preview');
   },
 );
+
+test('raw CLI summaries limit rows and expansion preserves command and warnings', () => {
+  const rows = Array.from({ length: 16 }, (_, index) => ({ name: `fixture-row-${index}` }));
+  const output = JSON.stringify(rows);
+  const details = {
+    command: ['az', 'vm', 'list', '--output', 'json'],
+    fullOutput: output,
+    stderr: 'CLI warning fixture',
+  };
+  const tool = presentTool({ name: 'az_exec' }, presentation);
+  const collapsed = tool.presentation.result(result(details, output), options, {});
+  expect(collapsed.summary).toContain('16');
+  expect(JSON.stringify(collapsed.sections)).not.toContain('fixture-row-15');
+  const expanded = tool.presentation.result(result(details, output), { ...options, expanded: true }, {});
+  expect(JSON.stringify(expanded.sections)).toContain('fixture-row-15');
+  expect(JSON.stringify(expanded.sections)).toContain('CLI warning fixture');
+  expect(expanded.sections.find((section) => section.kind === 'code' && section.argv)?.argv).toEqual(details.command);
+});

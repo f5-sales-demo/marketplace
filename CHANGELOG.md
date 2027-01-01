@@ -15,6 +15,8 @@ and this project adheres to
 
 ## [Unreleased]
 
+- **`azure`** v4.7.4 verifies Azure CLI authentication and Resource Graph separately, contributes scoped Entra claims to Person, improves tool evidence, and revalidates interrupted Customer Edge actions. (#2079)
+
 - **`github`** v3.4.2 contributes source-labelled GitHub profile details to xcsh’s private Person profile. (#2075)
 
 - **`github`** v3.4.1 uses one GitHub.com device sign-in, reports OAuth scope coverage, and reuses saved or environment credentials. (#2073)

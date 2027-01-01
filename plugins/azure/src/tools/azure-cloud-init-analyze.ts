@@ -1,4 +1,4 @@
-import type { AzExecApi } from '../az/exec';
+import { type AzExecApi, withAzCancellation } from '../az/exec';
 import type { PluginInterface } from '../az/types';
 import type { AzureCeToolContext } from '../ce/artifacts';
 import { sha256Hex } from '../ce/canonical';
@@ -31,11 +31,12 @@ export function createAzureCloudInitAnalyzeTool(
         resourceGroup?: string;
         vmName?: string;
       },
-      _signal: AbortSignal | undefined,
+      signal: AbortSignal | undefined,
       _update: unknown,
       ctx: AzureCeToolContext,
     ) {
       try {
+        signal?.throwIfAborted();
         let source = params.source;
         if (params.sourceArtifactId) {
           if (!/^\d+$/.test(params.sourceArtifactId)) throw new Error('Invalid source artifact ID');
@@ -48,7 +49,7 @@ export function createAzureCloudInitAnalyzeTool(
         if (params.subscriptionId || params.resourceGroup || params.vmName) {
           if (!params.subscriptionId || !params.resourceGroup || !params.vmName)
             throw new Error('subscriptionId, resourceGroup, and vmName are required together');
-          const result = await makeApi(ctx.cwd).exec('az', [
+          const result = await withAzCancellation(makeApi(ctx.cwd), signal).exec('az', [
             'vm',
             'boot-diagnostics',
             'get-boot-log',
@@ -84,7 +85,7 @@ export function createAzureCloudInitAnalyzeTool(
           content: [
             {
               type: 'text' as const,
-              text: `cloud-init analysis failed: ${error instanceof Error ? error.message : String(error)}`,
+              text: `cloud-init analysis failed: ${signal?.aborted ? 'operation cancelled' : error instanceof Error ? error.message : String(error)}`,
             },
           ],
           isError: true,

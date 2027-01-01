@@ -553,5 +553,85 @@
     "reason": "artex_rollback removed: the plugin is prototype-stage and the loop moves forward; the receipt records the change instead of undoing it.",
     "removalSha": "ce1ee5daa039d78e526fa3cde7126f65913c7c04",
     "delivery": "https://github.com/f5-sales-demo/marketplace/issues/1991"
+  },
+  "azure.lifecycle.event.before_agent_start.capture": {
+    "reason": "Azure identity collection moved to the shared private Person service. The startup identity and debug hooks were removed.",
+    "removalSha": "a7c8725b7aa877f909af653839a6d88c161e5863",
+    "delivery": "https://github.com/f5-sales-demo/marketplace/issues/2079"
+  },
+  "azure.lifecycle.event.before_agent_start.defaults": {
+    "reason": "Azure identity collection moved to the shared private Person service. The startup identity and debug hooks were removed.",
+    "removalSha": "a7c8725b7aa877f909af653839a6d88c161e5863",
+    "delivery": "https://github.com/f5-sales-demo/marketplace/issues/2079"
+  },
+  "azure.lifecycle.event.before_agent_start.layout": {
+    "reason": "Azure identity collection moved to the shared private Person service. The startup identity and debug hooks were removed.",
+    "removalSha": "a7c8725b7aa877f909af653839a6d88c161e5863",
+    "delivery": "https://github.com/f5-sales-demo/marketplace/issues/2079"
+  },
+  "azure.lifecycle.event.before_agent_start.outcomes": {
+    "reason": "Azure identity collection moved to the shared private Person service. The startup identity and debug hooks were removed.",
+    "removalSha": "a7c8725b7aa877f909af653839a6d88c161e5863",
+    "delivery": "https://github.com/f5-sales-demo/marketplace/issues/2079"
+  },
+  "azure.lifecycle.event.before_agent_start.fidelity": {
+    "reason": "Azure identity collection moved to the shared private Person service. The startup identity and debug hooks were removed.",
+    "removalSha": "a7c8725b7aa877f909af653839a6d88c161e5863",
+    "delivery": "https://github.com/f5-sales-demo/marketplace/issues/2079"
+  },
+  "azure.lifecycle.event.before_agent_start.expansion": {
+    "reason": "Azure identity collection moved to the shared private Person service. The startup identity and debug hooks were removed.",
+    "removalSha": "a7c8725b7aa877f909af653839a6d88c161e5863",
+    "delivery": "https://github.com/f5-sales-demo/marketplace/issues/2079"
+  },
+  "azure.lifecycle.event.before_agent_start.live": {
+    "reason": "Azure identity collection moved to the shared private Person service. The startup identity and debug hooks were removed.",
+    "removalSha": "a7c8725b7aa877f909af653839a6d88c161e5863",
+    "delivery": "https://github.com/f5-sales-demo/marketplace/issues/2079"
+  },
+  "azure.lifecycle.event.before_agent_start.acceptance": {
+    "reason": "Azure identity collection moved to the shared private Person service. The startup identity and debug hooks were removed.",
+    "removalSha": "a7c8725b7aa877f909af653839a6d88c161e5863",
+    "delivery": "https://github.com/f5-sales-demo/marketplace/issues/2079"
+  },
+  "azure.lifecycle.event.session_start.capture": {
+    "reason": "Azure identity collection moved to the shared private Person service. The startup identity and debug hooks were removed.",
+    "removalSha": "a7c8725b7aa877f909af653839a6d88c161e5863",
+    "delivery": "https://github.com/f5-sales-demo/marketplace/issues/2079"
+  },
+  "azure.lifecycle.event.session_start.defaults": {
+    "reason": "Azure identity collection moved to the shared private Person service. The startup identity and debug hooks were removed.",
+    "removalSha": "a7c8725b7aa877f909af653839a6d88c161e5863",
+    "delivery": "https://github.com/f5-sales-demo/marketplace/issues/2079"
+  },
+  "azure.lifecycle.event.session_start.layout": {
+    "reason": "Azure identity collection moved to the shared private Person service. The startup identity and debug hooks were removed.",
+    "removalSha": "a7c8725b7aa877f909af653839a6d88c161e5863",
+    "delivery": "https://github.com/f5-sales-demo/marketplace/issues/2079"
+  },
+  "azure.lifecycle.event.session_start.outcomes": {
+    "reason": "Azure identity collection moved to the shared private Person service. The startup identity and debug hooks were removed.",
+    "removalSha": "a7c8725b7aa877f909af653839a6d88c161e5863",
+    "delivery": "https://github.com/f5-sales-demo/marketplace/issues/2079"
+  },
+  "azure.lifecycle.event.session_start.fidelity": {
+    "reason": "Azure identity collection moved to the shared private Person service. The startup identity and debug hooks were removed.",
+    "removalSha": "a7c8725b7aa877f909af653839a6d88c161e5863",
+    "delivery": "https://github.com/f5-sales-demo/marketplace/issues/2079"
+  },
+  "azure.lifecycle.event.session_start.expansion": {
+    "reason": "Azure identity collection moved to the shared private Person service. The startup identity and debug hooks were removed.",
+    "removalSha": "a7c8725b7aa877f909af653839a6d88c161e5863",
+    "delivery": "https://github.com/f5-sales-demo/marketplace/issues/2079"
+  },
+  "azure.lifecycle.event.session_start.live": {
+    "reason": "Azure identity collection moved to the shared private Person service. The startup identity and debug hooks were removed.",
+    "removalSha": "a7c8725b7aa877f909af653839a6d88c161e5863",
+    "delivery": "https://github.com/f5-sales-demo/marketplace/issues/2079"
+  },
+  "azure.lifecycle.event.session_start.acceptance": {
+    "reason": "Azure identity collection moved to the shared private Person service. The startup identity and debug hooks were removed.",
+    "removalSha": "a7c8725b7aa877f909af653839a6d88c161e5863",
+    "delivery": "https://github.com/f5-sales-demo/marketplace/issues/2079"
   }
 }

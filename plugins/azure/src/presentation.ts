@@ -1,5 +1,6 @@
 import type { PresentationAPI } from '@f5-sales-demo/xcsh/presentation';
 import { accountArgs, groupArgs, helpArgs, jsonArgs, resourceArgs } from './az/arguments';
+import { sanitizeAzureArgv, sanitizeAzureText, sanitizeAzureValue } from './az/evidence';
 import { ceSummary } from './presentation/ce';
 import { buildActivityLogArgs } from './tools/az-activity-log-list';
 import { buildAzArgs } from './tools/az-exec';
@@ -63,8 +64,7 @@ const labels: Record<string, string> = Object.fromEntries([
 ]);
 /** Domain data only; xcsh owns layout, command quoting, themes and lifecycle. */
 export function presentTool<T extends { name: string; label?: string }>(tool: T, p: PresentationAPI) {
-  const prefix = (args: Record<string, unknown>): Section[] => {
-    const command = argv(tool.name, args);
+  const prefix = (args: Record<string, unknown>, command?: string[]): Section[] => {
     const scope = Object.fromEntries(
       Object.entries(args).filter(([key]) =>
         [
@@ -87,12 +87,15 @@ export function presentTool<T extends { name: string; label?: string }>(tool: T,
         ].includes(key),
       ),
     );
+    if (
+      ['az_account_show', 'az_group_list', 'az_resource_list', 'az_vm_list'].includes(tool.name) &&
+      !Object.hasOwn(scope, 'subscription') &&
+      !(tool.name === 'az_account_show' && args.action === 'list')
+    )
+      scope.subscription = 'Active Azure CLI subscription';
     return [
       ...(command ? [p.command(command)] : []),
-      fields(
-        { ...scope, Coverage: 'Subscription and resource-group scope are limited to the returned data.' },
-        'Scope',
-      ),
+      ...(Object.keys(scope).length ? [fields(scope, 'Requested scope')] : []),
     ];
   };
   return p.withPresentation(tool, {
@@ -101,20 +104,61 @@ export function presentTool<T extends { name: string; label?: string }>(tool: T,
       const safe = Object.fromEntries(
         Object.entries(args).filter(([key]) => !['source', 'bootstrapRef', 'bootstrapRefs'].includes(key)),
       );
-      return { sections: options.expanded ? p.data(safe) : prefix(safe) };
+      const command = argv(tool.name, safe);
+      const sections = prefix(safe, command ? sanitizeAzureArgv(command) : undefined);
+      return {
+        sections: options.expanded
+          ? [
+              ...sections,
+              ...p.data(
+                sanitizeAzureValue(
+                  command ? Object.fromEntries(Object.entries(safe).filter(([key]) => key !== 'args')) : safe,
+                ),
+              ),
+            ]
+          : sections,
+      };
     },
     result: (result: Result, options: Options, input: unknown) => {
-      const args = record(input),
-        details = record(result.details),
-        base = prefix(args);
+      const args = record(input);
+      const details = record(result.details);
+      const command =
+        Array.isArray(details.command) && details.command.every((part) => typeof part === 'string')
+          ? (details.command as string[])
+          : tool.name !== 'az_exec'
+            ? argv(tool.name, args)
+            : undefined;
+      const base = prefix(args, command ? sanitizeAzureArgv(command) : undefined);
       const texts = result.content
         .filter((b) => b.type === 'text')
         .map((b) => ({
           kind: 'code' as const,
           title: result.isError ? 'Complete corrective guidance' : 'CLI evidence',
-          text: b.text ?? '',
+          text: sanitizeAzureText(b.text ?? ''),
         }));
-      if (result.isError) return { summary: 'Azure operation failed', sections: [...base, ...texts] };
+      if (result.isError) {
+        const ce = ceSummary(tool.name, details);
+        return {
+          summary: 'Azure operation failed',
+          sections: [
+            ...base,
+            ...texts,
+            ...(ce ?? []),
+            ...(options.expanded ? p.data(details, 'Failure evidence') : []),
+          ],
+        };
+      }
+      if (Object.hasOwn(details, 'projection')) {
+        return {
+          expandedEvidence: 'provided' as const,
+          sections: [
+            ...base,
+            fields({ Outcome: details.outcome, 'Projection applied': true }, 'Resource Graph'),
+            ...p.data(details.projection, 'Projected result'),
+            ...(options.expanded ? p.data(details.extension, 'Resource Graph extension') : []),
+          ],
+        };
+      }
       const collection = (
         {
           az_account_show: 'subscriptions',
@@ -142,12 +186,17 @@ export function presentTool<T extends { name: string; label?: string }>(tool: T,
               };
         return {
           expandedEvidence: 'provided' as const,
+          summary: rows.length === 0 ? 'Azure returned no matching records' : `Azure returned ${rows.length} record(s)`,
           warnings: [
             ...(details.outcome === 'partial_scope'
               ? ['Some subscription scopes were inaccessible; results do not cover all requested scopes.']
               : []),
             ...(details.truncated === true
-              ? ['More records are available; continue with the returned page token or offset.']
+              ? [
+                  tool.name === 'az_resource_graph_query'
+                    ? 'More results are available. Use the page token or offset to continue.'
+                    : 'The requested limit was reached. Narrow the scope or time window for complete coverage.',
+                ]
               : []),
           ],
           sections: [
@@ -205,20 +254,42 @@ export function presentTool<T extends { name: string; label?: string }>(tool: T,
         typeof details.fullOutput === 'string' &&
         (details.modelPreviewTruncated === true || result.content.some((block) => block.text === details.fullOutput))
       ) {
-        const { fullOutput, ...metadata } = details;
-        const completeOutput = () => {
-          try {
-            return p.data(JSON.parse(fullOutput), 'Complete CLI result');
-          } catch {
-            return [{ kind: 'code' as const, title: 'Complete CLI output', text: fullOutput }];
-          }
-        };
+        const { fullOutput, stderr, command: _command, ...metadata } = details;
+        let output: unknown;
+        try {
+          output = JSON.parse(fullOutput);
+        } catch {
+          output = undefined;
+        }
+        const outputText =
+          typeof stderr === 'string' ? [{ kind: 'code' as const, title: 'CLI warnings', text: stderr }] : [];
+        const preview = result.content.find((block) => block.type === 'text')?.text ?? '';
+        const evidence =
+          output === undefined
+            ? [{ kind: 'code' as const, title: 'Complete CLI output', text: fullOutput }]
+            : p.data(output, 'Complete CLI result');
+        const summary = Array.isArray(output)
+          ? `Azure CLI returned ${output.length} record(s)`
+          : fullOutput.trim()
+            ? 'Azure CLI returned a result'
+            : 'Azure CLI returned no output';
         return {
+          summary,
           expandedEvidence: 'provided' as const,
-          sections: [...base, ...completeOutput(), ...(options.expanded ? p.data(metadata, 'Metadata') : [])],
-          warnings: details.modelPreviewTruncated
-            ? ['Model preview was truncated; complete CLI output is available.']
-            : [],
+          sections: [
+            ...base,
+            ...(options.expanded
+              ? [...evidence, ...outputText, ...p.data(metadata, 'Metadata')]
+              : output !== undefined && Array.isArray(output) && output.length > 0
+                ? p.data(output.slice(0, 12), 'Result preview')
+                : [{ kind: 'code' as const, title: 'Result preview', text: preview.slice(0, 1_000) }]),
+          ],
+          warnings: [
+            ...(typeof stderr === 'string' ? ['Azure CLI issued warnings. Expand for details.'] : []),
+            ...(details.modelPreviewTruncated
+              ? ['Model preview was truncated; complete CLI output is available.']
+              : []),
+          ],
         };
       }
       if (tool.name === 'az_help' && texts.some((b) => /^(?:Group|Command|Arguments|Examples|usage:)/m.test(b.text)))
