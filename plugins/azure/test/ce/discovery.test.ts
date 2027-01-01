@@ -47,6 +47,7 @@ function api(fixtures: Record<string, unknown>, calls: string[] = []): AzExecApi
 
 const subscriptionId = ['11111111', '1111', '4111', '8111', '111111111111'].join('-');
 const tenantId = ['22222222', '2222', '4222', '8222', '222222222222'].join('-');
+const otherSubscriptionId = ['33333333', '3333', '4333', '8333', '333333333333'].join('-');
 const baseFixtures: Record<string, unknown> = {
   [`account show --subscription ${subscriptionId}`]: {
     id: subscriptionId,
@@ -368,7 +369,7 @@ describe('discoverAzureCompute', () => {
           requiredNics: 2,
           nodeCount: 1,
           brownfieldResourceIds: [
-            '/subscriptions/33333333-3333-4333-8333-333333333333/resourceGroups/rg/providers/Microsoft.Network/virtualNetworks/vnet',
+            `/subscriptions/${otherSubscriptionId}/resourceGroups/rg/providers/Microsoft.Network/virtualNetworks/vnet`,
           ],
         },
         api(baseFixtures),
