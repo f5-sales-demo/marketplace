@@ -365,12 +365,15 @@ export async function openInstalledGcpObserverAccess(input: InstalledGcpObserver
     // settle within the same callback before the view can be issued.
     await prepareOriginalInputs(
       () => checkOriginal('publication'),
-      async () => {
-        await measure('publication:qualified-clients', () =>
-          assertOriginalQualifiedGcpObserverClientsContext(clients, callback),
-        );
-        await measure('publication:ssh-inputs', () => localInputs.assertOriginal());
-      },
+      () =>
+        prepareOriginalInputs(
+          () =>
+            measure('publication:qualified-clients', () =>
+              assertOriginalQualifiedGcpObserverClientsContext(clients, callback),
+            ),
+          () => measure('publication:ssh-inputs', () => localInputs.assertOriginal()),
+          'Original observer qualified client and SSH input publication checks failed',
+        ),
       'Original observer publication sources failed',
     );
     await measure('publication:lifetime', lifetime);

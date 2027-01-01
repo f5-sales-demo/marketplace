@@ -1,4 +1,4 @@
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { mkdir, open } from 'node:fs/promises';
 import { join } from 'node:path';
 import pins from './gcp-observer-client-abi-renewal-pins.json';
@@ -15,6 +15,8 @@ import { readOwnedInstalledInput } from './installed-runtime';
 import { linuxMonotonicMs } from './linux-clock';
 import { monitorOriginalInputs } from './original-input-monitor';
 import { inspectFinalReaderReserve } from './reader-final-reserve';
+
+const peerChallengeDigest = (challenge: string) => createHash('sha256').update(challenge).digest('hex');
 
 export interface OriginalGcpObserverClientAbiRenewalCommand {
   readonly schemaVersion: 2;
@@ -113,11 +115,11 @@ export async function openOriginalGcpObserverClientAbiRenewalCommand(
     installationNonce: installed.installation.nonce,
     installationReceiptSha256: installed.installation.receiptSha256,
     installationFinishedMs: installed.installation.finishedMs,
-    peerChallenge: source.challenge,
+    peerChallenge: peerChallengeDigest(source.challenge),
     peerMonotonicMs: peer.peer.clock.guestMonotonicMs,
   });
   const quote = (value: string) => `'${value.replace(/'/g, "'\\''")}'`;
-  const program = `${helper.bytes.toString('utf8')}\nimport base64\nrequest=json.loads(${JSON.stringify(JSON.stringify(request))})\nresult=renew_original_clients(request,base64.b64decode(${JSON.stringify(abi.bytes.toString('base64'))}))\nprint(json.dumps(result,sort_keys=True))\n`;
+  const program = `${helper.bytes.toString('utf8')}\nimport base64\nrenewal_config=json.loads(${JSON.stringify(JSON.stringify(request))})\nresult=renew_original_clients(renewal_config,base64.b64decode(${JSON.stringify(abi.bytes.toString('base64'))}))\nprint(json.dumps(result,sort_keys=True))\n`;
   const remote = ['/usr/bin/python3', '-I', '-B', '-c', program].map(quote).join(' ');
   if (Buffer.byteLength(remote) > 120000) throw new Error('Original observer ABI SSH argument exceeds bound');
   const args = Object.freeze([...source.args.slice(0, -1), remote]);
@@ -170,6 +172,7 @@ export async function openOriginalGcpObserverClientAbiRenewalCommand(
         current.installation.receiptSha256 !== request.installationReceiptSha256 ||
         currentPeer.command !== peer.command ||
         currentPeer.peer.instanceId !== request.instanceId ||
+        peerChallengeDigest(currentPeer.commandView.challenge) !== request.peerChallenge ||
         currentPeer.peer.clock.guestMonotonicMs !== request.peerMonotonicMs
       )
         throw new Error('Original ABI renewal installation or fresh peer binding changed');

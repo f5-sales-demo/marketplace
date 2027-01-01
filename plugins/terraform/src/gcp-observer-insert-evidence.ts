@@ -37,6 +37,7 @@ import {
   resolveInstalledGcpVersionProfile,
 } from './installed-version-profile';
 import { assertSameOriginalInput } from './original-input-monitor';
+import { prepareOriginalInputs } from './original-input-pair';
 import { assertOriginalTerraformPlanProjection } from './runner';
 
 type Json = Record<string, unknown>;
@@ -579,9 +580,14 @@ export async function collectOriginalGcpObserverVmEvidence(input: OriginalGcpObs
   const source = await original.read(callback.phase === 'after' ? callback : undefined);
   if (callback.original !== original.context) throw new Error('Original observer VM callback context differs');
   const guard = async () => {
-    await assertOriginalApplyGcpInventoryCallback(original.baseline, callback);
-    if (callback.phase === 'after') await assertOriginalInstalledGcpFinalCloudReader(reader, callback);
-    else await assertOriginalInstalledGcpCloudReader(reader, callback.original);
+    await prepareOriginalInputs(
+      () => assertOriginalApplyGcpInventoryCallback(original.baseline, callback),
+      () =>
+        callback.phase === 'after'
+          ? assertOriginalInstalledGcpFinalCloudReader(reader, callback)
+          : assertOriginalInstalledGcpCloudReader(reader, callback.original),
+      'Original observer inventory and reader verification failed',
+    );
     return original.read(callback.phase === 'after' ? callback : undefined);
   };
   await guard();
@@ -601,10 +607,21 @@ export async function collectOriginalGcpObserverVmEvidence(input: OriginalGcpObs
   const verify = async (): Promise<Readonly<ObserverVmView>> => {
     if (refused) throw new Error('Original observer VM evidence retired');
     try {
-      const identity = await guard();
-      const opRaw = await reader.readEvidence(operation),
-        vmRaw = await reader.readEvidence(instance),
-        diskRaw = await reader.readResourceEvidence(disk);
+      const [identity, [opRaw, [vmRaw, diskRaw]]] = await prepareOriginalInputs(
+        guard,
+        () =>
+          prepareOriginalInputs(
+            () => reader.readEvidence(operation),
+            () =>
+              prepareOriginalInputs(
+                () => reader.readEvidence(instance),
+                () => reader.readResourceEvidence(disk),
+                'Original observer instance and disk evidence reads failed',
+              ),
+            'Original observer operation and resource evidence reads failed',
+          ),
+        'Original observer VM and retained evidence checks failed',
+      );
       for (const row of [operation, instance, disk]) fresh(row);
       for (const row of [opRaw, vmRaw])
         if (
@@ -708,8 +725,11 @@ export async function collectOriginalGcpObserverVmEvidence(input: OriginalGcpObs
       )
         throw new Error('Original observer VM or disk changed during capture');
       await guard();
-      await reader.readEvidence(instance);
-      await reader.readResourceEvidence(disk);
+      await prepareOriginalInputs(
+        () => reader.readEvidence(instance),
+        () => reader.readResourceEvidence(disk),
+        'Closing original observer instance and disk evidence reads failed',
+      );
       if (refused) throw new Error('Original observer VM evidence retired');
       return Object.freeze({
         kind: 'original-gcp-observer-vm-evidence',

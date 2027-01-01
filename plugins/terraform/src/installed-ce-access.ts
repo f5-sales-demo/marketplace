@@ -218,17 +218,19 @@ export async function openInstalledGcpCeAccess(input: InstalledGcpCeAccessInput)
     const wireReader = own('wire', await measureInitialization('wire-reader', () => openGcpCeWireKeyReader(command)));
     const scanned = await measureInitialization('wire-scan', () => wireReader.scan());
     wire = scanned;
-    const [, material] = await prepareOriginalInputs(
+    const [, hostReader] = await prepareOriginalInputs(
       () => measureInitialization('after-wire-inputs', check),
-      () =>
-        measureInitialization('trust-material', () =>
+      async () => {
+        const material = await measureInitialization('trust-material', () =>
           compileOriginalGcpCeTrustMaterial(scanContext, serial, scanned, callback),
-        ),
-      'Original CE access and trust material checks failed',
-    );
-    const hostReader = own(
-      'trust',
-      await measureInitialization('trust-reader', () => openGcpCeHostTrustReader(material, callback)),
+        );
+        // Register the reader even if the independent CE check refuses.
+        return own(
+          'trust',
+          await measureInitialization('trust-reader', () => openGcpCeHostTrustReader(material, callback)),
+        );
+      },
+      'Original CE access and trust reader preparation failed',
     );
     trust = await measureInitialization('trust-verification', () => hostReader.verify());
     await measureInitialization('publication-inputs', check);
@@ -265,8 +267,11 @@ export async function openInstalledGcpCeAccess(input: InstalledGcpCeAccessInput)
       if (!initialized || !trust || !wire || clients === undefined)
         throw new Error('Original CE access not initialized');
       try {
-        await check();
-        const checkedWire = await readOriginalGcpCeWireKeys(wire);
+        const [, checkedWire] = await prepareOriginalInputs(
+          check,
+          () => readOriginalGcpCeWireKeys(wire),
+          'Original CE access and publication wire checks failed',
+        );
         // The final freshness check already reopens the original key and host
         // trust. Publish those exact inputs after that check settles.
         const { key: checkedKey, host } = await check();

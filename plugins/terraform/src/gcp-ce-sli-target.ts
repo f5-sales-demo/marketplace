@@ -17,7 +17,11 @@ import {
   readOriginalFinalGcpSerialSourceWithVmCheck,
   readOriginalFinalGcpVmEvidence,
 } from './gcp-vm-evidence';
-import { assertOriginalApplyCallback, type OriginalApplyCallbackContext } from './installed-apply-controller';
+import {
+  assertOriginalApplyCallback,
+  assertOriginalApplyLifetime,
+  type OriginalApplyCallbackContext,
+} from './installed-apply-controller';
 import { readOwnedInstalledInput } from './installed-runtime';
 import { assertSameOriginalInput } from './original-input-monitor';
 import { prepareOriginalInputs, sharePendingOriginalRead } from './original-input-pair';
@@ -283,7 +287,8 @@ export async function bindOriginalQualifiedGcpCeObserverScanContext(
       () => assertOriginalQualifiedGcpObserverClientsContext(clients, callback),
       'Original CE and qualified observer scan inputs failed',
     );
-    await assertOriginalApplyCallback(callback);
+    if (callback.phase === 'before') await assertOriginalApplyLifetime(callback);
+    else await assertOriginalApplyCallback(callback);
     return sources;
   };
   const [originalTarget, originalClients] = await readSources();

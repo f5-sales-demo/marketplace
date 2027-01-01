@@ -155,7 +155,7 @@ import {
   startOriginalGcpObserverClientAbiPreparation,
   TerraformApplyHookParser2,
   validateIntent,
-} from './chunk-a3yk3mbs.js';
+} from './chunk-h0hm01pt.js';
 
 var hash = (value) => createHash('sha256').update(value).digest('hex');
 var auditReasonPrefix = Buffer.from('f2e4b2c0062f1a2d', 'hex');
@@ -1774,17 +1774,18 @@ async function openInstalledGcpCeAccess(input) {
     const wireReader = own('wire', await measureInitialization('wire-reader', () => openGcpCeWireKeyReader2(command)));
     const scanned = await measureInitialization('wire-scan', () => wireReader.scan());
     wire = scanned;
-    const [, material] = await prepareOriginalInputs(
+    const [, hostReader] = await prepareOriginalInputs(
       () => measureInitialization('after-wire-inputs', check),
-      () =>
-        measureInitialization('trust-material', () =>
+      async () => {
+        const material = await measureInitialization('trust-material', () =>
           compileOriginalGcpCeTrustMaterial2(scanContext, serial, scanned, callback),
-        ),
-      'Original CE access and trust material checks failed',
-    );
-    const hostReader = own(
-      'trust',
-      await measureInitialization('trust-reader', () => openGcpCeHostTrustReader2(material, callback)),
+        );
+        return own(
+          'trust',
+          await measureInitialization('trust-reader', () => openGcpCeHostTrustReader2(material, callback)),
+        );
+      },
+      'Original CE access and trust reader preparation failed',
     );
     trust = await measureInitialization('trust-verification', () => hostReader.verify());
     await measureInitialization('publication-inputs', check);
@@ -1821,8 +1822,11 @@ async function openInstalledGcpCeAccess(input) {
       if (!initialized || !trust || !wire || clients === undefined)
         throw new Error('Original CE access not initialized');
       try {
-        await check();
-        const checkedWire = await readOriginalGcpCeWireKeys2(wire);
+        const [, checkedWire] = await prepareOriginalInputs(
+          check,
+          () => readOriginalGcpCeWireKeys2(wire),
+          'Original CE access and publication wire checks failed',
+        );
         const { key: checkedKey, host } = await check();
         if (!host) throw new Error('Original CE access host trust unavailable');
         const view = Object.freeze({
@@ -2184,12 +2188,15 @@ async function openInstalledGcpObserverAccess(input) {
     await measure('retain-initialized', () => retain('initialized'));
     await prepareOriginalInputs(
       () => checkOriginal('publication'),
-      async () => {
-        await measure('publication:qualified-clients', () =>
-          assertOriginalQualifiedGcpObserverClientsContext2(clients, callback),
-        );
-        await measure('publication:ssh-inputs', () => localInputs.assertOriginal());
-      },
+      () =>
+        prepareOriginalInputs(
+          () =>
+            measure('publication:qualified-clients', () =>
+              assertOriginalQualifiedGcpObserverClientsContext2(clients, callback),
+            ),
+          () => measure('publication:ssh-inputs', () => localInputs.assertOriginal()),
+          'Original observer qualified client and SSH input publication checks failed',
+        ),
       'Original observer publication sources failed',
     );
     await measure('publication:lifetime', lifetime);

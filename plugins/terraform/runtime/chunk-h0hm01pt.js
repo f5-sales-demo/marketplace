@@ -1,6 +1,6 @@
 // @bun
 // plugins/terraform/src/bootstrap-grant-publication.ts
-import { createHash as createHash46, randomBytes as randomBytes7 } from 'node:crypto';
+import { createHash as createHash47, randomBytes as randomBytes7 } from 'node:crypto';
 import { constants as constants10 } from 'node:fs';
 import { lstat as lstat35, open as open26, realpath as realpath28 } from 'node:fs/promises';
 import { basename as basename8, join as join51 } from 'node:path';
@@ -28,7 +28,7 @@ var gcp_capture_source_pins_default = {
 
 // plugins/terraform/src/installed-runtime.ts
 // plugins/gcloud/src/ce/discovery.ts
-import { createHash, createHash as createHash45, randomUUID as randomUUID21 } from 'node:crypto';
+import { createHash, createHash as createHash46, randomUUID as randomUUID21 } from 'node:crypto';
 import { constants as constants9 } from 'node:fs';
 import {
   lstat as lstat34,
@@ -1434,7 +1434,7 @@ async function readClosedGcpCreateReaderReference(input) {
 
 // plugins/terraform/src/durable-gcp-create-source.ts
 // plugins/gcloud/src/ce/capture-cleanup-state.ts
-import { createHash as createHash42, createHash as createHash43 } from 'node:crypto';
+import { createHash as createHash43, createHash as createHash44 } from 'node:crypto';
 import { lstat as lstat29 } from 'node:fs/promises';
 import { basename as basename7, join as join43 } from 'node:path';
 
@@ -2000,7 +2000,7 @@ function linuxMonotonicMs() {
 }
 
 // plugins/terraform/src/runner.ts
-import { createHash as createHash41, randomUUID as randomUUID20 } from 'node:crypto';
+import { createHash as createHash42, randomUUID as randomUUID20 } from 'node:crypto';
 import {
   chmod as chmod3,
   lstat as lstat27,
@@ -2412,7 +2412,7 @@ function projectReviewedDataSources(
 
 // plugins/terraform/src/unreleased-gcp-create.ts
 // plugins/terraform/src/signal-free-executor.ts
-import { createHash as createHash38, createHash as createHash40, randomUUID as randomUUID18 } from 'node:crypto';
+import { createHash as createHash39, createHash as createHash41, randomUUID as randomUUID18 } from 'node:crypto';
 import { constants as constants8, watch as watch4 } from 'node:fs';
 // plugins/terraform/src/completed-cleanup-executor.ts
 import {
@@ -4034,7 +4034,7 @@ function createInstalledApplyController(original, worker, hooks) {
         await original.assertInputs();
         if (!closureInputs) throw new Error('Original acknowledged output input leases required');
         await closureInputs.assertOriginal();
-        const { assertRecordedProcessGroupAbsent } = await import('./chunk-es5d8afe.js');
+        const { assertRecordedProcessGroupAbsent } = await import('./chunk-qntz0g92.js');
         await assertRecordedProcessGroupAbsent(execution.identity);
         await original.assertInputs();
         await closureInputs.assertOriginal();
@@ -7060,9 +7060,14 @@ async function collectOriginalGcpObserverVmEvidence2(input) {
   const source = await original.read(callback.phase === 'after' ? callback : undefined);
   if (callback.original !== original.context) throw new Error('Original observer VM callback context differs');
   const guard = async () => {
-    await assertOriginalApplyGcpInventoryCallback2(original.baseline, callback);
-    if (callback.phase === 'after') await assertOriginalInstalledGcpFinalCloudReader(reader, callback);
-    else await assertOriginalInstalledGcpCloudReader2(reader, callback.original);
+    await prepareOriginalInputs(
+      () => assertOriginalApplyGcpInventoryCallback2(original.baseline, callback),
+      () =>
+        callback.phase === 'after'
+          ? assertOriginalInstalledGcpFinalCloudReader(reader, callback)
+          : assertOriginalInstalledGcpCloudReader2(reader, callback.original),
+      'Original observer inventory and reader verification failed',
+    );
     return original.read(callback.phase === 'after' ? callback : undefined);
   };
   await guard();
@@ -7082,10 +7087,21 @@ async function collectOriginalGcpObserverVmEvidence2(input) {
   const verify = async () => {
     if (refused) throw new Error('Original observer VM evidence retired');
     try {
-      const identity = await guard();
-      const opRaw = await reader.readEvidence(operation),
-        vmRaw = await reader.readEvidence(instance),
-        diskRaw = await reader.readResourceEvidence(disk);
+      const [identity, [opRaw, [vmRaw, diskRaw]]] = await prepareOriginalInputs(
+        guard,
+        () =>
+          prepareOriginalInputs(
+            () => reader.readEvidence(operation),
+            () =>
+              prepareOriginalInputs(
+                () => reader.readEvidence(instance),
+                () => reader.readResourceEvidence(disk),
+                'Original observer instance and disk evidence reads failed',
+              ),
+            'Original observer operation and resource evidence reads failed',
+          ),
+        'Original observer VM and retained evidence checks failed',
+      );
       for (const row of [operation, instance, disk]) fresh(row);
       for (const row of [opRaw, vmRaw])
         if (
@@ -7187,8 +7203,11 @@ async function collectOriginalGcpObserverVmEvidence2(input) {
       )
         throw new Error('Original observer VM or disk changed during capture');
       await guard();
-      await reader.readEvidence(instance);
-      await reader.readResourceEvidence(disk);
+      await prepareOriginalInputs(
+        () => reader.readEvidence(instance),
+        () => reader.readResourceEvidence(disk),
+        'Closing original observer instance and disk evidence reads failed',
+      );
       if (refused) throw new Error('Original observer VM evidence retired');
       return Object.freeze({
         kind: 'original-gcp-observer-vm-evidence',
@@ -8276,8 +8295,8 @@ function buildGcpObserverClockCommand(challenge, instanceId) {
 // plugins/terraform/src/gcp-observer-client-abi-command.ts
 import {
   createHash as createHash21,
-  createHash as createHash32,
   createHash as createHash33,
+  createHash as createHash34,
   randomBytes as randomBytes2,
   randomUUID as randomUUID10,
   randomUUID as randomUUID15,
@@ -11041,7 +11060,12 @@ async function openGcpObserverClientAbi2(command) {
 
 // plugins/terraform/src/gcp-observer-client-abi-renewal.ts
 // plugins/terraform/src/gcp-observer-client-abi-renewal-command.ts
-import { createHash as createHash22, randomBytes as randomBytes3, randomUUID as randomUUID11 } from 'node:crypto';
+import {
+  createHash as createHash22,
+  createHash as createHash23,
+  randomBytes as randomBytes3,
+  randomUUID as randomUUID11,
+} from 'node:crypto';
 import {
   lstat as lstat16,
   mkdir as mkdir11,
@@ -11061,6 +11085,7 @@ var gcp_observer_client_abi_renewal_pins_default = {
 };
 
 // plugins/terraform/src/gcp-observer-client-abi-renewal-command.ts
+var peerChallengeDigest = (challenge) => createHash22('sha256').update(challenge).digest('hex');
 var origins10 = new WeakMap();
 function original2(value) {
   const origin = value && typeof value === 'object' ? origins10.get(value) : undefined;
@@ -11128,14 +11153,14 @@ async function openOriginalGcpObserverClientAbiRenewalCommand2(installation, fre
     installationNonce: installed.installation.nonce,
     installationReceiptSha256: installed.installation.receiptSha256,
     installationFinishedMs: installed.installation.finishedMs,
-    peerChallenge: source.challenge,
+    peerChallenge: peerChallengeDigest(source.challenge),
     peerMonotonicMs: peer.peer.clock.guestMonotonicMs,
   });
   const quote = (value) => `'${value.replace(/'/g, "'\\''")}'`;
   const program = `${helper.bytes.toString('utf8')}
 import base64
-request=json.loads(${JSON.stringify(JSON.stringify(request))})
-result=renew_original_clients(request,base64.b64decode(${JSON.stringify(abi.bytes.toString('base64'))}))
+renewal_config=json.loads(${JSON.stringify(JSON.stringify(request))})
+result=renew_original_clients(renewal_config,base64.b64decode(${JSON.stringify(abi.bytes.toString('base64'))}))
 print(json.dumps(result,sort_keys=True))
 `;
   const remote = ['/usr/bin/python3', '-I', '-B', '-c', program].map(quote).join(' ');
@@ -11190,6 +11215,7 @@ print(json.dumps(result,sort_keys=True))
         current.installation.receiptSha256 !== request.installationReceiptSha256 ||
         currentPeer.command !== peer.command ||
         currentPeer.peer.instanceId !== request.instanceId ||
+        peerChallengeDigest(currentPeer.commandView.challenge) !== request.peerChallenge ||
         currentPeer.peer.clock.guestMonotonicMs !== request.peerMonotonicMs
       )
         throw new Error('Original ABI renewal installation or fresh peer binding changed');
@@ -11230,7 +11256,7 @@ print(json.dumps(result,sort_keys=True))
 }
 
 // plugins/terraform/src/gcp-observer-client-abi-renewal.ts
-var hash14 = (raw) => createHash22('sha256').update(raw).digest('hex');
+var hash14 = (raw) => createHash23('sha256').update(raw).digest('hex');
 var same4 = (a, b) => ['pid', 'group', 'start', 'boot'].every((key) => a[key] === b[key]);
 var integer3 = (value) => typeof value === 'number' && Number.isSafeInteger(value);
 var requestFields = [
@@ -11668,7 +11694,7 @@ async function assertOriginalQualifiedGcpObserverClientsContext2(value, callback
 // plugins/terraform/src/gcp-vm-evidence.ts
 // plugins/terraform/src/gcp-insert-evidence.ts
 // plugins/terraform/src/google-provider-lifecycle.ts
-import { createHash as createHash23, createHash as createHash27, createHash as createHash28 } from 'node:crypto';
+import { createHash as createHash24, createHash as createHash28, createHash as createHash29 } from 'node:crypto';
 import { isIP as isIP3 } from 'node:net';
 import {
   basename as basename5,
@@ -11693,7 +11719,7 @@ function readOriginalGoogleProviderRpcSource(candidate) {
 }
 var maximumLine2 = 1024 * 1024;
 var maximumStream2 = 64 * 1024 * 1024;
-var hash15 = (value) => createHash23('sha256').update(value).digest('hex');
+var hash15 = (value) => createHash24('sha256').update(value).digest('hex');
 var hasControls = (value) => {
   for (const char of value) if (char.charCodeAt(0) < 32 || char.charCodeAt(0) === 127) return true;
   return false;
@@ -11720,7 +11746,7 @@ class GoogleProviderLifecycleParser {
   #originOutput;
   #originCompletion;
   #sourceEnd = 0;
-  #sourceHash = createHash23('sha256');
+  #sourceHash = createHash24('sha256');
   #providers = 0;
   #lastEpochMs = -1;
   #pendingEpochMs = 0;
@@ -12079,7 +12105,7 @@ class GoogleProviderLifecycleParser {
 
 // plugins/terraform/src/original-google-provider-source.ts
 // plugins/terraform/src/installed-provider-reader.ts
-import { createHash as createHash24, createHash as createHash25, randomUUID as randomUUID12 } from 'node:crypto';
+import { createHash as createHash25, createHash as createHash26, randomUUID as randomUUID12 } from 'node:crypto';
 import {
   lstat as lstat17,
   mkdir as mkdir13,
@@ -12162,7 +12188,7 @@ async function readOriginalInstalledProviderWindowClock2(window) {
   if (!read) throw new Error('An original reader-issued window clock is required');
   return read();
 }
-var hash16 = (raw) => createHash24('sha256').update(raw).digest('hex');
+var hash16 = (raw) => createHash25('sha256').update(raw).digest('hex');
 var equalIdentity = (value, original) => {
   if (!value || typeof value !== 'object' || Array.isArray(value) || !original) return false;
   const row = value;
@@ -12976,7 +13002,7 @@ async function corroborateOriginalGoogleRpcProvider(input) {
   for (const window of windows) {
     const raw = await readOriginalInstalledProviderWindow2(window);
     if (
-      createHash25('sha256').update(raw).digest('hex') !== window.evidenceSha256 ||
+      createHash26('sha256').update(raw).digest('hex') !== window.evidenceSha256 ||
       ['pid', 'group', 'start', 'boot'].some((key) => source.executor[key] !== window.executor[key]) ||
       ![3, 4].includes(window.schemaVersion) ||
       !window.samplingWindowComplete ||
@@ -13097,7 +13123,7 @@ async function corroborateOriginalGoogleRpcProvider(input) {
 }
 
 // plugins/terraform/src/terraform-apply-hooks.ts
-import { createHash as createHash26 } from 'node:crypto';
+import { createHash as createHash27 } from 'node:crypto';
 
 var hookOrigins = new WeakMap();
 async function readOriginalTerraformApplyHookSource2(value) {
@@ -13129,7 +13155,7 @@ var text3 = (value) => {
 function reviewedProvisioners(plan, configuration) {
   if (
     Buffer.byteLength(configuration) > maxStreamBytes ||
-    createHash26('sha256').update(configuration).digest('hex') !== plan.configurationSha256
+    createHash27('sha256').update(configuration).digest('hex') !== plan.configurationSha256
   )
     throw new Error('Original reviewed Terraform configuration bytes required');
   const config = decodeEvidenceObject(Buffer.from(configuration));
@@ -13176,7 +13202,7 @@ class TerraformApplyHookParser2 {
   #originOutput;
   #originCompletion;
   #sourceEnd = 0;
-  #sourceHash = createHash26('sha256');
+  #sourceHash = createHash27('sha256');
   #eventTimes = new WeakMap();
   #eventEpochMs = 0;
   constructor(plan, binding, configuration) {
@@ -13416,7 +13442,7 @@ class TerraformApplyHookParser2 {
       elapsedSeconds: elapsed,
       idKey,
       idValue,
-      rawLineSha256: createHash26('sha256')
+      rawLineSha256: createHash27('sha256')
         .update(raw)
         .update(`
 `)
@@ -13454,7 +13480,7 @@ class TerraformApplyHookParser2 {
     if (phase === 'provision_progress') {
       if (typeof hook.output !== 'string' || Buffer.byteLength(hook.output) > maxLineBytes)
         throw new Error('Original provisioner output must be bounded text');
-      outputSha256 = createHash26('sha256').update(hook.output).digest('hex');
+      outputSha256 = createHash27('sha256').update(hook.output).digest('hex');
     }
     const candidate = Object.freeze({
       address: reviewed.address,
@@ -13468,7 +13494,7 @@ class TerraformApplyHookParser2 {
       provisioner,
       provisionerIndex: active.provisionerNext,
       outputSha256,
-      rawLineSha256: createHash26('sha256')
+      rawLineSha256: createHash27('sha256')
         .update(raw)
         .update(`
 `)
@@ -13539,7 +13565,7 @@ function readOriginalGcpInsertSourceBodies(source) {
   return bodies;
 }
 var insertOrigins = new WeakMap();
-var hash17 = (value) => createHash27('sha256').update(value).digest('hex');
+var hash17 = (value) => createHash28('sha256').update(value).digest('hex');
 var name3 = /^[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
 var uint643 = (value) =>
   typeof value === 'string' && /^[1-9][0-9]{0,19}$/.test(value) && BigInt(value) <= 18446744073709551615n;
@@ -14138,7 +14164,7 @@ async function collectOriginalGcpInsertWitnesses2(input) {
 }
 
 // plugins/terraform/src/gcp-vm-evidence.ts
-var hash18 = (value) => createHash28('sha256').update(value).digest('hex');
+var hash18 = (value) => createHash29('sha256').update(value).digest('hex');
 var object10 = (value) => {
   if (!value || typeof value !== 'object' || Array.isArray(value))
     throw new Error('Original VM evidence object required');
@@ -15039,7 +15065,8 @@ async function bindOriginalQualifiedGcpCeObserverScanContext2(target, clients, c
       () => assertOriginalQualifiedGcpObserverClientsContext2(clients, callback),
       'Original CE and qualified observer scan inputs failed',
     );
-    await assertOriginalApplyCallback(callback);
+    if (callback.phase === 'before') await assertOriginalApplyLifetime(callback);
+    else await assertOriginalApplyCallback(callback);
     return sources;
   };
   const [originalTarget, originalClients] = await readSources();
@@ -15099,7 +15126,7 @@ var _scans = new WeakMap();
 
 // plugins/terraform/src/gcp-ce-wire-key-reader.ts
 // plugins/terraform/src/gcp-ce-keyscan-command.ts
-import { createHash as createHash30, randomBytes as randomBytes4, randomUUID as randomUUID13 } from 'node:crypto';
+import { createHash as createHash31, randomBytes as randomBytes4, randomUUID as randomUUID13 } from 'node:crypto';
 import {
   lstat as lstat18,
   mkdir as mkdir14,
@@ -15294,7 +15321,7 @@ print(json.dumps(result,sort_keys=True))
 }
 
 // plugins/terraform/src/gcp-wire-key.ts
-import { createHash as createHash29 } from 'node:crypto';
+import { createHash as createHash30 } from 'node:crypto';
 
 function inspectGcpWireHostKey(stdout, address, algorithm = 'ssh-ed25519') {
   const text = new TextDecoder('utf-8', { fatal: true }).decode(stdout);
@@ -15359,12 +15386,12 @@ function inspectGcpWireHostKey(stdout, address, algorithm = 'ssh-ed25519') {
   }
   return {
     knownHostsLine: line,
-    fingerprint: `SHA256:${createHash29('sha256').update(bytes).digest('base64').replace(/=+$/, '')}`,
+    fingerprint: `SHA256:${createHash30('sha256').update(bytes).digest('base64').replace(/=+$/, '')}`,
   };
 }
 
 // plugins/terraform/src/gcp-ce-wire-key-reader.ts
-var hash19 = (raw) => createHash30('sha256').update(raw).digest('hex');
+var hash19 = (raw) => createHash31('sha256').update(raw).digest('hex');
 var same5 = (a, b) => ['pid', 'group', 'start', 'boot'].every((key) => a[key] === b[key]);
 var integer4 = (value) => typeof value === 'number' && Number.isSafeInteger(value);
 var requestFields2 = [
@@ -15730,13 +15757,13 @@ async function openGcpCeWireKeyReader2(command) {
 }
 
 // plugins/terraform/src/gcp-observer-wire-key-reader.ts
-import { createHash as createHash31, randomUUID as randomUUID14 } from 'node:crypto';
+import { createHash as createHash32, randomUUID as randomUUID14 } from 'node:crypto';
 import { constants as constants5 } from 'node:fs';
 import { lstat as lstat19, mkdir as mkdir16, open as open17, realpath as realpath16 } from 'node:fs/promises';
 import { join as join27 } from 'node:path';
 
 var maximum3 = 65536;
-var hash20 = (value) => createHash31('sha256').update(value).digest('hex');
+var hash20 = (value) => createHash32('sha256').update(value).digest('hex');
 var sameIdentity3 = (left, right) => ['pid', 'group', 'start', 'boot'].every((key) => left[key] === right[key]);
 var origins15 = new WeakMap();
 async function readOriginalGcpObserverWireKeys2(value) {
@@ -16132,7 +16159,7 @@ async function openGcpObserverWireKeyReader2(vm, callback, profile, options = {}
 }
 
 // plugins/terraform/src/gcp-observer-trust-material.ts
-var hash21 = (bytes) => createHash32('sha256').update(bytes).digest('hex');
+var hash21 = (bytes) => createHash33('sha256').update(bytes).digest('hex');
 var origins16 = new WeakMap();
 async function readOriginalGcpObserverTrustMaterial2(value) {
   const origin = value && typeof value === 'object' ? origins16.get(value) : undefined;
@@ -16357,7 +16384,7 @@ async function sealOriginalTrustMaterial(family, callback, collect) {
 
 // plugins/terraform/src/gcp-observer-host-trust-reader.ts
 var maximum4 = 65536;
-var hash22 = (value) => createHash33('sha256').update(value).digest('hex');
+var hash22 = (value) => createHash34('sha256').update(value).digest('hex');
 var sameIdentity4 = (left, right) => ['pid', 'group', 'start', 'boot'].every((key) => left[key] === right[key]);
 var origins17 = new WeakMap();
 async function readOriginalGcpObserverHostTrust2(value) {
@@ -16616,7 +16643,7 @@ async function openOriginalHostTrustReader(family, material, callback, assertCon
         throw new Error('Original observer serial/wire fingerprint verification failed; private evidence retained');
       const reply = decodeEvidenceObject(stdout);
       const key = original.wire.toString().trimEnd().split(' ')[2];
-      const fingerprint = `SHA256:${createHash33('sha256').update(Buffer.from(key, 'base64')).digest('base64').replace(/=+$/, '')}`;
+      const fingerprint = `SHA256:${createHash34('sha256').update(Buffer.from(key, 'base64')).digest('base64').replace(/=+$/, '')}`;
       if (
         reply.schemaVersion !== 1 ||
         reply.kind !== 'original-gcp-observer-trust-parser-result' ||
@@ -17157,7 +17184,7 @@ print(json.dumps(result,sort_keys=True))
 }
 
 // plugins/terraform/src/google-adc-session.ts
-import { createHash as createHash34 } from 'node:crypto';
+import { createHash as createHash35 } from 'node:crypto';
 import { constants as constants6, watch as watch3 } from 'node:fs';
 import { lstat as lstat21, open as open21, realpath as realpath18 } from 'node:fs/promises';
 // plugins/terraform/src/installed-gcp-invocation.ts
@@ -17179,7 +17206,7 @@ var googleCredentialAlternatives = Object.freeze([
   'GCLOUD_KEYFILE_JSON',
   'GOOGLE_CLOUD_KEYFILE_JSON',
 ]);
-var hash23 = (value) => createHash34('sha256').update(value).digest('hex');
+var hash23 = (value) => createHash35('sha256').update(value).digest('hex');
 var validHash2 = (value) => typeof value === 'string' && /^[a-f0-9]{64}$/.test(value);
 var sameOwner3 = (a, b) =>
   a?.engine === 'terraform' &&
@@ -17370,8 +17397,8 @@ async function openGoogleAdcSession(input, expectedInput) {
 // plugins/terraform/src/prepared-creation-scope.ts
 // plugins/terraform/src/xcsh-creation-body.ts
 import {
-  createHash as createHash36,
   createHash as createHash37,
+  createHash as createHash38,
   generateKeyPairSync as generateKeyPairSync2,
   sign,
 } from 'node:crypto';
@@ -17395,12 +17422,12 @@ function containsControlCharacters(value) {
 }
 
 // plugins/terraform/src/installed-xcsh-creation-reader.ts
-import { createHash as createHash35, randomUUID as randomUUID17 } from 'node:crypto';
+import { createHash as createHash36, randomUUID as randomUUID17 } from 'node:crypto';
 import { lstat as lstat22, mkdir as mkdir20, open as open22, realpath as realpath19 } from 'node:fs/promises';
 import { dirname as dirname13, join as join31 } from 'node:path';
 import { isDeepStrictEqual as isDeepStrictEqual2 } from 'node:util';
 
-var hash24 = (raw) => createHash35('sha256').update(raw).digest('hex');
+var hash24 = (raw) => createHash36('sha256').update(raw).digest('hex');
 var terraformHash = '1adb12a74e822f9e41db5716c1b07e361bd488aaf984d5bb6b315ec07b2b7525';
 var origins20 = new WeakMap();
 var openings = new WeakSet();
@@ -18060,7 +18087,7 @@ async function openInstalledXcshCreationReader2(context, input, packet, options 
 }
 
 // plugins/terraform/src/xcsh-creation-body.ts
-var hash25 = (bytes) => createHash36('sha256').update(bytes).digest('hex');
+var hash25 = (bytes) => createHash37('sha256').update(bytes).digest('hex');
 var object12 = (value) => {
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('Original creation object required');
   return value;
@@ -18714,7 +18741,7 @@ async function bindOriginalTerraformPlanInputs(context, plan, allowAppliedDestro
 // plugins/terraform/src/prepared-creation-scope.ts
 var preparations2 = new WeakMap();
 var leases = new WeakMap();
-var hash26 = (raw) => createHash37('sha256').update(raw).digest('hex');
+var hash26 = (raw) => createHash38('sha256').update(raw).digest('hex');
 var failure = (cause) => new Error('Trusted original prepared creation scope required', { cause });
 function lease(value) {
   const current = value && typeof value === 'object' ? leases.get(value) : undefined;
@@ -19479,7 +19506,7 @@ async function collectOriginalSignalFreeUnspawnedExecutions2(value) {
     monitor.close();
   }
 }
-var hash27 = (value) => createHash38('sha256').update(value).digest('hex');
+var hash27 = (value) => createHash39('sha256').update(value).digest('hex');
 var now = linuxMonotonicMs;
 var pause = () => Bun.sleep(25);
 var signalFreeBootstrapSource = `import fcntl,hashlib,json,os,stat,sys,time
@@ -21066,7 +21093,7 @@ async function signalFreeGcpCeKeyScanExecutor(input, command) {
 
 // plugins/terraform/src/unsubmitted-gcp-create.ts
 // plugins/terraform/src/installed-reader-input-retention.ts
-import { createHash as createHash39, randomUUID as randomUUID19 } from 'node:crypto';
+import { createHash as createHash40, randomUUID as randomUUID19 } from 'node:crypto';
 import { lstat as lstat25, realpath as realpath22, realpath as realpath23 } from 'node:fs/promises';
 import { isAbsolute as isAbsolute15, join as join37, join as join38, resolve as resolve15 } from 'node:path';
 
@@ -21312,7 +21339,7 @@ var originalFiles = [
   'plan-receipt.json',
 ];
 var staticFiles = originalFiles.slice(0, 4);
-var hash28 = (bytes) => createHash39('sha256').update(bytes).digest('hex');
+var hash28 = (bytes) => createHash40('sha256').update(bytes).digest('hex');
 var freeze3 = (value) => {
   if (value && typeof value === 'object') {
     Object.values(value).forEach(freeze3);
@@ -21884,7 +21911,7 @@ var files = [
   'plan-receipt.json',
 ];
 var staticFiles2 = files.slice(0, 4);
-var hash29 = (raw) => createHash40('sha256').update(raw).digest('hex');
+var hash29 = (raw) => createHash41('sha256').update(raw).digest('hex');
 var absent = async (path) => {
   try {
     await lstat26(path);
@@ -22413,7 +22440,7 @@ var cliConfig = `provider_installation {
 }
 disable_checkpoint = true
 `;
-var digest2 = (value) => createHash41('sha256').update(value).digest('hex');
+var digest2 = (value) => createHash42('sha256').update(value).digest('hex');
 function object14(value) {
   if (!value || typeof value !== 'object' || Array.isArray(value))
     throw new Error('Terraform JSON object is malformed');
@@ -25368,7 +25395,7 @@ function readGcpCaptureCleanupStateCandidate(input) {
   )
     throw fail();
   const bytes = Buffer.from(input.bytes);
-  const stateSha256 = createHash42('sha256').update(bytes).digest('hex');
+  const stateSha256 = createHash43('sha256').update(bytes).digest('hex');
   if (stateSha256 !== input.expectedStateSha256 || !/^[a-f0-9]{64}$/.test(input.expectedStateSha256)) throw fail();
   const state = decodeEvidenceObject(bytes);
   if (
@@ -25440,7 +25467,7 @@ function assertDurableGcpCreateSource(value, owner, deployment, receipt, directo
   )
     throw new Error('Original source-issued durable GCP create proof required');
 }
-var hash30 = (bytes) => createHash43('sha256').update(bytes).digest('hex');
+var hash30 = (bytes) => createHash44('sha256').update(bytes).digest('hex');
 var identityFields = [
   'name',
   'project',
@@ -26312,11 +26339,11 @@ async function resolveInstalledTerraformExecutable(profile, environment = proces
 }
 
 // plugins/terraform/src/provider-package.ts
-import { createHash as createHash44 } from 'node:crypto';
+import { createHash as createHash45 } from 'node:crypto';
 import { lstat as lstat33, readdir as readdir3, readFile as readFile7, realpath as realpath26 } from 'node:fs/promises';
 import { isAbsolute as isAbsolute20, join as join49, resolve as resolve20 } from 'node:path';
 
-var digest3 = (bytes) => createHash44('sha256').update(bytes).digest('hex');
+var digest3 = (bytes) => createHash45('sha256').update(bytes).digest('hex');
 function lockEntries(raw) {
   if (Buffer.byteLength(raw) > 1024 * 1024) throw new Error('Bounded provider lock required');
   const tokens = [];
@@ -26491,7 +26518,7 @@ async function verifyProviderPackage(request) {
 `,
     )
     .join('');
-  const packageHash = `h1:${createHash44('sha256').update(summary).digest('base64')}`;
+  const packageHash = `h1:${createHash45('sha256').update(summary).digest('base64')}`;
   if (!entry.hashes.includes(packageHash)) throw new Error('Provider contents differ from locked package');
   const firstInventory = JSON.stringify(files);
   files.splice(0);
@@ -26501,7 +26528,7 @@ async function verifyProviderPackage(request) {
 }
 
 // plugins/terraform/src/installed-runtime.ts
-var hash31 = (raw) => createHash45('sha256').update(raw).digest('hex');
+var hash31 = (raw) => createHash46('sha256').update(raw).digest('hex');
 var installer = join50(import.meta.dir, '../scripts/install_runtime.py');
 var modeName = 'google-runtime-mode.json';
 var retainedInspectionMonitors = new Map();
@@ -27366,7 +27393,7 @@ function createInstalledRuntimeResolver(environment = process.env, options = {})
 }
 
 // plugins/terraform/src/bootstrap-grant-publication.ts
-var hash32 = (raw) => createHash46('sha256').update(raw).digest('hex');
+var hash32 = (raw) => createHash47('sha256').update(raw).digest('hex');
 var directories = new WeakMap();
 async function ownOriginalBootstrapPublisherDirectory(context, input) {
   if (
