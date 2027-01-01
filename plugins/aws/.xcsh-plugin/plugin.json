@@ -1,7 +1,7 @@
 {
   "name": "aws",
   "description": "AWS CLI integration and deterministic F5 Secure Mesh Site v2 Customer Edge discovery, planning, lifecycle, and diagnostics",
-  "version": "2.3.6",
+  "version": "2.3.7",
   "homepage": "https://github.com/f5-sales-demo/marketplace/tree/main/plugins/aws",
   "license": "Apache-2.0",
   "author": {
@@ -40,7 +40,10 @@
     "platforms": ["linux", "darwin", "win32"],
     "setupInput": ["An existing AWS SSO profile or AWS credentials"],
     "persistentChanges": [],
-    "setupNotes": ["Linux package installation requires sudo and an apt repository carrying the CLI."],
+    "setupNotes": [
+      "Linux package installation requires sudo and an apt repository carrying the CLI.",
+      "Linux prerequisite installation uses noninteractive sudo and requires an apt repository that supplies the package."
+    ],
     "setupEffects": [
       {
         "description": "Install AWS CLI",
@@ -52,9 +55,22 @@
       {
         "description": "Install AWS CLI",
         "kind": "install",
-        "argv": ["sudo", "apt-get", "install", "--yes", "awscli"],
+        "argv": [
+          "sudo",
+          "-n",
+          "env",
+          "DEBIAN_FRONTEND=noninteractive",
+          "NEEDRESTART_MODE=l",
+          "apt-get",
+          "-o",
+          "DPkg::Lock::Timeout=120",
+          "install",
+          "--yes",
+          "awscli"
+        ],
         "persists": "AWS CLI",
-        "platform": "linux"
+        "platform": "linux",
+        "unattended": true
       },
       {
         "description": "Install AWS CLI",
@@ -69,7 +85,8 @@
         "argv": ["aws", "sso", "login"],
         "persists": "AWS CLI authentication"
       }
-    ]
+    ],
+    "setupAuthorization": "install"
   },
   "minimumRuntimeVersion": "23.8.0"
 }

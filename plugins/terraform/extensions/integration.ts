@@ -5,7 +5,19 @@ interface ExtensionApi {
 export function terraformInstallArgv(platform = process.platform): string[] {
   if (platform === 'darwin') return ['brew', 'install', 'terraform'];
   if (platform === 'win32') return ['winget', 'install', '--exact', '--id', 'Hashicorp.Terraform'];
-  return ['sudo', 'apt-get', 'install', '--yes', 'terraform'];
+  return [
+    'sudo',
+    '-n',
+    'env',
+    'DEBIAN_FRONTEND=noninteractive',
+    'NEEDRESTART_MODE=l',
+    'apt-get',
+    '-o',
+    'DPkg::Lock::Timeout=120',
+    'install',
+    '--yes',
+    'terraform',
+  ];
 }
 
 export default function terraformIntegration(pi: ExtensionApi) {

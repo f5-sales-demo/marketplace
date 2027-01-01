@@ -34,7 +34,19 @@ export function retryAfterMsFromHeaders(text: string, now = Date.now()): number 
 export function gitlabInstallArgv(platform = process.platform): string[] {
   if (platform === 'darwin') return ['brew', 'install', 'glab'];
   if (platform === 'win32') return ['winget', 'install', '--exact', '--id', 'GitLab.glab'];
-  return ['sudo', 'apt-get', 'install', '--yes', 'glab'];
+  return [
+    'sudo',
+    '-n',
+    'env',
+    'DEBIAN_FRONTEND=noninteractive',
+    'NEEDRESTART_MODE=l',
+    'apt-get',
+    '-o',
+    'DPkg::Lock::Timeout=120',
+    'install',
+    '--yes',
+    'glab',
+  ];
 }
 
 export function gitLabProjectFromRemote(remote: string): string | undefined {
