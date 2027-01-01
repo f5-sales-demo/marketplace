@@ -61,7 +61,7 @@ test('native capability execution reads the active context from its session, not
   );
 });
 
-test('platform readiness reads the active xcsh context contract', async () => {
+test('platform readiness reads the active F5 login profile contract', async () => {
   delete process.env.XCSH_API_URL;
   delete process.env.XCSH_API_TOKEN;
   delete process.env.XCSH_TENANT;

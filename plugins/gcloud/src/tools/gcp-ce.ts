@@ -74,7 +74,11 @@ export function createGcpCeTools(
           description: 'Owning engine; native is the conversational default',
         }),
       ),
-      intent: Type.Optional(Type.Unknown({ description: 'Versioned GCP CE intent; only used by gcp_ce_plan' })),
+      intent: Type.Optional(
+        Type.Unknown({
+          description: 'Versioned GCP CE intent with an explicit F5 loginProfile selector; only used by gcp_ce_plan',
+        }),
+      ),
     }),
     async execute(
       _id: string,

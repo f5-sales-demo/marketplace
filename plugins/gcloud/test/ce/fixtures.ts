@@ -14,7 +14,7 @@ export function intent(): GcpCeIntent {
     project: 'test-project',
     region: 'northamerica-northeast1',
     deploymentName: 'ce-test',
-    platformContext: 'lab',
+    loginProfile: 'lab',
     engine: 'native',
     operation: 'deploy',
     sites: [

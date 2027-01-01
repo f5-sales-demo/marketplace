@@ -15,6 +15,20 @@ and this project adheres to
 
 ## [Unreleased]
 
+- **`platform`** bumped to v6.2.5
+
+- **`kvm`** bumped to v3.2.5
+
+- **`gcloud`** bumped to v1.6.7
+
+- **`chrome`** bumped to v1.3.5
+
+- **`azure`** bumped to v4.6.8
+
+- **`aws`** bumped to v2.3.7
+
+- **`artex`** bumped to v0.8.2
+
 - **`github`** v3.4.2 contributes source-labelled GitHub profile details to xcsh’s private Person profile. (#2075)
 
 - **`github`** v3.4.1 uses one GitHub.com device sign-in, reports OAuth scope coverage, and reuses saved or environment credentials. (#2073)

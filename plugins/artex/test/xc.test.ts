@@ -33,12 +33,18 @@ test('the applied context wins over the process environment', () => {
       XCSH_API_URL: 'https://context.example.com',
       XCSH_API_TOKEN: 'context-token',
       XCSH_NAMESPACE: 'context-ns',
+      XCSH_LOGIN_PROFILE: 'applied-profile',
     }),
-    environment: { XCSH_API_URL: 'https://environment.example.com', XCSH_API_TOKEN: 'environment-token' },
+    environment: {
+      XCSH_API_URL: 'https://environment.example.com',
+      XCSH_API_TOKEN: 'environment-token',
+      XCSH_LOGIN_PROFILE: 'environment-profile',
+    },
   });
   expect(context.apiUrl).toBe('https://context.example.com');
   expect(context.token).toBe('context-token');
   expect(context.namespace).toBe('context-ns');
+  expect(context.loginProfile).toBe('applied-profile');
   expect(context.source).toBe('context');
 });
 

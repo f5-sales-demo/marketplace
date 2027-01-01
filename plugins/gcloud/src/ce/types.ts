@@ -29,7 +29,7 @@ export interface GcpCeIntent {
   project: string;
   region: string;
   deploymentName: string;
-  platformContext: string;
+  loginProfile: string;
   engine: GcpCeEngine;
   operation: GcpCeOperation;
   sites: Array<{

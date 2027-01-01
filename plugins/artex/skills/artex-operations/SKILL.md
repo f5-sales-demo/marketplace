@@ -12,7 +12,7 @@ the operator's manifest as the scope for the entire session. Use the
 
 ## Workflow
 
-1. Bind the active XC context, tenant, namespace and identity to the manifest.
+1. Bind the active F5 login profile, tenant, namespace and identity to the manifest.
    Give the operator the resolved scope without printing tokens. Stop before
    traffic or writes if scope, host ownership, or request budget is unknown.
 2. Use `artex_results` with the completed task ID. Use

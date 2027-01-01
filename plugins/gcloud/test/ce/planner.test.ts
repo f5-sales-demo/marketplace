@@ -19,7 +19,7 @@ function intent(): GcpCeIntent {
     project: 'test-project',
     region: 'northamerica-northeast1',
     deploymentName: 'ce-test',
-    platformContext: 'lab',
+    loginProfile: 'lab',
     engine: 'native',
     operation: 'deploy',
     sites: [
@@ -79,6 +79,20 @@ describe('GCP readiness boundary', () => {
     const tf = planGcpCe(i, d);
     expect(tf.unavailable).toContain('shared_terraform_gcp_runner_not_available');
     expect(tf.planHash).not.toBe(native.planHash);
+  });
+  it('binds the submitted F5 login selector and rejects the retired intent field', () => {
+    const current = intent();
+    const observed = discovery();
+    const planned = planGcpCe(current, observed);
+    expect(planned.intent.loginProfile).toBe(current.loginProfile);
+    const selector = 'lab@00000000-0000-4000-8000-000000000001';
+    const updated = planGcpCe({ ...current, loginProfile: selector }, observed);
+    expect(updated.intent.loginProfile).toBe(selector);
+    expect(updated.planHash).not.toBe(planned.planHash);
+    const { loginProfile, ...withoutLoginProfile } = current;
+    expect(() =>
+      planGcpCe({ ...withoutLoginProfile, platformContext: loginProfile } as unknown as GcpCeIntent, observed),
+    ).toThrow('Unsupported intent field');
   });
   it('rejects overlap, shared VPC and non-boundary CIDRs', () => {
     for (const mutation of [
