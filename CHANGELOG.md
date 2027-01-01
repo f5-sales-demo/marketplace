@@ -17,7 +17,7 @@ and this project adheres to
 
 - **`asm-migration`** bumped to v2.3.6
 
-- **`platform`** bumped to v6.2.6
+- **`platform`** bumped to v6.2.7. Use F5 login profile terminology in guided setup.
 
 - **`kvm`** bumped to v3.2.6
 
@@ -27,7 +27,7 @@ and this project adheres to
 
 - **`aws`** bumped to v2.3.8
 
-- **`artex`** bumped to v0.8.2
+- **`artex`** bumped to v0.8.3. Use F5 login profile terminology in the operator guide.
 - **`azure`** v4.7.6 documents the F5 login prerequisite.
 
 - **`herdr`** v1.3.7 installs missing Ubuntu tools with noninteractive sudo. (#2081)
