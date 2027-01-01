@@ -1,7 +1,7 @@
 {
   "name": "gitlab",
   "description": "GitLab CLI integration with shared lifecycle readiness, profile discovery, and issue management tools",
-  "version": "1.5.6",
+  "version": "1.5.7",
   "author": {
     "name": "f5-sales-demo",
     "url": "https://github.com/f5-sales-demo"
@@ -42,7 +42,10 @@
     "platforms": ["linux", "darwin", "win32"],
     "setupInput": ["GitLab.com account and browser sign-in"],
     "persistentChanges": [],
-    "setupNotes": ["Linux package installation requires sudo and an apt repository carrying the CLI."],
+    "setupNotes": [
+      "Linux package installation requires sudo and an apt repository carrying the CLI.",
+      "Linux prerequisite installation uses noninteractive sudo and requires an apt repository that supplies the package."
+    ],
     "setupEffects": [
       {
         "description": "Install GitLab CLI",
@@ -54,9 +57,22 @@
       {
         "description": "Install GitLab CLI",
         "kind": "install",
-        "argv": ["sudo", "apt-get", "install", "--yes", "glab"],
+        "argv": [
+          "sudo",
+          "-n",
+          "env",
+          "DEBIAN_FRONTEND=noninteractive",
+          "NEEDRESTART_MODE=l",
+          "apt-get",
+          "-o",
+          "DPkg::Lock::Timeout=120",
+          "install",
+          "--yes",
+          "glab"
+        ],
         "persists": "GitLab CLI",
-        "platform": "linux"
+        "platform": "linux",
+        "unattended": true
       },
       {
         "description": "Install GitLab CLI",
@@ -72,7 +88,8 @@
         "persists": "GitLab CLI authentication",
         "stdin": "inherit"
       }
-    ]
+    ],
+    "setupAuthorization": "install"
   },
   "minimumRuntimeVersion": "23.5.1"
 }

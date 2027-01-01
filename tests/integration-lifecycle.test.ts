@@ -1399,6 +1399,29 @@ describe('provider integration lifecycle', () => {
     }
   });
 
+  it('binds unattended Linux installers to the catalog with noninteractive sudo', async () => {
+    if (process.platform !== 'linux') return;
+    for (const plugin of ['aws', 'azure', 'gcloud', 'gitlab', 'terraform']) {
+      const manifest = await Bun.file(
+        join(import.meta.dir, '..', 'plugins', plugin, '.xcsh-plugin/plugin.json'),
+      ).json();
+      const effects = manifest.lifecycle.setupEffects.filter(
+        (effect: { platform?: string; unattended?: boolean }) => effect.platform === 'linux' && effect.unattended,
+      );
+      expect(effects).toHaveLength(1);
+      expect(effects[0].argv.slice(0, 5)).toEqual([
+        'sudo',
+        '-n',
+        'env',
+        'DEBIAN_FRONTEND=noninteractive',
+        'NEEDRESTART_MODE=l',
+      ]);
+      const definitions = await definitionsFor(plugin);
+      const plan = definitions.find((definition) => definition.setup)?.setup;
+      expect(plan?.steps.some((step) => JSON.stringify(step.argv) === JSON.stringify(effects[0].argv))).toBe(true);
+    }
+  });
+
   it('registers exactly the manifest-declared provider integrations', async () => {
     for (const [plugin, ids] of [
       ['aws', ['aws']],

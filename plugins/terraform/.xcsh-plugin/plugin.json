@@ -1,7 +1,7 @@
 {
   "name": "terraform",
   "description": "Senior DevOps Infrastructure-as-Code plugin providing HashiCorp Registry proactive version checks, HCL authoring, testing frameworks, and troubleshooting playbooks.",
-  "version": "2.3.3",
+  "version": "2.3.4",
   "homepage": "https://github.com/f5-sales-demo/marketplace/tree/main/plugins/terraform",
   "license": "Apache-2.0",
   "author": {
@@ -39,7 +39,10 @@
     "platforms": ["linux", "darwin", "win32"],
     "setupInput": [],
     "persistentChanges": [],
-    "setupNotes": ["Linux package installation requires sudo and an apt repository carrying the CLI."],
+    "setupNotes": [
+      "Linux package installation requires sudo and an apt repository carrying the CLI.",
+      "Linux prerequisite installation uses noninteractive sudo and requires an apt repository that supplies the package."
+    ],
     "setupEffects": [
       {
         "description": "Install Terraform CLI",
@@ -51,9 +54,22 @@
       {
         "description": "Install Terraform CLI",
         "kind": "install",
-        "argv": ["sudo", "apt-get", "install", "--yes", "terraform"],
+        "argv": [
+          "sudo",
+          "-n",
+          "env",
+          "DEBIAN_FRONTEND=noninteractive",
+          "NEEDRESTART_MODE=l",
+          "apt-get",
+          "-o",
+          "DPkg::Lock::Timeout=120",
+          "install",
+          "--yes",
+          "terraform"
+        ],
         "persists": "Terraform CLI",
-        "platform": "linux"
+        "platform": "linux",
+        "unattended": true
       },
       {
         "description": "Install Terraform CLI",
@@ -62,7 +78,8 @@
         "persists": "Terraform CLI",
         "platform": "win32"
       }
-    ]
+    ],
+    "setupAuthorization": "install"
   },
   "minimumRuntimeVersion": "23.5.1"
 }

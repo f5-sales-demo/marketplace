@@ -1,7 +1,7 @@
 {
   "name": "gcloud",
   "description": "Google Cloud authentication and CLI tools with gated Customer Edge discovery and lifecycle readiness planning",
-  "version": "1.6.6",
+  "version": "1.6.7",
   "homepage": "https://github.com/f5-sales-demo/marketplace/tree/main/plugins/gcloud",
   "license": "Apache-2.0",
   "author": {
@@ -40,7 +40,10 @@
     "platforms": ["linux", "darwin", "win32"],
     "setupInput": ["Google account and browser sign-in"],
     "persistentChanges": [],
-    "setupNotes": ["Linux package installation requires sudo and an apt repository carrying the CLI."],
+    "setupNotes": [
+      "Linux package installation requires sudo and an apt repository carrying the CLI.",
+      "Linux prerequisite installation uses noninteractive sudo and requires an apt repository that supplies the package."
+    ],
     "setupEffects": [
       {
         "description": "Install Google Cloud CLI",
@@ -52,9 +55,22 @@
       {
         "description": "Install Google Cloud CLI",
         "kind": "install",
-        "argv": ["sudo", "apt-get", "install", "--yes", "google-cloud-cli"],
+        "argv": [
+          "sudo",
+          "-n",
+          "env",
+          "DEBIAN_FRONTEND=noninteractive",
+          "NEEDRESTART_MODE=l",
+          "apt-get",
+          "-o",
+          "DPkg::Lock::Timeout=120",
+          "install",
+          "--yes",
+          "google-cloud-cli"
+        ],
         "persists": "Google Cloud CLI",
-        "platform": "linux"
+        "platform": "linux",
+        "unattended": true
       },
       {
         "description": "Install Google Cloud CLI",
@@ -69,7 +85,8 @@
         "argv": ["gcloud", "auth", "login"],
         "persists": "Google Cloud CLI authentication"
       }
-    ]
+    ],
+    "setupAuthorization": "install"
   },
   "minimumRuntimeVersion": "23.8.0"
 }

@@ -638,7 +638,7 @@
     {
       "name": "azure",
       "description": "Azure CLI integration and deterministic F5 Customer Edge discovery, planning, lifecycle, and diagnostics",
-      "version": "4.7.4",
+      "version": "4.7.5",
       "homepage": "https://github.com/f5-sales-demo/marketplace/tree/main/plugins/azure",
       "license": "Apache-2.0",
       "author": {
@@ -694,12 +694,19 @@
             "kind": "install",
             "argv": [
               "sudo",
+              "-n",
+              "env",
+              "DEBIAN_FRONTEND=noninteractive",
+              "NEEDRESTART_MODE=l",
               "apt-get",
+              "-o",
+              "DPkg::Lock::Timeout=120",
               "install",
               "--yes",
               "azure-cli"
             ],
-            "persists": "Azure CLI"
+            "persists": "Azure CLI",
+            "unattended": true
           },
           {
             "platform": "win32",
@@ -735,7 +742,8 @@
               "--name",
               "resource-graph"
             ],
-            "persists": "Resource Graph extension"
+            "persists": "Resource Graph extension",
+            "unattended": true
           }
         ],
         "collectedData": [
@@ -769,7 +777,8 @@
           "Linux CLI installation requires sudo and a configured Azure CLI apt repository.",
           "Existing credentials and the installed Resource Graph extension are reused.",
           "For SSH, open the device sign-in URL shown in the terminal in a browser. Select the intended tenant and subscription.",
-          "During Person collection, Azure can contribute a human operator’s organization, job title, display name, and labelled Microsoft Entra mail or UPN claims."
+          "During Person collection, Azure can contribute a human operator’s organization, job title, display name, and labelled Microsoft Entra mail or UPN claims.",
+          "Linux prerequisite installation uses noninteractive sudo and requires an apt repository that supplies the package."
         ],
         "setupAuthorization": "install"
       }
@@ -777,7 +786,7 @@
     {
       "name": "aws",
       "description": "AWS CLI integration and deterministic F5 Secure Mesh Site v2 Customer Edge discovery, planning, lifecycle, and diagnostics",
-      "version": "2.3.6",
+      "version": "2.3.7",
       "homepage": "https://github.com/f5-sales-demo/marketplace/tree/main/plugins/aws",
       "license": "Apache-2.0",
       "author": {
@@ -840,7 +849,8 @@
         ],
         "persistentChanges": [],
         "setupNotes": [
-          "Linux package installation requires sudo and an apt repository carrying the CLI."
+          "Linux package installation requires sudo and an apt repository carrying the CLI.",
+          "Linux prerequisite installation uses noninteractive sudo and requires an apt repository that supplies the package."
         ],
         "setupEffects": [
           {
@@ -859,13 +869,20 @@
             "kind": "install",
             "argv": [
               "sudo",
+              "-n",
+              "env",
+              "DEBIAN_FRONTEND=noninteractive",
+              "NEEDRESTART_MODE=l",
               "apt-get",
+              "-o",
+              "DPkg::Lock::Timeout=120",
               "install",
               "--yes",
               "awscli"
             ],
             "persists": "AWS CLI",
-            "platform": "linux"
+            "platform": "linux",
+            "unattended": true
           },
           {
             "description": "Install AWS CLI",
@@ -890,7 +907,8 @@
             ],
             "persists": "AWS CLI authentication"
           }
-        ]
+        ],
+        "setupAuthorization": "install"
       }
     },
     {
@@ -988,7 +1006,7 @@
     {
       "name": "gcloud",
       "description": "Google Cloud authentication and CLI tools with gated Customer Edge discovery and lifecycle readiness planning",
-      "version": "1.6.6",
+      "version": "1.6.7",
       "homepage": "https://github.com/f5-sales-demo/marketplace/tree/main/plugins/gcloud",
       "license": "Apache-2.0",
       "author": {
@@ -1047,7 +1065,8 @@
         ],
         "persistentChanges": [],
         "setupNotes": [
-          "Linux package installation requires sudo and an apt repository carrying the CLI."
+          "Linux package installation requires sudo and an apt repository carrying the CLI.",
+          "Linux prerequisite installation uses noninteractive sudo and requires an apt repository that supplies the package."
         ],
         "setupEffects": [
           {
@@ -1067,13 +1086,20 @@
             "kind": "install",
             "argv": [
               "sudo",
+              "-n",
+              "env",
+              "DEBIAN_FRONTEND=noninteractive",
+              "NEEDRESTART_MODE=l",
               "apt-get",
+              "-o",
+              "DPkg::Lock::Timeout=120",
               "install",
               "--yes",
               "google-cloud-cli"
             ],
             "persists": "Google Cloud CLI",
-            "platform": "linux"
+            "platform": "linux",
+            "unattended": true
           },
           {
             "description": "Install Google Cloud CLI",
@@ -1098,13 +1124,14 @@
             ],
             "persists": "Google Cloud CLI authentication"
           }
-        ]
+        ],
+        "setupAuthorization": "install"
       }
     },
     {
       "name": "gitlab",
       "description": "GitLab CLI integration with shared lifecycle readiness, profile discovery, and issue management tools",
-      "version": "1.5.6",
+      "version": "1.5.7",
       "author": {
         "name": "f5-sales-demo"
       },
@@ -1162,7 +1189,8 @@
         ],
         "persistentChanges": [],
         "setupNotes": [
-          "Linux package installation requires sudo and an apt repository carrying the CLI."
+          "Linux package installation requires sudo and an apt repository carrying the CLI.",
+          "Linux prerequisite installation uses noninteractive sudo and requires an apt repository that supplies the package."
         ],
         "setupEffects": [
           {
@@ -1181,13 +1209,20 @@
             "kind": "install",
             "argv": [
               "sudo",
+              "-n",
+              "env",
+              "DEBIAN_FRONTEND=noninteractive",
+              "NEEDRESTART_MODE=l",
               "apt-get",
+              "-o",
+              "DPkg::Lock::Timeout=120",
               "install",
               "--yes",
               "glab"
             ],
             "persists": "GitLab CLI",
-            "platform": "linux"
+            "platform": "linux",
+            "unattended": true
           },
           {
             "description": "Install GitLab CLI",
@@ -1218,7 +1253,8 @@
             "persists": "GitLab CLI authentication",
             "stdin": "inherit"
           }
-        ]
+        ],
+        "setupAuthorization": "install"
       }
     },
     {
@@ -1369,7 +1405,7 @@
     {
       "name": "herdr",
       "description": "Install and operate the stable F5 Herdr fork with verified native xcsh health, explicit pairing, and complete pane-control guidance.",
-      "version": "1.3.6",
+      "version": "1.3.7",
       "homepage": "https://github.com/f5-sales-demo/marketplace/tree/main/plugins/herdr",
       "license": "Apache-2.0",
       "author": {
@@ -1380,7 +1416,7 @@
       ],
       "xcsh": {
         "name": "Herdr",
-        "version": "1.3.6"
+        "version": "1.3.7"
       },
       "minimumRuntimeVersion": "23.5.1",
       "source": "./plugins/herdr",
@@ -1543,7 +1579,7 @@
     {
       "name": "terraform",
       "description": "Senior DevOps Infrastructure-as-Code plugin providing HashiCorp Registry proactive version checks, HCL authoring, testing frameworks, and troubleshooting playbooks.",
-      "version": "2.3.3",
+      "version": "2.3.4",
       "homepage": "https://github.com/f5-sales-demo/marketplace/tree/main/plugins/terraform",
       "license": "Apache-2.0",
       "author": {
@@ -1598,7 +1634,8 @@
         "setupInput": [],
         "persistentChanges": [],
         "setupNotes": [
-          "Linux package installation requires sudo and an apt repository carrying the CLI."
+          "Linux package installation requires sudo and an apt repository carrying the CLI.",
+          "Linux prerequisite installation uses noninteractive sudo and requires an apt repository that supplies the package."
         ],
         "setupEffects": [
           {
@@ -1617,13 +1654,20 @@
             "kind": "install",
             "argv": [
               "sudo",
+              "-n",
+              "env",
+              "DEBIAN_FRONTEND=noninteractive",
+              "NEEDRESTART_MODE=l",
               "apt-get",
+              "-o",
+              "DPkg::Lock::Timeout=120",
               "install",
               "--yes",
               "terraform"
             ],
             "persists": "Terraform CLI",
-            "platform": "linux"
+            "platform": "linux",
+            "unattended": true
           },
           {
             "description": "Install Terraform CLI",
@@ -1638,7 +1682,8 @@
             "persists": "Terraform CLI",
             "platform": "win32"
           }
-        ]
+        ],
+        "setupAuthorization": "install"
       }
     },
     {
@@ -2016,7 +2061,7 @@
     },
     {
       "name": "chrome",
-      "version": "1.3.4",
+      "version": "1.3.5",
       "description": "Inspect the XC Console and capture scoped Chrome network diagnostics",
       "license": "Apache-2.0",
       "author": {
@@ -2027,7 +2072,7 @@
       ],
       "xcsh": {
         "name": "Chrome Console",
-        "version": "1.3.4"
+        "version": "1.3.5"
       },
       "minimumRuntimeVersion": "33.0.1",
       "source": "./plugins/chrome",
@@ -2091,7 +2136,8 @@
               "display"
             ],
             "persists": "Ubuntu Xvfb and xauth packages",
-            "platform": "linux"
+            "platform": "linux",
+            "unattended": true
           },
           {
             "description": "Install Google Chrome when missing",
@@ -2102,7 +2148,8 @@
               "chrome"
             ],
             "persists": "Vendor Google Chrome Debian package",
-            "platform": "linux"
+            "platform": "linux",
+            "unattended": true
           }
         ]
       }

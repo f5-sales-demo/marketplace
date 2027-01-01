@@ -15,6 +15,15 @@ and this project adheres to
 
 ## [Unreleased]
 
+- **`herdr`** v1.3.7 installs missing Ubuntu tools with noninteractive sudo. (#2081)
+
+- **`aws`** v2.3.7 declares noninteractive Linux prerequisite installation. (#2081)
+- **`azure`** v4.7.5 declares noninteractive Linux prerequisite installation. (#2081)
+- **`gcloud`** v1.6.7 declares noninteractive Linux prerequisite installation. (#2081)
+- **`gitlab`** v1.5.7 declares noninteractive Linux prerequisite installation. (#2081)
+- **`terraform`** v2.3.4 declares noninteractive Linux prerequisite installation. (#2081)
+- **`chrome`** v1.3.5 declares noninteractive Linux prerequisite installation. (#2081)
+
 - **`azure`** v4.7.4 verifies Azure CLI authentication and Resource Graph separately, contributes scoped Entra claims to Person, improves tool evidence, and revalidates interrupted Customer Edge actions. (#2079)
 
 - **`github`** v3.4.2 contributes source-labelled GitHub profile details to xcsh’s private Person profile. (#2075)
