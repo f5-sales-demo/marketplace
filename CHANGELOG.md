@@ -15,7 +15,7 @@ and this project adheres to
 
 ## [Unreleased]
 
-- **`salesforce`** bumped to v3.2.5
+- **`salesforce`** v3.2.5 reuses the authenticated Salesforce CLI org, verifies reviewed report mappings once before saving, retains actual scoped command evidence, and redacts credential arguments and diagnostics. (#2090)
 
 - **`asm-migration`** bumped to v2.3.6
 
