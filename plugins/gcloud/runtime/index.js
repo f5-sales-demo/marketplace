@@ -4060,6 +4060,10 @@ function linuxMonotonicMs() {
 var sample;
 var init_linux_clock = () => {};
 
+// plugins/terraform/src/cleanup-verification-files.ts
+var cleanupVerificationPlan = 'cleanup-verification.tfplan',
+  cleanupVerificationReceipt = 'cleanup-verification-receipt.json';
+
 // plugins/terraform/src/failure.ts
 function terraformFailureCategories(text) {
   const plain = Bun.stripANSI(text);
@@ -7033,7 +7037,7 @@ var init_prepared_creation_scope = __esm(() => {
 });
 
 // plugins/terraform/src/installed-gcp-invocation.ts
-var originalLoaderAlternatives, _hostKeys, verificationArgs, _ordinaryArgs;
+var originalLoaderAlternatives, _hostKeys, planArgs, verificationArgs, _ordinaryArgs, _cleanupVerificationArgs;
 var init_installed_gcp_invocation = __esm(() => {
   init_google_adc_session();
   init_prepared_creation_scope();
@@ -7065,6 +7069,7 @@ var init_installed_gcp_invocation = __esm(() => {
     'SSL_CERT_FILE',
     'SSL_CERT_DIR',
   ]);
+  planArgs = ['plan', '-input=false', '-lock=true', '-lock-timeout=60s', '-refresh=true', '-out=saved.tfplan'];
   verificationArgs = [
     ['version', '-json'],
     ['init', '-input=false', '-lockfile=readonly'],
@@ -7073,6 +7078,10 @@ var init_installed_gcp_invocation = __esm(() => {
     ['show', '-json', 'terraform.tfstate'],
   ];
   _ordinaryArgs = [...verificationArgs, ['output', '-json']];
+  _cleanupVerificationArgs = [
+    [...planArgs.slice(0, -1), `-out=${cleanupVerificationPlan}`, '-destroy'],
+    ['show', '-json', cleanupVerificationPlan],
+  ];
 });
 
 // plugins/terraform/src/pinned-executable.ts
@@ -10061,14 +10070,23 @@ class TerraformRunner {
     if (!scope || scope.deploymentId !== deploymentId || !safeId.test(deploymentId))
       throw new Error('Original completed cleanup inspection scope required');
     const directory = join11(this.root, deploymentId);
+    let planFile = 'saved.tfplan',
+      receiptFile = 'plan-receipt.json';
+    try {
+      await lstat11(join11(directory, cleanupVerificationReceipt));
+      planFile = cleanupVerificationPlan;
+      receiptFile = cleanupVerificationReceipt;
+    } catch (error) {
+      if (error.code !== 'ENOENT') throw error;
+    }
     const files = [
       'deployment.json',
       'main.tf.json',
       '.terraform.lock.hcl',
       'deployment.tfrc',
       'terraform.tfstate',
-      'plan-receipt.json',
-      'saved.tfplan',
+      receiptFile,
+      planFile,
     ];
     const snapshots = new Map();
     const inputs = { ...scope.retainedLockInputs };
@@ -10113,7 +10131,7 @@ class TerraformRunner {
       };
       const owner = decode(raw('deployment.json').toString()),
         state = decode(raw('terraform.tfstate').toString());
-      const checkpoint = decode(raw('plan-receipt.json').toString()),
+      const checkpoint = decode(raw(receiptFile).toString()),
         receipt = object4(checkpoint.receipt);
       if (scope.emptyOriginal) await verifyEmptyOriginalCaptureCleanup(scope, directory, owner);
       if (
@@ -10141,7 +10159,7 @@ class TerraformRunner {
         receipt.changes.length ||
         (receipt.actionInvocations !== undefined &&
           (!Array.isArray(receipt.actionInvocations) || receipt.actionInvocations.length)) ||
-        receipt.planSha256 !== digest2(raw('saved.tfplan'))
+        receipt.planSha256 !== digest2(raw(planFile))
       )
         throw new Error('Original stable empty state and recorded empty destroy plan required');
       await scope.assertIndependentClosure();
@@ -10431,7 +10449,10 @@ class TerraformRunner {
       await this.#verifyInputs();
       await this.#preserveActionSubmission();
       if (action) await this.#assertActionUnsubmitted();
-      await this.#archivePlanAttempt();
+      const verifyCleanup = this.#cleanupEmpty && !this.#cleanup?.emptyOriginal;
+      const planFile = verifyCleanup ? cleanupVerificationPlan : 'saved.tfplan';
+      const receiptFile = verifyCleanup ? cleanupVerificationReceipt : 'plan-receipt.json';
+      if (!verifyCleanup) await this.#archivePlanAttempt();
       const version = decode(await this.#run(['version', '-json'], env, signal));
       if (version.terraform_version !== this.#state().manifest.terraformVersion)
         throw new Error('Terraform version changed');
@@ -10444,23 +10465,28 @@ class TerraformRunner {
           '-input=false',
           ...(this.#unsubmitted ? ['-lock=false'] : ['-lock=true', '-lock-timeout=60s']),
           '-refresh=true',
-          '-out=saved.tfplan',
+          `-out=${planFile}`,
           ...(action ? [`-invoke=${action.address}`] : []),
           ...(destroy ? ['-destroy'] : []),
         ],
         env,
         signal,
       );
-      const raw = await this.#run(['show', '-json', 'saved.tfplan'], env, signal);
+      const { directory, manifest } = this.#state();
+      const planPath = join11(directory, planFile);
+      const beforeShow = verifyCleanup ? digest2(await privateRead(planPath)) : undefined;
+      const raw = await this.#run(['show', '-json', planFile], env, signal);
       const { changes, noChanges, actionInvocations } = this.#inspectPlan(decode(raw), action, destroy);
       if (this.#unsubmitted && (!destroy || !noChanges || changes.length || actionInvocations.length))
         throw new Error('No-submission verification requires an empty destroy without resource or action changes');
-      if (this.#cleanup?.verification) {
+      if (verifyCleanup) {
         if (!noChanges || changes.length || actionInvocations.length)
           throw new Error('Completed cleanup requires an empty destroy without resource or action changes');
         await this.#verifyCaptureCleanup();
       }
-      const manifest = this.#state().manifest;
+      const planSha256 = digest2(await privateRead(planPath));
+      if (verifyCleanup && beforeShow !== planSha256)
+        throw new Error('Cleanup verification plan changed during inspection');
       const receipt = {
         schemaVersion: 1,
         deploymentId: manifest.deploymentId,
@@ -10468,13 +10494,13 @@ class TerraformRunner {
         backendIdentity: manifest.backendIdentity,
         configurationSha256: manifest.configurationSha256,
         providerLockSha256: manifest.providerLockSha256,
-        planSha256: digest2(await privateRead(join11(this.#state().directory, 'saved.tfplan'))),
+        planSha256,
         changes,
         noChanges,
         ...(actionInvocations.length ? { actionInvocations } : {}),
         ...(destroy ? { operation: 'destroy' } : {}),
       };
-      await persist(join11(this.#state().directory, 'plan-receipt.json'), { state: 'planned', receipt });
+      await persist(join11(directory, receiptFile), { state: 'planned', receipt });
       return receipt;
     });
   }
@@ -25167,7 +25193,7 @@ function presentTool(tool, p) {
 var plugin_default = {
   name: 'gcloud',
   description: 'Google Cloud authentication and Customer Edge saved-plan deployment, recovery and owned cleanup',
-  version: '1.7.204',
+  version: '1.7.205',
   homepage: 'https://github.com/f5-sales-demo/marketplace/tree/main/plugins/gcloud',
   license: 'Apache-2.0',
   author: {

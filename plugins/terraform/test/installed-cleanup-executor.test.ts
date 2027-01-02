@@ -214,7 +214,7 @@ test('completed empty destroy verification preserves the physically closed faile
     '-lock=true',
     '-lock-timeout=60s',
     '-refresh=true',
-    '-out=saved.tfplan',
+    '-out=cleanup-verification.tfplan',
     '-destroy',
   ];
   for (const args of [['apply', 'saved.tfplan'], plan.slice(0, -1), [...plan, '-out=unreviewed']])

@@ -2,7 +2,7 @@
  * credentials/provider/cloud responses are synthetic. Not live acceptance. */
 import { expect, test } from 'bun:test';
 import { createHash, randomUUID } from 'node:crypto';
-import { mkdir, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import {
   openInitialGcpAppliedCleanupRuntime,
@@ -484,23 +484,13 @@ test('installed captured cleanup reconciles a consumed destroy after executor fi
     expect(done.absentObjects).toBe(21);
     expect(f.commands.filter((command) => command[0] === 'apply')).toHaveLength(1);
     expect(await readFile(statePath)).toEqual(emptyState);
-    const history = join(f.directory, 'plan-history');
-    const archives = await Promise.all(
-      (await readdir(history)).map(async (name) => {
-        const directory = join(history, name);
-        return {
-          receipt: JSON.parse(await readFile(join(directory, 'plan-receipt.json'), 'utf8')),
-          directory,
-        };
-      }),
-    );
-    const archive = archives.find(({ receipt }) => receipt.receipt.planSha256 === reviewed.planSha256);
-    if (!archive) throw new Error('Original destroy archive missing');
-    expect(archive.receipt.state).toBe('applied');
-    expect(archive.receipt.receipt).toEqual(reviewed);
-    const archivedPlan = await readFile(join(archive.directory, 'saved.tfplan'));
-    expect(createHash('sha256').update(archivedPlan).digest('hex')).toBe(reviewed.planSha256);
-    expect(await readdir(archive.directory)).toHaveLength(7);
+    const checkpoint = JSON.parse(await readFile(join(f.directory, 'plan-receipt.json'), 'utf8'));
+    expect(checkpoint.state).toBe('applied');
+    expect(checkpoint.receipt).toEqual(reviewed);
+    const savedPlan = await readFile(join(f.directory, 'saved.tfplan'));
+    expect(createHash('sha256').update(savedPlan).digest('hex')).toBe(reviewed.planSha256);
+    const verification = await readFile(join(f.directory, 'cleanup-verification.tfplan'));
+    expect(done.finalPlanSha256).toBe(createHash('sha256').update(verification).digest('hex'));
   } finally {
     opened?.close();
     await execution?.close();

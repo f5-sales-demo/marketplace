@@ -1,4 +1,5 @@
 import { isAbsolute, join, resolve } from 'node:path';
+import { cleanupVerificationPlan } from './cleanup-verification-files';
 import { googleCredentialAlternatives } from './google-adc-session';
 import { consumePreparedCreationScope } from './prepared-creation-scope';
 import type { Invocation } from './runner';
@@ -85,13 +86,22 @@ const verificationArgs = [
   ['show', '-json', 'terraform.tfstate'],
 ];
 const ordinaryArgs = [...verificationArgs, ['output', '-json']];
+const cleanupVerificationArgs = [
+  [...planArgs.slice(0, -1), `-out=${cleanupVerificationPlan}`, '-destroy'],
+  ['show', '-json', cleanupVerificationPlan],
+];
 const equal = (a: readonly string[], b: readonly string[]) => a.length === b.length && a.every((v, i) => v === b[i]);
 export function assertCompletedCleanupArguments(args: readonly string[]) {
-  if (verificationArgs.some((expected) => equal(args, expected)) || equal(args, [...planArgs, '-destroy'])) return;
+  if (
+    [...verificationArgs, ...cleanupVerificationArgs, [...planArgs, '-destroy']].some((expected) =>
+      equal(args, expected),
+    )
+  )
+    return;
   throw new Error('Completed cleanup permits only original empty destroy verification commands');
 }
 const actionAddress = /^-invoke=action\.[a-z][a-z0-9_]*\.[a-z][a-z0-9_]*(?:\["[a-z][a-z0-9_-]*"\])?$/;
-function owningArgs(args: readonly string[], absent = false) {
+function owningArgs(args: readonly string[], absent: boolean, cleanup: boolean) {
   if (absent) {
     if (
       ordinaryArgs.some((expected) => equal(args, expected)) ||
@@ -100,6 +110,7 @@ function owningArgs(args: readonly string[], absent = false) {
       return;
     throw new Error('Exact source-owned absent-state runner command required');
   }
+  if (cleanup && cleanupVerificationArgs.some((expected) => equal(args, expected))) return;
   if (equal(args, applyArgs) || ordinaryArgs.some((expected) => equal(args, expected)) || equal(args, planArgs)) return;
   if (
     args.length === planArgs.length + 1 &&
@@ -119,11 +130,12 @@ export function createInstalledGcpInvocationCompiler(input: {
   directory: string;
   environment: Record<string, string | undefined>;
   readonly absenceSource?: AbsentGcpCreateSource;
+  readonly cleanup?: boolean;
   /** Source-owned getter, populated after capture.prepare. Never an invocation field. */
   readPreparedCreationScope?: () => unknown;
 }): (request: Invocation) => Invocation {
   const directory = input.directory;
-  const absenceSource = input.absenceSource;
+  const { absenceSource, cleanup = false } = input;
   if (absenceSource) {
     assertAbsentGcpCreateSource(
       absenceSource,
@@ -150,7 +162,7 @@ export function createInstalledGcpInvocationCompiler(input: {
     const args = [...request.args];
     const incoming = { ...request.env };
     if (request.cwd !== directory) throw new Error('Original installed execution directory changed');
-    owningArgs(args, !!absenceSource);
+    owningArgs(args, !!absenceSource, cleanup);
     if (
       originalLoaderAlternatives.some((key) => incoming[key] !== undefined) ||
       googleCredentialAlternatives.some((key) => incoming[key] !== undefined)

@@ -147,13 +147,15 @@ export async function initialCleanupSourceFixture(successful = false) {
     credential = f.environment.XCSH_API_TOKEN,
     endpoint = f.environment.XCSH_API_URL;
   const commands: string[][] = [];
-  let planned: Record<string, unknown> | undefined;
+  const plans = new Map<string, Record<string, unknown>>();
   let interruptCleanup = false;
   const execute = async (request: { args: string[] }) => {
     commands.push(request.args);
     if (request.args[0] === 'version') return { code: 0, stdout: JSON.stringify({ terraform_version: '1.17.3' }) };
     if (request.args[0] === 'plan') {
-      planned = {
+      const output = request.args.find((arg) => arg.startsWith('-out='))?.slice(5);
+      if (!output) throw new Error('Terraform plan fixture requires an output path');
+      const planned = {
         format_version: '1.2',
         terraform_version: '1.17.3',
         errored: false,
@@ -167,7 +169,8 @@ export async function initialCleanupSourceFixture(successful = false) {
         })),
         output_changes: {},
       };
-      await writeFile(join(directory, 'saved.tfplan'), Buffer.from(JSON.stringify(planned)), { mode: 0o600 });
+      await writeFile(join(directory, output), Buffer.from(JSON.stringify(planned)), { mode: 0o600 });
+      plans.set(output, planned);
       return { code: 0, stdout: '' };
     }
     if (request.args[0] === 'apply') {
@@ -190,8 +193,8 @@ export async function initialCleanupSourceFixture(successful = false) {
       await writeFile(join(directory, 'terraform.tfstate'), JSON.stringify(state), { mode: 0o600 });
       return { code: partial ? 1 : 0, stdout: '' };
     }
-    if (request.args[0] === 'show' && request.args.at(-1) === 'saved.tfplan' && planned)
-      return { code: 0, stdout: JSON.stringify(planned) };
+    const planned = plans.get(request.args[2]);
+    if (request.args[0] === 'show' && planned) return { code: 0, stdout: JSON.stringify(planned) };
     if (request.args[0] === 'show')
       return {
         code: 0,

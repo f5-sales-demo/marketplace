@@ -604,6 +604,7 @@ export function createInstalledRuntimeResolver(
           directory: executionDirectory,
           environment: invocationEnvironment,
           ...(absenceSource ? { absenceSource } : {}),
+          cleanup: !!cleanupSource,
           ...(originalCreationQualified ? { readPreparedCreationScope: () => preparedCreationScope } : {}),
         });
         bindings.adc = (await owned(snapshotPath)).binding;

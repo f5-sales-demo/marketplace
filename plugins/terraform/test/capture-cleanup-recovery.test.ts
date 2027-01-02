@@ -487,6 +487,64 @@ test('verification after completed cleanup refuses every apply including the ori
   expect(f.calls).toHaveLength(0);
 });
 
+test('an interrupted final show leaves the consumed destroy intact for retry without reapplying', async () => {
+  const f = await completedCleanupFixture();
+  try {
+    const planPath = join(f.dir, 'saved.tfplan');
+    const checkpointPath = join(f.dir, 'plan-receipt.json');
+    const applied = Buffer.from('consumed-destroy-fixture');
+    const checkpoint = JSON.stringify({ state: 'applied', receipt: { ...f.receipt, planSha256: hash(applied) } });
+    const verification = Buffer.from('empty-destroy-verification-fixture');
+    await writeFile(planPath, applied, { mode: 0o600 });
+    await writeFile(checkpointPath, checkpoint, { mode: 0o600 });
+    let interruptShow = true;
+    const execute = async ({ args }: Invocation) => {
+      f.calls.push(args);
+      if (args[0] === 'plan') {
+        const output = args.find((value) => value.startsWith('-out='));
+        if (!output) throw new Error('Fixture requires a saved plan path');
+        await writeFile(join(f.dir, output.slice(5)), verification, { mode: 0o600 });
+      }
+      if (args[0] === 'show') {
+        if (interruptShow) return { code: 124, stdout: '' };
+        expect(args[2]).toBe('cleanup-verification.tfplan');
+        return {
+          code: 0,
+          stdout: JSON.stringify({
+            terraform_version: '1.16.6',
+            format_version: '1.0',
+            errored: false,
+            complete: true,
+            applyable: false, // codespell:ignore applyable
+          }),
+        };
+      }
+      return { code: 0, stdout: JSON.stringify({ terraform_version: '1.16.6' }) };
+    };
+    const interrupted = new TerraformRunner(f.root, execute, f.recovery);
+    await interrupted.resume('cleanup-fixture');
+    await expect(interrupted.planDestroy({})).rejects.toThrow();
+    expect(await readFile(planPath)).toEqual(applied);
+    expect(await readFile(checkpointPath, 'utf8')).toBe(checkpoint);
+
+    interruptShow = false;
+    const resumed = new TerraformRunner(f.root, execute, f.recovery);
+    await resumed.resume('cleanup-fixture');
+    const proof = await resumed.planDestroy({});
+    expect(proof.noChanges).toBe(true);
+    expect(proof.planSha256).toBe(hash(verification));
+    expect(await resumed.resumeCompletedCleanupReadOnly('cleanup-fixture')).toMatchObject({
+      emptyPlanSha256: proof.planSha256,
+      executorSubmissions: 0,
+    });
+    expect(await readFile(planPath)).toEqual(applied);
+    expect(await readFile(checkpointPath, 'utf8')).toBe(checkpoint);
+    expect(f.calls.some((args) => args[0] === 'apply')).toBe(false);
+  } finally {
+    await rm(f.root, { recursive: true, force: true });
+  }
+});
+
 test('cleanup verification requires the applied original destroy checkpoint and exact empty state', async () => {
   for (const change of [
     { state: 'applying' },

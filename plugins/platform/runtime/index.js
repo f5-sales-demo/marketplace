@@ -2407,6 +2407,9 @@ var init_capture_cleanup_state = __esm(() => {
 // plugins/terraform/src/linux-clock.ts
 var init_linux_clock = () => {};
 
+// plugins/terraform/src/cleanup-verification-files.ts
+var cleanupVerificationPlan = 'cleanup-verification.tfplan';
+
 // plugins/terraform/src/failure.ts
 function terraformFailureCategories(text) {
   const plain = Bun.stripANSI(text);
@@ -3259,7 +3262,7 @@ var init_prepared_creation_scope = __esm(() => {
 });
 
 // plugins/terraform/src/installed-gcp-invocation.ts
-var _originalLoaderAlternatives, _hostKeys, verificationArgs, _ordinaryArgs;
+var _originalLoaderAlternatives, _hostKeys, planArgs, verificationArgs, _ordinaryArgs, _cleanupVerificationArgs;
 var init_installed_gcp_invocation = __esm(() => {
   init_google_adc_session();
   init_prepared_creation_scope();
@@ -3291,6 +3294,7 @@ var init_installed_gcp_invocation = __esm(() => {
     'SSL_CERT_FILE',
     'SSL_CERT_DIR',
   ]);
+  planArgs = ['plan', '-input=false', '-lock=true', '-lock-timeout=60s', '-refresh=true', '-out=saved.tfplan'];
   verificationArgs = [
     ['version', '-json'],
     ['init', '-input=false', '-lockfile=readonly'],
@@ -3299,6 +3303,10 @@ var init_installed_gcp_invocation = __esm(() => {
     ['show', '-json', 'terraform.tfstate'],
   ];
   _ordinaryArgs = [...verificationArgs, ['output', '-json']];
+  _cleanupVerificationArgs = [
+    [...planArgs.slice(0, -1), `-out=${cleanupVerificationPlan}`, '-destroy'],
+    ['show', '-json', cleanupVerificationPlan],
+  ];
 });
 // plugins/terraform/src/signal-free-executor.ts
 var _unspawnedExecutors, _lateNativeClosures;

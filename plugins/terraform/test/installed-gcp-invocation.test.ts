@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { createInstalledGcpInvocationCompiler } from '../src/installed-gcp-invocation';
+import { assertCompletedCleanupArguments, createInstalledGcpInvocationCompiler } from '../src/installed-gcp-invocation';
 
 const directory = '/private/example-deployment';
 const selected = {
@@ -61,6 +61,28 @@ test('actual owning runner read, plan, destroy and action forms preserve exact a
     expect(result.env.TF_LOG).toBeUndefined();
     expect(result.env.TF_WORKSPACE).toBe('default');
   }
+});
+
+test('cleanup verification uses a separate destroy plan that cannot be applied', () => {
+  const compile = createInstalledGcpInvocationCompiler({ directory, environment: selected, cleanup: true });
+  const plan = [
+    'plan',
+    '-input=false',
+    '-lock=true',
+    '-lock-timeout=60s',
+    '-refresh=true',
+    '-out=cleanup-verification.tfplan',
+    '-destroy',
+  ];
+  const show = ['show', '-json', 'cleanup-verification.tfplan'];
+  for (const args of [plan, show]) {
+    expect(compile(invocation(args)).args).toEqual(args);
+    expect(() => assertCompletedCleanupArguments(args)).not.toThrow();
+    expect(() => compiler()(invocation(args))).toThrow();
+  }
+  const applyVerification = [...apply.slice(0, -1), 'cleanup-verification.tfplan'];
+  expect(() => compile(invocation(applyVerification))).toThrow();
+  expect(() => assertCompletedCleanupArguments(applyVerification)).toThrow();
 });
 
 test('ambient variables cannot change original host, credentials, protocol, reason, log files or provider reattachment', () => {

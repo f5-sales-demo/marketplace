@@ -2,6 +2,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { chmod, lstat, mkdir, readFile, realpath, rename, rm, writeFile } from 'node:fs/promises';
 import { dirname, isAbsolute, join, resolve } from 'node:path';
 import { acquireProcessLock, assertExecutorProcessGroupAbsent } from '../../platform/src/ce/process-lock';
+import { cleanupVerificationPlan, cleanupVerificationReceipt } from './cleanup-verification-files';
 import { TerraformCommandError, type TerraformFailureCategory, terraformFailureCategories } from './failure';
 import { freezeAdmittedCaptureInputs } from './installed-capture-context';
 import { monitorOriginalInputs, type OriginalInputBinding } from './original-input-monitor';
@@ -1267,14 +1268,23 @@ export class TerraformRunner {
     if (!scope || scope.deploymentId !== deploymentId || !safeId.test(deploymentId))
       throw new Error('Original completed cleanup inspection scope required');
     const directory = join(this.root, deploymentId);
+    let planFile = 'saved.tfplan',
+      receiptFile = 'plan-receipt.json';
+    try {
+      await lstat(join(directory, cleanupVerificationReceipt));
+      planFile = cleanupVerificationPlan;
+      receiptFile = cleanupVerificationReceipt;
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+    }
     const files = [
       'deployment.json',
       'main.tf.json',
       '.terraform.lock.hcl',
       'deployment.tfrc',
       'terraform.tfstate',
-      'plan-receipt.json',
-      'saved.tfplan',
+      receiptFile,
+      planFile,
     ];
     const snapshots = new Map<string, Buffer>();
     const inputs: Record<string, OriginalInputBinding> = { ...scope.retainedLockInputs };
@@ -1322,7 +1332,7 @@ export class TerraformRunner {
       };
       const owner = decode(raw('deployment.json').toString()),
         state = decode(raw('terraform.tfstate').toString());
-      const checkpoint = decode(raw('plan-receipt.json').toString()),
+      const checkpoint = decode(raw(receiptFile).toString()),
         receipt = object(checkpoint.receipt);
       if (scope.emptyOriginal) await verifyEmptyOriginalCaptureCleanup(scope, directory, owner);
       if (
@@ -1351,7 +1361,7 @@ export class TerraformRunner {
         receipt.changes.length ||
         (receipt.actionInvocations !== undefined &&
           (!Array.isArray(receipt.actionInvocations) || receipt.actionInvocations.length)) ||
-        receipt.planSha256 !== digest(raw('saved.tfplan'))
+        receipt.planSha256 !== digest(raw(planFile))
       )
         throw new Error('Original stable empty state and recorded empty destroy plan required');
       await scope.assertIndependentClosure();
@@ -1667,7 +1677,11 @@ export class TerraformRunner {
       await this.#verifyInputs();
       await this.#preserveActionSubmission();
       if (action) await this.#assertActionUnsubmitted();
-      await this.#archivePlanAttempt();
+      // An interrupted final read must leave the consumed destroy and its checkpoint intact.
+      const verifyCleanup = this.#cleanupEmpty && !this.#cleanup?.emptyOriginal;
+      const planFile = verifyCleanup ? cleanupVerificationPlan : 'saved.tfplan';
+      const receiptFile = verifyCleanup ? cleanupVerificationReceipt : 'plan-receipt.json';
+      if (!verifyCleanup) await this.#archivePlanAttempt();
       const version = decode(await this.#run(['version', '-json'], env, signal));
       if (version.terraform_version !== this.#state().manifest.terraformVersion)
         throw new Error('Terraform version changed');
@@ -1682,23 +1696,28 @@ export class TerraformRunner {
           // state locking would create a transient state and invalidate that proof.
           ...(this.#unsubmitted ? ['-lock=false'] : ['-lock=true', '-lock-timeout=60s']),
           '-refresh=true',
-          '-out=saved.tfplan',
+          `-out=${planFile}`,
           ...(action ? [`-invoke=${action.address}`] : []),
           ...(destroy ? ['-destroy'] : []),
         ],
         env,
         signal,
       );
-      const raw = await this.#run(['show', '-json', 'saved.tfplan'], env, signal);
+      const { directory, manifest } = this.#state();
+      const planPath = join(directory, planFile);
+      const beforeShow = verifyCleanup ? digest(await privateRead(planPath)) : undefined;
+      const raw = await this.#run(['show', '-json', planFile], env, signal);
       const { changes, noChanges, actionInvocations } = this.#inspectPlan(decode(raw), action, destroy);
       if (this.#unsubmitted && (!destroy || !noChanges || changes.length || actionInvocations.length))
         throw new Error('No-submission verification requires an empty destroy without resource or action changes');
-      if (this.#cleanup?.verification) {
+      if (verifyCleanup) {
         if (!noChanges || changes.length || actionInvocations.length)
           throw new Error('Completed cleanup requires an empty destroy without resource or action changes');
         await this.#verifyCaptureCleanup();
       }
-      const manifest = this.#state().manifest;
+      const planSha256 = digest(await privateRead(planPath));
+      if (verifyCleanup && beforeShow !== planSha256)
+        throw new Error('Cleanup verification plan changed during inspection');
       const receipt: PlanReceipt = {
         schemaVersion: 1,
         deploymentId: manifest.deploymentId,
@@ -1706,13 +1725,13 @@ export class TerraformRunner {
         backendIdentity: manifest.backendIdentity,
         configurationSha256: manifest.configurationSha256,
         providerLockSha256: manifest.providerLockSha256,
-        planSha256: digest(await privateRead(join(this.#state().directory, 'saved.tfplan'))),
+        planSha256,
         changes,
         noChanges,
         ...(actionInvocations.length ? { actionInvocations } : {}),
         ...(destroy ? { operation: 'destroy' as const } : {}),
       };
-      await persist(join(this.#state().directory, 'plan-receipt.json'), { state: 'planned', receipt });
+      await persist(join(directory, receiptFile), { state: 'planned', receipt });
       return receipt;
     });
   }
