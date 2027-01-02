@@ -35,6 +35,7 @@ export function createGcloudConfigListTool(pi: PluginInterface, makeApi: (cwd: s
         const config = normalizeConfig(raw);
         return textResult(formatConfigDetail(config), { ...base, config });
       } catch (err) {
+        signal?.throwIfAborted();
         return errorResult(`Error: ${renderError(err)}`, { ...base, errorType: detectErrorType(err) });
       }
     },

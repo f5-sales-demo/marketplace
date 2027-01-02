@@ -188,7 +188,7 @@ it('compiled current API retains producer authority and refuses predecessor cont
   const run = await fixture();
   const value = await run.terraform.collectOriginalGcpTerraformBootstrap(run.input);
   expect(value.schemaVersion).toBe(6);
-  expect(value.xcshProviderVersion).toBe('15.17.16');
+  expect(value.xcshProviderVersion).toBe('15.17.23');
   expect(value.bootstrapOwnershipQualified).toBe(false);
   expect(run.terraform.collectOriginalGcpTerraformBootstrapV2).toBeUndefined();
   expect(run.terraform.collectOriginalGcpTerraformBootstrapV3).toBeUndefined();
@@ -475,7 +475,7 @@ it('compiled apply hook parser refuses source authority for plain UI bytes', asy
   expect(typeof runtime.readOriginalTerraformApplyHookSource).toBe('function');
   const binding = {
     terraformVersion: '1.17.3',
-    providerLockSha256: 'e891698253bb3c66fa9c29bedc6d48c4a075a24b928549fd0fc08e82d183ebff',
+    providerLockSha256: '62efb42f65eabaaa5c54e260146db3feb5e3fd726be43abfc5368f00b9608b70',
   };
   const parser = new runtime.TerraformApplyHookParser(
     {

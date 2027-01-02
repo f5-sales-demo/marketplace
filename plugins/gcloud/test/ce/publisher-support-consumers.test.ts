@@ -177,7 +177,7 @@ test('current discovery admits independently qualified support and refuses an ol
             : args[0] === 'services'
               ? []
               : args[1] === 'regions'
-                ? { quotas: [] }
+                ? { quotas: [], zones: ['northamerica-northeast1-a'] }
                 : [],
       ),
     }),

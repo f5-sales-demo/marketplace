@@ -12,195 +12,100 @@ var __esm = (fn, res, err) => () => {
   return res;
 };
 
-// plugins/gcloud/src/gcloud/arguments.ts
-function jsonArgs(args) {
-  const formats = args.flatMap((arg, i) =>
-    arg === '--format' ? [args[i + 1] ?? ''] : arg.startsWith('--format=') ? [arg.slice(9)] : [],
+// plugins/gcloud/src/gcloud/evidence.ts
+function sensitiveFlag(arg) {
+  return arg?.startsWith('--') && sensitiveName.test(arg.slice(2).split('=', 1)[0]);
+}
+function isTerminalControl(code) {
+  return code <= 31 || (code >= 127 && code <= 159);
+}
+function hasTerminalControls(text) {
+  for (const character of text) {
+    if (isTerminalControl(character.charCodeAt(0))) return true;
+  }
+  return false;
+}
+function stripTerminalControls(text) {
+  let output = '';
+  for (const character of Bun.stripANSI(text)) {
+    if (
+      !isTerminalControl(character.charCodeAt(0)) ||
+      character === '\t' ||
+      character ===
+        `
+` ||
+      character === '\r'
+    ) {
+      output += character;
+    }
+  }
+  return output;
+}
+function safeText(text) {
+  return stripTerminalControls(text)
+    .replace(/-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z ]*PRIVATE KEY-----/g, hidden)
+    .replace(/\bBearer\s+[A-Za-z0-9._~+/=-]+/gi, `Bearer ${hidden}`)
+    .replace(/([?&](?:x-goog-signature|x-goog-credential|sig)=)[^&#\s"'<>]+/gi, `$1${hidden}`)
+    .replace(assignment, `$1${hidden}`);
+}
+function redactEchoes(text, values) {
+  return values.reduce((output, value) => (value ? output.replaceAll(value, hidden) : output), text);
+}
+function argvSecrets(argv) {
+  return argv.flatMap((arg, i) => {
+    if (!sensitiveFlag(arg)) return [];
+    const inline = arg.indexOf('=');
+    const value = inline >= 0 ? arg.slice(inline + 1) : argv[i + 1];
+    return value && (inline >= 0 || !value.startsWith('--')) ? [value] : [];
+  });
+}
+function safeArgv(argv) {
+  return argv.map((arg, i) => {
+    const prev = argv[i - 1];
+    if (sensitiveFlag(prev) && !prev.includes('=') && !arg.startsWith('--')) return hidden;
+    const eq = arg.indexOf('=');
+    return sensitiveFlag(arg) && eq >= 0 ? `${arg.slice(0, eq)}=${hidden}` : safeText(arg);
+  });
+}
+function safeValue(value, values = []) {
+  if (typeof value === 'string') return safeText(redactEchoes(value, values));
+  if (Array.isArray(value)) return value.map((entry) => safeValue(entry, values));
+  if (!value || typeof value !== 'object') return value;
+  const fields = value;
+  const label = fields.key ?? fields.name;
+  return Object.fromEntries(
+    Object.entries(fields).map(([key, entry]) => [
+      safeText(redactEchoes(key, values)),
+      (sensitiveName.test(key) || (key === 'value' && typeof label === 'string' && sensitiveName.test(label))) &&
+      entry != null &&
+      entry !== ''
+        ? hidden
+        : safeValue(entry, values),
+    ]),
   );
-  if (formats.some((format) => !/^json(?:\([^\r\n]*\))?$/.test(format)))
-    throw new Error('Typed gcloud tools require a JSON format');
-  return formats.length ? [...args] : [...args, '--format=json'];
 }
-function listArgs(kind, params) {
-  const args =
-    kind === 'projects'
-      ? ['projects', 'list']
-      : kind === 'instances'
-        ? ['compute', 'instances', 'list']
-        : ['storage', 'buckets', 'list'];
-  if (kind === 'instances' && params.zone) args.push(`--zones=${params.zone}`);
-  if (params.filter) args.push(`--filter=${params.filter}`);
-  if (params.limit !== undefined) args.push(`--limit=${String(params.limit)}`);
-  return args;
+function safeOutput(text, argv = []) {
+  const values = argvSecrets(argv);
+  try {
+    const raw = JSON.parse(text);
+    const safe = safeValue(raw, values);
+    return JSON.stringify(raw) === JSON.stringify(safe) ? text : JSON.stringify(safe, null, 2);
+  } catch {
+    return safeText(redactEchoes(text, values));
+  }
 }
-function helpArgs(path) {
-  return [...(path?.trim().split(' ').filter(Boolean) ?? []), '--help'];
-}
-function inventoryArgs(project, deploymentName) {
-  return [
-    'compute',
-    'instances',
-    'list',
-    `--project=${project}`,
-    `--filter=labels.xcsh-deployment=${deploymentName}`,
-    '--format=json(id,name,zone,status,labels)',
-  ];
-}
-
-// plugins/gcloud/src/tools/gcloud-exec-guard.ts
-function getPositionals(args) {
-  return args.filter((arg) => !arg.startsWith('-'));
-}
-function isKnownVerb(tok) {
-  return (
-    READ_EXACT.has(tok) ||
-    READ_PREFIXES.some((p) => tok.startsWith(p)) ||
-    DANGEROUS_VERBS.has(tok) ||
-    MUTATING_VERBS.has(tok)
+var hidden = '[redacted]',
+  sensitiveName,
+  sensitiveField,
+  assignment;
+var init_evidence = __esm(() => {
+  sensitiveName =
+    /^(?:access[-_]?token(?:[-_]?file)?|refresh[-_]?token|id[-_]?token|identity[-_]?token|trace[-_]?token|client[-_]?secret|secret(?:[-_]?value)?|token|password|api[-_]?key|encryption[-_]?key|private[-_]?key(?:[-_]?data)?|service[-_]?account[-_]?key|credentials?|credential[-_]?file[-_]?override|authorization|startup[-_]?script(?:[-_]?url)?|user[-_]?data)$/i;
+  sensitiveField = sensitiveName.source.slice(1, -1);
+  assignment = new RegExp(
+    String.raw`((?<![\w-])["']?${sensitiveField}["']?\s*[:=]\s*)(?:"(?:[^"\\\r\n]|\\.)*"|'[^'\r\n]*'|\[redacted\]|[^\s;,\]}]+)`,
+    'gi',
   );
-}
-function findVerb(positionals) {
-  return positionals.find((tok) => isKnownVerb(tok)) ?? null;
-}
-function findDangerous(positionals) {
-  return positionals.find((tok) => DANGEROUS_VERBS.has(tok)) ?? null;
-}
-function findMutating(positionals) {
-  return positionals.find((tok) => MUTATING_VERBS.has(tok)) ?? null;
-}
-function isRead(verb) {
-  return READ_EXACT.has(verb) || READ_PREFIXES.some((p) => verb.startsWith(p));
-}
-function checkGcloud(args) {
-  const positionals = getPositionals(args);
-  if (positionals.length === 0) {
-    return { blocked: true, reason: 'no gcloud command provided' };
-  }
-  const d = findDangerous(positionals);
-  if (d) {
-    return {
-      blocked: true,
-      reason: `"${d}" is an execution/credential vector (opens a session, runs code, or mints/consumes credentials) and cannot run through gcloud_exec. Run it through the gcloud:cli-operator agent.`,
-    };
-  }
-  const m = findMutating(positionals);
-  if (m) {
-    return { blocked: true, reason: `"${m}" is a mutating operation. ${WRITE_DELEGATION}` };
-  }
-  if (READ_TOP.has(positionals[0])) {
-    return { blocked: false };
-  }
-  const v = findVerb(positionals);
-  if (v && isRead(v)) {
-    return { blocked: false };
-  }
-  return {
-    blocked: true,
-    reason: `unrecognized gcloud command; provide a read-only verb (list/describe/get-iam-policy/\u2026). ${WRITE_DELEGATION}`,
-  };
-}
-function buildGcloudArgs(args) {
-  const hasFormat = args.some((a) => a === '--format' || a.startsWith('--format='));
-  return hasFormat ? [...args] : [...args, '--format=json'];
-}
-var READ_EXACT, READ_PREFIXES, READ_TOP, DANGEROUS_VERBS, MUTATING_VERBS, WRITE_DELEGATION;
-var init_gcloud_exec_guard = __esm(() => {
-  READ_EXACT = new Set([
-    'list',
-    'describe',
-    'get-iam-policy',
-    'get-value',
-    'get-server-config',
-    'get-ancestors',
-    'list-grantable-roles',
-    'print-settings',
-    'version',
-    'info',
-  ]);
-  READ_PREFIXES = ['list-', 'describe-'];
-  READ_TOP = new Set(['version', 'info', 'help', 'topic', 'cheat-sheet']);
-  DANGEROUS_VERBS = new Set([
-    'ssh',
-    'scp',
-    'connect',
-    'call',
-    'execute',
-    'interactive',
-    'login',
-    'revoke',
-    'get-credentials',
-    'print-access-token',
-    'print-identity-token',
-    'reset-windows-password',
-    'simulate-maintenance-event',
-    'enable-service',
-    'configure-docker',
-  ]);
-  MUTATING_VERBS = new Set([
-    'install',
-    'uninstall',
-    'create',
-    'delete',
-    'update',
-    'patch',
-    'remove',
-    'add',
-    'set',
-    'set-iam-policy',
-    'add-iam-policy-binding',
-    'remove-iam-policy-binding',
-    'deploy',
-    'import',
-    'export',
-    'apply',
-    'enable',
-    'disable',
-    'start',
-    'stop',
-    'restart',
-    'resize',
-    'suspend',
-    'resume',
-    'reset',
-    'rollback',
-    'promote',
-    'migrate',
-    'undelete',
-    'restore',
-    'activate',
-    'deactivate',
-    'attach',
-    'detach',
-    'bind',
-    'unbind',
-    'clear',
-    'move',
-    'clone',
-    'copy',
-    'wait',
-    'abandon',
-    'recreate',
-    'rotate',
-    'acknowledge',
-    'publish',
-    'seek',
-    'purge',
-    'cancel',
-    'override',
-    'unset',
-    'snapshot',
-    'upgrade',
-    'downgrade',
-    'repair',
-    'drain',
-    'uncordon',
-    'cordon',
-    'add-tags',
-    'remove-tags',
-  ]);
-  WRITE_DELEGATION =
-    'gcloud_exec is read-only by default. Run write/destructive operations through an ' +
-    'explicitly confirmed path (delegate to the gcloud:cli-operator agent), not gcloud_exec.';
 });
 
 // plugins/gcloud/src/ce/bounded-cleanup-observations.ts
@@ -615,52 +520,101 @@ var init_process_lock = __esm(() => {
   bootPattern = /^[a-f0-9-]{36}$/;
 });
 
+// plugins/gcloud/src/gcloud/arguments.ts
+function jsonArgs(args) {
+  const formats = args.flatMap((arg, i) =>
+    arg === '--format' ? [args[i + 1] ?? ''] : arg.startsWith('--format=') ? [arg.slice(9)] : [],
+  );
+  if (formats.some((format) => !/^json(?:\([^\r\n]*\))?$/.test(format)))
+    throw new Error('Typed gcloud tools require a JSON format');
+  return formats.length ? [...args] : [...args, '--format=json'];
+}
+function listArgs(kind, params) {
+  const args =
+    kind === 'projects'
+      ? ['projects', 'list']
+      : kind === 'instances'
+        ? ['compute', 'instances', 'list']
+        : ['storage', 'buckets', 'list'];
+  if (kind !== 'projects' && params.project) args.push(`--project=${params.project}`);
+  if (kind === 'instances' && params.zone) args.push(`--zones=${params.zone}`);
+  if (params.filter) args.push(`--filter=${params.filter}`);
+  if (params.limit !== undefined) args.push(`--limit=${String(params.limit)}`);
+  return args;
+}
+function helpArgs(path) {
+  return [...(path?.trim().split(' ').filter(Boolean) ?? []), '--help'];
+}
+function inventoryArgs(project, deploymentName, region) {
+  return [
+    'compute',
+    'instances',
+    'list',
+    `--project=${project}`,
+    `--filter=labels.xcsh-deployment=${deploymentName}${region ? ` AND zone:(${region}-)` : ''}`,
+    '--format=json(id,name,zone,status,labels)',
+  ];
+}
+
 // plugins/gcloud/src/gcloud/exec.ts
-function detectGcloudError(stderr, exitCode) {
-  const lower = stderr.toLowerCase();
-  if (
-    lower.includes('do not currently have an active account') ||
-    lower.includes('gcloud auth login') ||
-    lower.includes('does not have any valid credentials') ||
-    lower.includes('no active account')
-  ) {
-    return new GcloudAuthError(
-      `${stderr.trim()}
-Run: xcsh plugin setup gcloud`,
-      exitCode,
-    );
+function retryAfterMsFromHeaders(text, now = Date.now()) {
+  const retryAfter = text.match(/(?:^|\r?\n)retry-after:\s*([^\r\n]+)/i)?.[1]?.trim();
+  if (retryAfter && /^\d+$/.test(retryAfter)) {
+    const delay = Number(retryAfter) * 1000;
+    return Number.isSafeInteger(delay) && delay <= 8640000000000000 - now ? delay : undefined;
+  }
+  if (retryAfter) {
+    const retryAt = Date.parse(retryAfter);
+    if (Number.isFinite(retryAt)) return Math.max(0, retryAt - now);
+  }
+  const reset = text.match(/(?:^|\r?\n)x-ratelimit-reset:\s*(\d+)/i)?.[1];
+  const time = Number(reset) * 1000;
+  return reset && Number.isSafeInteger(time) && time <= 8640000000000000 ? Math.max(0, time - now) : undefined;
+}
+function detectGcloudError(stderr, exitCode, argv = []) {
+  const message = safeOutput(stderr.trim(), argv);
+  if (/rate.?limit|too many requests|resource_exhausted|throttl|\b429\b/i.test(stderr)) {
+    return new GcloudRateLimitError(message, exitCode, retryAfterMsFromHeaders(stderr));
   }
   if (
-    lower.includes('reauthentication required') ||
-    lower.includes('reauthentication failed') ||
-    lower.includes('invalid_grant') ||
-    lower.includes('token has been expired or revoked')
+    /reauthentication (?:required|failed)|invalid_grant|token (?:has been )?expired|credential(?:s)? expired|token.*revoked/i.test(
+      stderr,
+    )
   ) {
     return new GcloudSessionExpiredError(
-      `${stderr.trim()}
+      `${message}
 Run: xcsh plugin setup gcloud`,
       exitCode,
     );
   }
   if (
-    lower.includes('permission_denied') ||
-    lower.includes('does not have permission') ||
-    lower.includes('permission denied') ||
-    lower.includes('caller does not have permission') ||
-    lower.includes('forbidden') ||
-    lower.includes('403')
+    /no active account|do not currently have an active account|does not have any valid credentials|\b401\b/i.test(
+      stderr,
+    )
   ) {
-    return new GcloudPermissionError(stderr, exitCode);
+    return new GcloudAuthError(
+      `${message}
+Run: xcsh plugin setup gcloud`,
+      exitCode,
+    );
   }
-  if (
-    lower.includes('not_found') ||
-    lower.includes('was not found') ||
-    lower.includes('does not exist') ||
-    lower.includes('404')
-  ) {
-    return new GcloudNotFoundError(stderr, exitCode);
+  if (/permission_denied|does not have permission|permission denied|forbidden|\b403\b/i.test(stderr)) {
+    return new GcloudPermissionError(message, exitCode);
   }
-  return new GcloudExecError(stderr, exitCode);
+  if (/gcloud auth login/i.test(stderr)) {
+    return new GcloudAuthError(
+      `${message}
+Run: xcsh plugin setup gcloud`,
+      exitCode,
+    );
+  }
+  if (/not_found|was not found|does not exist|\b404\b/i.test(stderr)) {
+    return new GcloudNotFoundError(message, exitCode);
+  }
+  if (/connection|network|timed? ?out|timeout|could not resolve|temporary failure|ssl|certificate/i.test(stderr)) {
+    return new GcloudNetworkError(message, exitCode);
+  }
+  return new GcloudExecError(message || 'gcloud command failed without diagnostic output', exitCode);
 }
 function parseGcloudJsonOutput(raw) {
   try {
@@ -670,21 +624,41 @@ function parseGcloudJsonOutput(raw) {
     return JSON.parse(raw);
   } catch (err) {
     if (err instanceof GcloudExecError) throw err;
-    throw new GcloudExecError(`Failed to parse gcloud CLI output: ${err.message}`);
+    throw new GcloudExecError('Failed to parse gcloud CLI output');
   }
 }
 async function execGcloudJson(api, args, signal) {
-  const fullArgs = jsonArgs(args);
-  const result = await api.exec('gcloud', fullArgs, { signal });
-  if (result.exitCode !== 0) {
-    throw detectGcloudError(result.stderr, result.exitCode);
-  }
+  const result = await execGcloudRaw(api, jsonArgs(args), signal);
   return parseGcloudJsonOutput(result.stdout);
 }
-var GcloudExecError, GcloudAuthError, GcloudSessionExpiredError, GcloudNotFoundError, GcloudPermissionError;
+async function execGcloudRaw(api, args, signal) {
+  signal?.throwIfAborted();
+  const result = await api.exec('gcloud', args, { signal });
+  signal?.throwIfAborted();
+  const evidence = {
+    stdout: safeOutput(result.stdout, args),
+    stderr: safeOutput(result.stderr, args),
+    exitCode: result.exitCode,
+  };
+  if (result.exitCode !== 0) {
+    const error = detectGcloudError(result.stderr || result.stdout, result.exitCode, args);
+    error.evidence = evidence;
+    throw error;
+  }
+  return evidence;
+}
+var GcloudExecError,
+  GcloudAuthError,
+  GcloudSessionExpiredError,
+  GcloudNotFoundError,
+  GcloudPermissionError,
+  GcloudRateLimitError,
+  GcloudNetworkError;
 var init_exec = __esm(() => {
+  init_evidence();
   GcloudExecError = class GcloudExecError extends Error {
     exitCode;
+    evidence;
     constructor(message, exitCode = 1) {
       super(message);
       this.exitCode = exitCode;
@@ -713,6 +687,20 @@ var init_exec = __esm(() => {
     constructor(message, exitCode = 1) {
       super(message, exitCode);
       this.name = 'GcloudPermissionError';
+    }
+  };
+  GcloudRateLimitError = class GcloudRateLimitError extends GcloudExecError {
+    retryAfterMs;
+    constructor(message, exitCode, retryAfterMs) {
+      super(message, exitCode);
+      this.retryAfterMs = retryAfterMs;
+      this.name = 'GcloudRateLimitError';
+    }
+  };
+  GcloudNetworkError = class GcloudNetworkError extends GcloudExecError {
+    constructor(message, exitCode) {
+      super(message, exitCode);
+      this.name = 'GcloudNetworkError';
     }
   };
 });
@@ -838,6 +826,8 @@ function errorResult(text, details) {
   return { content: [{ type: 'text', text }], isError: true, details };
 }
 function detectErrorType(err) {
+  if (err instanceof GcloudRateLimitError) return 'rate_limited';
+  if (err instanceof GcloudNetworkError) return 'network';
   if (err instanceof GcloudAuthError) return 'auth_required';
   if (err instanceof GcloudSessionExpiredError) return 'session_expired';
   if (err instanceof GcloudPermissionError) return 'permission_denied';
@@ -845,7 +835,7 @@ function detectErrorType(err) {
   return 'exec_error';
 }
 function renderError(err) {
-  return err instanceof Error ? err.message : String(err);
+  return safeOutput(err instanceof Error ? err.message : String(err));
 }
 function hasControlChars(arg) {
   for (let i = 0; i < arg.length; i++) {
@@ -859,13 +849,14 @@ function makeExecApi(cwd) {
     withGcloudCommandGroups({
       async exec(command, args, options) {
         const signal = options?.signal;
+        signal?.throwIfAborted();
         const child = Bun.spawn([command, ...args], {
           cwd,
+          env: { ...process.env, CLOUDSDK_CORE_DISABLE_PROMPTS: '1' },
           stdin: 'ignore',
           stdout: 'pipe',
           stderr: 'pipe',
-          env: { ...process.env, CLOUDSDK_CORE_DISABLE_PROMPTS: '1' },
-          ...(signal && !signal.aborted ? { signal } : {}),
+          signal,
         });
         if (!child.stdout || !child.stderr) {
           return { stdout: '', stderr: 'Failed to capture output', exitCode: 1 };
@@ -875,7 +866,8 @@ function makeExecApi(cwd) {
           new Response(child.stderr).text(),
           child.exited,
         ]);
-        return { stdout: stdout.trim(), stderr: stderr.trim(), exitCode: exitCode ?? 0 };
+        signal?.throwIfAborted();
+        return { stdout: stdout.trim(), stderr: stderr.trim(), exitCode: exitCode ?? 1 };
       },
     }),
     3,
@@ -884,7 +876,219 @@ function makeExecApi(cwd) {
 var init_shared = __esm(() => {
   init_bounded_cleanup_observations();
   init_command_groups();
+  init_evidence();
   init_exec();
+});
+
+// plugins/gcloud/src/gcloud/types.ts
+var PROJECT_ID_PATTERN, ZONE_PATTERN, HELP_PATH_PATTERN;
+var init_types = __esm(() => {
+  PROJECT_ID_PATTERN = /^[a-z][a-z0-9-]{4,28}[a-z0-9]$/;
+  ZONE_PATTERN = /^[a-z]+(?:-[a-z]+)+\d+-[a-z]$/;
+  HELP_PATH_PATTERN = /^[a-z][a-z0-9 -]*$/;
+});
+
+// plugins/gcloud/src/gcloud/project.ts
+function projectIdentityArgs(project, account) {
+  return [
+    'projects',
+    'describe',
+    project,
+    `--project=${project}`,
+    ...(account ? [`--account=${account}`] : []),
+    '--format=json(projectId,projectNumber,lifecycleState)',
+  ];
+}
+async function readProjectIdentity(api, project, signal, account) {
+  if (!PROJECT_ID_PATTERN.test(project)) throw new GcloudExecError('Invalid explicit GCP project');
+  const value = await execGcloudJson(api, projectIdentityArgs(project, account), signal);
+  if (
+    value?.projectId !== project ||
+    typeof value.projectNumber !== 'string' ||
+    !/^\d+$/.test(value.projectNumber) ||
+    (value.lifecycleState !== undefined && typeof value.lifecycleState !== 'string')
+  ) {
+    throw new GcloudExecError('Project identity mismatch');
+  }
+  return { project, projectNumber: value.projectNumber, lifecycleState: value.lifecycleState };
+}
+var init_project = __esm(() => {
+  init_exec();
+  init_types();
+});
+
+// plugins/gcloud/src/tools/gcloud-exec-guard.ts
+function getPositionals(args) {
+  return args.filter((arg) => !arg.startsWith('-'));
+}
+function isKnownVerb(tok) {
+  return (
+    READ_EXACT.has(tok) ||
+    READ_PREFIXES.some((p) => tok.startsWith(p)) ||
+    DANGEROUS_VERBS.has(tok) ||
+    MUTATING_VERBS.has(tok)
+  );
+}
+function findVerb(positionals) {
+  return positionals.find((tok) => isKnownVerb(tok)) ?? null;
+}
+function findDangerous(positionals) {
+  return positionals.find((tok) => DANGEROUS_VERBS.has(tok)) ?? null;
+}
+function findMutating(positionals) {
+  return positionals.find((tok) => MUTATING_VERBS.has(tok)) ?? null;
+}
+function isRead(verb) {
+  return READ_EXACT.has(verb) || READ_PREFIXES.some((p) => verb.startsWith(p));
+}
+function checkGcloud(args) {
+  const positionals = getPositionals(args);
+  const blockedFlags = new Set([
+    '--flags-file',
+    '--log-http',
+    '--access-token-file',
+    '--credential-file-override',
+    '--trace-token',
+  ]);
+  if (args.some((arg) => blockedFlags.has(arg.split('=', 1)[0]))) {
+    return {
+      blocked: true,
+      reason: 'gcloud_exec does not allow flags that load credentials, commands or HTTP traces.',
+    };
+  }
+  const command = positionals[0] === 'alpha' || positionals[0] === 'beta' ? positionals.slice(1) : positionals;
+  if (command.includes('auth') && command.includes('describe')) {
+    return { blocked: true, reason: 'gcloud_exec does not expose credential descriptions.' };
+  }
+  if (positionals.length === 0) {
+    return { blocked: true, reason: 'no gcloud command provided' };
+  }
+  const d = findDangerous(positionals);
+  if (d) {
+    return {
+      blocked: true,
+      reason: `"${d}" is an execution/credential vector (opens a session, runs code, or mints/consumes credentials) and cannot run through gcloud_exec. Run it through the gcloud:cli-operator agent.`,
+    };
+  }
+  const m = findMutating(positionals);
+  if (m) {
+    return { blocked: true, reason: `"${m}" is a mutating operation. ${WRITE_DELEGATION}` };
+  }
+  if (READ_TOP.has(positionals[0])) {
+    return { blocked: false };
+  }
+  const v = findVerb(positionals);
+  if (v && isRead(v)) {
+    return { blocked: false };
+  }
+  return {
+    blocked: true,
+    reason: `unrecognized gcloud command; provide a read-only verb (list/describe/get-iam-policy/\u2026). ${WRITE_DELEGATION}`,
+  };
+}
+function buildGcloudArgs(args) {
+  const hasFormat = args.some((a) => a === '--format' || a.startsWith('--format='));
+  return hasFormat ? [...args] : [...args, '--format=json'];
+}
+var READ_EXACT, READ_PREFIXES, READ_TOP, DANGEROUS_VERBS, MUTATING_VERBS, WRITE_DELEGATION;
+var init_gcloud_exec_guard = __esm(() => {
+  READ_EXACT = new Set([
+    'list',
+    'describe',
+    'get-iam-policy',
+    'get-value',
+    'get-server-config',
+    'get-ancestors',
+    'list-grantable-roles',
+    'print-settings',
+    'version',
+    'info',
+  ]);
+  READ_PREFIXES = ['list-', 'describe-'];
+  READ_TOP = new Set(['version', 'info', 'help', 'topic', 'cheat-sheet']);
+  DANGEROUS_VERBS = new Set([
+    'ssh',
+    'scp',
+    'connect',
+    'call',
+    'execute',
+    'interactive',
+    'login',
+    'revoke',
+    'get-credentials',
+    'print-access-token',
+    'print-refresh-token',
+    'print-identity-token',
+    'reset-windows-password',
+    'simulate-maintenance-event',
+    'enable-service',
+    'configure-docker',
+  ]);
+  MUTATING_VERBS = new Set([
+    'install',
+    'uninstall',
+    'create',
+    'delete',
+    'update',
+    'patch',
+    'remove',
+    'add',
+    'set',
+    'set-iam-policy',
+    'add-iam-policy-binding',
+    'remove-iam-policy-binding',
+    'deploy',
+    'import',
+    'export',
+    'apply',
+    'enable',
+    'disable',
+    'start',
+    'stop',
+    'restart',
+    'resize',
+    'suspend',
+    'resume',
+    'reset',
+    'rollback',
+    'promote',
+    'migrate',
+    'undelete',
+    'restore',
+    'activate',
+    'deactivate',
+    'attach',
+    'detach',
+    'bind',
+    'unbind',
+    'clear',
+    'move',
+    'clone',
+    'copy',
+    'wait',
+    'abandon',
+    'recreate',
+    'rotate',
+    'acknowledge',
+    'publish',
+    'seek',
+    'purge',
+    'cancel',
+    'override',
+    'unset',
+    'snapshot',
+    'upgrade',
+    'downgrade',
+    'repair',
+    'drain',
+    'uncordon',
+    'cordon',
+    'add-tags',
+    'remove-tags',
+  ]);
+  WRITE_DELEGATION =
+    'gcloud_exec is read-only by default. Run write/destructive operations through an ' +
+    'explicitly confirmed path (delegate to the gcloud:cli-operator agent), not gcloud_exec.';
 });
 
 // plugins/platform/src/ce/evidence-json.ts
@@ -923,6 +1127,101 @@ var object = (value) => {
 
 // plugins/terraform/src/evidence-json.ts
 var init_evidence_json = () => {};
+
+// plugins/gcloud/src/gcloud/formatters.ts
+function basename2(url) {
+  const idx = url.lastIndexOf('/');
+  return idx === -1 ? url : url.slice(idx + 1);
+}
+function normalizeConfig(raw) {
+  const core = raw.core ?? {};
+  const compute = raw.compute ?? {};
+  return {
+    project: String(core.project ?? ''),
+    account: String(core.account ?? ''),
+    region: String(compute.region ?? ''),
+    zone: String(compute.zone ?? ''),
+  };
+}
+function normalizeProject(raw) {
+  return {
+    projectId: String(raw.projectId ?? ''),
+    name: String(raw.name ?? ''),
+    projectNumber: String(raw.projectNumber ?? ''),
+    lifecycleState: String(raw.lifecycleState ?? ''),
+  };
+}
+function normalizeInstance(raw) {
+  const interfaces = raw.networkInterfaces ?? [];
+  const primary = interfaces[0] ?? {};
+  const accessConfigs = primary.accessConfigs ?? [];
+  const primaryAccess = accessConfigs[0] ?? {};
+  return {
+    name: String(raw.name ?? ''),
+    zone: basename2(String(raw.zone ?? '')),
+    machineType: basename2(String(raw.machineType ?? '')),
+    status: String(raw.status ?? ''),
+    internalIp: String(primary.networkIP ?? ''),
+    externalIp: String(primaryAccess.natIP ?? ''),
+  };
+}
+function normalizeBucket(raw) {
+  return {
+    name: String(raw.name ?? ''),
+    location: String(raw.location ?? ''),
+    storageClass: String(raw.storageClass ?? raw.storage_class ?? ''),
+    created: String(raw.timeCreated ?? raw.creation_time ?? ''),
+  };
+}
+function normalizeProjects(raw) {
+  return raw.map((item) => normalizeProject(item));
+}
+function normalizeInstances(raw) {
+  return raw.map((item) => normalizeInstance(item));
+}
+function normalizeBuckets(raw) {
+  return raw.map((item) => normalizeBucket(item));
+}
+function formatConfigDetail(config) {
+  return [
+    `**Project:** ${config.project || '-'}`,
+    `**Account:** ${config.account || '-'}`,
+    `**Region:** ${config.region || '-'}`,
+    `**Zone:** ${config.zone || '-'}`,
+  ].join(`
+`);
+}
+function formatProjectTable(projects) {
+  if (projects.length === 0) return 'No projects found.';
+  const header = '| Project ID | Name | Number | State |';
+  const sep = '|------------|------|--------|-------|';
+  const rows = projects.map(
+    (p) => `| ${p.projectId} | ${p.name || '-'} | ${p.projectNumber || '-'} | ${p.lifecycleState || '-'} |`,
+  );
+  return [header, sep, ...rows].join(`
+`);
+}
+function formatInstanceTable(instances) {
+  if (instances.length === 0) return 'No instances found.';
+  const header = '| Name | Zone | Machine Type | Status | Internal IP | External IP |';
+  const sep = '|------|------|--------------|--------|-------------|-------------|';
+  const rows = instances.map(
+    (i) =>
+      `| ${i.name} | ${i.zone} | ${i.machineType} | ${i.status} | ${i.internalIp || '-'} | ${i.externalIp || '-'} |`,
+  );
+  return [header, sep, ...rows].join(`
+`);
+}
+function formatBucketTable(buckets) {
+  if (buckets.length === 0) return 'No buckets found.';
+  const header = '| Name | Location | Storage Class | Created |';
+  const sep = '|------|----------|---------------|---------|';
+  const rows = buckets.map(
+    (b) => `| ${b.name} | ${b.location || '-'} | ${b.storageClass || '-'} | ${b.created || '-'} |`,
+  );
+  return [header, sep, ...rows].join(`
+`);
+}
 
 // plugins/gcloud/skills/gcp-ce/references/byol-vm-contract.json
 var byol_vm_contract_default;
@@ -1357,14 +1656,6 @@ var init_publisher_image_support = __esm(() => {
   };
 });
 
-// plugins/gcloud/src/gcloud/types.ts
-var PROJECT_ID_PATTERN, ZONE_PATTERN, HELP_PATH_PATTERN;
-var init_types = __esm(() => {
-  PROJECT_ID_PATTERN = /^[a-z][a-z0-9-]{4,28}[a-z0-9]$/;
-  ZONE_PATTERN = /^[a-z]+-[a-z]+\d-[a-z]$/;
-  HELP_PATH_PATTERN = /^[a-z][a-z0-9 -]*$/;
-});
-
 // plugins/gcloud/src/ce/site-access.ts
 function resolveGcpSiteAccessMapping(providerVersion) {
   if (providerVersion !== GCP_SITE_ACCESS_MAPPING.version) throw new GcpSiteAccessMappingUnavailable();
@@ -1438,7 +1729,7 @@ var init_site_access = __esm(() => {
   GCP_SITE_ACCESS_MAPPING = Object.freeze({
     schemaVersion: 1,
     provider: 'f5-sales-demo/xcsh',
-    version: '15.17.16',
+    version: '15.17.23',
     sourceSchemaSha256: '0ec08dc6886cf059a75db7462d33286ed24963536f09a96cde7d224ca28f2c30',
     credentials: 'admin_user_credentials.ssh_key',
     blockedServices: 'blocked_services.blocked_service',
@@ -1447,7 +1738,7 @@ var init_site_access = __esm(() => {
   });
   GcpSiteAccessMappingUnavailable = class GcpSiteAccessMappingUnavailable extends Error {
     constructor() {
-      super('Site SSH requires the two-interface external-IP Terraform HA profile and the current XC 15.17.16 mapping');
+      super('Site SSH requires the two-interface external-IP Terraform HA profile and the current XC 15.17.23 mapping');
     }
   };
 });
@@ -1530,7 +1821,7 @@ var init_types2 = __esm(() => {
 // plugins/gcloud/src/ce/validation.ts
 function validateScope(project, region) {
   if (!PROJECT_ID_PATTERN.test(project)) throw new Error('Invalid explicit GCP project');
-  if (region !== undefined && !/^[a-z]+(?:-[a-z]+)+\d$/.test(region)) throw new Error('Invalid GCP region');
+  if (region !== undefined && !/^[a-z]+(?:-[a-z]+)+\d+$/.test(region)) throw new Error('Invalid GCP region');
 }
 function name(value) {
   if (typeof value !== 'string' || !NAME.test(value)) throw new Error('Invalid GCP resource name');
@@ -2038,18 +2329,24 @@ async function discoverGcp(
     'describe',
     region,
     `--project=${project}`,
-    '--format=json(quotas)',
+    '--format=json(quotas,zones)',
   ]);
+  if (!Array.isArray(cloudRegion.zones) || !Array.isArray(cloudRegion.quotas)) {
+    throw new Error('Incomplete region discovery response');
+  }
+  const zones = [...new Set(cloudRegion.zones.map(basename2))].sort();
+  if (!zones.length || !zones.every((zone) => ZONE_PATTERN.test(zone) && zone.startsWith(`${region}-`))) {
+    throw new Error('Region discovery returned an invalid zone');
+  }
   const machines = await query([
     'compute',
     'machine-types',
     'list',
     `--project=${project}`,
-    `--filter=zone:(${region}-)`,
+    `--zones=${zones.join(',')}`,
     '--format=json(name,zone,guestCpus,memoryMb)',
   ]);
-  if (!Array.isArray(services) || !Array.isArray(machines) || !Array.isArray(cloudRegion.quotas))
-    throw new Error('Incomplete discovery response');
+  if (!Array.isArray(services) || !Array.isArray(machines)) throw new Error('Incomplete discovery response');
   return {
     schemaVersion: 1,
     project,
@@ -2058,15 +2355,17 @@ async function discoverGcp(
     receipts,
     images,
     ...(imageSupportUnavailable.length ? { imageSupportUnavailable } : {}),
-    machineTypes: machines.map((m) => ({
-      name: m.name,
-      zone: m.zone.split('/').at(-1) ?? '',
-      guestCpus: m.guestCpus,
-      memoryMb: m.memoryMb,
-    })),
+    machineTypes: machines
+      .map((m) => ({
+        name: m.name,
+        zone: basename2(m.zone),
+        guestCpus: m.guestCpus,
+        memoryMb: m.memoryMb,
+      }))
+      .filter((machine) => zones.includes(machine.zone)),
     billingEnabled: typeof billing.billingEnabled === 'boolean' ? billing.billingEnabled : null,
     enabledApis: services.flatMap((s) => (s.config?.name ? [s.config.name] : [])),
-    quotas: cloudRegion.quotas,
+    quotas: cloudRegion.quotas.map(({ metric, limit, usage }) => ({ metric, limit, usage })),
     checks: {
       iam: 'unknown',
       organizationPolicy: 'unknown',
@@ -2078,6 +2377,7 @@ async function discoverGcp(
 }
 var init_discovery = __esm(() => {
   init_exec();
+  init_types();
   init_preflight_port();
   init_private_read_failure();
   init_publisher_image_support();
@@ -2121,7 +2421,7 @@ var init_original_input_digest = () => {};
 import { createHash as createHash5 } from 'node:crypto';
 import { constants, watch } from 'node:fs';
 import { lstat as lstat3, open, realpath as realpath2 } from 'node:fs/promises';
-import { basename as basename2, dirname as dirname2, isAbsolute as isAbsolute2, resolve } from 'node:path';
+import { basename as basename3, dirname as dirname2, isAbsolute as isAbsolute2, resolve } from 'node:path';
 
 function assertSameOriginalInput(original, current) {
   if (
@@ -2287,7 +2587,7 @@ async function monitorOriginalInputs(input, options = {}) {
       );
       observe(
         watch(dirname2(binding.path), { persistent: false }, (_event, name) => {
-          if (!name || name.toString() === basename2(binding.path)) latch('watcher-event');
+          if (!name || name.toString() === basename3(binding.path)) latch('watcher-event');
         }),
       );
       originals.push({
@@ -4097,26 +4397,26 @@ var GCP_PUBLIC_TERRAFORM_ARTIFACTS, GCP_OBSERVER_TERRAFORM_ARTIFACTS, packagedPr
 var init_terraform_public_artifacts = __esm(() => {
   GCP_PUBLIC_TERRAFORM_ARTIFACTS = {
     configurationVersion: 2,
-    versions: { terraform: '1.17.3', google: '8.12.0', xcsh: '15.17.16' },
+    versions: { terraform: '1.17.3', google: '8.12.0', xcsh: '15.17.23' },
     providerLock: `# This file is maintained automatically by "terraform init".
 # Manual edits may be lost in future updates.
 
 provider "registry.terraform.io/f5-sales-demo/xcsh" {
-  version     = "15.17.16"
-  constraints = "15.17.16"
+  version     = "15.17.23"
+  constraints = "15.17.23"
   hashes = [
-    "h1:1Jvqg0bDakYQAGS3DyDSRMqnZ+nVZ2xHWPMZe43+eMc=",
-    "zh:11911f780214f32f419d51b6b577b425e34bf623cd838dffa19902787306ad4a",
-    "zh:617a7bce7cedc31c248973b8d73ec9fa17448b85490f94abb6ff1416c317dcca",
-    "zh:73a240571538ab0c1d4be4f6e3875ef14a5e20db931b4137f8599b91f5ea4c7c",
-    "zh:74d1571628edccf005381c7410a8927a5a7583c341f8f02a3c787df96f4235c8",
+    "h1:MWyIJhExvJ3MamKIV724hItiCsLoNoTzpkwRkTtIy6A=",
+    "zh:058b67318e76ca3a751f9a0bb8d91ff2cb2cbc52459073b76e34d4f7fd3e02d8",
+    "zh:0b3b8f463de862ed6c8752e49e76c958323fd879582d51c01c827c1970d11bae",
+    "zh:282b83d7d0e421578f6791b359732088f503940b61aa6586bc153a04df71a0ef",
+    "zh:3e93352eba7b2e9ffcdb712c2a4ac969b5d5b6a41854a757f3226bd40a3bdb24",
+    "zh:5897ccc21005ed4418439f528dfd0c63bc814f9ee737ce4e7058675413070485",
+    "zh:6974a3f679cec880f8d3129c29f81009c2261b994582f29e6b692da3b16f052e",
     "zh:95513584b227b9c7923e641aae986935821077b1eb4116845b5312ac412bbc72",
-    "zh:997732dd8c647873ba53ed2360559f501265f58d7d4cadf6306aa945cdb0f805",
-    "zh:adfb2c48b14381a559695f7e9a8de97327bdcc7523899d8556076138786cb12c",
-    "zh:ae6d4e298b42f205cb4e31225c382cb0afd929cebf1cbfd4ee53ba0956e6f5b0",
-    "zh:b2b8a0f21dd0fe3ac86e3120bdbb640a986d412a8239af0f3023a910743051dc",
-    "zh:c598bf9e79f4b1363de86fd4fa4beab98273e4603841cdafd69f6363576e131b",
-    "zh:fc200be3d3f4b27a41ac3bc89a320c4886ac19918e6560739bd19fedc53367aa",
+    "zh:9cdb3667c1b3e733ddbb878c71f3d7e4943f183444f4869c503cb0557ea860d8",
+    "zh:a66df29341a787644f55d9a689972d599149f0c6995aee5bab6056494f031f4e",
+    "zh:bef9ef9561896d9f7408e35338d0637424842f961bcd5cfee21796799a77d8f9",
+    "zh:c83994f2194b90fd5c7458729163c2ba97f40976fad4f6b44ffdc52f92cbf8ff",
   ]
 }
 
@@ -4140,7 +4440,7 @@ provider "registry.terraform.io/hashicorp/google" {
   ]
 }
 `,
-    expectedLockSha256: 'sha256:e891698253bb3c66fa9c29bedc6d48c4a075a24b928549fd0fc08e82d183ebff',
+    expectedLockSha256: 'sha256:62efb42f65eabaaa5c54e260146db3feb5e3fd726be43abfc5368f00b9608b70',
   };
   GCP_OBSERVER_TERRAFORM_ARTIFACTS = {
     ...GCP_PUBLIC_TERRAFORM_ARTIFACTS,
@@ -4907,11 +5207,11 @@ var init_installed_version_profile = __esm(() => {
   _CURRENT_INSTALLED_GCP_VERSION_PROFILE = Object.freeze({
     terraformVersion: '1.17.3',
     googleVersion: '8.12.0',
-    xcshVersion: '15.17.16',
-    providerLockSha256: 'e891698253bb3c66fa9c29bedc6d48c4a075a24b928549fd0fc08e82d183ebff',
+    xcshVersion: '15.17.23',
+    providerLockSha256: '62efb42f65eabaaa5c54e260146db3feb5e3fd726be43abfc5368f00b9608b70',
     terraformSha256: '1adb12a74e822f9e41db5716c1b07e361bd488aaf984d5bb6b315ec07b2b7525',
     googleProviderSha256: '97cc25d78bb8fc4c4cccc0672af0cc776b1175e0f0a5cd6a67ba55f0380189f0',
-    xcProviderSha256: 'ef8038ddc741154e4c86bad594120299dad2b12ce386f5951e60858e9b8b89ca',
+    xcProviderSha256: 'af84ea1ec6f837e9b600c699180d32917d2f8b4365fdad29c25213c03821f373',
   });
 });
 // plugins/terraform/src/gcp-http-rpc-trace.ts
@@ -5099,7 +5399,7 @@ var init_gcp_observer_client_abi_pins = () => {};
 // plugins/terraform/src/original-reader-group-closure.ts
 import { createHash as createHash9 } from 'node:crypto';
 import { lstat as lstat6 } from 'node:fs/promises';
-import { basename as basename3, dirname as dirname5, join as join6 } from 'node:path';
+import { basename as basename4, dirname as dirname5, join as join6 } from 'node:path';
 
 function originalAccessReaderPrefix(family, role) {
   if (family === 'ce') {
@@ -5260,7 +5560,7 @@ async function inspectXcshOrigin(witness) {
     !/^[a-f0-9-]{36}$/.test(origin.parent.boot) ||
     ![origin.planSha256, origin.providerSha256].every((value) => /^[a-f0-9]{64}$/.test(value)) ||
     dirname5(witness.directory) !== origin.executionDirectory ||
-    !basename3(witness.directory).startsWith('xcsh-creation-readers-') ||
+    !basename4(witness.directory).startsWith('xcsh-creation-readers-') ||
     origin.preparedScope?.path !==
       join6(origin.executionDirectory, '.xcsh-original-creation', origin.planSha256, 'scope.json') ||
     origin.request?.path !== join6(witness.directory, 'request.private.json') ||
@@ -5379,7 +5679,7 @@ async function inspectAccessOrigin(witness) {
     !/^[1-9][0-9]*$/.test(origin.parent.start) ||
     origin.parent.boot !== witness.identity.boot ||
     dirname5(witness.directory) !== origin.executionDirectory ||
-    !basename3(witness.directory).startsWith(prefix) ||
+    !basename4(witness.directory).startsWith(prefix) ||
     origin.request?.path !== join6(witness.directory, 'reader-source.private.json') ||
     (lateNative
       ? origin.phase !== 'after' || origin.family !== 'observer' || origin.role !== 'abi'
@@ -5667,7 +5967,7 @@ async function inspectEvidence(witness) {
   const root = dirname5(witness.inputs.completion.path);
   if (
     dirname5(dirname5(root)) !== witness.directory ||
-    basename3(dirname5(root)) !== 'executor-diagnostics' ||
+    basename4(dirname5(root)) !== 'executor-diagnostics' ||
     witness.inputs.bootstrap.path !== join6(root, 'bootstrap.json') ||
     witness.inputs.gate.path !== join6(root, 'gate.py') ||
     witness.inputs.completion.path !== join6(root, 'completion.private.json') ||
@@ -5842,8 +6142,8 @@ async function assertOriginalUnspawnedSource(input, owner) {
       evidence.signalsSent !== false ||
       evidence.directory !== dirname5(input.request.path) ||
       dirname5(dirname5(dirname5(input.evidence.path))) !== evidence.directory ||
-      basename3(dirname5(dirname5(input.evidence.path))) !== 'executor-unspawned' ||
-      basename3(input.evidence.path) !== 'source.private.json' ||
+      basename4(dirname5(dirname5(input.evidence.path))) !== 'executor-unspawned' ||
+      basename4(input.evidence.path) !== 'source.private.json' ||
       JSON.stringify(evidence.args) !== JSON.stringify(request.args) ||
       evidence.originalStartMs !== budget?.start ||
       evidence.originalDeadlineMs !== budget?.deadline ||
@@ -10749,7 +11049,7 @@ var init_terraform_context = __esm(() => {
 });
 
 // plugins/gcloud/src/ce/capture-cleanup-durable.ts
-import { basename as basename4, isAbsolute as isAbsolute10, join as join12, resolve as resolve8 } from 'node:path';
+import { basename as basename5, isAbsolute as isAbsolute10, join as join12, resolve as resolve8 } from 'node:path';
 
 function cleanupReviewOriginal(review) {
   if ('kind' in review) {
@@ -10830,7 +11130,7 @@ async function storeFor(intent, directory) {
     intent.engine !== 'terraform' ||
     !isAbsolute10(directory) ||
     resolve8(directory) !== directory ||
-    basename4(directory) !== intent.deploymentName
+    basename5(directory) !== intent.deploymentName
   )
     throw new Error('Original GCP cleanup storage binding required');
   return CeDeploymentStore.open(join12(directory, 'capture-cleanup-verification', 'admissions'), {
@@ -12915,8 +13215,8 @@ function parseGcpCePolicy(text, observedAt = new Date().toISOString()) {
     normalizedSha256: `sha256:${createHash17('sha256').update(normalized).digest('hex')}`,
   };
 }
-async function readGcpCePolicy(fetcher = fetch) {
-  const response = await fetcher(GCP_CE_POLICY_URL);
+async function readGcpCePolicy(fetcher = fetch, signal) {
+  const response = await fetcher(GCP_CE_POLICY_URL, { signal });
   if (!response.ok) throw new Error('CE policy retrieval failed');
   return parseGcpCePolicy(await response.text());
 }
@@ -16409,7 +16709,7 @@ var init_initial_qualification_cleanup_origin = __esm(() => {
 
 // plugins/gcloud/src/ce/applied-source-cleanup-durable.ts
 import { lstat as lstat16 } from 'node:fs/promises';
-import { basename as basename5, isAbsolute as isAbsolute11, join as join27, resolve as resolve9 } from 'node:path';
+import { basename as basename6, isAbsolute as isAbsolute11, join as join27, resolve as resolve9 } from 'node:path';
 
 function initialSource(source) {
   return 'kind' in source;
@@ -16539,7 +16839,7 @@ async function storeFor2(intent, directory) {
     intent.schemaVersion !== 2 ||
     !isAbsolute11(directory) ||
     resolve9(directory) !== directory ||
-    basename5(directory) !== intent.deploymentName
+    basename6(directory) !== intent.deploymentName
   )
     throw new Error('Original applied GCP cleanup directory required');
   return CeDeploymentStore.open(join27(directory, 'applied-source-cleanup-verification', 'admissions'), {
@@ -17266,7 +17566,7 @@ function qualifiedGcpTerraformHaProfile(value) {
       fingerprint(['northamerica-northeast1-a', 'northamerica-northeast1-b', 'northamerica-northeast1-c']) &&
     p.machineType === 'n2-standard-8' &&
     p.diskGiB === 80 &&
-    fingerprint(p.versions) === fingerprint({ terraform: '1.17.3', google: '8.12.0', xcsh: '15.17.16' }) &&
+    fingerprint(p.versions) === fingerprint({ terraform: '1.17.3', google: '8.12.0', xcsh: '15.17.23' }) &&
     [p.imageIdentitySha256, p.providerLockSha256, p.operationalContractFingerprint, p.lifecycleEvidenceSha256].every(
       hash7,
     )
@@ -18810,7 +19110,7 @@ var init_capture_cleanup_state = __esm(() => {
 // plugins/terraform/src/durable-gcp-create-source.ts
 import { createHash as createHash22 } from 'node:crypto';
 import { lstat as lstat17 } from 'node:fs/promises';
-import { basename as basename6, join as join29 } from 'node:path';
+import { basename as basename7, join as join29 } from 'node:path';
 
 function assertDurableGcpCreateSource(value, owner, deployment, receipt, directory) {
   const proof = issued8.get(value);
@@ -18877,7 +19177,7 @@ async function openDurableGcpCreateSource(input) {
   const family = familyNames.find(
     (name) =>
       original.reference?.binding?.path ===
-      join29(directory, name, 'admissions', basename6(store.directory), original.reference.name),
+      join29(directory, name, 'admissions', basename7(store.directory), original.reference.name),
   );
   if (!family) throw new Error('Original owned GCP cleanup origin path required');
   bounded(original.reference, 16 * 1024 * 1024);
@@ -19851,104 +20151,9 @@ var init_initial_qualification_applied_cleanup = __esm(() => {
   init_initial_qualification_captured_cleanup();
 });
 
-// plugins/gcloud/src/gcloud/formatters.ts
-function basename7(url) {
-  const idx = url.lastIndexOf('/');
-  return idx === -1 ? url : url.slice(idx + 1);
-}
-function normalizeConfig(raw) {
-  const core = raw.core ?? {};
-  const compute = raw.compute ?? {};
-  return {
-    project: String(core.project ?? ''),
-    account: String(core.account ?? ''),
-    region: String(compute.region ?? ''),
-    zone: String(compute.zone ?? ''),
-  };
-}
-function normalizeProject(raw) {
-  return {
-    projectId: String(raw.projectId ?? ''),
-    name: String(raw.name ?? ''),
-    projectNumber: String(raw.projectNumber ?? ''),
-    lifecycleState: String(raw.lifecycleState ?? ''),
-  };
-}
-function normalizeInstance(raw) {
-  const interfaces = raw.networkInterfaces ?? [];
-  const primary = interfaces[0] ?? {};
-  const accessConfigs = primary.accessConfigs ?? [];
-  const primaryAccess = accessConfigs[0] ?? {};
-  return {
-    name: String(raw.name ?? ''),
-    zone: basename7(String(raw.zone ?? '')),
-    machineType: basename7(String(raw.machineType ?? '')),
-    status: String(raw.status ?? ''),
-    internalIp: String(primary.networkIP ?? ''),
-    externalIp: String(primaryAccess.natIP ?? ''),
-  };
-}
-function normalizeBucket(raw) {
-  return {
-    name: String(raw.name ?? ''),
-    location: String(raw.location ?? ''),
-    storageClass: String(raw.storageClass ?? raw.storage_class ?? ''),
-    created: String(raw.timeCreated ?? raw.creation_time ?? ''),
-  };
-}
-function normalizeProjects(raw) {
-  return raw.map((item) => normalizeProject(item));
-}
-function normalizeInstances(raw) {
-  return raw.map((item) => normalizeInstance(item));
-}
-function normalizeBuckets(raw) {
-  return raw.map((item) => normalizeBucket(item));
-}
-function formatConfigDetail(config) {
-  return [
-    `**Project:** ${config.project || '-'}`,
-    `**Account:** ${config.account || '-'}`,
-    `**Region:** ${config.region || '-'}`,
-    `**Zone:** ${config.zone || '-'}`,
-  ].join(`
-`);
-}
-function formatProjectTable(projects) {
-  if (projects.length === 0) return 'No projects found.';
-  const header = '| Project ID | Name | Number | State |';
-  const sep = '|------------|------|--------|-------|';
-  const rows = projects.map(
-    (p) => `| ${p.projectId} | ${p.name || '-'} | ${p.projectNumber || '-'} | ${p.lifecycleState || '-'} |`,
-  );
-  return [header, sep, ...rows].join(`
-`);
-}
-function formatInstanceTable(instances) {
-  if (instances.length === 0) return 'No instances found.';
-  const header = '| Name | Zone | Machine Type | Status | Internal IP | External IP |';
-  const sep = '|------|------|--------------|--------|-------------|-------------|';
-  const rows = instances.map(
-    (i) =>
-      `| ${i.name} | ${i.zone} | ${i.machineType} | ${i.status} | ${i.internalIp || '-'} | ${i.externalIp || '-'} |`,
-  );
-  return [header, sep, ...rows].join(`
-`);
-}
-function formatBucketTable(buckets) {
-  if (buckets.length === 0) return 'No buckets found.';
-  const header = '| Name | Location | Storage Class | Created |';
-  const sep = '|------|----------|---------------|---------|';
-  const rows = buckets.map(
-    (b) => `| ${b.name} | ${b.location || '-'} | ${b.storageClass || '-'} | ${b.created || '-'} |`,
-  );
-  return [header, sep, ...rows].join(`
-`);
-}
-
 // plugins/gcloud/src/prompts/gcloud-config-list.md
 var gcloud_config_list_default =
-  '# Show Google Cloud CLI Configuration\n\nShow the active Google Cloud CLI configuration via `gcloud config list`.\n\nReturns the resolved project, account, region, and zone for the current `gcloud` configuration. Use this to confirm which project and identity subsequent commands will target.\n\nTakes no parameters. For richer configuration queries (all properties, named configurations), run `gcloud_exec` with `config list --all` and your own `--filter`/`--format` expressions.\n';
+  '# Show Google Cloud CLI Configuration\n\nShow the active Google Cloud CLI configuration via `gcloud config list`.\n\nReturns the resolved project, account, region, and zone for the current `gcloud` configuration. Use this to confirm which project and identity subsequent commands will target.\n\nTakes no parameters. For richer configuration queries (all properties, named configurations), run `gcloud_exec` with `config list --all` and your own `--filter`/`--format` expressions.\n\nUse `gcp_project_identity` with an explicit project ID to verify project access.\n';
 var init_gcloud_config_list = () => {};
 
 // plugins/gcloud/src/tools/gcloud-config-list.ts
@@ -19969,6 +20174,7 @@ function createGcloudConfigListTool(pi, makeApi = makeExecApi) {
         const config = normalizeConfig(raw);
         return textResult(formatConfigDetail(config), { ...base, config });
       } catch (err) {
+        signal?.throwIfAborted();
         return errorResult(`Error: ${renderError(err)}`, { ...base, errorType: detectErrorType(err) });
       }
     },
@@ -20009,6 +20215,7 @@ function createGcloudProjectsListTool(pi, makeApi = makeExecApi) {
         const projects = normalizeProjects(raw);
         return textResult(formatProjectTable(projects), { ...base, projects });
       } catch (err) {
+        signal?.throwIfAborted();
         return errorResult(`Error: ${renderError(err)}`, { ...base, errorType: detectErrorType(err) });
       }
     },
@@ -20022,13 +20229,16 @@ var init_gcloud_projects_list2 = __esm(() => {
 
 // plugins/gcloud/src/prompts/gcloud-compute-instances-list.md
 var gcloud_compute_instances_list_default =
-  '# List Compute Engine Instances\n\nList Compute Engine virtual machine instances via `gcloud compute instances list`.\n\nReturns a table of instance name, zone, machine type, status, and internal/external IP.\n\n## Parameters\n\n| Parameter | Description                                                                            |\n| --------- | -------------------------------------------------------------------------------------- |\n| `zone`    | Optional zone to restrict results (mapped to gcloud `--zones`), e.g. `"us-central1-a"` |\n| `filter`  | Optional gcloud `--filter` expression, e.g. `"status=RUNNING"`                         |\n| `limit`   | Optional positive integer capping the number of results                                |\n\nFor richer queries (custom projections, sorting, sub-field selection), run `gcloud_exec` with `compute instances list` and your own `--filter`/`--format` flags.\n';
+  '# List Compute Engine Instances\n\nList Compute Engine virtual machine instances via `gcloud compute instances list`.\n\nReturns a table of instance name, zone, machine type, status, and internal/external IP.\n\n## Parameters\n\n| Parameter | Description                                                                            |\n| --------- | -------------------------------------------------------------------------------------- |\n| `zone`    | Optional zone to restrict results (mapped to gcloud `--zones`), e.g. `"us-central1-a"` |\n| `filter`  | Optional gcloud `--filter` expression, e.g. `"status=RUNNING"`                         |\n| `limit`   | Optional positive integer capping the number of results                                |\n\nFor richer queries (custom projections, sorting, sub-field selection), run `gcloud_exec` with `compute instances list` and your own `--filter`/`--format` flags.\n\nSet `project` when the request names a project. An explicit project overrides the active gcloud configuration.\n';
 var init_gcloud_compute_instances_list = () => {};
 
 // plugins/gcloud/src/tools/gcloud-compute-instances-list.ts
 function createGcloudComputeInstancesListTool(pi, makeApi = makeExecApi) {
   const { Type } = pi.typebox;
   const parameters = Type.Object({
+    project: Type.Optional(
+      Type.String({ description: 'Explicit Google Cloud project ID. Defaults to gcloud configuration.' }),
+    ),
     zone: Type.Optional(Type.String({ description: 'Restrict results to a zone, e.g. "us-central1-a"' })),
     filter: Type.Optional(Type.String({ description: 'gcloud --filter expression, e.g. "status=RUNNING"' })),
     limit: Type.Optional(Type.Number({ description: 'Maximum number of instances to return (positive integer)' })),
@@ -20040,8 +20250,11 @@ function createGcloudComputeInstancesListTool(pi, makeApi = makeExecApi) {
     parameters,
     async execute(_toolCallId, params, signal, _onUpdate, ctx) {
       const base = { tool: 'gcloud_compute_instances_list' };
+      if (params.project !== undefined && !PROJECT_ID_PATTERN.test(params.project)) {
+        return errorResult('Error: project must be a valid Google Cloud project ID.', base);
+      }
       if (params.zone !== undefined && !ZONE_PATTERN.test(params.zone)) {
-        return errorResult(`Error: invalid zone "${params.zone}". Expected a gcloud zone like "us-central1-a".`, base);
+        return errorResult('Error: expected a gcloud zone like "us-central1-a".', base);
       }
       if (params.limit !== undefined && (!Number.isInteger(params.limit) || params.limit <= 0)) {
         return errorResult(`Error: limit must be a positive integer, got "${params.limit}".`, base);
@@ -20051,8 +20264,18 @@ function createGcloudComputeInstancesListTool(pi, makeApi = makeExecApi) {
       try {
         const raw = await execGcloudJson(api, args, signal);
         const instances = normalizeInstances(raw);
-        return textResult(formatInstanceTable(instances), { ...base, instances });
+        return textResult(
+          `${
+            params.project
+              ? `Project: ${params.project}
+
+`
+              : ''
+          }${formatInstanceTable(instances)}`,
+          { ...base, ...(params.project ? { project: params.project } : {}), instances },
+        );
       } catch (err) {
+        signal?.throwIfAborted();
         return errorResult(`Error: ${renderError(err)}`, { ...base, errorType: detectErrorType(err) });
       }
     },
@@ -20067,13 +20290,16 @@ var init_gcloud_compute_instances_list2 = __esm(() => {
 
 // plugins/gcloud/src/prompts/gcloud-storage-buckets-list.md
 var gcloud_storage_buckets_list_default =
-  '# List Cloud Storage Buckets\n\nList Cloud Storage buckets via `gcloud storage buckets list`.\n\nReturns a table of bucket name, location, storage class, and creation time.\n\n## Parameters\n\n| Parameter | Description                                                 |\n| --------- | ----------------------------------------------------------- |\n| `filter`  | Optional gcloud `--filter` expression, e.g. `"location=US"` |\n| `limit`   | Optional positive integer capping the number of results     |\n\nFor richer queries (custom projections, sorting, sub-field selection), run `gcloud_exec` with `storage buckets list` and your own `--filter`/`--format` flags.\n';
+  '# List Cloud Storage Buckets\n\nList Cloud Storage buckets via `gcloud storage buckets list`.\n\nReturns a table of bucket name, location, storage class, and creation time.\n\n## Parameters\n\n| Parameter | Description                                                 |\n| --------- | ----------------------------------------------------------- |\n| `filter`  | Optional gcloud `--filter` expression, e.g. `"location=US"` |\n| `limit`   | Optional positive integer capping the number of results     |\n\nFor richer queries (custom projections, sorting, sub-field selection), run `gcloud_exec` with `storage buckets list` and your own `--filter`/`--format` flags.\n\nSet `project` when the request names a project. An explicit project overrides the active gcloud configuration.\n';
 var init_gcloud_storage_buckets_list = () => {};
 
 // plugins/gcloud/src/tools/gcloud-storage-buckets-list.ts
 function createGcloudStorageBucketsListTool(pi, makeApi = makeExecApi) {
   const { Type } = pi.typebox;
   const parameters = Type.Object({
+    project: Type.Optional(
+      Type.String({ description: 'Explicit Google Cloud project ID. Defaults to gcloud configuration.' }),
+    ),
     filter: Type.Optional(Type.String({ description: 'gcloud --filter expression, e.g. "location=US"' })),
     limit: Type.Optional(Type.Number({ description: 'Maximum number of buckets to return (positive integer)' })),
   });
@@ -20084,6 +20310,9 @@ function createGcloudStorageBucketsListTool(pi, makeApi = makeExecApi) {
     parameters,
     async execute(_toolCallId, params, signal, _onUpdate, ctx) {
       const base = { tool: 'gcloud_storage_buckets_list' };
+      if (params.project !== undefined && !PROJECT_ID_PATTERN.test(params.project)) {
+        return errorResult('Error: project must be a valid Google Cloud project ID.', base);
+      }
       if (params.limit !== undefined && (!Number.isInteger(params.limit) || params.limit <= 0)) {
         return errorResult(`Error: limit must be a positive integer, got "${params.limit}".`, base);
       }
@@ -20092,8 +20321,22 @@ function createGcloudStorageBucketsListTool(pi, makeApi = makeExecApi) {
       try {
         const raw = await execGcloudJson(api, args, signal);
         const buckets = normalizeBuckets(raw);
-        return textResult(formatBucketTable(buckets), { ...base, buckets });
+        return textResult(
+          `${
+            params.project
+              ? `Project: ${params.project}
+
+`
+              : ''
+          }${formatBucketTable(buckets)}`,
+          {
+            ...base,
+            ...(params.project ? { project: params.project } : {}),
+            buckets,
+          },
+        );
       } catch (err) {
+        signal?.throwIfAborted();
         return errorResult(`Error: ${renderError(err)}`, { ...base, errorType: detectErrorType(err) });
       }
     },
@@ -20101,6 +20344,7 @@ function createGcloudStorageBucketsListTool(pi, makeApi = makeExecApi) {
 }
 var init_gcloud_storage_buckets_list2 = __esm(() => {
   init_exec();
+  init_types();
   init_gcloud_storage_buckets_list();
   init_shared();
 });
@@ -20197,10 +20441,7 @@ function createGcloudExecTool(pi, makeApi = makeExecApi) {
       }
       for (const arg of args) {
         if (hasControlChars(arg)) {
-          return errorResult(
-            `Error: argument contains a control character and cannot be passed to gcloud: "${arg}"`,
-            base,
-          );
+          return errorResult('Error: argument contains a control character and cannot be passed to gcloud.', base);
         }
       }
       const c = checkGcloud(args);
@@ -20209,26 +20450,29 @@ function createGcloudExecTool(pi, makeApi = makeExecApi) {
       }
       try {
         const api = makeApi(ctx.cwd);
-        const result = await api.exec('gcloud', buildGcloudArgs(args), { signal });
-        if (result.exitCode !== 0) {
-          const failure = detectGcloudError(result.stderr || result.stdout, result.exitCode);
-          return errorResult(`gcloud command failed (exit ${result.exitCode}): ${failure.message}`, {
-            ...base,
-            errorType: detectErrorType(failure),
-          });
-        }
-        let output = result.stdout;
-        const fullOutput = output;
+        const result = await execGcloudRaw(api, buildGcloudArgs(args), signal);
+        let output = result.stdout || (result.stderr ? 'No standard output. See CLI diagnostics.' : 'No output.');
+        const fullOutput = result.stdout;
         if (output.length > MAX_OUTPUT_LENGTH) {
           output = `${output.slice(0, MAX_OUTPUT_LENGTH)}
 
 [Output truncated at ${MAX_OUTPUT_LENGTH} characters]`;
         }
-        return textResult(output, { ...base, fullOutput, modelPreviewTruncated: output !== fullOutput });
+        return textResult(output, {
+          ...base,
+          fullOutput,
+          ...(result.stderr ? { stderr: result.stderr } : {}),
+          modelPreviewTruncated: fullOutput.length > MAX_OUTPUT_LENGTH,
+        });
       } catch (err) {
-        return errorResult(`Error: ${err instanceof Error ? err.message : String(err)}`, {
+        signal?.throwIfAborted();
+        const evidence = err instanceof GcloudExecError ? err.evidence : undefined;
+        const prefix = err instanceof GcloudExecError ? `gcloud command failed (exit ${err.exitCode})` : 'Error';
+        const message = renderError(err);
+        return errorResult(`${prefix}: ${message.slice(0, MAX_OUTPUT_LENGTH)}`, {
           ...base,
           errorType: detectErrorType(err),
+          ...(evidence ? { fullOutput: evidence.stdout, stderr: evidence.stderr } : {}),
         });
       }
     },
@@ -20324,18 +20568,15 @@ function createGcloudHelpTool(pi, makeApi = makeExecApi) {
       const args = helpArgs(params.command_path);
       const api = makeApi(ctx.cwd);
       try {
-        const result = await api.exec('gcloud', args, { signal });
-        if (result.exitCode !== 0) {
-          const msg = result.stderr || result.stdout || `gcloud ${commandPath} --help failed (exit ${result.exitCode})`;
-          return errorResult(`Error: ${msg}`, { ...base, errorType: 'exec_error' });
-        }
+        const result = await execGcloudRaw(api, args, signal);
         const output = result.stdout || result.stderr;
         if (!output.trim()) {
           return errorResult(`No help output for "gcloud ${commandPath}".`, { ...base, errorType: 'exec_error' });
         }
         return textResult(output, base);
       } catch (err) {
-        return errorResult(`Error: ${err instanceof Error ? err.message : String(err)}`, {
+        signal?.throwIfAborted();
+        return errorResult(`Error: ${renderError(err)}`, {
           ...base,
           errorType: detectErrorType(err),
         });
@@ -20344,6 +20585,7 @@ function createGcloudHelpTool(pi, makeApi = makeExecApi) {
   };
 }
 var init_gcloud_help2 = __esm(() => {
+  init_exec();
   init_types();
   init_gcloud_help();
   init_shared();
@@ -23507,6 +23749,7 @@ function createGcpCeTools(
         validateScope(params.project, params.region);
         if (params.engine !== undefined && !['native', 'terraform'].includes(params.engine))
           throw new Error('Invalid owning engine');
+        signal?.throwIfAborted();
         const requestedEngine = params.engine ?? 'native';
         const owningEngine = params.intent?.engine;
         if ((owningEngine === 'native' || owningEngine === 'terraform') && owningEngine !== requestedEngine) {
@@ -24120,18 +24363,7 @@ function createGcpCeTools(
           return result(tool, { availability: 'review-required', plan, mutationAttempted: false });
         }
         if (tool === 'gcp_project_identity') {
-          const raw = await execGcloudJson(
-            api,
-            ['projects', 'describe', params.project, `--project=${params.project}`],
-            signal,
-          );
-          if (raw.projectId !== params.project || !/^\d+$/.test(raw.projectNumber ?? ''))
-            throw new Error('Project identity mismatch');
-          return result(tool, {
-            project: raw.projectId,
-            projectNumber: raw.projectNumber,
-            lifecycleState: raw.lifecycleState,
-          });
+          return result(tool, await readProjectIdentity(api, params.project, signal));
         }
         if (['gcp_compute_discover', 'gcp_ce_plan'].includes(tool)) {
           if (!params.region) throw new Error('Explicit region required');
@@ -24147,7 +24379,8 @@ function createGcpCeTools(
           const discovery = await discoverGcp(api, params.project, params.region, signal);
           if (tool === 'gcp_compute_discover') return result(tool, { discovery });
           const boundary = await contract(undefined, signal);
-          const policyReceipt = await policy();
+          const policyReceipt = await policy(undefined, signal);
+          signal?.throwIfAborted();
           const intent = params.intent;
           const profileSupported = supportsGcpLaunchPreflight(intent);
           const prerequisites = profileSupported
@@ -24246,10 +24479,18 @@ function createGcpCeTools(
             );
             return result(tool, { availability: 'read-only', evidence, mutationAttempted: false });
           }
-          const raw = await execGcloudJson(api, inventoryArgs(params.project, params.deploymentName), signal);
+          const raw = await execGcloudJson(
+            api,
+            inventoryArgs(params.project, params.deploymentName, params.region),
+            signal,
+          );
           if (!Array.isArray(raw)) throw new Error('Malformed inventory');
           const instances = raw
-            .filter((r) => r.labels?.['xcsh-deployment'] === params.deploymentName)
+            .filter(
+              (r) =>
+                r?.labels?.['xcsh-deployment'] === params.deploymentName &&
+                (!params.region || (typeof r.zone === 'string' && basename2(r.zone).startsWith(`${params.region}-`))),
+            )
             .map((r) => ({
               id: r.id,
               name: r.name,
@@ -24261,6 +24502,7 @@ function createGcpCeTools(
             schemaVersion: 1,
             project: params.project,
             deploymentName: params.deploymentName,
+            ...(params.region ? { region: params.region } : {}),
             observedAt: new Date().toISOString(),
             instances,
             cloudProvisioning: 'observed',
@@ -24270,6 +24512,7 @@ function createGcpCeTools(
           });
         }
         const boundary = await contract(undefined, signal);
+        signal?.throwIfAborted();
         return result(
           tool,
           {
@@ -24469,6 +24712,7 @@ var init_gcp_ce = __esm(() => {
   init_types2();
   init_validation();
   init_exec();
+  init_project();
   init_shared();
   TERRAFORM_PREREQUISITES = [
     'xcsh plugin install terraform',
@@ -24484,7 +24728,124 @@ var init_gcp_ce = __esm(() => {
   };
 });
 
+// plugins/gcloud/src/person.ts
+init_evidence();
+init_shared();
+function isService(value) {
+  return value.impersonated || /@(?:[a-z0-9-]+\.)+gserviceaccount\.com$/i.test(value.account ?? '');
+}
+function gcloudAccountProfile(value, user) {
+  const account = value.account;
+  const service = isService(value);
+  const verified = !service && user?.email?.toLowerCase() === account?.toLowerCase() ? user : undefined;
+  const accounts = account
+    ? [
+        {
+          provider: 'gcloud',
+          identifier: account,
+          accountId: value.project,
+          principalType: service ? 'service' : verified ? 'user' : 'unknown',
+          username: account,
+        },
+      ]
+    : [];
+  return {
+    facts: {
+      accounts,
+      ...(verified
+        ? {
+            email: [verified.email],
+            ...(verified.name
+              ? {
+                  additionalProperty: [
+                    { propertyID: 'google_userinfo_name', name: 'Google UserInfo display name', value: verified.name },
+                  ],
+                }
+              : {}),
+          }
+        : {}),
+    },
+    observations: [],
+  };
+}
+async function readGoogleUser(account, signal, api = makeExecApi(process.cwd()), request = fetch) {
+  const deadline = AbortSignal.timeout(8000);
+  const combined = signal ? AbortSignal.any([deadline, signal]) : deadline;
+  try {
+    const result = await api.exec('gcloud', ['auth', 'print-access-token', `--account=${account}`], {
+      signal: combined,
+    });
+    combined.throwIfAborted();
+    if (result.exitCode !== 0 || !/^[a-zA-Z0-9._~+/=-]{20,4096}$/.test(result.stdout)) return;
+    const response = await request('https://www.googleapis.com/oauth2/v2/userinfo', {
+      headers: { Authorization: `Bearer ${result.stdout}` },
+      redirect: 'error',
+      signal: combined,
+    });
+    if (!response.ok) return;
+    const user = await response.json();
+    combined.throwIfAborted();
+    if (
+      typeof user?.id !== 'string' ||
+      !/^\d{1,40}$/.test(user.id) ||
+      user.verified_email !== true ||
+      typeof user.email !== 'string' ||
+      user.email.toLowerCase() !== account.toLowerCase()
+    )
+      return;
+    const name = typeof user.name === 'string' ? user.name.trim() : '';
+    const safeName = name.length <= 200 && !hasTerminalControls(name) ? name : '';
+    return { email: user.email.toLowerCase(), ...(safeName ? { name: safeName } : {}) };
+  } catch {
+    signal?.throwIfAborted();
+    return;
+  }
+}
+function unavailable(status) {
+  return {
+    facts: {},
+    observations: [],
+    sourceState: {
+      state: status.state,
+      reason: status.reason === 'invalid_configuration' ? 'invalid_response' : status.reason,
+      ...(status.state === 'rate_limited' && status.retryAfterMs !== undefined
+        ? { retryAt: new Date(Date.now() + status.retryAfterMs).toISOString() }
+        : {}),
+    },
+  };
+}
+function gcloudPersonCollector(probes, readUser = readGoogleUser) {
+  return {
+    id: 'gcloud',
+    name: 'Google Cloud',
+    timeoutMs: 30000,
+    available: async () => true,
+    async collect(signal) {
+      const pending = await probes.readiness(signal);
+      if (pending.state !== 'ready') return unavailable(pending);
+      const original = pending.value;
+      const ready = { state: 'ready' };
+      const account = original.account;
+      if (!account || isService(original) || !/^[^\s@]+@[^\s@]+$/.test(account)) {
+        return { ...gcloudAccountProfile(original), sourceState: ready };
+      }
+      const user = await readUser(account, signal);
+      if (!user) return { ...gcloudAccountProfile(original), sourceState: ready };
+      const current = await probes.readiness(signal);
+      if (current.state !== 'ready') return unavailable(current);
+      const unchanged =
+        original.project === current.value.project &&
+        original.projectNumber === current.value.projectNumber &&
+        original.account === current.value.account &&
+        !current.value.impersonated;
+      return { ...gcloudAccountProfile(current.value, unchanged ? user : undefined), sourceState: ready };
+    },
+  };
+}
+
 // plugins/gcloud/src/presentation.ts
+init_evidence();
+init_project();
 init_gcloud_exec_guard();
 var record = (v) => (v !== null && typeof v === 'object' && !Array.isArray(v) ? v : {});
 var rows = (v) => Array.isArray(v) && v.every((x) => x !== null && typeof x === 'object' && !Array.isArray(x));
@@ -24526,14 +24887,19 @@ function argv(name, args) {
         ? ['gcloud', ...buildGcloudArgs(args.args)]
         : undefined;
     case 'gcp_project_identity':
-      return typeof args.project === 'string'
-        ? ['gcloud', ...jsonArgs(['projects', 'describe', args.project, `--project=${args.project}`])]
-        : undefined;
+      return typeof args.project === 'string' ? ['gcloud', ...projectIdentityArgs(args.project)] : undefined;
     case 'gcp_ce_inventory':
     case 'gcp_ce_status':
     case 'gcp_ce_diagnose':
       return typeof args.project === 'string' && typeof args.deploymentName === 'string'
-        ? ['gcloud', ...jsonArgs(inventoryArgs(args.project, args.deploymentName))]
+        ? [
+            'gcloud',
+            ...inventoryArgs(
+              args.project,
+              args.deploymentName,
+              typeof args.region === 'string' ? args.region : undefined,
+            ),
+          ]
         : undefined;
   }
 }
@@ -24545,32 +24911,60 @@ function presentTool(tool, p) {
         ['project', 'region', 'zone', 'filter', 'limit', 'deploymentName', 'engine'].includes(key),
       ),
     );
+    if (tool.name === 'gcloud_exec' && command) {
+      const projectFlag = command.findIndex((arg) => arg === '--project' || arg.startsWith('--project='));
+      if (projectFlag >= 0) scope.project = command[projectFlag].split('=', 2)[1] ?? command[projectFlag + 1];
+    }
+    if (['gcloud_compute_instances_list', 'gcloud_storage_buckets_list'].includes(tool.name) && !scope.project) {
+      scope.project = 'Active gcloud configuration';
+    }
     return [
-      ...(command ? [p.command(command)] : []),
-      fields(
-        {
-          ...scope,
-          Coverage: 'Returned cloud data does not establish platform, interface, routing or application health.',
-        },
-        'Scope',
-      ),
+      ...(command ? [p.command(safeArgv(command))] : []),
+      ...(Object.keys(scope).length ? [fields(record(safeValue(scope)), 'Scope')] : []),
     ];
   };
   return p.withPresentation(tool, {
-    call: (input, options) => ({
-      sections: options.expanded ? p.data(record(input)) : prefix(record(input)),
-    }),
+    call: (input, options) => {
+      const args = record(input);
+      const safeInput =
+        Array.isArray(args.args) && args.args.every((entry) => typeof entry === 'string')
+          ? { ...args, args: safeArgv(args.args) }
+          : args;
+      return { sections: options.expanded ? p.data(safeValue(safeInput)) : prefix(args) };
+    },
     result: (result, options, input) => {
-      const details = record(result.details),
-        base = prefix(record(input));
+      const args = record(input);
+      const command = argv(tool.name, args);
+      const details = record(result.details);
+      const base = prefix(args);
+      const partialWarning = options.isPartial ? ['Partial result; execution has not completed.'] : [];
       const texts = result.content
         .filter((b) => b.type === 'text')
         .map((b) => ({
           kind: 'code',
           title: result.isError ? 'Complete corrective guidance' : 'CLI evidence',
-          text: b.text ?? '',
+          text: safeOutput(b.text ?? '', command),
         }));
-      if (result.isError) return { summary: 'Google Cloud operation failed', sections: [...base, ...texts] };
+      if (result.isError) {
+        const diagnostics = [];
+        if (options.expanded) {
+          if (typeof details.fullOutput === 'string' && details.fullOutput) {
+            diagnostics.push({
+              kind: 'code',
+              title: 'CLI standard output',
+              text: safeOutput(details.fullOutput, command),
+            });
+          }
+          if (typeof details.stderr === 'string' && details.stderr) {
+            diagnostics.push({ kind: 'code', title: 'CLI diagnostics', text: safeOutput(details.stderr, command) });
+          }
+        }
+        return {
+          summary: 'Google Cloud operation failed',
+          sections: [...base, ...texts, ...diagnostics],
+          warnings: partialWarning,
+        };
+      }
       const collection = {
         gcloud_projects_list: 'projects',
         gcloud_compute_instances_list: 'instances',
@@ -24587,7 +24981,13 @@ function presentTool(tool, p) {
           expandedEvidence: 'provided',
           sections: [
             ...base,
-            fields({ 'Returned rows': items.length }, 'Results'),
+            fields(
+              {
+                'Returned rows': items.length,
+                ...(items.length === 0 ? { Status: 'No matching results' } : {}),
+              },
+              'Results',
+            ),
             {
               ...p.table(
                 items,
@@ -24600,7 +25000,7 @@ function presentTool(tool, p) {
               ? [fields(metadata, 'Coverage and health boundaries')]
               : p.data(metadata, 'Coverage and metadata')),
           ],
-          warnings: options.isPartial ? ['Partial result; execution has not completed.'] : [],
+          warnings: partialWarning,
         };
       }
       if (tool.name === 'gcloud_config_list' && Object.keys(record(details.config)).length)
@@ -24683,6 +25083,7 @@ function presentTool(tool, p) {
                 ]),
           ],
           warnings: [
+            ...partialWarning,
             'Discovery does not qualify IAM, organization policy, capacity, NIC limits or license acceptance.',
           ],
         };
@@ -24718,37 +25119,361 @@ function presentTool(tool, p) {
                   ),
                 ]),
           ],
-          warnings: ['Readiness plan is non-executable; no mutation or approval was attempted.'],
+          warnings: [...partialWarning, 'Readiness plan is non-executable; no mutation or approval was attempted.'],
         };
       }
       if (
         tool.name === 'gcloud_exec' &&
         typeof details.fullOutput === 'string' &&
-        (details.modelPreviewTruncated === true || result.content.some((block) => block.text === details.fullOutput))
+        (details.fullOutput === '' ||
+          details.modelPreviewTruncated === true ||
+          result.content.some((block) => block.text === details.fullOutput))
       ) {
-        const { fullOutput, ...metadata } = details;
+        const { fullOutput, stderr, ...metadata } = details;
+        const output = safeOutput(fullOutput, command);
+        const diagnostics =
+          typeof stderr === 'string' && stderr
+            ? [{ kind: 'code', title: 'CLI diagnostics', text: safeOutput(stderr, command) }]
+            : [];
         const completeOutput = () => {
+          if (!output) return [fields({ Status: 'No standard output' }, 'Result')];
           try {
-            return p.data(JSON.parse(fullOutput), 'Complete CLI result');
+            return p.data(JSON.parse(output), 'Complete CLI result');
           } catch {
-            return [{ kind: 'code', title: 'Complete CLI output', text: fullOutput }];
+            return [{ kind: 'code', title: 'Complete CLI output', text: output }];
           }
         };
         return {
           expandedEvidence: 'provided',
-          sections: [...base, ...completeOutput(), ...(options.expanded ? p.data(metadata, 'Metadata') : [])],
-          warnings: details.modelPreviewTruncated
-            ? ['Model preview was truncated; complete CLI output is available.']
-            : [],
+          sections: [
+            ...base,
+            ...completeOutput(),
+            ...diagnostics,
+            ...(options.expanded ? p.data(safeValue(metadata), 'Metadata') : []),
+          ],
+          warnings: [
+            ...partialWarning,
+            ...(details.modelPreviewTruncated
+              ? ['Model preview was truncated; complete CLI output is available.']
+              : []),
+          ],
         };
       }
-      return { sections: [...base, ...texts] };
+      return { sections: [...base, ...texts], warnings: partialWarning };
     },
   });
+}
+// plugins/gcloud/.xcsh-plugin/plugin.json
+var plugin_default = {
+  name: 'gcloud',
+  description: 'Google Cloud authentication and Customer Edge saved-plan deployment, recovery and owned cleanup',
+  version: '1.7.204',
+  homepage: 'https://github.com/f5-sales-demo/marketplace/tree/main/plugins/gcloud',
+  license: 'Apache-2.0',
+  author: {
+    name: 'f5-sales-demo',
+  },
+  marketplace: {
+    order: 14,
+    catalog: {
+      author: {
+        name: 'f5-sales-demo',
+      },
+      source: './plugins/gcloud',
+      category: 'development',
+      keywords: ['gcloud', 'google', 'cloud', 'gcp-ce', 'customer-edge'],
+      tags: ['gcloud', 'google', 'cloud', 'xcsh-extension'],
+      license: 'Apache-2.0',
+      homepage: 'https://github.com/f5-sales-demo/marketplace/tree/main/plugins/gcloud',
+      repository: 'https://github.com/f5-sales-demo/marketplace',
+      recommended: true,
+    },
+  },
+  lifecycle: {
+    mode: 'integrated',
+    integrations: ['gcloud'],
+    requirements: ['Google Cloud CLI', 'Google Cloud credentials and read access to the selected project'],
+    setupRequired: true,
+    collectedData: ['accounts', 'email', 'additionalProperty'],
+    pluginDependencies: ['platform'],
+    readiness: {
+      kind: 'integration',
+      id: 'gcloud',
+      action: 'setup',
+      check: 'Read the explicit Google Cloud project with the selected gcloud credentials',
+    },
+    hosts: ['Linux', 'macOS', 'Windows'],
+    platforms: ['linux', 'darwin', 'win32'],
+    setupInput: ['Google account and browser sign-in'],
+    persistentChanges: [],
+    setupNotes: [
+      'Select a project in gcloud or set CLOUDSDK_CORE_PROJECT. Readiness verifies that project without changing CLI configuration.',
+      'Linux prerequisite installation uses noninteractive sudo and requires an apt repository that supplies the package.',
+      'Sign-in runs only when required and needs an interactive terminal.',
+    ],
+    setupEffects: [
+      {
+        description: 'Install Google Cloud CLI',
+        kind: 'install',
+        argv: ['brew', 'install', '--cask', 'google-cloud-sdk'],
+        persists: 'Google Cloud CLI',
+        platform: 'darwin',
+      },
+      {
+        description: 'Install Google Cloud CLI',
+        kind: 'install',
+        argv: [
+          'sudo',
+          '-n',
+          'env',
+          'DEBIAN_FRONTEND=noninteractive',
+          'NEEDRESTART_MODE=l',
+          'apt-get',
+          '-o',
+          'DPkg::Lock::Timeout=120',
+          'install',
+          '--yes',
+          'google-cloud-cli',
+        ],
+        persists: 'Google Cloud CLI',
+        platform: 'linux',
+        unattended: true,
+      },
+      {
+        description: 'Install Google Cloud CLI',
+        kind: 'install',
+        argv: ['winget', 'install', '--exact', '--id', 'Google.CloudSDK'],
+        persists: 'Google Cloud CLI',
+        platform: 'win32',
+      },
+      {
+        description: 'Sign in to gcloud',
+        kind: 'login',
+        argv: ['gcloud', 'auth', 'login'],
+        persists: 'Google Cloud CLI authentication',
+      },
+    ],
+    setupAuthorization: 'install',
+  },
+  minimumRuntimeVersion: '25.2.6',
+  extensions: ['runtime/index.js'],
+};
+
+// plugins/gcloud/src/setup.ts
+init_evidence();
+init_exec();
+init_project();
+init_types();
+var timeoutMs = 30000;
+var accountArgs = ['auth', 'list', '--filter=status:ACTIVE', '--format=json(account,status)'];
+var configArgs = [
+  'config',
+  'list',
+  '--format=json(core.account,core.project,compute.region,compute.zone,auth.impersonate_service_account,auth.credential_file_override,auth.access_token_file,auth.disable_credentials)',
+];
+function failure(err) {
+  if (err instanceof GcloudRateLimitError)
+    return { state: 'rate_limited', reason: 'rate_limited', retryAfterMs: err.retryAfterMs };
+  if (err instanceof GcloudPermissionError) return { state: 'unavailable', reason: 'permission_denied' };
+  if (err instanceof GcloudNetworkError) return { state: 'unavailable', reason: 'network' };
+  if (err instanceof GcloudNotFoundError) return { state: 'unavailable', reason: 'invalid_configuration' };
+  if (err instanceof GcloudSessionExpiredError) return { state: 'setup_required', reason: 'expired' };
+  if (err instanceof GcloudAuthError) return { state: 'setup_required', reason: 'not_authenticated' };
+  return { state: 'error', reason: 'invalid_response' };
+}
+function property(value) {
+  if (typeof value !== 'string' || !value || value.length > 4096) return;
+  return hasTerminalControls(value) ? undefined : value;
+}
+function selection(stdout, tokenOverride) {
+  const value = parseGcloudJsonOutput(stdout);
+  if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('Invalid Google CLI configuration');
+  return {
+    account: property(value.core?.account),
+    project: property(value.core?.project),
+    region: property(value.compute?.region),
+    zone: property(value.compute?.zone),
+    impersonation: property(value.auth?.impersonate_service_account),
+    credentialFile: property(value.auth?.credential_file_override),
+    tokenFile: property(value.auth?.access_token_file),
+    tokenOverride,
+    credentialsDisabled: /^(?:true|1|yes|on)$/i.test(String(value.auth?.disable_credentials)),
+  };
+}
+function override(selection) {
+  return selection.tokenOverride || selection.tokenFile || selection.credentialFile;
+}
+function gcloudInstallArgv(platform = process.platform) {
+  const installer = plugin_default.lifecycle.setupEffects.find((effect) => effect.platform === platform);
+  if (!installer) throw new Error(`Google Cloud CLI installation is unavailable on ${platform}`);
+  return installer.argv;
+}
+function gcloudProbes(
+  api,
+  findCli = () => Bun.which('gcloud', { PATH: process.env.PATH }),
+  tokenOverride = () => Boolean(process.env.CLOUDSDK_AUTH_ACCESS_TOKEN),
+) {
+  async function inspect(signal) {
+    signal?.throwIfAborted();
+    const executable = findCli();
+    if (!executable) return { state: 'setup_required', reason: 'cli_missing' };
+    const deadline = AbortSignal.timeout(timeoutMs);
+    const probeSignal = signal ? AbortSignal.any([signal, deadline]) : deadline;
+    const read = async (_command, args) => {
+      probeSignal.throwIfAborted();
+      const result = await api.exec(executable, args, {
+        signal: probeSignal,
+        env: { CLOUDSDK_CORE_DISABLE_PROMPTS: '1' },
+      });
+      probeSignal.throwIfAborted();
+      return { stdout: result.stdout, stderr: result.stderr, exitCode: result.code };
+    };
+    const activeSelection = async () => {
+      const raw = await read('gcloud', configArgs);
+      if (raw.exitCode !== 0) throw detectGcloudError(raw.stderr || raw.stdout, raw.exitCode);
+      return selection(raw.stdout, tokenOverride());
+    };
+    try {
+      const before = await activeSelection();
+      const selectionKey = JSON.stringify(before);
+      if (before.credentialsDisabled) return { state: 'unavailable', reason: 'invalid_configuration', selectionKey };
+      if (!before.project) {
+        if (!before.account && !override(before) && !before.impersonation)
+          return { state: 'setup_required', reason: 'not_authenticated', selectionKey };
+        return { state: 'degraded', reason: 'invalid_configuration', selectionKey };
+      }
+      if (!PROJECT_ID_PATTERN.test(before.project))
+        return { state: 'unavailable', reason: 'invalid_configuration', selectionKey };
+      const project = await readProjectIdentity(
+        { exec: read },
+        before.project,
+        probeSignal,
+        override(before) ? undefined : before.account,
+      ).catch((err) => ({ error: err }));
+      probeSignal.throwIfAborted();
+      if ('error' in project) {
+        const status = failure(project.error);
+        return {
+          ...(status.state === 'setup_required' && (override(before) || before.impersonation)
+            ? { state: 'unavailable', reason: status.reason }
+            : status),
+          selectionKey,
+        };
+      }
+      if (project.lifecycleState !== 'ACTIVE' || selectionKey !== JSON.stringify(await activeSelection()))
+        return { state: 'unavailable', reason: 'invalid_configuration', selectionKey };
+      const impersonated = Boolean(before.impersonation);
+      const account = impersonated
+        ? property(before.impersonation?.split(',').at(-1)?.trim())
+        : override(before)
+          ? undefined
+          : before.account;
+      return {
+        state: 'ready',
+        selectionKey,
+        value: {
+          ...project,
+          lifecycleState: 'ACTIVE',
+          account,
+          region: before.region,
+          zone: before.zone,
+          impersonated,
+        },
+      };
+    } catch (err) {
+      signal?.throwIfAborted();
+      return deadline.aborted ? { state: 'unavailable', reason: 'network' } : failure(err);
+    } finally {
+      signal?.throwIfAborted();
+    }
+  }
+  return {
+    inspect,
+    findCli,
+    async readiness(signal) {
+      const { selectionKey: _privateSelection, ...readiness } = await inspect(signal);
+      return readiness;
+    },
+  };
+}
+function setupGuidance(reason) {
+  switch (reason) {
+    case 'permission_denied':
+      return 'Check read permission for the selected Google Cloud project.';
+    case 'invalid_configuration':
+      return 'Select an active Google Cloud project in gcloud or CLOUDSDK_CORE_PROJECT, then retry.';
+    case 'network':
+      return 'Restore connectivity to Google Cloud, then retry.';
+    case 'rate_limited':
+      return 'Wait for the Google Cloud throttle window, then retry.';
+    default:
+      return 'Check the selected Google Cloud credentials and configuration, then retry.';
+  }
+}
+function gcloudSetup(probes, interactive = () => process.stdin.isTTY === true) {
+  const loginIsSatisfied = async (signal) => {
+    const status = await probes.inspect(signal);
+    if (status.state === 'ready') return true;
+    if (status.state === 'setup_required' && ['cli_missing', 'not_authenticated', 'expired'].includes(status.reason)) {
+      if (!interactive()) throw new Error('Open an interactive terminal and run xcsh plugin setup gcloud to sign in.');
+      return false;
+    }
+    throw new Error(setupGuidance(status.reason));
+  };
+  const declared = {
+    pluginDependencies: plugin_default.lifecycle.pluginDependencies,
+    requiredEnvironment: [],
+    profileFields: plugin_default.lifecycle.collectedData,
+    steps: [
+      {
+        kind: 'install',
+        argv: gcloudInstallArgv(),
+        isSatisfied: async (signal) => {
+          signal?.throwIfAborted();
+          return Boolean(probes.findCli());
+        },
+        timeoutMs: 300000,
+      },
+      {
+        kind: 'login',
+        argv: ['gcloud', 'auth', 'login'],
+        stdin: 'inherit',
+        isSatisfied: loginIsSatisfied,
+        timeoutMs: 300000,
+      },
+    ],
+    verification: [{ argv: ['gcloud', ...accountArgs], timeoutMs }],
+    notes: plugin_default.lifecycle.setupNotes,
+  };
+  return {
+    declared,
+    async prepare(signal) {
+      const status = await probes.inspect(signal);
+      if (status.state !== 'ready' && status.state !== 'setup_required') {
+        throw new Error(setupGuidance(status.reason));
+      }
+      const { selectionKey } = status;
+      return {
+        ...declared,
+        steps:
+          status.state === 'ready' ? [] : declared.steps.filter((step) => step.kind === 'login' || !probes.findCli()),
+        async validate(currentSignal) {
+          const current = await probes.inspect(currentSignal);
+          if (
+            (current.state !== 'ready' && current.state !== 'setup_required') ||
+            (selectionKey !== undefined && selectionKey !== current.selectionKey)
+          ) {
+            throw new Error('Google Cloud configuration changed before setup. Review the current selection and retry.');
+          }
+        },
+      };
+    },
+  };
 }
 
 // plugins/gcloud/src/index.ts
 init_shared();
+init_exec();
 
 // plugins/gcloud/src/ce/applied-cleanup-runtime.ts
 init_evidence_json();
@@ -25466,37 +26191,6 @@ async function openGcpCapturedCleanupRuntime(input, signal) {
 init_captured_teardown_origin();
 init_initial_qualification_applied_cleanup();
 init_terraform_public_teardown();
-function sanitizeHintField(value, maxLen = 200) {
-  if (typeof value !== 'string') return '';
-  return value.replace(/[^\x20-\x7E]/g, '').slice(0, maxLen);
-}
-function retryAfterMsFromHeaders(text, now = Date.now()) {
-  const retryAfter = text.match(/(?:^|\r?\n)retry-after:\s*([^\r\n]+)/i)?.[1]?.trim();
-  if (retryAfter && /^\d+$/.test(retryAfter)) return Number(retryAfter) * 1000;
-  if (retryAfter) {
-    const retryAt = Date.parse(retryAfter);
-    if (Number.isFinite(retryAt)) return Math.max(0, retryAt - now);
-  }
-  const reset = text.match(/(?:^|\r?\n)x-ratelimit-reset:\s*(\d+)/i)?.[1];
-  return reset ? Math.max(0, Number(reset) * 1000 - now) : undefined;
-}
-function gcloudInstallArgv(platform = process.platform) {
-  if (platform === 'darwin') return ['brew', 'install', '--cask', 'google-cloud-sdk'];
-  if (platform === 'win32') return ['winget', 'install', '--exact', '--id', 'Google.CloudSDK'];
-  return [
-    'sudo',
-    '-n',
-    'env',
-    'DEBIAN_FRONTEND=noninteractive',
-    'NEEDRESTART_MODE=l',
-    'apt-get',
-    '-o',
-    'DPkg::Lock::Timeout=120',
-    'install',
-    '--yes',
-    'google-cloud-cli',
-  ];
-}
 function withErrorType(tool) {
   const originalExecute = tool.execute.bind(tool);
   return {
@@ -25505,6 +26199,7 @@ function withErrorType(tool) {
       try {
         return await originalExecute(...args);
       } catch (err) {
+        if (args[2] instanceof AbortSignal) args[2].throwIfAborted();
         const name = err?.name;
         if (name === 'AbortError' || name === 'ToolAbortError') throw err;
         return errorResult(renderError(err), { tool: tool.name, errorType: detectErrorType(err) });
@@ -25515,98 +26210,23 @@ function withErrorType(tool) {
 var factory = async (pi) => {
   const presentTool2 = (tool) => presentTool(tool, pi.presentation);
   pi.setLabel('GCloud');
-  async function probe(signal) {
-    signal?.throwIfAborted();
-    const executable = Bun.which('gcloud', { PATH: process.env.PATH });
-    if (!executable) return { state: 'setup_required', reason: 'cli_missing' };
-    const deadline = AbortSignal.timeout(30000);
-    const probeSignal = signal ? AbortSignal.any([signal, deadline]) : deadline;
-    const auth = await pi.exec(executable, ['auth', 'list', '--filter=status:ACTIVE', '--format=json'], {
-      signal: probeSignal,
-    });
-    signal?.throwIfAborted();
-    if (deadline.aborted) return { state: 'unavailable', reason: 'network' };
-    if (auth.code !== 0) {
-      const rawError = auth.stderr;
-      if (/rate limit|too many requests|resource_exhausted|429/i.test(rawError))
-        return { state: 'rate_limited', reason: 'rate_limited', retryAfterMs: retryAfterMsFromHeaders(rawError) };
-      return { state: 'setup_required', reason: 'not_authenticated' };
-    }
-    try {
-      const accounts = JSON.parse(auth.stdout);
-      const account = accounts[0]?.account;
-      if (!account) return { state: 'setup_required', reason: 'not_authenticated' };
-      const configResult = await pi.exec(executable, ['config', 'list', '--format=json'], { signal: probeSignal });
-      signal?.throwIfAborted();
-      if (deadline.aborted) return { state: 'unavailable', reason: 'network' };
-      if (configResult.code !== 0) {
-        const rawError = configResult.stderr;
-        if (/rate limit|too many requests|resource_exhausted|429/i.test(rawError))
-          return { state: 'rate_limited', reason: 'rate_limited', retryAfterMs: retryAfterMsFromHeaders(rawError) };
-        return { state: 'degraded', reason: 'invalid_response' };
-      }
-      const config = JSON.parse(configResult.stdout);
-      return {
-        state: 'ready',
-        value: {
-          account,
-          project: config.core?.project,
-          region: config.compute?.region,
-          zone: config.compute?.zone,
-        },
-      };
-    } catch {
-      signal?.throwIfAborted();
-      if (deadline.aborted) return { state: 'unavailable', reason: 'network' };
-      return { state: 'error', reason: 'invalid_response' };
-    }
-  }
-  const authenticationIsReady = async (signal) => {
-    const status = await probe(signal);
-    if (status.state === 'ready') return true;
-    if (status.state !== 'setup_required') throw new Error('Authentication could not be checked. Retry readiness.');
-    return false;
-  };
-  const integration = pi.integrations.register({
+  const probes = gcloudProbes(pi);
+  const { declared, prepare } = gcloudSetup(probes);
+  const api = pi;
+  const collector = gcloudPersonCollector(probes);
+  const hasCollector = typeof api.personProfile?.registerCollector === 'function';
+  api.integrations.register({
     id: 'gcloud',
     name: 'Google Cloud',
     plugin: 'gcloud',
     kind: 'network',
     dependencies: ['platform'],
-    setup: {
-      pluginDependencies: ['platform'],
-      requiredEnvironment: [],
-      profileFields: ['accounts'],
-      steps: [
-        {
-          kind: 'install',
-          argv: gcloudInstallArgv(),
-          isSatisfied: async () => Boolean(Bun.which('gcloud', { PATH: process.env.PATH })),
-          timeoutMs: 300000,
-        },
-        { kind: 'login', argv: ['gcloud', 'auth', 'login'], isSatisfied: authenticationIsReady, timeoutMs: 300000 },
-      ],
-      verification: [{ argv: ['gcloud', 'auth', 'list', '--filter=status:ACTIVE', '--format=json'], timeoutMs: 30000 }],
-    },
-    probe,
-    profile(value) {
-      const principalType = value.account.endsWith('.gserviceaccount.com') ? 'service' : 'user';
-      return {
-        facts: {
-          accounts: [
-            {
-              provider: 'gcloud',
-              identifier: value.account,
-              principalType,
-              accountId: value.project,
-              username: value.account,
-            },
-          ],
-        },
-        observations: [],
-      };
-    },
+    setup: declared,
+    prepareSetup: prepare,
+    probe: probes.readiness,
+    ...(hasCollector ? {} : { profile: gcloudAccountProfile }),
   });
+  if (hasCollector) api.personProfile?.registerCollector?.(collector);
   const gcloudAvailable = Boolean(Bun.which('gcloud', { PATH: process.env.PATH }));
   if (gcloudAvailable && typeof pi.registerTool === 'function') {
     await Promise.resolve().then(() => init_gcloud_config_list2());
@@ -25623,30 +26243,6 @@ var factory = async (pi) => {
     pi.registerTool(presentTool2(withErrorType(createGcloudExecTool(pi))));
     pi.registerTool(presentTool2(withErrorType(createGcloudHelpTool(pi))));
     for (const tool of createGcpCeTools(pi)) pi.registerTool(presentTool2(withErrorType(tool)));
-  }
-  if (gcloudAvailable && typeof pi.on === 'function') {
-    pi.on('before_agent_start', async () => {
-      try {
-        const snapshot = await integration.get();
-        if (snapshot.state !== 'ready' || !snapshot.value) return;
-        const config = snapshot.value;
-        const lines = [
-          config.project ? `Project: ${sanitizeHintField(config.project)}` : '',
-          config.account ? `Account: ${sanitizeHintField(config.account)}` : '',
-          config.region ? `Region: ${sanitizeHintField(config.region)}` : '',
-          config.zone ? `Zone: ${sanitizeHintField(config.zone)}` : '',
-        ]
-          .filter(Boolean)
-          .join(`
-`);
-        if (!lines) return;
-        return {
-          message: { customType: 'gcloud_hint', content: lines, display: false },
-        };
-      } catch {
-        return;
-      }
-    });
   }
   if (typeof pi.on === 'function') {
     pi.on('session_start', async (_event, _ctx) => {

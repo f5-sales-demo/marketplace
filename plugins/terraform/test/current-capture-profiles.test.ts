@@ -5,12 +5,12 @@ import * as profiles from '../src/installed-version-profile';
 const python = process.env.CE_TEST_PYTHON ?? 'python3';
 const bootstrap = 'aac3ade3f7d90fbf63e3ea0c46120a0cfbd159e1e503dde04721979507a1548b';
 const terraform = '1adb12a74e822f9e41db5716c1b07e361bd488aaf984d5bb6b315ec07b2b7525';
-const xcsh = 'ef8038ddc741154e4c86bad594120299dad2b12ce386f5951e60858e9b8b89ca';
+const xcsh = 'af84ea1ec6f837e9b600c699180d32917d2f8b4365fdad29c25213c03821f373';
 const google = '97cc25d78bb8fc4c4cccc0672af0cc776b1175e0f0a5cd6a67ba55f0380189f0';
 const current = () =>
   profiles.resolveInstalledGcpVersionProfile({
     terraformVersion: '1.17.3',
-    providerLockSha256: 'e891698253bb3c66fa9c29bedc6d48c4a075a24b928549fd0fc08e82d183ebff',
+    providerLockSha256: '62efb42f65eabaaa5c54e260146db3feb5e3fd726be43abfc5368f00b9608b70',
   });
 
 test('current original artifact reference permits capture preparation but copies cannot select it', () => {
@@ -24,7 +24,7 @@ test('XC capture resolves its exact executable pair using only the current provi
   const expected = current();
   if (!profiles.isOriginalCreationScopeProfile(expected)) throw new Error('Current original profile required');
   expect(profile).toBe(expected);
-  expect(profile.xcshVersion).toBe('15.17.16');
+  expect(profile.xcshVersion).toBe('15.17.23');
   expect(() => profiles.resolveInstalledXcshCreationExecutableProfile('0'.repeat(64), xcsh)).toThrow();
   expect(() => profiles.resolveInstalledXcshCreationExecutableProfile(terraform, '0'.repeat(64))).toThrow();
 });

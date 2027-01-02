@@ -42,7 +42,7 @@ export interface PluginInterface {
 }
 
 export const PROJECT_ID_PATTERN = /^[a-z][a-z0-9-]{4,28}[a-z0-9]$/;
-export const ZONE_PATTERN = /^[a-z]+-[a-z]+\d-[a-z]$/;
+export const ZONE_PATTERN = /^[a-z]+(?:-[a-z]+)+\d+-[a-z]$/;
 // Allow lowercase command-path segments with spaces and dashes (e.g.
 // `compute instances`, `get-iam-policy`) but never a leading dash so a value
 // like `-foo` cannot be mistaken for a flag.

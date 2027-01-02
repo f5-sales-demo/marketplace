@@ -149,7 +149,7 @@ test('conflicting lifecycle identity fields cannot substitute the reviewed provi
 test('current lifecycle binds exact provider path and rejects superseded or mixed tuples', () => {
   const binding = {
     terraformVersion: '1.17.3',
-    providerLockSha256: 'e891698253bb3c66fa9c29bedc6d48c4a075a24b928549fd0fc08e82d183ebff',
+    providerLockSha256: '62efb42f65eabaaa5c54e260146db3feb5e3fd726be43abfc5368f00b9608b70',
   };
   const parser = new GoogleProviderLifecycleParser(scope, binding);
   expect(parser.push(Buffer.from(complete))).toHaveLength(1);

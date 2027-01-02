@@ -91,7 +91,7 @@ async function scoped(
   includeSite = false,
   pendingTokens = 0,
   consume = false,
-  providerVersion: '15.17.16' = '15.17.16',
+  providerVersion: '15.17.23' = '15.17.23',
   nativeReader = false,
   operationRemainingMs = 7200000,
 ) {
@@ -157,7 +157,7 @@ async function scoped(
         const ownedProvider = join(providerDirectory, `terraform-provider-xcsh_v${providerVersion}`);
         const provider = await fakeBinding(
           ownedProvider,
-          'ef8038ddc741154e4c86bad594120299dad2b12ce386f5951e60858e9b8b89ca',
+          'af84ea1ec6f837e9b600c699180d32917d2f8b4365fdad29c25213c03821f373',
         );
         const started = linuxMonotonicMs() - 7200000 + operationRemainingMs;
         const context = createInstalledCaptureContext({
@@ -497,7 +497,7 @@ test('original native xcsh failure retains physical closure independently of fai
     false,
     0,
     false,
-    '15.17.16',
+    '15.17.23',
     true,
   );
 }, 120_000);
@@ -764,7 +764,7 @@ test('a fresh authenticated body cannot replace the original creation UID', asyn
   });
 });
 
-for (const providerVersion of ['15.17.16'] as const) {
+for (const providerVersion of ['15.17.23'] as const) {
   for (const finalWriteFailure of [false, true]) {
     test(`preapply bootstrap original checkout and source retirement (provider: ${providerVersion}, final write failure: ${finalWriteFailure})`, async () => {
       await scoped(
@@ -953,7 +953,7 @@ for (const providerVersion of ['15.17.16'] as const) {
             };
             const version = {
               terraformVersion: '1.17.3',
-              providerLockSha256: 'e891698253bb3c66fa9c29bedc6d48c4a075a24b928549fd0fc08e82d183ebff',
+              providerLockSha256: '62efb42f65eabaaa5c54e260146db3feb5e3fd726be43abfc5368f00b9608b70',
             };
             const cloud = await auditJoinFixture(undefined, version, '8.12.0', request, value.planSha256);
             const bound = await vmModule.joinOriginalGcpBootstrapVm({ context, bootstrap: value, cloud });
@@ -1461,7 +1461,7 @@ for (const grantCase of [
       true,
       2,
       !['checkout', 'checkout-seven-day-aged', 'unconsumed'].includes(grantCase),
-      '15.17.16',
+      '15.17.23',
       false,
       grantCase === 'checkout-seven-day-aged' ? 1800000 : 7200000,
     );

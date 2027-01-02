@@ -15,6 +15,10 @@ and this project adheres to
 
 ## [Unreleased]
 
+- **`gcloud`** v1.7.0 verifies explicit Google Cloud project readiness and Person identity, adds scoped compute and storage reads, sanitizes CLI evidence, and preserves Customer Edge capability gates. (#2087)
+
+- **`gitlab`** v1.6.0 binds setup, Person, and reads to GitLab.com. It adds project-scoped merge request and pipeline reads with bounded pagination and sanitized evidence. (#2088)
+
 - **`asm-migration`** bumped to v2.3.6
 
 - **`platform`** bumped to v6.2.7. Use F5 login profile terminology in guided setup.
@@ -59,7 +63,9 @@ and this project adheres to
 
 - **`platform`** v6.3.125 and **`terraform`** v2.4.427 bind GCP capture to the current F5 login profile store (#1559).
 
-- **`terraform`** v2.4.429 checks the GCP observer’s overlapping cloud-init console output against the original host-key evidence (#1559).
+- **`gcloud`** v1.7.204, **`platform`** v6.3.126, and **`terraform`** v2.4.430 use the current signed XC provider and preserve explicit Google Cloud project readiness (#1559).
+
+- **`terraform`** v2.4.430 checks the GCP observer’s overlapping cloud-init console output against the original host-key evidence (#1559).
 
 - **`terraform`** v2.4.426 reuses verified CE VM and observer sources during the original guest capture (#1559).
 

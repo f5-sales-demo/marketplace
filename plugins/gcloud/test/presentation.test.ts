@@ -1,5 +1,6 @@
 import { expect, test } from 'bun:test';
 import { presentation } from '@f5-sales-demo/xcsh/presentation';
+import * as typebox from '@sinclair/typebox';
 import { execGcloudJson } from '../src/gcloud/exec';
 import { presentTool } from '../src/presentation';
 
@@ -189,3 +190,99 @@ test.each(['[{"name":"last-row"}]', 'leading line\nlast-row'])(
     expect(evidence).not.toContain('model-only-preview');
   },
 );
+
+test('raw command and expanded inputs hide inline and separate credential values', () => {
+  const tool = presentTool({ name: 'gcloud_exec' }, presentation);
+  const inline = 'fixture-inline';
+  const separate = 'fixture-separate';
+  const input = {
+    args: ['projects', 'describe', 'sample-project', ['--client-secret', inline].join('='), '--trace-token', separate],
+  };
+  for (const expanded of [true, false]) {
+    const view = JSON.stringify(tool.presentation.call(input, { expanded, isPartial: false }));
+    expect(view).toContain('[redacted]');
+    expect(view).not.toContain(inline);
+    expect(view).not.toContain(separate);
+  }
+});
+
+test('raw execution sanitizes nested stdout, diagnostics and a failed partial result before presentation', async () => {
+  const { createGcloudExecTool } = await import('../src/tools/gcloud-exec');
+  const secretValue = 'fixture-hidden';
+  const input = {
+    args: ['projects', 'describe', 'sample-project', '--project=sample-project', '--client-secret', secretValue],
+  };
+  for (const exitCode of [0, 1]) {
+    const tool = createGcloudExecTool({ typebox }, () => ({
+      exec: async () => ({
+        stdout: JSON.stringify({ projectId: 'sample-project', nested: [{ refresh_token: secretValue }] }),
+        stderr: [exitCode ? 'HTTP 429' : 'Warning', 'response', secretValue].join(' '),
+        exitCode,
+      }),
+    }));
+    const output = await tool.execute('id', input, undefined, undefined, { cwd: '/tmp' });
+    const outcome = JSON.stringify(output);
+    expect(outcome).not.toContain(secretValue);
+    expect(output.details?.fullOutput).toContain('sample-project');
+    expect(output.details?.stderr).toContain('[redacted]');
+    if (exitCode) expect(output.details?.errorType).toBe('rate_limited');
+    const view = JSON.stringify(
+      presentTool(tool, presentation).presentation.result(
+        output,
+        { expanded: true, isPartial: Boolean(exitCode) },
+        input,
+      ),
+    );
+    expect(view).not.toContain(secretValue);
+    expect(view).toContain('sample-project');
+    expect(view).toContain('CLI diagnostics');
+    if (exitCode) expect(view).toContain('Partial result');
+  }
+});
+
+test('compute and storage retain explicit project scope and literal filters', async () => {
+  const { createGcloudComputeInstancesListTool } = await import('../src/tools/gcloud-compute-instances-list');
+  const { createGcloudStorageBucketsListTool } = await import('../src/tools/gcloud-storage-buckets-list');
+  const filter = 'name=("sample-*"); $literal';
+  for (const create of [createGcloudComputeInstancesListTool, createGcloudStorageBucketsListTool]) {
+    const input = { project: 'sample-project', filter };
+    let observed: string[] | undefined;
+    const tool = create({ typebox }, () => ({
+      exec: async (_command, args) => {
+        observed = args;
+        return { stdout: '[]', stderr: '', exitCode: 0 };
+      },
+    }));
+    const outcome = await tool.execute('id', input, undefined, undefined, { cwd: '/tmp' });
+    expect(observed).toContain('--project=sample-project');
+    expect(observed).toContain(`--filter=${filter}`);
+    expect(outcome.content[0].text).toContain('sample-project');
+    const view = JSON.stringify(
+      presentTool(tool, presentation).presentation.result(outcome, { expanded: false, isPartial: false }, input),
+    );
+    expect(view).toContain('No matching results');
+    expect(view).toContain('sample-project');
+  }
+});
+
+test('raw and typed execution stop on cancellation, with no request for a cancelled tool', async () => {
+  const { createGcloudExecTool } = await import('../src/tools/gcloud-exec');
+  const { createGcloudProjectsListTool } = await import('../src/tools/gcloud-projects-list');
+  const error = new Error('fixture cancelled');
+  const controller = new AbortController();
+  let calls = 0;
+  const api = () => ({
+    exec: async () => {
+      calls++;
+      controller.abort(error);
+      return { stdout: '[]', stderr: '', exitCode: 0 };
+    },
+  });
+  const raw = createGcloudExecTool({ typebox }, api);
+  const projects = createGcloudProjectsListTool({ typebox }, api);
+  await expect(
+    raw.execute('id', { args: ['projects', 'list'] }, controller.signal, undefined, { cwd: '/tmp' }),
+  ).rejects.toBe(error);
+  await expect(projects.execute('id', {}, controller.signal, undefined, { cwd: '/tmp' })).rejects.toBe(error);
+  expect(calls).toBe(1);
+});

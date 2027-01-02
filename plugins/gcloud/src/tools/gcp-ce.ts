@@ -66,6 +66,8 @@ import {
 } from '../ce/validation';
 import { inventoryArgs } from '../gcloud/arguments';
 import { execGcloudJson, type GcloudExecApi, GcloudExecError } from '../gcloud/exec';
+import { basename } from '../gcloud/formatters';
+import { readProjectIdentity } from '../gcloud/project';
 import type { PluginInterface } from '../gcloud/types';
 import { detectErrorType, makeExecApi } from './shared';
 
@@ -270,6 +272,7 @@ export function createGcpCeTools(
         validateScope(params.project, params.region);
         if (params.engine !== undefined && !['native', 'terraform'].includes(params.engine))
           throw new Error('Invalid owning engine');
+        signal?.throwIfAborted();
         const requestedEngine = params.engine ?? 'native';
         const owningEngine = params.intent?.engine;
         if ((owningEngine === 'native' || owningEngine === 'terraform') && owningEngine !== requestedEngine) {
@@ -885,18 +888,7 @@ export function createGcpCeTools(
           return result(tool, { availability: 'review-required', plan, mutationAttempted: false });
         }
         if (tool === 'gcp_project_identity') {
-          const raw = await execGcloudJson<{ projectId?: string; projectNumber?: string; lifecycleState?: string }>(
-            api,
-            ['projects', 'describe', params.project, `--project=${params.project}`],
-            signal,
-          );
-          if (raw.projectId !== params.project || !/^\d+$/.test(raw.projectNumber ?? ''))
-            throw new Error('Project identity mismatch');
-          return result(tool, {
-            project: raw.projectId,
-            projectNumber: raw.projectNumber,
-            lifecycleState: raw.lifecycleState,
-          });
+          return result(tool, await readProjectIdentity(api, params.project, signal));
         }
         if (['gcp_compute_discover', 'gcp_ce_plan'].includes(tool)) {
           if (!params.region) throw new Error('Explicit region required');
@@ -912,7 +904,8 @@ export function createGcpCeTools(
           const discovery = await discoverGcp(api, params.project, params.region, signal);
           if (tool === 'gcp_compute_discover') return result(tool, { discovery });
           const boundary = await contract(undefined, signal);
-          const policyReceipt = await policy();
+          const policyReceipt = await policy(undefined, signal);
+          signal?.throwIfAborted();
           const intent = params.intent as GcpCeIntent;
           const profileSupported = supportsGcpLaunchPreflight(intent);
           const prerequisites = profileSupported
@@ -1013,14 +1006,16 @@ export function createGcpCeTools(
           }
           const raw = await execGcloudJson<Array<Record<string, unknown>>>(
             api,
-            inventoryArgs(params.project, params.deploymentName),
+            inventoryArgs(params.project, params.deploymentName, params.region),
             signal,
           );
           if (!Array.isArray(raw)) throw new Error('Malformed inventory');
           // Allowlist fields: never export metadata, startup scripts, service accounts or bootstrap.
           const instances = raw
             .filter(
-              (r) => (r.labels as Record<string, string> | undefined)?.['xcsh-deployment'] === params.deploymentName,
+              (r) =>
+                (r?.labels as Record<string, string> | undefined)?.['xcsh-deployment'] === params.deploymentName &&
+                (!params.region || (typeof r.zone === 'string' && basename(r.zone).startsWith(`${params.region}-`))),
             )
             .map((r) => ({
               id: r.id,
@@ -1033,6 +1028,7 @@ export function createGcpCeTools(
             schemaVersion: 1,
             project: params.project,
             deploymentName: params.deploymentName,
+            ...(params.region ? { region: params.region } : {}),
             observedAt: new Date().toISOString(),
             instances,
             cloudProvisioning: 'observed',
@@ -1042,6 +1038,7 @@ export function createGcpCeTools(
           });
         }
         const boundary = await contract(undefined, signal);
+        signal?.throwIfAborted();
         return result(
           tool,
           {

@@ -1,5 +1,7 @@
 import { createHash } from 'node:crypto';
 import { type GcloudExecApi, parseGcloudJsonOutput } from '../gcloud/exec';
+import { basename } from '../gcloud/formatters';
+import { ZONE_PATTERN } from '../gcloud/types';
 import type { GcpPreflightPort } from './preflight';
 import { createGcpPreflightPort } from './preflight-port';
 import { privateGcpReadFailure } from './private-read-failure';
@@ -159,24 +161,30 @@ export async function discoverGcp(
     `--project=${project}`,
     '--format=json(config.name)',
   ]);
-  const cloudRegion = await query<{ quotas?: GcpCeDiscovery['quotas'] }>([
+  const cloudRegion = await query<{ quotas?: GcpCeDiscovery['quotas']; zones?: string[] }>([
     'compute',
     'regions',
     'describe',
     region,
     `--project=${project}`,
-    '--format=json(quotas)',
+    '--format=json(quotas,zones)',
   ]);
+  if (!Array.isArray(cloudRegion.zones) || !Array.isArray(cloudRegion.quotas)) {
+    throw new Error('Incomplete region discovery response');
+  }
+  const zones = [...new Set(cloudRegion.zones.map(basename))].sort();
+  if (!zones.length || !zones.every((zone) => ZONE_PATTERN.test(zone) && zone.startsWith(`${region}-`))) {
+    throw new Error('Region discovery returned an invalid zone');
+  }
   const machines = await query<Array<{ name: string; zone: string; guestCpus: number; memoryMb: number }>>([
     'compute',
     'machine-types',
     'list',
     `--project=${project}`,
-    `--filter=zone:(${region}-)`,
+    `--zones=${zones.join(',')}`,
     '--format=json(name,zone,guestCpus,memoryMb)',
   ]);
-  if (!Array.isArray(services) || !Array.isArray(machines) || !Array.isArray(cloudRegion.quotas))
-    throw new Error('Incomplete discovery response');
+  if (!Array.isArray(services) || !Array.isArray(machines)) throw new Error('Incomplete discovery response');
   return {
     schemaVersion: 1,
     project,
@@ -185,15 +193,17 @@ export async function discoverGcp(
     receipts,
     images,
     ...(imageSupportUnavailable.length ? { imageSupportUnavailable } : {}),
-    machineTypes: machines.map((m) => ({
-      name: m.name,
-      zone: m.zone.split('/').at(-1) ?? '',
-      guestCpus: m.guestCpus,
-      memoryMb: m.memoryMb,
-    })),
+    machineTypes: machines
+      .map((m) => ({
+        name: m.name,
+        zone: basename(m.zone),
+        guestCpus: m.guestCpus,
+        memoryMb: m.memoryMb,
+      }))
+      .filter((machine) => zones.includes(machine.zone)),
     billingEnabled: typeof billing.billingEnabled === 'boolean' ? billing.billingEnabled : null,
     enabledApis: services.flatMap((s) => (s.config?.name ? [s.config.name] : [])),
-    quotas: cloudRegion.quotas,
+    quotas: cloudRegion.quotas.map(({ metric, limit, usage }) => ({ metric, limit, usage })),
     checks: {
       iam: 'unknown',
       organizationPolicy: 'unknown',

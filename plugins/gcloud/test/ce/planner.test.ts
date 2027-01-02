@@ -209,7 +209,12 @@ describe('GCP readiness boundary', () => {
             : args[0] === 'services'
               ? []
               : args[1] === 'regions'
-                ? { quotas: [] }
+                ? {
+                    quotas: [],
+                    zones: [
+                      'https://www.googleapis.com/compute/v1/projects/test-project/zones/northamerica-northeast1-a',
+                    ],
+                  }
                 : args[1] === 'images'
                   ? [image]
                   : [];
@@ -221,6 +226,7 @@ describe('GCP readiness boundary', () => {
     expect(calls.every((args) => args.includes('--billing-project=test-project'))).toBe(true);
     expect(d.receipts.map((receipt) => receipt.argv)).toEqual(calls);
     expect(calls.flat().some((a) => a.startsWith('--limit'))).toBe(false);
+    expect(calls.at(-1)).toContain('--zones=northamerica-northeast1-a');
     expect(d.receipts).toHaveLength(5);
     expect(d.checks.iam).toBe('unknown');
   });
@@ -256,7 +262,7 @@ describe('GCP typed tools', () => {
               : args[0] === 'services'
                 ? [{ config: { name: 'compute.googleapis.com' } }, { config: { name: 'serviceusage.googleapis.com' } }]
                 : args[1] === 'regions'
-                  ? { quotas: [] }
+                  ? { quotas: [], zones: [node.zone] }
                   : args[1] === 'images'
                     ? [image]
                     : discovery().machineTypes;
@@ -474,4 +480,108 @@ it('an invalid owning-engine value is refused without echoing its untrusted inpu
   expect(result.isError).toBe(true);
   expect(JSON.stringify(result)).not.toContain('private-invalid-engine-canary');
   expect(reads).toBe(0);
+});
+
+it('qualifies explicit project identity and region-scoped status and diagnosis', async () => {
+  const calls: string[][] = [];
+  const tools = createGcpCeTools(
+    { typebox },
+    () => ({
+      async exec(_command, args) {
+        calls.push(args);
+        const value =
+          args[0] === 'projects'
+            ? { projectId: 'test-project', projectNumber: '123456789012', lifecycleState: 'ACTIVE' }
+            : [
+                { id: '1', name: 'selected-instance', labels: { 'xcsh-deployment': 'ce-test' }, zone: 'us-central1-a' },
+                { id: '2', name: 'foreign-instance', labels: { 'xcsh-deployment': 'ce-test' }, zone: 'us-east1-a' },
+              ];
+        return { stdout: JSON.stringify(value), stderr: '', exitCode: 0 };
+      },
+    }),
+    boundary,
+  );
+  for (const name of ['gcp_project_identity', 'gcp_ce_status', 'gcp_ce_diagnose']) {
+    const tool = tools.find((entry) => entry.name === name);
+    if (!tool) throw new Error('Missing GCP tool');
+    const outcome = await tool.execute(
+      'id',
+      { project: 'test-project', region: 'us-central1', deploymentName: 'ce-test' },
+      undefined,
+      undefined,
+      { cwd: '/tmp' },
+    );
+    expect(outcome.isError).toBeUndefined();
+    expect(calls.at(-1)).toContain('--project=test-project');
+    expect(outcome.details.project).toBe('test-project');
+    if (name !== 'gcp_project_identity') {
+      expect(calls.at(-1)).toContain('--filter=labels.xcsh-deployment=ce-test AND zone:(us-central1-)');
+      expect(outcome.details.region).toBe('us-central1');
+      expect(outcome.details.platformHealth).toBe('unknown');
+      expect(outcome.details.instances).toMatchObject([{ name: 'selected-instance' }]);
+    }
+  }
+});
+
+it('replays discovery and a non-executable readiness plan in the explicit scope', async () => {
+  const input = intent();
+  const seen: string[][] = [];
+  const controller = new AbortController();
+  const tools = createGcpCeTools(
+    { typebox },
+    () => ({
+      async exec(_command, args, options) {
+        seen.push(args);
+        expect(options?.signal).toBe(controller.signal);
+        const value =
+          args[1] === 'images'
+            ? [image]
+            : args[0] === 'billing'
+              ? { billingEnabled: true }
+              : args[1] === 'regions'
+                ? { quotas: discovery().quotas, zones: [`${input.region}-a`] }
+                : args[1] === 'machine-types'
+                  ? discovery().machineTypes
+                  : [{ config: { name: 'compute.googleapis.com' } }];
+        return { stdout: JSON.stringify(value), stderr: '', exitCode: 0 };
+      },
+    }),
+    async (_fetcher, signal) => {
+      expect(signal).toBe(controller.signal);
+      return boundary();
+    },
+    undefined,
+    undefined,
+    async (_fetcher, signal) => {
+      expect(signal).toBe(controller.signal);
+      return {
+        identity: 'f5xc-ce-automation-policy/v2',
+        url: 'https://example.com/policy',
+        observedAt: new Date().toISOString(),
+        normalizedSha256: `sha256:${'a'.repeat(64)}`,
+      };
+    },
+  );
+  for (const name of ['gcp_compute_discover', 'gcp_ce_plan']) {
+    const tool = tools.find((entry) => entry.name === name);
+    if (!tool) throw new Error('Missing GCP tool');
+    const output = await tool.execute(
+      'id',
+      { project: input.project, region: input.region, intent: input },
+      controller.signal,
+      undefined,
+      { cwd: '/tmp' },
+    );
+    expect(output.isError).toBeUndefined();
+    if (name === 'gcp_compute_discover') {
+      expect(output.details.discovery).toMatchObject({ project: input.project, region: input.region });
+    } else {
+      expect(output.details).toMatchObject({ availability: 'unavailable', plan: { executable: false } });
+    }
+  }
+  const discoveryCalls = seen.slice(0, 10);
+  expect(discoveryCalls).toHaveLength(10);
+  expect(
+    discoveryCalls.filter((args) => args[1] !== 'images').every((args) => args.includes(`--project=${input.project}`)),
+  ).toBe(true);
 });

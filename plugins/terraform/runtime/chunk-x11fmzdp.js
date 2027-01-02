@@ -3,7 +3,7 @@
 import { createHash as createHash47, randomBytes as randomBytes7 } from 'node:crypto';
 import { constants as constants10 } from 'node:fs';
 import { lstat as lstat35, open as open26, realpath as realpath28 } from 'node:fs/promises';
-import { basename as basename8, join as join51 } from 'node:path';
+import { basename as basename9, join as join51 } from 'node:path';
 
 // plugins/terraform/src/gcp-capture-source-pins.json
 var gcp_capture_source_pins_default = {
@@ -21,7 +21,7 @@ var gcp_capture_source_pins_default = {
     'gcp_provider_process.py': '77c98aca395161de09d15b84f9585ec34fbdab4b9ae3594172e0824c70989293',
     'gcp_provider_reader.py': '702189b29346f1bdde9cf6032a0dd745e847779b775bbfc963f35c7df8948be4',
     'xcsh_creation_observer.py': 'b213652789ff9908d4615b18b8b0fec0e4e0065b69ca5534bf0495c906c0b513',
-    'xcsh_creation_reader.py': '9c45885641b07b0c8c65c47c46294c3c339b539cb2b078361bd863bcb9357485',
+    'xcsh_creation_reader.py': 'd5360fbdc85640e3737c0d568deac460cec0795596c76e7e6a7dbad07ff76e5c',
     'publish_bootstrap_grant.py': 'ec6bbe07c740b32feb52ff9f89f8f27720b2242118af26705d7c48c805f70cdc',
   },
 };
@@ -42,6 +42,17 @@ import {
 import { homedir as homedir3 } from 'node:os';
 import { dirname as dirname18, isAbsolute as isAbsolute21, join as join50, resolve as resolve21 } from 'node:path';
 
+// plugins/gcloud/src/gcloud/evidence.ts
+var sensitiveName =
+  /^(?:access[-_]?token(?:[-_]?file)?|refresh[-_]?token|id[-_]?token|identity[-_]?token|trace[-_]?token|client[-_]?secret|secret(?:[-_]?value)?|token|password|api[-_]?key|encryption[-_]?key|private[-_]?key(?:[-_]?data)?|service[-_]?account[-_]?key|credentials?|credential[-_]?file[-_]?override|authorization|startup[-_]?script(?:[-_]?url)?|user[-_]?data)$/i;
+var sensitiveField = sensitiveName.source.slice(1, -1);
+var _assignment = new RegExp(
+  String.raw`((?<![\w-])["']?${sensitiveField}["']?\s*[:=]\s*)(?:"(?:[^"\\\r\n]|\\.)*"|'[^'\r\n]*'|\[redacted\]|[^\s;,\]}]+)`,
+  'gi',
+);
+
+// plugins/gcloud/src/gcloud/types.ts
+var PROJECT_ID_PATTERN = /^[a-z][a-z0-9-]{4,28}[a-z0-9]$/;
 // plugins/gcloud/skills/gcp-ce/references/byol-vm-contract.json
 var byol_vm_contract_default = {
   contractId: 'f5xc-gcp-byol-terms/v2',
@@ -227,14 +238,11 @@ function assertGcpPublisherImageSupportStructure(value, imageValue) {
     throw new Error('Stored original publisher support differs');
 }
 
-// plugins/gcloud/src/gcloud/types.ts
-var PROJECT_ID_PATTERN = /^[a-z][a-z0-9-]{4,28}[a-z0-9]$/;
-
 // plugins/gcloud/src/ce/site-access.ts
 var GCP_SITE_ACCESS_MAPPING = Object.freeze({
   schemaVersion: 1,
   provider: 'f5-sales-demo/xcsh',
-  version: '15.17.16',
+  version: '15.17.23',
   sourceSchemaSha256: '0ec08dc6886cf059a75db7462d33286ed24963536f09a96cde7d224ca28f2c30',
   credentials: 'admin_user_credentials.ssh_key',
   blockedServices: 'blocked_services.blocked_service',
@@ -248,7 +256,7 @@ function resolveGcpSiteAccessMapping(providerVersion) {
 
 class GcpSiteAccessMappingUnavailable extends Error {
   constructor() {
-    super('Site SSH requires the two-interface external-IP Terraform HA profile and the current XC 15.17.16 mapping');
+    super('Site SSH requires the two-interface external-IP Terraform HA profile and the current XC 15.17.23 mapping');
   }
 }
 function validateGcpSiteAccess(value) {
@@ -380,7 +388,7 @@ var GCP_CE_OPERATIONS = [
 var NAME = /^[a-z][a-z0-9-]{0,61}[a-z0-9]$|^[a-z]$/;
 function validateScope(project, region) {
   if (!PROJECT_ID_PATTERN.test(project)) throw new Error('Invalid explicit GCP project');
-  if (region !== undefined && !/^[a-z]+(?:-[a-z]+)+\d$/.test(region)) throw new Error('Invalid GCP region');
+  if (region !== undefined && !/^[a-z]+(?:-[a-z]+)+\d+$/.test(region)) throw new Error('Invalid GCP region');
 }
 function name(value) {
   if (typeof value !== 'string' || !NAME.test(value)) throw new Error('Invalid GCP resource name');
@@ -556,7 +564,7 @@ function fingerprint(value) {
 // plugins/platform/src/ce/process-lock.ts
 import { randomUUID } from 'node:crypto';
 import { lstat, mkdir, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
-import { basename, dirname, join } from 'node:path';
+import { basename as basename2, dirname, join } from 'node:path';
 
 // plugins/platform/src/ce/bounded-process-group-scan.ts
 async function assertAbsentProcessGroups(groups, listNames, readGroup) {
@@ -857,7 +865,7 @@ async function readClaim(path) {
   }
 }
 async function acquireProcessLock2(path, ownerPid = process.pid, options = {}) {
-  if (!path.startsWith('/') || !/^\.[a-z][a-z0-9-]*-lock$/.test(basename(path)))
+  if (!path.startsWith('/') || !/^\.[a-z][a-z0-9-]*-lock$/.test(basename2(path)))
     throw new Error('Invalid operation lock path');
   const currentBootId = await bootId();
   if (!Number.isSafeInteger(ownerPid) || ownerPid < 1) throw new Error('Invalid executor process identity');
@@ -878,7 +886,7 @@ async function acquireProcessLock2(path, ownerPid = process.pid, options = {}) {
   if (lifetime && lifetime.group !== ownerPid) throw new Error('Executor must own a dedicated original process group');
   const parent = dirname(path);
   for (let attempt = 0; attempt < 4; attempt++) {
-    const candidate = join(parent, `${basename(path)}.claim-${mine.token}`);
+    const candidate = join(parent, `${basename2(path)}.claim-${mine.token}`);
     await mkdir(candidate, { mode: 448 });
     await writeFile(join(candidate, 'claim.json'), JSON.stringify(mine), { mode: 384, flag: 'wx' });
     if (lifetime)
@@ -914,7 +922,7 @@ async function acquireProcessLock2(path, ownerPid = process.pid, options = {}) {
     if (existing.bootId === currentBootId && liveStart === existing.processStartTicks)
       throw new Error('Operation lock is held by a live process');
     await requireGroupClosed(path, existing);
-    const stale = join(parent, `${basename(path)}.stale-${randomUUID()}`);
+    const stale = join(parent, `${basename2(path)}.stale-${randomUUID()}`);
     try {
       await rename(path, stale);
       await rm(stale, { recursive: true });
@@ -929,7 +937,7 @@ async function acquireProcessLock2(path, ownerPid = process.pid, options = {}) {
 import { watch } from 'node:fs';
 import { lstat as lstat2, mkdir as mkdir2, readlink, realpath } from 'node:fs/promises';
 import { homedir } from 'node:os';
-import { basename as basename2, dirname as dirname2, isAbsolute, join as join2, resolve } from 'node:path';
+import { basename as basename3, dirname as dirname2, isAbsolute, join as join2, resolve } from 'node:path';
 
 var directoryKeys = ['dev', 'ino', 'uid', 'mode'];
 var linkKeys = [...directoryKeys, 'nlink', 'size', 'mtimeNs', 'ctimeNs'];
@@ -959,7 +967,7 @@ async function resolveOwnedState(path, allowAliases, createMissing) {
     if (error.code !== 'ENOENT' || dirname2(path) === path || !createMissing) throw error;
     const parent = await resolveOwnedState(dirname2(path), allowAliases, createMissing);
     await ownedDirectory(parent);
-    canonical = join2(parent, basename2(path));
+    canonical = join2(parent, basename3(path));
     try {
       await mkdir2(canonical, { mode: 448 });
     } catch (creation) {
@@ -1021,7 +1029,7 @@ async function admitCeDirectoryRoute(requested, allowAliases, createMissing) {
     for (const original of originals) {
       const watched = original.path === path ? path : dirname2(original.path);
       const watcher = watch(watched, { persistent: false }, (_event, name) => {
-        if (!name || name.toString() === basename2(original.path)) refused = true;
+        if (!name || name.toString() === basename3(original.path)) refused = true;
       });
       watcher.on('error', () => {
         refused = true;
@@ -1096,7 +1104,7 @@ function decodeEvidenceObject(raw) {
 import { createHash as createHash3, createHash as createHash4 } from 'node:crypto';
 import { constants, watch as watch2 } from 'node:fs';
 import { lstat as lstat3, open, realpath as realpath2 } from 'node:fs/promises';
-import { basename as basename3, dirname as dirname3, isAbsolute as isAbsolute2, resolve as resolve2 } from 'node:path';
+import { basename as basename4, dirname as dirname3, isAbsolute as isAbsolute2, resolve as resolve2 } from 'node:path';
 
 async function readOriginalInputDigest(handle, assertOriginal) {
   assertOriginal();
@@ -1297,7 +1305,7 @@ async function monitorOriginalInputs2(input, options = {}) {
       );
       observe(
         watch2(dirname3(binding.path), { persistent: false }, (_event, name) => {
-          if (!name || name.toString() === basename3(binding.path)) latch('watcher-event');
+          if (!name || name.toString() === basename4(binding.path)) latch('watcher-event');
         }),
       );
       originals.push({
@@ -1442,7 +1450,7 @@ async function readClosedGcpCreateReaderReference(input) {
 // plugins/gcloud/src/ce/capture-cleanup-state.ts
 import { createHash as createHash43, createHash as createHash44 } from 'node:crypto';
 import { lstat as lstat29 } from 'node:fs/promises';
-import { basename as basename7, join as join43 } from 'node:path';
+import { basename as basename8, join as join43 } from 'node:path';
 
 // plugins/gcloud/src/ce/bounded-cleanup-observations.ts
 var _readConcurrency = new WeakMap();
@@ -2500,26 +2508,26 @@ import { isIP, isIP as isIP2 } from 'node:net';
 // plugins/gcloud/src/ce/terraform-public-artifacts.ts
 var GCP_PUBLIC_TERRAFORM_ARTIFACTS = {
   configurationVersion: 2,
-  versions: { terraform: '1.17.3', google: '8.12.0', xcsh: '15.17.16' },
+  versions: { terraform: '1.17.3', google: '8.12.0', xcsh: '15.17.23' },
   providerLock: `# This file is maintained automatically by "terraform init".
 # Manual edits may be lost in future updates.
 
 provider "registry.terraform.io/f5-sales-demo/xcsh" {
-  version     = "15.17.16"
-  constraints = "15.17.16"
+  version     = "15.17.23"
+  constraints = "15.17.23"
   hashes = [
-    "h1:1Jvqg0bDakYQAGS3DyDSRMqnZ+nVZ2xHWPMZe43+eMc=",
-    "zh:11911f780214f32f419d51b6b577b425e34bf623cd838dffa19902787306ad4a",
-    "zh:617a7bce7cedc31c248973b8d73ec9fa17448b85490f94abb6ff1416c317dcca",
-    "zh:73a240571538ab0c1d4be4f6e3875ef14a5e20db931b4137f8599b91f5ea4c7c",
-    "zh:74d1571628edccf005381c7410a8927a5a7583c341f8f02a3c787df96f4235c8",
+    "h1:MWyIJhExvJ3MamKIV724hItiCsLoNoTzpkwRkTtIy6A=",
+    "zh:058b67318e76ca3a751f9a0bb8d91ff2cb2cbc52459073b76e34d4f7fd3e02d8",
+    "zh:0b3b8f463de862ed6c8752e49e76c958323fd879582d51c01c827c1970d11bae",
+    "zh:282b83d7d0e421578f6791b359732088f503940b61aa6586bc153a04df71a0ef",
+    "zh:3e93352eba7b2e9ffcdb712c2a4ac969b5d5b6a41854a757f3226bd40a3bdb24",
+    "zh:5897ccc21005ed4418439f528dfd0c63bc814f9ee737ce4e7058675413070485",
+    "zh:6974a3f679cec880f8d3129c29f81009c2261b994582f29e6b692da3b16f052e",
     "zh:95513584b227b9c7923e641aae986935821077b1eb4116845b5312ac412bbc72",
-    "zh:997732dd8c647873ba53ed2360559f501265f58d7d4cadf6306aa945cdb0f805",
-    "zh:adfb2c48b14381a559695f7e9a8de97327bdcc7523899d8556076138786cb12c",
-    "zh:ae6d4e298b42f205cb4e31225c382cb0afd929cebf1cbfd4ee53ba0956e6f5b0",
-    "zh:b2b8a0f21dd0fe3ac86e3120bdbb640a986d412a8239af0f3023a910743051dc",
-    "zh:c598bf9e79f4b1363de86fd4fa4beab98273e4603841cdafd69f6363576e131b",
-    "zh:fc200be3d3f4b27a41ac3bc89a320c4886ac19918e6560739bd19fedc53367aa",
+    "zh:9cdb3667c1b3e733ddbb878c71f3d7e4943f183444f4869c503cb0557ea860d8",
+    "zh:a66df29341a787644f55d9a689972d599149f0c6995aee5bab6056494f031f4e",
+    "zh:bef9ef9561896d9f7408e35338d0637424842f961bcd5cfee21796799a77d8f9",
+    "zh:c83994f2194b90fd5c7458729163c2ba97f40976fad4f6b44ffdc52f92cbf8ff",
   ]
 }
 
@@ -2543,7 +2551,7 @@ provider "registry.terraform.io/hashicorp/google" {
   ]
 }
 `,
-  expectedLockSha256: 'sha256:e891698253bb3c66fa9c29bedc6d48c4a075a24b928549fd0fc08e82d183ebff',
+  expectedLockSha256: 'sha256:62efb42f65eabaaa5c54e260146db3feb5e3fd726be43abfc5368f00b9608b70',
 };
 var GCP_OBSERVER_TERRAFORM_ARTIFACTS = {
   ...GCP_PUBLIC_TERRAFORM_ARTIFACTS,
@@ -4040,7 +4048,7 @@ function createInstalledApplyController(original, worker, hooks) {
         await original.assertInputs();
         if (!closureInputs) throw new Error('Original acknowledged output input leases required');
         await closureInputs.assertOriginal();
-        const { assertRecordedProcessGroupAbsent } = await import('./chunk-sf4tjyhz.js');
+        const { assertRecordedProcessGroupAbsent } = await import('./chunk-5vjwj3tj.js');
         await assertRecordedProcessGroupAbsent(execution.identity);
         await original.assertInputs();
         await closureInputs.assertOriginal();
@@ -5031,11 +5039,11 @@ import { createHash as createHash10 } from 'node:crypto';
 var CURRENT_INSTALLED_GCP_VERSION_PROFILE = Object.freeze({
   terraformVersion: '1.17.3',
   googleVersion: '8.12.0',
-  xcshVersion: '15.17.16',
-  providerLockSha256: 'e891698253bb3c66fa9c29bedc6d48c4a075a24b928549fd0fc08e82d183ebff',
+  xcshVersion: '15.17.23',
+  providerLockSha256: '62efb42f65eabaaa5c54e260146db3feb5e3fd726be43abfc5368f00b9608b70',
   terraformSha256: '1adb12a74e822f9e41db5716c1b07e361bd488aaf984d5bb6b315ec07b2b7525',
   googleProviderSha256: '97cc25d78bb8fc4c4cccc0672af0cc776b1175e0f0a5cd6a67ba55f0380189f0',
-  xcProviderSha256: 'ef8038ddc741154e4c86bad594120299dad2b12ce386f5951e60858e9b8b89ca',
+  xcProviderSha256: 'af84ea1ec6f837e9b600c699180d32917d2f8b4365fdad29c25213c03821f373',
 });
 function resolveInstalledGcpVersionProfile(input) {
   if (
@@ -8364,7 +8372,7 @@ import {
   realpath as realpath11,
 } from 'node:fs/promises';
 import {
-  basename as basename4,
+  basename as basename5,
   dirname as dirname8,
   dirname as dirname9,
   join as join15,
@@ -8533,7 +8541,7 @@ async function inspectXcshOrigin(witness) {
     !/^[a-f0-9-]{36}$/.test(origin.parent.boot) ||
     ![origin.planSha256, origin.providerSha256].every((value) => /^[a-f0-9]{64}$/.test(value)) ||
     dirname8(witness.directory) !== origin.executionDirectory ||
-    !basename4(witness.directory).startsWith('xcsh-creation-readers-') ||
+    !basename5(witness.directory).startsWith('xcsh-creation-readers-') ||
     origin.preparedScope?.path !==
       join15(origin.executionDirectory, '.xcsh-original-creation', origin.planSha256, 'scope.json') ||
     origin.request?.path !== join15(witness.directory, 'request.private.json') ||
@@ -8652,7 +8660,7 @@ async function inspectAccessOrigin(witness) {
     !/^[1-9][0-9]*$/.test(origin.parent.start) ||
     origin.parent.boot !== witness.identity.boot ||
     dirname8(witness.directory) !== origin.executionDirectory ||
-    !basename4(witness.directory).startsWith(prefix) ||
+    !basename5(witness.directory).startsWith(prefix) ||
     origin.request?.path !== join15(witness.directory, 'reader-source.private.json') ||
     (lateNative
       ? origin.phase !== 'after' || origin.family !== 'observer' || origin.role !== 'abi'
@@ -8940,7 +8948,7 @@ async function inspectEvidence(witness) {
   const root = dirname8(witness.inputs.completion.path);
   if (
     dirname8(dirname8(root)) !== witness.directory ||
-    basename4(dirname8(root)) !== 'executor-diagnostics' ||
+    basename5(dirname8(root)) !== 'executor-diagnostics' ||
     witness.inputs.bootstrap.path !== join15(root, 'bootstrap.json') ||
     witness.inputs.gate.path !== join15(root, 'gate.py') ||
     witness.inputs.completion.path !== join15(root, 'completion.private.json') ||
@@ -9169,8 +9177,8 @@ async function assertOriginalUnspawnedSource(input, owner) {
       evidence.signalsSent !== false ||
       evidence.directory !== dirname8(input.request.path) ||
       dirname8(dirname8(dirname8(input.evidence.path))) !== evidence.directory ||
-      basename4(dirname8(dirname8(input.evidence.path))) !== 'executor-unspawned' ||
-      basename4(input.evidence.path) !== 'source.private.json' ||
+      basename5(dirname8(dirname8(input.evidence.path))) !== 'executor-unspawned' ||
+      basename5(input.evidence.path) !== 'source.private.json' ||
       JSON.stringify(evidence.args) !== JSON.stringify(request.args) ||
       evidence.originalStartMs !== budget?.start ||
       evidence.originalDeadlineMs !== budget?.deadline ||
@@ -11736,8 +11744,8 @@ async function assertOriginalQualifiedGcpObserverClientsContext2(value, callback
 import { createHash as createHash24, createHash as createHash28, createHash as createHash29 } from 'node:crypto';
 import { isIP as isIP3 } from 'node:net';
 import {
-  basename as basename5,
   basename as basename6,
+  basename as basename7,
   isAbsolute as isAbsolute9,
   isAbsolute as isAbsolute10,
   resolve as resolve9,
@@ -11800,7 +11808,7 @@ class GoogleProviderLifecycleParser {
     if (
       !isAbsolute9(input.providerPath) ||
       resolve9(input.providerPath) !== input.providerPath ||
-      basename5(input.providerPath) !== `terraform-provider-google_v${googleVersion}_x5` ||
+      basename6(input.providerPath) !== `terraform-provider-google_v${googleVersion}_x5` ||
       hasControls(input.providerPath) ||
       !/^[a-f0-9]{64}$/.test(input.planSha256)
     )
@@ -13971,7 +13979,7 @@ function joinOriginalGcpInsertSource(input) {
     rpc.servedRecordSha256 !== insert.servedRecordSha256 ||
     !isAbsolute10(input.providerPath) ||
     resolve10(input.providerPath) !== input.providerPath ||
-    basename6(input.providerPath) !== `terraform-provider-google_v${profile.googleVersion}_x5` ||
+    basename7(input.providerPath) !== `terraform-provider-google_v${profile.googleVersion}_x5` ||
     rpc.providerPathSha256 !== hash17(input.providerPath)
   )
     throw new Error('Original lifecycle RPC and insert source records differ');
@@ -18322,7 +18330,7 @@ var object13 = (value) => {
 };
 function originalPreapplyBootstrapVersion(profile) {
   if (!isOriginalCreationScopeProfile(profile)) throw new Error('Original qualified preapply profile required');
-  return Object.freeze({ schemaVersion: 8, xcshProviderVersion: '15.17.16' });
+  return Object.freeze({ schemaVersion: 8, xcshProviderVersion: '15.17.23' });
 }
 var issued4 = new WeakMap();
 var contextChecks = new WeakMap();
@@ -25576,7 +25584,7 @@ async function openDurableGcpCreateSource(input) {
   const family = familyNames.find(
     (name) =>
       original.reference?.binding?.path ===
-      join43(directory, name, 'admissions', basename7(store.directory), original.reference.name),
+      join43(directory, name, 'admissions', basename8(store.directory), original.reference.name),
   );
   if (!family) throw new Error('Original owned GCP cleanup origin path required');
   bounded(original.reference, 16 * 1024 * 1024);
@@ -27445,8 +27453,8 @@ async function ownOriginalBootstrapPublisherDirectory(context, input) {
   if (
     context.owner.provider !== 'gcp' ||
     context.owner.engine !== 'terraform' ||
-    !/^[a-f0-9]{64}$/.test(basename8(input.directory)) ||
-    input.directory !== join51(context.executionDirectory, '.xcsh-original-bootstrap', basename8(input.directory))
+    !/^[a-f0-9]{64}$/.test(basename9(input.directory)) ||
+    input.directory !== join51(context.executionDirectory, '.xcsh-original-bootstrap', basename9(input.directory))
   )
     throw new Error('Original bootstrap publisher context and directory required');
   const original = Object.freeze({ directory: input.directory, identity: Object.freeze({ ...input.identity }) });
@@ -27497,7 +27505,7 @@ async function collectOriginalBootstrapPublisherSource2(value) {
             kind: 'original-bootstrap-publisher-origin',
             owner: source.context.owner,
             executionDirectory: source.context.executionDirectory,
-            planSha256: basename8(original.directory),
+            planSha256: basename9(original.directory),
             nonce: attempt.nonce,
             request: attempt.request,
             claim: attempt.claim,
@@ -27591,7 +27599,7 @@ async function publishSignedBootstrapGrant(context, original, nonce, raw, guard,
         schemaVersion: 1,
         kind: 'original-bootstrap-publisher-request',
         owner: context.owner,
-        planSha256: basename8(original.directory),
+        planSha256: basename9(original.directory),
         nonce,
         grantSha256: sha256,
         budget: context.budget,

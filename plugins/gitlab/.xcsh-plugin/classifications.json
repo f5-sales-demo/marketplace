@@ -18,6 +18,42 @@
         "kind": "tool",
         "name": "glab_issue_view"
       }
+    },
+    {
+      "id": "merge-requests",
+      "intent": "List merge requests in a GitLab project",
+      "examples": ["list GitLab merge requests", "show merge requests in the GitLab project"],
+      "capability": {
+        "kind": "tool",
+        "name": "glab_mr_list"
+      }
+    },
+    {
+      "id": "merge-request-detail",
+      "intent": "Read a merge request by number in a GitLab project",
+      "examples": ["read GitLab merge request 12", "show merge request 17 in the GitLab project"],
+      "capability": {
+        "kind": "tool",
+        "name": "glab_mr_view"
+      }
+    },
+    {
+      "id": "pipelines",
+      "intent": "List pipelines in a GitLab project",
+      "examples": ["list GitLab pipelines", "show recent pipelines for the GitLab project"],
+      "capability": {
+        "kind": "tool",
+        "name": "glab_pipeline_list"
+      }
+    },
+    {
+      "id": "pipeline-detail",
+      "intent": "Read a pipeline by ID in a GitLab project",
+      "examples": ["read GitLab pipeline 12", "show GitLab pipeline 17"],
+      "capability": {
+        "kind": "tool",
+        "name": "glab_pipeline_view"
+      }
     }
   ]
 }

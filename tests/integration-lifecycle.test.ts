@@ -3,6 +3,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'no
 import { readdir, readFile } from 'node:fs/promises';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { gitLabPersonCollector } from '../plugins/gitlab/src/person';
 import {
   call,
   canonicalMeetingId,
@@ -18,6 +19,7 @@ import {
 } from '../plugins/zoom/extensions/integration';
 import { execCommand } from '../scripts/agent-validation-runtime/node_modules/@f5-sales-demo/xcsh/src/exec/exec';
 import { presentation } from '../scripts/agent-validation-runtime/node_modules/@f5-sales-demo/xcsh/src/extensibility/presentation';
+import { PersonProfileService } from '../scripts/agent-validation-runtime/node_modules/@f5-sales-demo/xcsh/src/person-profile/service';
 
 const xorgVersion = (
   await Bun.file(join(import.meta.dir, '..', 'plugins', 'xorg', '.xcsh-plugin', 'plugin.json')).json()
@@ -194,27 +196,42 @@ const cliProbes = [
   {
     plugin: 'gcloud',
     cli: 'gcloud',
-    args: ['auth', 'list', '--filter=status:ACTIVE', '--format=json'],
-    stdout: '[{"account":"fixture@example.com"}]',
+    args: [
+      'config',
+      'list',
+      '--format=json(core.account,core.project,compute.region,compute.zone,auth.impersonate_service_account,auth.credential_file_override,auth.access_token_file,auth.disable_credentials)',
+    ],
+    stdout:
+      '{"core":{"account":"fixture@example.com","project":"fixture-project"},"compute":{"region":"fixture-region","zone":"fixture-zone"}}',
     value: {
       account: 'fixture@example.com',
       project: 'fixture-project',
+      projectNumber: '123456789012',
+      lifecycleState: 'ACTIVE',
       region: 'fixture-region',
       zone: 'fixture-zone',
+      impersonated: false,
     },
   },
   {
     plugin: 'gitlab',
     cli: 'glab',
-    args: ['api', 'user'],
+    args: ['api', 'user', '--hostname', 'gitlab.com'],
     stdout: '{"id":123,"username":"fixture-user"}',
     value: { id: 123, username: 'fixture-user' },
   },
 ];
 
-const gcloudConfig = {
-  args: ['config', 'list', '--format=json'],
-  stdout: '{"core":{"project":"fixture-project"},"compute":{"region":"fixture-region","zone":"fixture-zone"}}',
+const gcloudProject = {
+  args: [
+    'projects',
+    'describe',
+    'fixture-project',
+    '--project=fixture-project',
+    '--account=fixture@example.com',
+    '--format=json(projectId,projectNumber,lifecycleState)',
+  ],
+  stdout: '{"projectId":"fixture-project","projectNumber":"123456789012","lifecycleState":"ACTIVE"}',
 };
 
 type ProbeStep = {
@@ -244,7 +261,13 @@ async function withCliProbe(
   const quote = (value: string) => "'" + value.replaceAll("'", "'\\''") + "'";
   try {
     writeFileSync(join(directory, 'which'), '#!/bin/sh\ncommand -v "$1"\n', { mode: 0o755 });
-    const branches = steps.map((step, index) => {
+    const gitlabTransport = [
+      { args: ['config', 'get', 'api_host', '--host', 'gitlab.com'], stdout: 'gitlab.com' },
+      { args: ['config', 'get', 'api_protocol', '--host', 'gitlab.com'], stdout: 'https' },
+      { args: ['config', 'get', 'subfolder', '--host', 'gitlab.com'] },
+    ];
+    const commands = provider.plugin === 'gitlab' && steps.length ? [...steps, ...gitlabTransport] : steps;
+    const branches = commands.map((step: ProbeStep, index) => {
       const exactArgs = step.args.map((arg, i) => '[ "$' + (i + 1) + '" = ' + quote(arg) + ' ]').join(' && ');
       const delay = step.waitForTermination ? 'exec /bin/sleep 5' : '/bin/sleep ' + (step.delay ?? 0);
       return [
@@ -293,6 +316,40 @@ function assertFixtureExited(marker: string) {
   expect(() => process.kill(pid, 0)).toThrow(expect.objectContaining({ code: 'ESRCH' }));
 }
 
+it('gitlab Person refresh preserves account provenance and selective forget', async () => {
+  const directory = mkdtempSync(join(tmpdir(), 'gitlab-person-'));
+  try {
+    const service = new PersonProfileService(join(directory, 'private', 'person.json'));
+    const identity = {
+      id: 101,
+      username: 'fixture-user',
+      bot: false,
+      name: 'Fixture User',
+      web_url: 'https://gitlab.com/fixture-user',
+    };
+    service.registerProfileCollector(gitLabPersonCollector(async () => ({ state: 'ready', value: identity })));
+    const first = await service.refresh(['gitlab']);
+    expect(first.facts.accounts).toEqual([
+      { provider: 'gitlab', identifier: '101', principalType: 'user', username: 'fixture-user' },
+    ]);
+    expect(first.facts.additionalProperty).toHaveLength(1);
+    expect(JSON.stringify(first.accountProvenance)).toContain('"gitlab"');
+    expect(JSON.stringify(first.propertyProvenance)).toContain('"gitlab"');
+
+    const repeated = await service.refresh(['gitlab']);
+    expect(repeated.facts.accounts).toHaveLength(1);
+    expect(repeated.facts.additionalProperty).toHaveLength(1);
+
+    await service.forget([], undefined, undefined, undefined, ['gitlab_display_name']);
+    const refreshed = await service.refresh(['gitlab']);
+    expect(refreshed.facts.accounts).toEqual(first.facts.accounts);
+    expect(refreshed.facts.sameAs).toEqual(['https://gitlab.com/fixture-user']);
+    expect(refreshed.facts.additionalProperty ?? []).toEqual([]);
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
+
 describe('startup CLI probes', () => {
   for (const provider of cliProbes) {
     it.skipIf(process.platform === 'win32')(
@@ -301,7 +358,7 @@ describe('startup CLI probes', () => {
         const steps = [{ ...provider, delay: 0.25 }];
         await withCliProbe(
           provider,
-          provider.plugin === 'gcloud' ? [...steps, gcloudConfig] : steps,
+          provider.plugin === 'gcloud' ? [...steps, gcloudProject] : steps,
           async (definition, definitions, directory) => {
             let callbackRanDuringProbe = false;
             const timer = setInterval(() => {
@@ -332,17 +389,13 @@ describe('startup CLI probes', () => {
           ],
           [
             { code: 1, stderr: 'permission denied (403 Forbidden)' },
-            provider.plugin === 'gcloud'
-              ? { state: 'setup_required', reason: 'not_authenticated' }
-              : { state: 'unavailable', reason: 'permission_denied' },
+            { state: 'unavailable', reason: 'permission_denied' },
           ],
         ];
-        if (provider.plugin !== 'gcloud') {
-          cases.push([
-            { code: 1, stderr: 'credential expired' },
-            { state: 'setup_required', reason: 'expired' },
-          ]);
-        }
+        cases.push([
+          { code: 1, stderr: 'credential expired' },
+          { state: 'setup_required', reason: 'expired' },
+        ]);
         for (const [response, status] of cases) {
           await withCliProbe(
             provider,
@@ -394,7 +447,7 @@ describe('startup CLI probes', () => {
           provider.plugin === 'gcloud'
             ? [
                 { ...provider, delay: 0.1 },
-                { ...gcloudConfig, waitForTermination: true },
+                { ...gcloudProject, waitForTermination: true },
               ]
             : [waiting];
         try {
@@ -411,11 +464,18 @@ describe('startup CLI probes', () => {
   }
 
   it.skipIf(process.platform === 'win32')(
-    'Google Cloud preserves optional config failure and retry results',
+    'Google Cloud classifies explicit project failures and retry results',
     async () => {
       const provider = cliProbes.find(({ plugin }) => plugin === 'gcloud')!;
       for (const [response, status] of [
-        [{ code: 1 }, { state: 'degraded', reason: 'invalid_response' }],
+        [
+          { code: 1, stderr: 'permission denied' },
+          { state: 'unavailable', reason: 'permission_denied' },
+        ],
+        [
+          { code: 1, stderr: 'invalid_grant' },
+          { state: 'setup_required', reason: 'expired' },
+        ],
         [
           { code: 1, stderr: 'HTTP 429\nRetry-After: 120' },
           { state: 'rate_limited', reason: 'rate_limited', retryAfterMs: 120_000 },
@@ -424,7 +484,7 @@ describe('startup CLI probes', () => {
       ] as const) {
         await withCliProbe(
           provider,
-          [provider, { ...gcloudConfig, ...response }],
+          [provider, { ...gcloudProject, ...response }],
           async (definition, _definitions, directory) => {
             expect(await definition.probe()).toEqual(status);
             expect(existsSync(join(directory, '1.finished'))).toBe(true);

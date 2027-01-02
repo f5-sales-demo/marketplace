@@ -20,7 +20,7 @@ import {
   openInstalledGuestWorker2,
   openInstalledVmCapture2,
   scheduleInstalledBeforeGuestRound2,
-} from './chunk-6r66pgf1.js';
+} from './chunk-bm1ytf8y.js';
 import {
   acknowledgeOriginalApplyGroupClosure2,
   assertInstalledRuntime2,
@@ -142,7 +142,7 @@ import {
   requestPlatform,
   resolveInstalledGcpVersionProfile,
   TerraformApplyHookParser2,
-} from './chunk-ss9hz0n5.js';
+} from './chunk-x11fmzdp.js';
 
 // plugins/terraform/src/installed-access-preparation.ts
 class GcpCapturePreparationUnavailable extends Error {
@@ -243,7 +243,7 @@ async function collectBootstrap(input) {
     terraformVersion: input.terraformVersion,
     providerLockSha256: receipt.providerLockSha256,
   });
-  if (profile.googleVersion !== '8.12.0' || profile.xcshVersion !== '15.17.16')
+  if (profile.googleVersion !== '8.12.0' || profile.xcshVersion !== '15.17.23')
     throw new Error('Original qualified Terraform bootstrap provider mapping required');
   await platform.assertBody(input.site);
   await platform.assertBody(input.token);
@@ -317,7 +317,7 @@ async function collectBootstrap(input) {
   const value = Object.freeze({
     ...common,
     schemaVersion: 6,
-    xcshProviderVersion: '15.17.16',
+    xcshProviderVersion: '15.17.23',
   });
   issued.set(value, { bootstrap, platform });
   return value;

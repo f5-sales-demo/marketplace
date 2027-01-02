@@ -1,4 +1,5 @@
 import { jsonArgs } from './arguments';
+import { safeOutput } from './evidence';
 import type { GcloudRawResult } from './types';
 
 // ---------------------------------------------------------------------------
@@ -6,6 +7,8 @@ import type { GcloudRawResult } from './types';
 // ---------------------------------------------------------------------------
 
 export class GcloudExecError extends Error {
+  evidence?: GcloudRawResult;
+
   constructor(
     message: string,
     public readonly exitCode = 1,
@@ -43,57 +46,76 @@ export class GcloudPermissionError extends GcloudExecError {
   }
 }
 
+export class GcloudRateLimitError extends GcloudExecError {
+  constructor(
+    message: string,
+    exitCode: number,
+    public readonly retryAfterMs?: number,
+  ) {
+    super(message, exitCode);
+    this.name = 'GcloudRateLimitError';
+  }
+}
+
+export class GcloudNetworkError extends GcloudExecError {
+  constructor(message: string, exitCode: number) {
+    super(message, exitCode);
+    this.name = 'GcloudNetworkError';
+  }
+}
+
+export function retryAfterMsFromHeaders(text: string, now = Date.now()): number | undefined {
+  const retryAfter = text.match(/(?:^|\r?\n)retry-after:\s*([^\r\n]+)/i)?.[1]?.trim();
+  if (retryAfter && /^\d+$/.test(retryAfter)) {
+    const delay = Number(retryAfter) * 1000;
+    return Number.isSafeInteger(delay) && delay <= 8.64e15 - now ? delay : undefined;
+  }
+  if (retryAfter) {
+    const retryAt = Date.parse(retryAfter);
+    if (Number.isFinite(retryAt)) return Math.max(0, retryAt - now);
+  }
+  const reset = text.match(/(?:^|\r?\n)x-ratelimit-reset:\s*(\d+)/i)?.[1];
+  const time = Number(reset) * 1000;
+  return reset && Number.isSafeInteger(time) && time <= 8.64e15 ? Math.max(0, time - now) : undefined;
+}
+
 // ---------------------------------------------------------------------------
 // Error classification
 // ---------------------------------------------------------------------------
 
-/**
- * Classify a failed `gcloud` invocation into the appropriate GcloudExecError
- * subclass by inspecting stderr. Precedence:
- * auth > session-expired > permission > not-found > generic.
- */
-export function detectGcloudError(stderr: string, exitCode: number): GcloudExecError {
-  const lower = stderr.toLowerCase();
-
-  if (
-    lower.includes('do not currently have an active account') ||
-    lower.includes('gcloud auth login') ||
-    lower.includes('does not have any valid credentials') ||
-    lower.includes('no active account')
-  ) {
-    return new GcloudAuthError(`${stderr.trim()}\nRun: xcsh plugin setup gcloud`, exitCode);
+/** Classify from provider output and retain only sanitized corrective guidance. */
+export function detectGcloudError(stderr: string, exitCode: number, argv: readonly string[] = []): GcloudExecError {
+  const message = safeOutput(stderr.trim(), argv);
+  if (/rate.?limit|too many requests|resource_exhausted|throttl|\b429\b/i.test(stderr)) {
+    return new GcloudRateLimitError(message, exitCode, retryAfterMsFromHeaders(stderr));
   }
-
   if (
-    lower.includes('reauthentication required') ||
-    lower.includes('reauthentication failed') ||
-    lower.includes('invalid_grant') ||
-    lower.includes('token has been expired or revoked')
+    /reauthentication (?:required|failed)|invalid_grant|token (?:has been )?expired|credential(?:s)? expired|token.*revoked/i.test(
+      stderr,
+    )
   ) {
-    return new GcloudSessionExpiredError(`${stderr.trim()}\nRun: xcsh plugin setup gcloud`, exitCode);
+    return new GcloudSessionExpiredError(`${message}\nRun: xcsh plugin setup gcloud`, exitCode);
   }
-
   if (
-    lower.includes('permission_denied') ||
-    lower.includes('does not have permission') ||
-    lower.includes('permission denied') ||
-    lower.includes('caller does not have permission') ||
-    lower.includes('forbidden') ||
-    lower.includes('403')
+    /no active account|do not currently have an active account|does not have any valid credentials|\b401\b/i.test(
+      stderr,
+    )
   ) {
-    return new GcloudPermissionError(stderr, exitCode);
+    return new GcloudAuthError(`${message}\nRun: xcsh plugin setup gcloud`, exitCode);
   }
-
-  if (
-    lower.includes('not_found') ||
-    lower.includes('was not found') ||
-    lower.includes('does not exist') ||
-    lower.includes('404')
-  ) {
-    return new GcloudNotFoundError(stderr, exitCode);
+  if (/permission_denied|does not have permission|permission denied|forbidden|\b403\b/i.test(stderr)) {
+    return new GcloudPermissionError(message, exitCode);
   }
-
-  return new GcloudExecError(stderr, exitCode);
+  if (/gcloud auth login/i.test(stderr)) {
+    return new GcloudAuthError(`${message}\nRun: xcsh plugin setup gcloud`, exitCode);
+  }
+  if (/not_found|was not found|does not exist|\b404\b/i.test(stderr)) {
+    return new GcloudNotFoundError(message, exitCode);
+  }
+  if (/connection|network|timed? ?out|timeout|could not resolve|temporary failure|ssl|certificate/i.test(stderr)) {
+    return new GcloudNetworkError(message, exitCode);
+  }
+  return new GcloudExecError(message || 'gcloud command failed without diagnostic output', exitCode);
 }
 
 // ---------------------------------------------------------------------------
@@ -108,7 +130,7 @@ export function parseGcloudJsonOutput<T>(raw: string): T {
     return JSON.parse(raw) as T;
   } catch (err) {
     if (err instanceof GcloudExecError) throw err;
-    throw new GcloudExecError(`Failed to parse gcloud CLI output: ${(err as Error).message}`);
+    throw new GcloudExecError('Failed to parse gcloud CLI output');
   }
 }
 
@@ -121,11 +143,7 @@ export interface GcloudExecApi {
 }
 
 export async function execGcloudJson<T>(api: GcloudExecApi, args: string[], signal?: AbortSignal): Promise<T> {
-  const fullArgs = jsonArgs(args);
-  const result = await api.exec('gcloud', fullArgs, { signal });
-  if (result.exitCode !== 0) {
-    throw detectGcloudError(result.stderr, result.exitCode);
-  }
+  const result = await execGcloudRaw(api, jsonArgs(args), signal);
   return parseGcloudJsonOutput<T>(result.stdout);
 }
 
@@ -134,9 +152,18 @@ export async function execGcloudRaw(
   args: string[],
   signal?: AbortSignal,
 ): Promise<GcloudRawResult> {
+  signal?.throwIfAborted();
   const result = await api.exec('gcloud', args, { signal });
+  signal?.throwIfAborted();
+  const evidence = {
+    stdout: safeOutput(result.stdout, args),
+    stderr: safeOutput(result.stderr, args),
+    exitCode: result.exitCode,
+  };
   if (result.exitCode !== 0) {
-    throw detectGcloudError(result.stderr, result.exitCode);
+    const error = detectGcloudError(result.stderr || result.stdout, result.exitCode, args);
+    error.evidence = evidence;
+    throw error;
   }
-  return result;
+  return evidence;
 }

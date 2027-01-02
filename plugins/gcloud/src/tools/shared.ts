@@ -1,10 +1,13 @@
 import { bindCleanupObservationConcurrency } from '../ce/bounded-cleanup-observations';
 import { withGcloudCommandGroups } from '../gcloud/command-groups';
+import { safeOutput } from '../gcloud/evidence';
 import {
   GcloudAuthError,
   type GcloudExecApi,
+  GcloudNetworkError,
   GcloudNotFoundError,
   GcloudPermissionError,
+  GcloudRateLimitError,
   GcloudSessionExpiredError,
 } from '../gcloud/exec';
 import type { GcloudBucket, GcloudConfig, GcloudInstance, GcloudProject, GcloudRawResult } from '../gcloud/types';
@@ -13,10 +16,19 @@ import type { GcloudBucket, GcloudConfig, GcloudInstance, GcloudProject, GcloudR
 // Shared types
 // ---------------------------------------------------------------------------
 
-export type GcloudErrorType = 'auth_required' | 'session_expired' | 'not_found' | 'permission_denied' | 'exec_error';
+export type GcloudErrorType =
+  | 'auth_required'
+  | 'session_expired'
+  | 'not_found'
+  | 'permission_denied'
+  | 'rate_limited'
+  | 'network'
+  | 'exec_error';
 
 export interface GcloudToolDetails {
   fullOutput?: string;
+  stderr?: string;
+  project?: string;
   modelPreviewTruncated?: boolean;
   tool: string;
   action?: string;
@@ -46,6 +58,8 @@ export function errorResult(text: string, details?: GcloudToolDetails): GcloudTo
 }
 
 export function detectErrorType(err: unknown): GcloudErrorType {
+  if (err instanceof GcloudRateLimitError) return 'rate_limited';
+  if (err instanceof GcloudNetworkError) return 'network';
   if (err instanceof GcloudAuthError) return 'auth_required';
   if (err instanceof GcloudSessionExpiredError) return 'session_expired';
   if (err instanceof GcloudPermissionError) return 'permission_denied';
@@ -54,7 +68,7 @@ export function detectErrorType(err: unknown): GcloudErrorType {
 }
 
 export function renderError(err: unknown): string {
-  return err instanceof Error ? err.message : String(err);
+  return safeOutput(err instanceof Error ? err.message : String(err));
 }
 
 // ---------------------------------------------------------------------------
@@ -81,21 +95,15 @@ export function makeExecApi(cwd: string): GcloudExecApi {
   return bindCleanupObservationConcurrency(
     withGcloudCommandGroups({
       async exec(command: string, args: string[], options?: { signal?: AbortSignal }): Promise<GcloudRawResult> {
-        // Thread the AbortSignal so a genuine in-flight cancellation actually
-        // terminates the child. We must NOT pre-check signal.aborted to throw a
-        // "cancelled" before running, and we only wire the signal into Bun.spawn
-        // while it is still live at spawn time — handing an already-aborted
-        // (stale) signal to Bun.spawn would kill the fresh process immediately,
-        // resurrecting a false cancel from a prior multi-turn tool call. A signal
-        // that aborts *during* the run is still honored and cancels for real.
         const signal = options?.signal;
+        signal?.throwIfAborted();
         const child = Bun.spawn([command, ...args], {
           cwd,
+          env: { ...process.env, CLOUDSDK_CORE_DISABLE_PROMPTS: '1' },
           stdin: 'ignore',
           stdout: 'pipe',
           stderr: 'pipe',
-          env: { ...process.env, CLOUDSDK_CORE_DISABLE_PROMPTS: '1' },
-          ...(signal && !signal.aborted ? { signal } : {}),
+          signal,
         });
         if (!child.stdout || !child.stderr) {
           return { stdout: '', stderr: 'Failed to capture output', exitCode: 1 };
@@ -105,7 +113,8 @@ export function makeExecApi(cwd: string): GcloudExecApi {
           new Response(child.stderr).text(),
           child.exited,
         ]);
-        return { stdout: stdout.trim(), stderr: stderr.trim(), exitCode: exitCode ?? 0 };
+        signal?.throwIfAborted();
+        return { stdout: stdout.trim(), stderr: stderr.trim(), exitCode: exitCode ?? 1 };
       },
     }),
     3,

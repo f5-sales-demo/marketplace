@@ -289,7 +289,7 @@
     {
       "name": "platform",
       "description": "Provider-neutral F5 Distributed Cloud Secure Mesh Site v2 capabilities, configuration, bootstrap, and status tools",
-      "version": "6.3.125",
+      "version": "6.3.126",
       "homepage": "https://github.com/f5-sales-demo/marketplace/tree/main/plugins/platform",
       "license": "Apache-2.0",
       "author": {
@@ -1008,7 +1008,7 @@
     {
       "name": "gcloud",
       "description": "Google Cloud authentication and Customer Edge saved-plan deployment, recovery and owned cleanup",
-      "version": "1.7.203",
+      "version": "1.7.204",
       "homepage": "https://github.com/f5-sales-demo/marketplace/tree/main/plugins/gcloud",
       "license": "Apache-2.0",
       "author": {
@@ -1042,11 +1042,13 @@
         ],
         "requirements": [
           "Google Cloud CLI",
-          "An authenticated Google Cloud account"
+          "Google Cloud credentials and read access to the selected project"
         ],
         "setupRequired": true,
         "collectedData": [
-          "accounts"
+          "accounts",
+          "email",
+          "additionalProperty"
         ],
         "pluginDependencies": [
           "platform"
@@ -1055,7 +1057,7 @@
           "kind": "integration",
           "id": "gcloud",
           "action": "setup",
-          "check": "Read active Google Cloud account and configuration"
+          "check": "Read the explicit Google Cloud project with the selected gcloud credentials"
         },
         "hosts": [
           "Linux",
@@ -1072,8 +1074,9 @@
         ],
         "persistentChanges": [],
         "setupNotes": [
-          "Linux package installation requires sudo and an apt repository carrying the CLI.",
-          "Linux prerequisite installation uses noninteractive sudo and requires an apt repository that supplies the package."
+          "Select a project in gcloud or set CLOUDSDK_CORE_PROJECT. Readiness verifies that project without changing CLI configuration.",
+          "Linux prerequisite installation uses noninteractive sudo and requires an apt repository that supplies the package.",
+          "Sign-in runs only when required and needs an interactive terminal."
         ],
         "setupEffects": [
           {
@@ -1137,8 +1140,8 @@
     },
     {
       "name": "gitlab",
-      "description": "GitLab CLI integration with shared lifecycle readiness, profile discovery, and issue management tools",
-      "version": "1.5.7",
+      "description": "GitLab.com CLI integration with shared setup, Person collection, issues, merge requests, and pipelines",
+      "version": "1.6.0",
       "author": {
         "name": "f5-sales-demo"
       },
@@ -1168,18 +1171,20 @@
         ],
         "requirements": [
           "GitLab CLI",
-          "An authenticated GitLab account"
+          "An authenticated GitLab.com account"
         ],
         "setupRequired": true,
         "collectedData": [
-          "accounts"
+          "accounts",
+          "sameAs",
+          "additionalProperty"
         ],
         "pluginDependencies": [],
         "readiness": {
           "kind": "integration",
           "id": "gitlab",
           "action": "setup",
-          "check": "Read the GitLab account from glab api user"
+          "check": "Read the authenticated account using glab api user --hostname gitlab.com"
         },
         "hosts": [
           "Linux",
@@ -1196,8 +1201,8 @@
         ],
         "persistentChanges": [],
         "setupNotes": [
-          "Linux package installation requires sudo and an apt repository carrying the CLI.",
-          "Linux prerequisite installation uses noninteractive sudo and requires an apt repository that supplies the package."
+          "Linux prerequisite installation uses noninteractive sudo and requires an apt repository that supplies the package.",
+          "Project selection stays in the current workspace."
         ],
         "setupEffects": [
           {
@@ -1245,7 +1250,7 @@
             "platform": "win32"
           },
           {
-            "description": "Sign in to gitlab",
+            "description": "Sign in to GitLab.com",
             "kind": "login",
             "argv": [
               "glab",
@@ -1253,6 +1258,10 @@
               "login",
               "--hostname",
               "gitlab.com",
+              "--api-host",
+              "gitlab.com",
+              "--api-protocol",
+              "https",
               "--git-protocol",
               "https",
               "--web"
@@ -1586,7 +1595,7 @@
     {
       "name": "terraform",
       "description": "Senior DevOps Infrastructure-as-Code plugin providing HashiCorp Registry proactive version checks, HCL authoring, testing frameworks, and troubleshooting playbooks.",
-      "version": "2.4.429",
+      "version": "2.4.430",
       "homepage": "https://github.com/f5-sales-demo/marketplace/tree/main/plugins/terraform",
       "license": "Apache-2.0",
       "author": {
