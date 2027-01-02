@@ -634,6 +634,46 @@
     "removalSha": "a7c8725b7aa877f909af653839a6d88c161e5863",
     "delivery": "https://github.com/f5-sales-demo/marketplace/issues/2079"
   },
+  "gcloud.lifecycle.event.before_agent_start.capture": {
+    "reason": "Google Cloud identity collection moved to private Person. Tools receive project scope explicitly.",
+    "removalSha": "ffb548e19736fe50803197891a32419526bde347",
+    "delivery": "https://github.com/f5-sales-demo/marketplace/issues/2087"
+  },
+  "gcloud.lifecycle.event.before_agent_start.defaults": {
+    "reason": "Google Cloud identity collection moved to private Person. Tools receive project scope explicitly.",
+    "removalSha": "ffb548e19736fe50803197891a32419526bde347",
+    "delivery": "https://github.com/f5-sales-demo/marketplace/issues/2087"
+  },
+  "gcloud.lifecycle.event.before_agent_start.layout": {
+    "reason": "Google Cloud identity collection moved to private Person. Tools receive project scope explicitly.",
+    "removalSha": "ffb548e19736fe50803197891a32419526bde347",
+    "delivery": "https://github.com/f5-sales-demo/marketplace/issues/2087"
+  },
+  "gcloud.lifecycle.event.before_agent_start.outcomes": {
+    "reason": "Google Cloud identity collection moved to private Person. Tools receive project scope explicitly.",
+    "removalSha": "ffb548e19736fe50803197891a32419526bde347",
+    "delivery": "https://github.com/f5-sales-demo/marketplace/issues/2087"
+  },
+  "gcloud.lifecycle.event.before_agent_start.fidelity": {
+    "reason": "Google Cloud identity collection moved to private Person. Tools receive project scope explicitly.",
+    "removalSha": "ffb548e19736fe50803197891a32419526bde347",
+    "delivery": "https://github.com/f5-sales-demo/marketplace/issues/2087"
+  },
+  "gcloud.lifecycle.event.before_agent_start.expansion": {
+    "reason": "Google Cloud identity collection moved to private Person. Tools receive project scope explicitly.",
+    "removalSha": "ffb548e19736fe50803197891a32419526bde347",
+    "delivery": "https://github.com/f5-sales-demo/marketplace/issues/2087"
+  },
+  "gcloud.lifecycle.event.before_agent_start.live": {
+    "reason": "Google Cloud identity collection moved to private Person. Tools receive project scope explicitly.",
+    "removalSha": "ffb548e19736fe50803197891a32419526bde347",
+    "delivery": "https://github.com/f5-sales-demo/marketplace/issues/2087"
+  },
+  "gcloud.lifecycle.event.before_agent_start.acceptance": {
+    "reason": "Google Cloud identity collection moved to private Person. Tools receive project scope explicitly.",
+    "removalSha": "ffb548e19736fe50803197891a32419526bde347",
+    "delivery": "https://github.com/f5-sales-demo/marketplace/issues/2087"
+  },
   "aws.lifecycle.event.before_agent_start.capture": {
     "reason": "AWS identity collection moved to private Person. Tools verify the selected AWS scope before use.",
     "removalSha": "51cf3af90b82c9a59b16fddc49659f65b28caf1a",

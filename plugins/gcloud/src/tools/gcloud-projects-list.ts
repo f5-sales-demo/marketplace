@@ -47,6 +47,7 @@ export function createGcloudProjectsListTool(
         const projects = normalizeProjects(raw);
         return textResult(formatProjectTable(projects), { ...base, projects });
       } catch (err) {
+        signal?.throwIfAborted();
         return errorResult(`Error: ${renderError(err)}`, { ...base, errorType: detectErrorType(err) });
       }
     },
