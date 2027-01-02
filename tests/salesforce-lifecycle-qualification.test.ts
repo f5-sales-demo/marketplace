@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test';
 import { resolve } from 'node:path';
 import { qualifySalesforceLifecycle } from '../scripts/qualify-salesforce-lifecycle';
 
-test('qualification exercises independent readiness, hidden context and setup boundaries', async () => {
+test('qualification exercises readiness, reviewed login, and explicit Salesforce pipeline results', async () => {
   const runtime =
     process.env.SALESFORCE_QUALIFICATION_RUNTIME ??
     resolve(import.meta.dir, '../plugins/salesforce/node_modules/@f5-sales-demo/xcsh');
@@ -18,11 +18,12 @@ test('qualification exercises independent readiness, hidden context and setup bo
       'not-authenticated',
       'invalid-response',
       'ready',
-      'setup-review-only',
-      'hint-absent',
-      'hint-present',
-      'hint-unavailable',
-      'hint-failed',
+      'ready-setup-zero-effects',
+      'unauthenticated-reviewed-browser-login',
+      'no-automatic-identity-hints',
+      'legacy-hints-removed',
+      'no-automatic-identity-reads',
+      'explicit-pipeline-result',
       'human-profile',
       'service-profile',
       'unknown-profile',
@@ -30,6 +31,9 @@ test('qualification exercises independent readiness, hidden context and setup bo
     ]),
   );
   expect(receipt.setupExecuted).toBe(false);
+  expect(receipt.simulatedSetupEffects).toEqual([
+    ['sf', 'org', 'login', 'web', '--set-default', '--instance-url', 'https://example.my.salesforce.com'],
+  ]);
   expect(receipt.serviceProbed).toBe(false);
   expect(receipt.tools).toHaveLength(8);
 });
