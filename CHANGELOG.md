@@ -57,6 +57,8 @@ and this project adheres to
 
 - **`platform`** v6.3.124 describes the stored credentials as part of the F5 login profile (#1559).
 
+- **`platform`** v6.3.125 and **`terraform`** v2.4.427 bind GCP capture to the current F5 login profile store (#1559).
+
 - **`terraform`** v2.4.426 reuses verified CE VM and observer sources during the original guest capture (#1559).
 
 - **`gcloud`** v1.7.203 aligns agent validation with the current SDK selection (#1559).

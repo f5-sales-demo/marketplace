@@ -124,6 +124,7 @@ export async function inspectInstalledCaptureScripts(directory = join(import.met
   }
 }
 export interface InstalledRuntimeFactoryOptions {
+  contextStore?: 'contexts' | 'login-profiles';
   /** Compiled server implementation only; never accepted as a tool argument or receipt flag. */
   capture?: (request: CeTerraformRuntimeRequest, context: InstalledCaptureContext) => InstalledGcpCapture;
 }
@@ -376,7 +377,8 @@ export function createInstalledRuntimeResolver(
   options: InstalledRuntimeFactoryOptions = {},
 ) {
   const env = { ...environment },
-    captureFactory = options.capture;
+    captureFactory = options.capture,
+    contextStore = options.contextStore ?? (env.XCSH_LOGIN_PROFILE === undefined ? 'contexts' : 'login-profiles');
   return async (request: CeTerraformRuntimeRequest): Promise<CeTerraformRuntimeOptions> => {
     const { owner, deployment, directory, platform, resume, cleanupSource, absenceSource } = request;
     if (absenceSource) {
@@ -539,12 +541,20 @@ export function createInstalledRuntimeResolver(
           !/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,62}$/.test(saved.platformContext)
         )
           throw new Error('Original GCP platform context and ownership differ');
-        contextDirectory = await admitCeContextDirectory(env);
+        if (
+          contextStore === 'login-profiles' &&
+          env.XCSH_LOGIN_PROFILE !== undefined &&
+          env.XCSH_LOGIN_PROFILE !== saved.platformContext
+        )
+          throw new Error('Requested F5 login profile is not active in the original runtime');
+        contextDirectory = await admitCeContextDirectory(env, undefined, contextStore);
         await contextDirectory.assertOriginal();
         const configPath = join(contextDirectory.path, `${saved.platformContext}.json`);
         const contextInput = await owned(configPath, 65536);
         await contextDirectory.assertOriginal();
         const context = JSON.parse(contextInput.bytes.toString());
+        if (contextStore === 'login-profiles' && context.id !== saved.platformContext)
+          throw new Error('Original F5 login profile identity differs');
         const url = new URL(context.apiUrl);
         if (
           url.protocol !== 'https:' ||

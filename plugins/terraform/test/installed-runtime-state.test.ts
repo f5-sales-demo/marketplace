@@ -2,7 +2,7 @@ import { afterEach, expect, test } from 'bun:test';
 import { chmod, mkdir, mkdtemp, realpath, rename, rm, rmdir, symlink, unlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { admitCeStateDirectory } from '../../platform/src/ce/state-directory';
+import { admitCeContextDirectory, admitCeStateDirectory } from '../../platform/src/ce/state-directory';
 
 const roots: string[] = [];
 const monitors: Array<{ close(): void }> = [];
@@ -148,4 +148,24 @@ test('unobserved canonical directory replacement and original inode restoration 
   await rename(held, f.target);
   await new Promise<void>((done) => setImmediate(done));
   await expect(state.assertOriginal()).rejects.toThrow();
+});
+
+test('F5 directory admission keeps the login profile and legacy context stores distinct', async () => {
+  const { home } = await fixture();
+  const config = join(home, '.config');
+  const legacy = join(config, 'xcsh', 'contexts');
+  const profiles = join(config, 'xcsh', 'login-profiles');
+  await mkdir(legacy, { mode: 0o700, recursive: true });
+  await mkdir(profiles, { mode: 0o700 });
+  const modern = await admitCeContextDirectory({ XDG_CONFIG_HOME: config }, home, 'login-profiles');
+  monitors.push(modern);
+  expect(modern.path).toBe(profiles);
+  await modern.assertOriginal();
+  const old = await admitCeContextDirectory({ XDG_CONFIG_HOME: config }, home, 'contexts');
+  monitors.push(old);
+  expect(old.path).toBe(legacy);
+  await old.assertOriginal();
+  modern.close();
+  await rmdir(profiles);
+  await expect(admitCeContextDirectory({ XDG_CONFIG_HOME: config }, home, 'login-profiles')).rejects.toThrow();
 });

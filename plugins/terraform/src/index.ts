@@ -56,10 +56,27 @@ import { assertInstalledRuntime, createInstalledRuntimeResolver } from './instal
 import { assertInstalledGcpSshClientSetup } from './installed-ssh-clients';
 import { createCeTerraformService, registerCeTerraformService, requestPlatform } from './service';
 
-export default function factory(pi: { events: CeEventBus; setLabel(label: string): void }): void {
+export default function factory(pi: {
+  events: CeEventBus;
+  setLabel(label: string): void;
+  settings?: { get(key: string): unknown };
+}): void {
   pi.setLabel('Terraform CE lifecycle execution');
+  let contextStore: 'contexts' | 'login-profiles' | undefined;
+  try {
+    const authority = pi.settings?.get('xcsh.loginAuthority');
+    if (authority === 'profile' || authority === 'environment') contextStore = 'login-profiles';
+  } catch (error) {
+    if (!(error instanceof TypeError) || !pi.settings) throw error;
+    const legacy = pi.settings.get('xcsh.contextAuthority');
+    if (legacy !== 'context' && legacy !== 'environment') throw error;
+    contextStore = 'contexts';
+  }
   const service = createCeTerraformService(() => requestPlatform(pi.events), {
-    resolveRuntime: createInstalledRuntimeResolver(process.env, { capture: createInstalledGcpCaptureFactory() }),
+    resolveRuntime: createInstalledRuntimeResolver(process.env, {
+      capture: createInstalledGcpCaptureFactory(),
+      contextStore,
+    }),
   });
   registerCeTerraformService(pi.events, {
     ...service,

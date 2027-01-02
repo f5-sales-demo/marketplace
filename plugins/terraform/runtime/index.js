@@ -120,7 +120,7 @@ import {
   requestPlatform,
   resolveInstalledGcpVersionProfile,
   TerraformApplyHookParser2,
-} from './chunk-b9wz7zcf.js';
+} from './chunk-1q0t4tqq.js';
 import {
   assertInstalledGcpSshClientSetup,
   collectInstalledCeInsertWitnesses2,
@@ -141,7 +141,7 @@ import {
   openInstalledGuestWorker2,
   openInstalledVmCapture2,
   scheduleInstalledBeforeGuestRound2,
-} from './chunk-vbab92z0.js';
+} from './chunk-qecyqj5h.js';
 
 // plugins/terraform/src/installed-access-preparation.ts
 class GcpCapturePreparationUnavailable extends Error {
@@ -329,8 +329,21 @@ async function readOriginalGcpTerraformBootstrapJwt(value) {
 // plugins/terraform/src/index.ts
 function factory(pi) {
   pi.setLabel('Terraform CE lifecycle execution');
+  let contextStore;
+  try {
+    const authority = pi.settings?.get('xcsh.loginAuthority');
+    if (authority === 'profile' || authority === 'environment') contextStore = 'login-profiles';
+  } catch (error) {
+    if (!(error instanceof TypeError) || !pi.settings) throw error;
+    const legacy = pi.settings.get('xcsh.contextAuthority');
+    if (legacy !== 'context' && legacy !== 'environment') throw error;
+    contextStore = 'contexts';
+  }
   const service = createCeTerraformService(() => requestPlatform(pi.events), {
-    resolveRuntime: createInstalledRuntimeResolver(process.env, { capture: createInstalledGcpCaptureFactory2() }),
+    resolveRuntime: createInstalledRuntimeResolver(process.env, {
+      capture: createInstalledGcpCaptureFactory2(),
+      contextStore,
+    }),
   });
   registerCeTerraformService(pi.events, {
     ...service,

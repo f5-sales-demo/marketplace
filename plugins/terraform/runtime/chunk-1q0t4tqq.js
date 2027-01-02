@@ -1044,11 +1044,11 @@ function admitCeStateDirectory(environment, home = homedir()) {
   const explicit = environment.XDG_STATE_HOME !== undefined;
   return admitCeDirectoryRoute(environment.XDG_STATE_HOME ?? join2(home, '.local/state'), !explicit, true);
 }
-async function admitCeContextDirectory(environment, home = homedir()) {
+async function admitCeContextDirectory(environment, home = homedir(), store = 'contexts') {
   const explicit = environment.XDG_CONFIG_HOME !== undefined;
   const root = environment.XDG_CONFIG_HOME ?? join2(home, '.config');
   if (!isAbsolute(root) || resolve(root) !== root) throw refusal();
-  return admitCeDirectoryRoute(join2(root, 'xcsh', 'contexts'), !explicit, false);
+  return admitCeDirectoryRoute(join2(root, 'xcsh', store), !explicit, false);
 }
 
 // plugins/terraform/src/closed-gcp-create-readers.ts
@@ -4040,7 +4040,7 @@ function createInstalledApplyController(original, worker, hooks) {
         await original.assertInputs();
         if (!closureInputs) throw new Error('Original acknowledged output input leases required');
         await closureInputs.assertOriginal();
-        const { assertRecordedProcessGroupAbsent } = await import('./chunk-4cw9932b.js');
+        const { assertRecordedProcessGroupAbsent } = await import('./chunk-9mps40zp.js');
         await assertRecordedProcessGroupAbsent(execution.identity);
         await original.assertInputs();
         await closureInputs.assertOriginal();
@@ -26846,7 +26846,8 @@ async function resolveInstalledGoogleAdcPath(environment, home = homedir3()) {
 }
 function createInstalledRuntimeResolver(environment = process.env, options = {}) {
   const env = { ...environment },
-    captureFactory = options.capture;
+    captureFactory = options.capture,
+    contextStore = options.contextStore ?? (env.XCSH_LOGIN_PROFILE === undefined ? 'contexts' : 'login-profiles');
   return async (request) => {
     const { owner, deployment, directory, platform, resume, cleanupSource, absenceSource } = request;
     if (absenceSource) {
@@ -27005,12 +27006,20 @@ function createInstalledRuntimeResolver(environment = process.env, options = {})
           !/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,62}$/.test(saved.platformContext)
         )
           throw new Error('Original GCP platform context and ownership differ');
-        contextDirectory = await admitCeContextDirectory(env);
+        if (
+          contextStore === 'login-profiles' &&
+          env.XCSH_LOGIN_PROFILE !== undefined &&
+          env.XCSH_LOGIN_PROFILE !== saved.platformContext
+        )
+          throw new Error('Requested F5 login profile is not active in the original runtime');
+        contextDirectory = await admitCeContextDirectory(env, undefined, contextStore);
         await contextDirectory.assertOriginal();
         const configPath = join50(contextDirectory.path, `${saved.platformContext}.json`);
         const contextInput = await owned(configPath, 65536);
         await contextDirectory.assertOriginal();
         const context = JSON.parse(contextInput.bytes.toString());
+        if (contextStore === 'login-profiles' && context.id !== saved.platformContext)
+          throw new Error('Original F5 login profile identity differs');
         const url = new URL(context.apiUrl);
         if (
           url.protocol !== 'https:' ||

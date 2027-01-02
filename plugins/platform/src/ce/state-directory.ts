@@ -129,10 +129,14 @@ export function admitCeStateDirectory(environment: Record<string, string | undef
   return admitCeDirectoryRoute(environment.XDG_STATE_HOME ?? join(home, '.local/state'), !explicit, true);
 }
 
-/** Existing context routes are read-only. Only the ordinary home route resolves aliases. */
-export async function admitCeContextDirectory(environment: Record<string, string | undefined>, home = homedir()) {
+/** Existing F5 profile routes are read-only. Only the ordinary home route resolves aliases. */
+export async function admitCeContextDirectory(
+  environment: Record<string, string | undefined>,
+  home = homedir(),
+  store: 'contexts' | 'login-profiles' = 'contexts',
+) {
   const explicit = environment.XDG_CONFIG_HOME !== undefined;
   const root = environment.XDG_CONFIG_HOME ?? join(home, '.config');
   if (!isAbsolute(root) || resolve(root) !== root) throw refusal();
-  return admitCeDirectoryRoute(join(root, 'xcsh', 'contexts'), !explicit, false);
+  return admitCeDirectoryRoute(join(root, 'xcsh', store), !explicit, false);
 }
