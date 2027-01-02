@@ -43,6 +43,22 @@ test('original serialized lifecycle records bind RPC candidates to exact started
   expect(parser.finish()).toMatchObject({ complete: true, providers: 1, rpcs: 1, providerProcessQualified: false });
 });
 
+test('forwarded RPCs require valid, paired and ordered provider timestamps when present', () => {
+  const producerTime = (ms: number) => new Date(Date.parse('2026-11-10T00:00:00Z') + ms).toISOString();
+  const forwarded = (ms: number) => producerTime(ms).replace(/Z$/, '+0000');
+  const request = rpc('Received request', { timestamp: forwarded(5), '@timestamp': producerTime(6) });
+  const response = (timestamp?: string) => rpc('Served request', { timestamp, '@timestamp': producerTime(15) });
+  for (const invalid of [undefined, '2026-11-31T00:00:00.001+0000', forwarded(16), forwarded(4)]) {
+    const parser = new GoogleProviderLifecycleParser(scope);
+    expect(() => parser.push(Buffer.from(starting + start() + request + response(invalid)))).toThrow('timestamp');
+    expect(() => parser.finish()).toThrow('failed');
+  }
+  const parser = new GoogleProviderLifecycleParser(scope);
+  const result = parser.push(Buffer.from(starting + start() + request + response(forwarded(10))));
+  expect(result).toHaveLength(1);
+  expect(result[0].servedEpochMs - result[0].receivedEpochMs).toBe(5);
+});
+
 test('schema and read processes remain distinct instead of selecting the newest PID', () => {
   const parser = new GoogleProviderLifecycleParser(scope);
   const schema = (message: string) =>

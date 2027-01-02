@@ -54,6 +54,17 @@ for (const mode of ['overlap', 'reverse', 'gap', 'one-ms-gap', 'changed-fifo', '
     );
   }, 60000);
 
+test('a delayed forwarded provider log still joins the original UI, RPC, and independent window', async () => {
+  await withInsertWitnesses(async (input) => {
+    const candidate = await inserts.collectOriginalGcpInsertWitnesses(input);
+    const proof = await inserts.readOriginalGcpInsertWitnesses(candidate);
+    expect(proof.uiCompleteEpochMs - proof.rpcServedEpochMs).toBe(104);
+    expect(proof.uiSourceCorroborated).toBe(true);
+    expect(proof.httpSourceCorroborated).toBe(true);
+    expect(proof.rpcWindowTimeCorroborated).toBe(true);
+  }, 'delayed-forwarding');
+}, 60000);
+
 test('current insert witness window input refuses competing, empty and duplicated original sources', async () => {
   await withInsertWitnesses(
     async (input) => {

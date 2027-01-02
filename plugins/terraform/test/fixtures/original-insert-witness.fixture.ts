@@ -173,7 +173,12 @@ export async function withInsertWitnesses(
                       ? 1100
                       : 70000
                     : 1050;
-              value['@timestamp'] = new Date(baseEpoch + offset).toISOString();
+              const delayed = timestampMode === 'delayed-forwarding';
+              const received = value['@message'] === 'Received request';
+              const served = value['@message'] === 'Served request';
+              if (delayed && (received || served))
+                value.timestamp = new Date(baseEpoch + offset - 4).toISOString().replace(/Z$/, '+0000');
+              value['@timestamp'] = new Date(baseEpoch + offset + (delayed && served ? 104 : 0)).toISOString();
               return `${JSON.stringify(value)}\n`;
             })
             .join('');

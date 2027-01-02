@@ -82,12 +82,14 @@ interface Provider {
   startingEpochMs: number;
   startedEpochMs: number;
   exitedEpochMs?: number;
+  lastRpcServedEpochMs?: number;
   pid: number;
   starting: string;
   started: string;
 }
 interface Rpc {
   receivedEpochMs: number;
+  hasProducerTimestamp: boolean;
   id: string;
   name: string;
   fingerprint: string;
@@ -357,11 +359,26 @@ export class GoogleProviderLifecycleParser {
     if (resource !== null && !/^google_[a-z0-9_]+$/.test(text(resource)))
       throw new Error('Original RPC resource type required');
     const fingerprint = JSON.stringify([name, value.tf_resource_type ?? null, value.tf_data_source_type ?? null]);
+    // go-plugin retains the provider's log time as "timestamp" when forwarding stderr.
+    // The outer "@timestamp" can follow the Terraform UI event on a different stream.
+    const timestamp = value.timestamp;
+    let producerEpoch = epoch;
+    if (timestamp !== undefined) {
+      const match =
+        typeof timestamp === 'string' && timestamp.length === 28 && /^(.+\.\d{3}[+-]\d{2})(\d{2})$/.exec(timestamp);
+      const normalized = match && `${match[1]}:${match[2]}`;
+      if (!isEvidenceRfc3339(normalized)) throw new Error('Original provider RPC timestamp is malformed');
+      producerEpoch = Date.parse(normalized);
+    }
+    if (producerEpoch > epoch || producerEpoch < (this.#provider.lastRpcServedEpochMs ?? this.#provider.startedEpochMs))
+      throw new Error('Original provider RPC timestamp chronology differs');
+    const hasProducerTimestamp = timestamp !== undefined;
     if (message === 'Received request') {
       if (this.#rpc || this.#requests.has(id)) throw new Error('Concurrent or replayed original Google RPC');
       this.#requests.add(id);
       this.#rpc = {
-        receivedEpochMs: epoch,
+        receivedEpochMs: producerEpoch,
+        hasProducerTimestamp,
         id,
         name,
         resource: resource as string | null,
@@ -373,11 +390,14 @@ export class GoogleProviderLifecycleParser {
     const rpc = this.#rpc,
       provider = this.#provider;
     if (!rpc || rpc.id !== id || rpc.fingerprint !== fingerprint) throw new Error('Unpaired or changed original RPC');
+    if (rpc.hasProducerTimestamp !== hasProducerTimestamp || producerEpoch < rpc.receivedEpochMs)
+      throw new Error('Original provider RPC timestamp pair differs');
     this.#rpc = undefined;
+    provider.lastRpcServedEpochMs = producerEpoch;
     this.#rpcs++;
     return Object.freeze({
       receivedEpochMs: rpc.receivedEpochMs,
-      servedEpochMs: epoch,
+      servedEpochMs: producerEpoch,
       providerPid: provider.pid,
       providerPathSha256: hash(this.#scope.providerPath),
       rpc: rpc.name,

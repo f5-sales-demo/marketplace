@@ -15,6 +15,8 @@ and this project adheres to
 
 ## [Unreleased]
 
+- **`terraform`** v2.4.432 correlates GCP inserts with provider-emitted RPC timestamps and validates their order against the forwarded records (#1559).
+
 - **`terraform`** v2.4.431 keeps the consumed GCP destroy plan and checkpoint intact when final verification is interrupted. **`gcloud`** v1.7.205 and **`platform`** v6.3.127 include the rebuilt shared runtime (#1559).
 
 - **`salesforce`** bumped to v3.2.6
