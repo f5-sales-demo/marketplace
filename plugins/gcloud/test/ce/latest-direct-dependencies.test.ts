@@ -21,11 +21,11 @@ for (const plugin of ['gcloud', 'terraform', 'platform']) {
   });
 }
 
-test('agent validation uses the current stable SDK, QMD and coherent Google auth graph', () => {
+test('agent validation tracks the latest SDK with pinned QMD and Google auth dependencies', () => {
   const manifest = JSON.parse(
     readFileSync(new URL('../../../../scripts/agent-validation-runtime/package.json', import.meta.url), 'utf8'),
   );
-  expect(manifest.dependencies['@f5-sales-demo/xcsh']).toBe(latest['@f5-sales-demo/xcsh']);
+  expect(manifest.dependencies['@f5-sales-demo/xcsh']).toBe('latest');
   expect(manifest.devDependencies['@tobilu/qmd']).toBe(latest['@tobilu/qmd']);
   expect(manifest.overrides?.['google-auth-library']).toBe('11.3.4');
 });

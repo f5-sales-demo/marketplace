@@ -142,3 +142,33 @@ if grep -Fq 'All plugin suites passed.' "$WORK/minimum.log"; then
   fail "a hermetic failure must not print success"
 fi
 pass "a hermetic failure stops the runner before success"
+
+# Exercise the actual exit trap with the same restricted PATH as the plugin suites.
+sed -n '/^# Keep the plugin dependency graphs frozen\./,/^trap cleanup EXIT/p' \
+  "$SOURCE_ROOT/scripts/run-plugin-tests.sh" >"$WORK/cleanup-driver.sh"
+cat >>"$WORK/cleanup-driver.sh" <<'EOF'
+linked="$CLEANUP_FIXTURE/xcsh"
+mkdir "$linked" "$XCSH_TEST_RUNTIME_ROOT"
+printf '%s\n' frozen-install > "$linked/identity"
+mv "$linked" "$TEST_DEPS/host-0"
+ln -s "$XCSH_TEST_RUNTIME_ROOT" "$linked"
+HOST_LINKS+=("$linked")
+SANITIZED_BIN=$(mktemp -d)
+printf '%s\n' "$TEST_DEPS" "$SANITIZED_BIN" > "$CLEANUP_FIXTURE/temporary-paths"
+export PATH="$SANITIZED_BIN"
+exit 7
+EOF
+mkdir "$WORK/cleanup-fixture"
+status=0
+TMPDIR="$WORK/cleanup-fixture" CLEANUP_FIXTURE="$WORK/cleanup-fixture" \
+  XCSH_TEST_RUNTIME_ROOT="$WORK/cleanup-fixture/host" \
+  bash "$WORK/cleanup-driver.sh" >"$WORK/cleanup.log" 2>&1 || status=$?
+if [ "$status" -ne 7 ] || [ -L "$WORK/cleanup-fixture/xcsh" ] ||
+  ! grep -Fxq frozen-install "$WORK/cleanup-fixture/xcsh/identity"; then
+  cat "$WORK/cleanup.log" >&2
+  fail "exit under the hermetic PATH must restore the original SDK and preserve the failure status"
+fi
+while IFS= read -r temp_path; do
+  [ ! -e "$temp_path" ] || fail "test runner left a scratch directory"
+done <"$WORK/cleanup-fixture/temporary-paths"
+pass "exit under the hermetic PATH restores the original SDK and removes scratch"

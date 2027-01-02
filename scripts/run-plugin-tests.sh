@@ -55,6 +55,7 @@ bash tests/test-hermetic-python-startup.sh || exit 1
 # declarations, registration, and plugin tests, including coordinated source changes.
 TEST_DEPS="$(mktemp -d)" || exit 1
 RM_BIN="$(command -v rm)"
+PLUGIN_TEST_ORIGINAL_PATH="$PATH"
 HOST_LINKS=()
 SANITIZED_BIN=""
 restore_test_hosts() {
@@ -78,6 +79,7 @@ restore_test_hosts() {
 }
 cleanup() {
   local status=$?
+  export PATH="$PLUGIN_TEST_ORIGINAL_PATH"
   [[ -z "$SANITIZED_BIN" ]] || "$RM_BIN" -rf "$SANITIZED_BIN"
   restore_test_hosts || exit 1
   "$RM_BIN" -rf "$TEST_DEPS"

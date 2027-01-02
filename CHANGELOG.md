@@ -59,6 +59,8 @@ and this project adheres to
 
 - **`terraform`** v2.4.426 reuses verified CE VM and observer sources during the original guest capture (#1559).
 
+- **`gcloud`** v1.7.203 aligns agent validation with the current SDK selection (#1559).
+
 - **`gcloud`** v1.7.202, **`platform`** v6.3.123, and **`terraform`** v2.4.425 reconcile F5 login profiles and noninteractive prerequisites with the reviewed GCP CE lifecycle (#1559).
 
 - **`terraform`** v2.4.424 reuses verified GCP CE inventory and observer peer evidence during capture and ABI renewal (#1559).
