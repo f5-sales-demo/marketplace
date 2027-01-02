@@ -710,6 +710,62 @@ def _observed_lan_leases(runner: Runner, subnet: str) -> list[str]:
     return leases
 
 
+def _prepare_lan_bridge(runner: Runner, snapshot: dict[str, Any]) -> dict[str, Any]:
+    argv = bridge_transaction_command(
+        snapshot["manager"], snapshot["wiredLink"], snapshot["bridge"]
+    )
+    command = [
+        *argv,
+        snapshot["hostAddress"],
+        snapshot["gateway"],
+        snapshot["physicalMac"],
+        "yes" if snapshot["ipv6"] else "no",
+    ]
+    if snapshot["manager"] == "NetworkManager":
+        execute_checkpoint(command)
+    elif runner.run(command, timeout=150).returncode:
+        raise ControllerError(
+            "timed bridge transaction failed; original network configuration must be verified"
+        )
+    try:
+        verified = observe_home_lan(runner)
+        if (
+            not verified["bridgeReady"]
+            or verified["subnet"] != snapshot["subnet"]
+            or verified["hostAddress"] != snapshot["hostAddress"]
+        ):
+            raise ControllerError("bridge transaction changed the management identity")
+    except ControllerError:
+        try:
+            runner.checked(
+                [
+                    "sudo",
+                    "python3",
+                    str(pathlib.Path(__file__).with_name("bridge-prep.py")),
+                    "restore",
+                ],
+                timeout=155,
+            )
+        except ControllerError as error:
+            raise ControllerError(
+                "bridge validation and management rollback failed; inspect the host rollback timer"
+            ) from error
+        raise
+    return verified
+
+
+def _finish_lan_preparation(runner: Runner, pending: pathlib.Path) -> None:
+    if not pending.exists():
+        return
+    timer = "kvm-smsv2-lan-rollback.timer"
+    loaded = runner.checked(
+        ["systemctl", "show", "--property=LoadState", "--value", timer]
+    )
+    if loaded.strip() not in ("", "not-found"):
+        runner.checked(["sudo", "systemctl", "stop", timer])
+    pending.unlink()
+
+
 def prepare_home_lan(
     store: StateStore,
     runner: Runner,
@@ -731,49 +787,7 @@ def prepare_home_lan(
             )
     if not snapshot["bridgeReady"]:
         store.write_receipt("lan-preparation", {"inventory": original_snapshot})
-        argv = bridge_transaction_command(
-            snapshot["manager"], snapshot["wiredLink"], snapshot["bridge"]
-        )
-        command = [
-            *argv,
-            snapshot["hostAddress"],
-            snapshot["gateway"],
-            snapshot["physicalMac"],
-            "yes" if snapshot["ipv6"] else "no",
-        ]
-        if snapshot["manager"] == "NetworkManager":
-            execute_checkpoint(command)
-        elif runner.run(command, timeout=150).returncode:
-            raise ControllerError(
-                "timed bridge transaction failed; original network configuration must be verified"
-            )
-        try:
-            verified = observe_home_lan(runner)
-            if (
-                not verified["bridgeReady"]
-                or verified["subnet"] != snapshot["subnet"]
-                or verified["hostAddress"] != snapshot["hostAddress"]
-            ):
-                raise ControllerError(
-                    "bridge transaction changed the management identity"
-                )
-        except ControllerError:
-            try:
-                runner.checked(
-                    [
-                        "sudo",
-                        "python3",
-                        str(pathlib.Path(__file__).with_name("bridge-prep.py")),
-                        "restore",
-                    ],
-                    timeout=155,
-                )
-            except ControllerError as error:
-                raise ControllerError(
-                    "bridge validation and management rollback failed; inspect the host rollback timer"
-                ) from error
-            raise
-        snapshot = verified
+        snapshot = _prepare_lan_bridge(runner, snapshot)
     if not shutil.which("arping"):
         raise ControllerError(
             "iputils-arping is required for best-effort LAN conflict probing"
@@ -870,14 +884,7 @@ def prepare_home_lan(
                 "dhcpExclusionVerified": False,
             },
         )
-    if pending.exists():
-        timer = "kvm-smsv2-lan-rollback.timer"
-        loaded = runner.checked(
-            ["systemctl", "show", "--property=LoadState", "--value", timer]
-        )
-        if loaded.strip() not in ("", "not-found"):
-            runner.checked(["sudo", "systemctl", "stop", timer])
-        pending.unlink()
+    _finish_lan_preparation(runner, pending)
     return addresses
 
 
