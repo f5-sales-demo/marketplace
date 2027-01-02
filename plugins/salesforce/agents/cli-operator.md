@@ -9,6 +9,9 @@ tools:
   - bash
   - find
   - grep
+  - sf_org_display
+  - sf_query
+  - sf_describe
 ---
 
 # Salesforce CLI Operator Agent
