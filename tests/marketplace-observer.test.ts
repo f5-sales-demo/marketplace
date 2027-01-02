@@ -9,8 +9,9 @@ async function harness(
   mode: string,
   check: (state: any) => Promise<void>,
   prepare?: (plugin: string, scenario: string) => void,
+  runtime = { registered: ['read', 'aws_sts_whoami'], active: (names: string[]) => names },
 ) {
-  const root = mkdtempSync(join(tmpdir(), 'marketplace-observer-'));
+  const root = realpathSync(mkdtempSync(join(tmpdir(), 'marketplace-observer-')));
   const previous = { ...process.env };
   let stopCapture: (() => void) | undefined;
   try {
@@ -77,6 +78,7 @@ async function harness(
     const commands = new Map<string, any>();
     const tools = new Map<string, any>();
     let executed = 0;
+    let activeTools: string[] = [];
     let appearanceGate: Promise<void> = Promise.resolve();
     const api = {
       pi: {
@@ -102,7 +104,11 @@ async function harness(
         return 'executed';
       },
       sendMessage: () => {},
-      setActiveTools: () => {},
+      getAllTools: () => runtime.registered,
+      getActiveTools: () => activeTools,
+      setActiveTools: async (names: string[]) => {
+        activeTools = runtime.active(names);
+      },
     };
     prepare?.(plugin, scenario);
     await observe(api);
@@ -111,6 +117,7 @@ async function harness(
       commands,
       tools,
       executed: () => executed,
+      activeTools: () => activeTools,
       root: captureRoot,
       gate: (promise: Promise<void>) => {
         appearanceGate = promise;
@@ -732,4 +739,216 @@ test('fixture evidence rejects changed files, mismatched arguments and unadmitte
     },
     prepareFixtureRead,
   );
+});
+
+const attachedSource = '23d74a3b49bec23db62104a910a1b763ed1faa5f';
+const attachedGuidance = '# Safe identity guidance\n\nRead-only synthetic example.\n';
+
+function prepareAttached(plugin: string, path: string) {
+  prepareGuidance(plugin, path);
+  const scenario = JSON.parse(readFileSync(path, 'utf8'));
+  delete scenario.commands;
+  scenario.calls.push({ tool: 'aws_sts_whoami', args: { profile: '' } });
+  scenario.guidanceOptions.push({});
+  scenario.sequence = [
+    {
+      kind: 'guidance',
+      path: 'guide.md',
+      sha256: createHash('sha256').update(attachedGuidance).digest('hex'),
+    },
+    { kind: 'tool', tool: 'aws_sts_whoami' },
+  ];
+  writeFileSync(path, JSON.stringify(scenario));
+  process.env.MARKETPLACE_CAMPAIGN_SOURCE = attachedSource;
+}
+
+function attachedEvents(root: string) {
+  return readFileSync(join(root, 'events.jsonl'), 'utf8')
+    .trim()
+    .split('\n')
+    .map((line) => JSON.parse(line));
+}
+
+test('attached service verifies the installed tool names, arms once and never registers the plugin itself', async () => {
+  await harness(
+    'attached-service',
+    async ({ handlers, commands, tools, root, activeTools, executed }) => {
+      const arm = commands.get('marketplace-campaign-arm').handler;
+      expect(tools.size).toBe(0);
+      expect(commands.has('identity')).toBe(false);
+      expect(handlers.has('before_agent_start')).toBe(false);
+      expect(commands.has('marketplace-campaign-capture')).toBe(false);
+      const display = { toolName: 'aws_sts_whoami', toolCallId: 'display', input: {} };
+      const call = handlers.get('tool_call')[0];
+      expect(call(display).block).toBe(true);
+      await handlers.get('session_start')[0]({}, { hasUI: true });
+      expect(activeTools()).toEqual([]);
+      await expect(arm('other-plugin')).rejects.toThrow('selected plugin');
+      expect(call(display).block).toBe(true);
+      await arm('aws');
+      expect(activeTools()).toEqual(['aws_sts_whoami', 'read']);
+      expect(call(display).block).toBe(true);
+      await expect(arm('aws')).rejects.toThrow('fresh session');
+      const ready = attachedEvents(root).find((event) => event.event === 'ready');
+      expect(ready).toMatchObject({
+        evidenceTier: 'installed-native-service-transcript',
+        readiness: 'operator-attested-in-session',
+        source: attachedSource,
+        runtimeVersion: '23.9.3',
+        pluginVersion: '2.3.0',
+        pluginId: 'aws@synthetic',
+        pluginPath: join(root, '..', 'plugin'),
+        entrypoints: [join(root, '..', 'plugin', 'entry.ts')],
+      });
+      expect(executed()).toBe(0);
+    },
+    prepareAttached,
+  );
+});
+
+test('attached service cannot arm absent or unexpectedly active tools', async () => {
+  await harness(
+    'attached-service',
+    async ({ handlers, commands, activeTools }) => {
+      await expect(handlers.get('session_start')[0]({}, { hasUI: true })).rejects.toThrow('selected installed tools');
+      expect(activeTools()).toEqual([]);
+      await expect(commands.get('marketplace-campaign-arm').handler('aws')).rejects.toThrow('fresh session');
+    },
+    prepareAttached,
+    { registered: ['read'], active: (names) => names },
+  );
+  await harness(
+    'attached-service',
+    async ({ handlers, commands, root }) => {
+      await handlers.get('session_start')[0]({}, { hasUI: true });
+      await expect(commands.get('marketplace-campaign-arm').handler('aws')).rejects.toThrow('active tools differ');
+      handlers.get('agent_start')[0]();
+      expect(handlers.get('tool_call')[0]({ toolName: 'read', toolCallId: 'unarmed', input: {} }).block).toBe(true);
+      expect(attachedEvents(root).some((event) => event.event === 'ready')).toBe(false);
+    },
+    prepareAttached,
+    { registered: ['read', 'aws_sts_whoami'], active: (names) => [...names, 'unexpected'] },
+  );
+});
+
+test.each([{}, { profile: '' }])(
+  'attached service admits exact reviewed arguments after one byte-exact guidance read %j',
+  async (displayArgs) => {
+    await harness(
+      'attached-service',
+      async ({ handlers, commands, root }) => {
+        await handlers.get('session_start')[0]({}, { hasUI: true });
+        await commands.get('marketplace-campaign-arm').handler('aws');
+        handlers.get('agent_start')[0]();
+        const call = handlers.get('tool_call')[0];
+        const start = handlers.get('tool_execution_start')[0];
+        const end = handlers.get('tool_execution_end')[0];
+        const guidanceInput = { path: join(root, '..', 'plugin', 'guide.md') };
+        const guidance = { toolName: 'read', toolCallId: 'guidance', input: guidanceInput };
+        const display = { toolName: 'aws_sts_whoami', toolCallId: 'display', input: displayArgs };
+        expect(call({ ...display, toolCallId: 'before-guidance' }).block).toBe(true);
+        expect(call({ ...guidance, toolCallId: 'partial', input: { ...guidanceInput, sel: 'L1-L1' } }).block).toBe(
+          true,
+        );
+        expect(
+          call({ ...guidance, toolCallId: 'wrong-path', input: { path: join(root, '..', 'scenario.json') } }).block,
+        ).toBe(true);
+        start({ ...guidance, args: { ...guidanceInput, sel: null, timeout: null } });
+        expect(call(guidance)).toBeUndefined();
+        expect(call({ ...guidance, toolCallId: 'repeat' }).block).toBe(true);
+        expect(call({ ...display, toolCallId: 'before-guidance-end' }).block).toBe(true);
+        end({ ...guidance, result: { content: [{ type: 'text', text: attachedGuidance }] }, isError: false });
+        const rejected = [{ extra: true }, { profile: 'wrong-org' }, { profile: null }, { profile: '', extra: 1 }];
+        for (const [index, input] of rejected.entries())
+          expect(call({ ...display, toolCallId: `wrong-scope-${index}`, input }).block).toBe(true);
+        expect(call({ ...display, toolCallId: 'before-guidance' }).block).toBe(true);
+        expect(call(display)).toBeUndefined();
+        start({ ...display, args: displayArgs });
+        const result = { content: [{ type: 'text', text: 'synthetic default scope' }] };
+        end({ ...display, toolCallId: 'unadmitted', result, isError: false });
+        end({ ...display, result, isError: false });
+        end({ ...display, result, isError: false });
+        expect(call({ ...display, toolCallId: 'repeat-display', input: {} }).block).toBe(true);
+        handlers.get('agent_end')[0]();
+        handlers.get('agent_start')[0]();
+        expect(call({ ...guidance, toolCallId: 'second-turn' }).block).toBe(true);
+        const receipt = attachedEvents(root);
+        expect(receipt.filter((event) => event.event === 'execution_result')).toMatchObject([
+          { toolCallId: 'guidance', guidancePath: 'guide.md', isError: false },
+          { toolCallId: 'display', args: displayArgs, isError: false, result },
+        ]);
+        expect(receipt.find((event) => event.event === 'agent_end')).toMatchObject({
+          completedSteps: 2,
+          expectedSteps: 2,
+        });
+        expect(
+          receipt.filter((event) => event.event === 'tool_call' && event.blocked).every((event) => !('input' in event)),
+        ).toBe(true);
+      },
+      prepareAttached,
+    );
+  },
+);
+
+test.each(['missing start', 'changed args', 'duplicate start', 'truncated read', 'failed read'] as const)(
+  'attached service denies later tools after %s',
+  async (failure) => {
+    await harness(
+      'attached-service',
+      async ({ handlers, commands, root }) => {
+        await handlers.get('session_start')[0]({}, { hasUI: true });
+        await commands.get('marketplace-campaign-arm').handler('aws');
+        handlers.get('agent_start')[0]();
+        const call = handlers.get('tool_call')[0];
+        const start = handlers.get('tool_execution_start')[0];
+        const end = handlers.get('tool_execution_end')[0];
+        const input = { path: join(root, '..', 'plugin', 'guide.md') };
+        const guidance = { toolName: 'read', toolCallId: 'guidance', input };
+        expect(call(guidance)).toBeUndefined();
+        if (failure !== 'missing start')
+          start({ ...guidance, args: failure === 'changed args' ? { ...input, sel: 'L1-L1' } : input });
+        if (failure === 'duplicate start') start({ ...guidance, args: input });
+        const text = failure === 'truncated read' ? attachedGuidance.slice(0, -2) : attachedGuidance;
+        const failed = failure === 'failed read';
+        end({ ...guidance, result: { content: [{ type: 'text', text }] }, isError: failed });
+        expect(call({ toolName: 'aws_sts_whoami', toolCallId: 'display', input: {} }).block).toBe(true);
+        const receipt = attachedEvents(root);
+        expect(receipt.filter((event) => event.event === 'execution_rejected')).toHaveLength(failed ? 0 : 1);
+        expect(receipt.filter((event) => event.event === 'execution_result')).toHaveLength(failed ? 1 : 0);
+        if (failed) expect(receipt.find((event) => event.event === 'execution_result').isError).toBe(true);
+      },
+      prepareAttached,
+    );
+  },
+);
+
+test('invalid attached configuration retains the deny guard when startup rejects the scenario', async () => {
+  for (const change of ['duplicate step', 'unverified source', 'command rule', 'foreign tool'] as const) {
+    await harness(
+      'attached-service',
+      async ({ handlers, commands, tools, activeTools }) => {
+        expect(tools.size).toBe(0);
+        expect(commands.has('marketplace-campaign-arm')).toBe(false);
+        await expect(handlers.get('session_start')[0]({}, { hasUI: true })).rejects.toThrow(
+          /appear once|exact source|full shipped guidance|cataloged for the selected plugin/,
+        );
+        expect(activeTools()).toEqual([]);
+        expect(
+          handlers.get('tool_call')[0]({ toolName: 'aws_sts_whoami', toolCallId: 'not-reviewed', input: {} }),
+        ).toMatchObject({ block: true });
+      },
+      (plugin, path) => {
+        prepareAttached(plugin, path);
+        const scenario = JSON.parse(readFileSync(path, 'utf8'));
+        if (change === 'duplicate step') scenario.sequence.push(scenario.sequence[1]);
+        if (change === 'unverified source') delete process.env.MARKETPLACE_CAMPAIGN_SOURCE;
+        if (change === 'command rule') scenario.commands = [{ name: 'identity', args: 'reviewed' }];
+        if (change === 'foreign tool') {
+          scenario.calls = [{ tool: 'sf_org_display', args: {} }];
+          scenario.sequence[1].tool = 'sf_org_display';
+        }
+        writeFileSync(path, JSON.stringify(scenario));
+      },
+    );
+  }
 });
