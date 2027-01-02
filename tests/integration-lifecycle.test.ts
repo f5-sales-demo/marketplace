@@ -182,7 +182,7 @@ const cliProbes = [
     cli: 'aws',
     args: ['sts', 'get-caller-identity', '--output', 'json'],
     stdout: '{"Account":"123456789012","Arn":"arn:aws:iam::123456789012:role/fixture"}',
-    value: { Account: '123456789012', Arn: 'arn:aws:iam::123456789012:role/fixture' },
+    value: { Account: '123456789012', Arn: 'arn:aws:iam::123456789012:role/fixture', region: 'us-east-2' },
   },
   {
     plugin: 'azure',
@@ -211,6 +211,8 @@ const cliProbes = [
     value: { id: 123, username: 'fixture-user' },
   },
 ];
+
+const awsConfig = { args: ['configure', 'get', 'region'], stdout: 'us-east-2' };
 
 const gcloudConfig = {
   args: ['config', 'list', '--format=json'],
@@ -299,9 +301,10 @@ describe('startup CLI probes', () => {
       provider.plugin + ' lets the event loop run while its CLI is pending',
       async () => {
         const steps = [{ ...provider, delay: 0.25 }];
+        const config = { aws: awsConfig, gcloud: gcloudConfig }[provider.plugin as 'aws' | 'gcloud'];
         await withCliProbe(
           provider,
-          provider.plugin === 'gcloud' ? [...steps, gcloudConfig] : steps,
+          config ? [...steps, config] : steps,
           async (definition, definitions, directory) => {
             let callbackRanDuringProbe = false;
             const timer = setInterval(() => {
