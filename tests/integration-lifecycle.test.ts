@@ -4,6 +4,7 @@ import { readdir, readFile } from 'node:fs/promises';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { gitLabPersonCollector } from '../plugins/gitlab/src/person';
+import { supportsKvmController } from '../plugins/kvm/src/tools';
 import {
   call,
   canonicalMeetingId,
@@ -1994,7 +1995,7 @@ describe('provider integration lifecycle', () => {
   it('runs KVM setup through its idempotent v2 controller', async () => {
     const [kvm] = await definitionsFor('kvm');
     const controller = join(import.meta.dir, '..', 'plugins', 'kvm', 'scripts', 'kvm-smsv2ctl');
-    expect(kvm.dependencies).toEqual(['platform']);
+    expect(kvm.dependencies).toEqual(supportsKvmController() ? ['platform'] : []);
     expect(kvm.setup?.pluginDependencies).toEqual(['platform']);
     expect(kvm.setup?.steps).toHaveLength(1);
     expect(kvm.setup?.steps[0]).toMatchObject({
@@ -2002,8 +2003,9 @@ describe('provider integration lifecycle', () => {
       argv: [controller, '--json', 'setup', 'apply'],
       timeoutMs: 7_200_000,
       environment: ['XCSH_API_URL', 'XCSH_API_TOKEN', 'XCSH_NAMESPACE'],
-      stdin: 'inherit',
+      isSatisfied: expect.any(Function),
     });
+    expect(kvm.setup?.steps[0]).not.toHaveProperty('stdin');
     expect(kvm.setup?.verification).toEqual([{ argv: [controller, '--json', 'setup', 'status'], timeoutMs: 60_000 }]);
   });
 

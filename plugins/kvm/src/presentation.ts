@@ -107,15 +107,20 @@ export function presentTool<T extends { name: string; label?: string }>(tool: T,
           const capacity = record(c.capacity);
           const lan = record(c.lan);
           summary =
-            r.state === 'ready'
-              ? 'KVM host ready'
-              : r.state === 'setup_required'
-                ? 'KVM host requires setup'
-                : 'KVM host readiness unknown';
+            r.reason === 'unsupported_host'
+              ? 'KVM requires Ubuntu 24.04 x86-64'
+              : r.reason === 'permission_denied'
+                ? 'KVM host requires passwordless sudo'
+                : r.state === 'ready'
+                  ? 'KVM host ready'
+                  : r.state === 'setup_required'
+                    ? 'KVM host requires setup'
+                    : 'KVM host readiness unknown';
           sections = [
             fields(
               {
                 State: value(r.state),
+                ...(r.guidance ? { Guidance: r.guidance } : {}),
                 'Core ready': value(c.coreReady),
                 'Platform supported': value(c.platform),
                 'Bridge ready': value(lan.bridgeReady),

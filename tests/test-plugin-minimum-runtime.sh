@@ -4,7 +4,7 @@ ROOT=$(cd "$(dirname "$0")/.." && pwd)
 WORK=$(mktemp -d)
 trap 'rm -rf "$WORK"' EXIT
 mkdir -p "$WORK/repo/benchmarks" "$WORK/bin" "$WORK/logs"
-for plugin in aws platform salesforce firecrawl asm-migration; do
+for plugin in aws platform kvm salesforce firecrawl asm-migration; do
   mkdir -p "$WORK/repo/plugins/$plugin/.xcsh-plugin" "$WORK/repo/plugins/$plugin/node_modules"
   cp "$ROOT/plugins/$plugin/package.json" "$WORK/repo/plugins/$plugin/package.json"
   cp "$ROOT/plugins/$plugin/.xcsh-plugin/plugin.json" "$WORK/repo/plugins/$plugin/.xcsh-plugin/plugin.json"
@@ -41,7 +41,7 @@ cat >"$WORK/bin/rsync" <<'MOCK'
 exit 77
 MOCK
 chmod +x "$WORK/bin/rsync"
-for plugin in aws platform salesforce firecrawl asm-migration; do
+for plugin in aws platform kvm salesforce firecrawl asm-migration; do
   export KEEP_SHIPPED_LOCK=0
   [ "$plugin" != asm-migration ] || export KEEP_SHIPPED_LOCK=1
   export ORIGINAL_PLUGIN="$WORK/repo/plugins/$plugin"

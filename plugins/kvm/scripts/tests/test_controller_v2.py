@@ -7,9 +7,12 @@ import io
 import json
 import os
 import pathlib
+import signal
 import stat
 import subprocess
+import sys
 import tempfile
+import time
 import unittest
 from typing import Any
 from unittest import mock
@@ -855,6 +858,170 @@ class ControllerContractTests(unittest.TestCase):
         runner.run.assert_not_called()
         runner.checked.assert_not_called()
 
+    def test_main_checks_context_and_sudo_before_creating_state(self):
+        for command in (["setup", "apply"], ["deploy"], ["reconcile"], ["destroy"]):
+            for credential_available in (False, True):
+                with self.subTest(
+                    command=command, credential_available=credential_available
+                ):
+                    with tempfile.TemporaryDirectory() as directory:
+                        root = pathlib.Path(directory) / "state"
+                        env = {
+                            "KVM_SMSV2_STATE_DIR": str(root),
+                            "XCSH_NAMESPACE": "application",
+                        }
+                        if credential_available:
+                            env.update(
+                                {
+                                    "XCSH_API_URL": "https://fixture.example.test",
+                                    "XCSH_API_TOKEN": "fixture-placeholder",
+                                }
+                            )
+                        stderr = io.StringIO()
+                        with (
+                            mock.patch.dict(os.environ, env, clear=True),
+                            mock.patch.object(
+                                controller, "supported_host", return_value=True
+                            ),
+                            mock.patch.object(
+                                controller, "passwordless_sudo", return_value=False
+                            ),
+                            mock.patch.object(controller, "dispatch") as dispatch,
+                            mock.patch("sys.stderr", stderr),
+                            self.assertRaises(SystemExit) as raised,
+                        ):
+                            controller.main(["--json", *command])
+                        self.assertEqual(raised.exception.code, 1)
+                        expected = (
+                            "sudo -n true"
+                            if credential_available
+                            else "active F5 login profile"
+                        )
+                        self.assertIn(expected, json.loads(stderr.getvalue())["error"])
+                        dispatch.assert_not_called()
+                        self.assertFalse(root.exists())
+
+    def test_platform_probe_stops_before_any_process_on_unsupported_linux(self):
+        runner = mock.Mock()
+        with mock.patch.object(controller, "supported_host", return_value=False):
+            status = controller.readiness(runner)
+        self.assertEqual(status["state"], "unavailable")
+        self.assertEqual(status["reason"], "unsupported_host")
+        runner.run.assert_not_called()
+        runner.checked.assert_not_called()
+
+    def test_sudo_subprocess_receives_noninteractive_flag(self):
+        with tempfile.TemporaryDirectory() as directory:
+            sudo = pathlib.Path(directory) / "sudo"
+            sudo.write_text("#!/bin/sh\nprintf '%s\\n' \"$@\"\n", encoding="utf-8")
+            sudo.chmod(0o755)
+            with mock.patch.object(
+                controller.Runner, "_environment", return_value={"PATH": directory}
+            ):
+                runner = controller.Runner()
+                applied = runner.run(["sudo", "systemctl", "test"])
+                checked = runner.run(["sudo", "-n", "true"])
+            self.assertEqual(applied.stdout.splitlines(), ["-n", "systemctl", "test"])
+            self.assertEqual(checked.stdout.splitlines(), ["-n", "true"])
+
+    def test_cancellation_reaps_provider_process_group(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = pathlib.Path(directory)
+            marker = root / "provider-stopped"
+            started = root / "provider-started"
+            provider = (
+                "import pathlib,signal,sys,time; "
+                "signal.signal(signal.SIGTERM, lambda *_: "
+                "(pathlib.Path(sys.argv[1]).touch(), sys.exit(0))); "
+                "pathlib.Path(sys.argv[2]).touch(); time.sleep(30)"
+            )
+            executor = (
+                "import subprocess,sys,time; "
+                "subprocess.Popen([sys.executable, '-c', *sys.argv[1:]]); "
+                "time.sleep(30)"
+            )
+            wrapper = (
+                "import signal,sys; import kvm_smsv2_controller as controller; "
+                "signal.signal(signal.SIGTERM, controller._cancel_controller); "
+                "controller.Runner().run([sys.executable, '-c', *sys.argv[1:]])"
+            )
+            env = {
+                **os.environ,
+                "PYTHONPATH": str(ROOT / "scripts"),
+                "PYTHONDONTWRITEBYTECODE": "1",
+            }
+            with subprocess.Popen(  # noqa: S603
+                [
+                    sys.executable,
+                    "-c",
+                    wrapper,
+                    executor,
+                    provider,
+                    str(marker),
+                    str(started),
+                ],
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                env=env,
+            ) as fixture:
+                try:
+                    for _ in range(200):
+                        if started.exists():
+                            break
+                        time.sleep(0.01)
+                    self.assertTrue(started.exists())
+                    fixture.send_signal(signal.SIGTERM)
+                    _, stderr = fixture.communicate(timeout=10)
+                    self.assertIn(b"ControllerCancelledError", stderr)
+                    self.assertTrue(marker.exists())
+                finally:
+                    if fixture.poll() is None:
+                        fixture.kill()
+                        fixture.wait()
+
+    def test_interrupted_write_leaves_receipt_and_unlocks_for_recovery(self):
+        with tempfile.TemporaryDirectory() as directory:
+            store = controller.StateStore(pathlib.Path(directory))
+            stderr = io.StringIO()
+            with (
+                mock.patch.object(controller, "StateStore", return_value=store),
+                mock.patch.object(controller, "_validate_before_writes"),
+                mock.patch.object(
+                    controller,
+                    "dispatch",
+                    side_effect=controller.ControllerCancelledError("SIGTERM"),
+                ),
+                mock.patch("sys.stderr", stderr),
+                self.assertRaises(SystemExit) as raised,
+            ):
+                controller.main(["--json", "reconcile"])
+            self.assertEqual(raised.exception.code, 130)
+            self.assertIn(
+                "inspect receipts and status", json.loads(stderr.getvalue())["error"]
+            )
+            self.assertEqual(store.read_receipt("interrupted")["command"], "reconcile")
+            with store.lock():
+                self.assertTrue(store.root.is_dir())
+            with mock.patch.object(
+                controller, "readiness", return_value={"state": "ready"}
+            ):
+                status = controller.setup_status(store, mock.Mock())
+            self.assertEqual(status["state"], "setup_required")
+            self.assertFalse(status["deploymentAccepted"])
+            self.assertIn("interrupted operation", status["guidance"])
+            self.assertEqual(store.read_receipt("interrupted")["command"], "reconcile")
+            with (
+                mock.patch.object(controller, "StateStore", return_value=store),
+                mock.patch.object(controller, "_validate_before_writes"),
+                mock.patch.object(
+                    controller, "dispatch", return_value={"accepted": True}
+                ),
+                mock.patch("sys.stdout", io.StringIO()),
+            ):
+                controller.main(["--json", "reconcile"])
+            self.assertFalse((store.receipts / "interrupted.json").exists())
+
     def test_xc_read_error_identifies_the_safe_request_path(self):
         request_path = "/api/config/namespaces/system/network_interfaces"
         failure = controller.urllib.error.HTTPError(
@@ -960,7 +1127,6 @@ class ControllerContractTests(unittest.TestCase):
             mock.patch.object(controller.os, "cpu_count", return_value=16),
             mock.patch.object(controller.shutil, "which", return_value="/usr/bin/tool"),
             mock.patch.object(controller.pathlib.Path, "exists", return_value=True),
-            mock.patch.object(controller.pathlib.Path, "is_file", return_value=True),
             mock.patch.object(controller, "_artifact_manifest", return_value={}),
             mock.patch.object(
                 controller.shutil,
