@@ -1,4 +1,7 @@
+import { scopeArgs } from '../aws/arguments';
 import type { AwsExecApi } from '../aws/exec';
+import { awsScopeFlag, readAwsIdentity, selectedAwsScope } from '../aws/scope';
+import { RESOURCE_NAME_PATTERN } from '../aws/types';
 import { canonicalSha256, normalizeResearchDocument, sha256Hex } from './canonical';
 import type {
   AwsCeEgressMode,
@@ -18,6 +21,7 @@ import {
 
 export interface AwsComputeDiscoveryInput {
   accountId: string;
+  profile?: string;
   partition: 'aws' | 'aws-us-gov' | 'aws-cn';
   deploymentName: string;
   requiredEnis: number;
@@ -101,6 +105,8 @@ function regionMatchesPartition(region: string, partition: AwsComputeDiscoveryIn
 }
 
 function validateInput(input: AwsComputeDiscoveryInput): string[] {
+  if (input.profile !== undefined && !RESOURCE_NAME_PATTERN.test(input.profile))
+    throw new Error('AWS discovery requires a valid profile name');
   if (!ACCOUNT.test(input.accountId)) throw new Error('accountId must be a 12-digit AWS account ID');
   if (!['aws', 'aws-us-gov', 'aws-cn'].includes(input.partition)) throw new Error('Unsupported AWS partition');
   if (!SAFE_NAME.test(input.deploymentName)) throw new Error('deploymentName contains unsupported characters');
@@ -171,17 +177,17 @@ export function isF5Smsv2TgwConnectDocumented(body: string): boolean {
   );
 }
 
-async function research(fetcher: typeof fetch): Promise<AwsCeObservation['research']> {
+async function research(fetcher: typeof fetch, signal?: AbortSignal): Promise<AwsCeObservation['research']> {
   const urls = [AWS_CE_SHARED_CONTRACT_URL, AWS_CE_F5_GUIDE_URL, ...AWS_SOURCES];
   let f5Body = '';
   const sourceReceipts = await Promise.all(
     urls.map(async (url) => {
-      const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), 15_000);
+      const timeout = AbortSignal.timeout(15_000);
+      const combined = signal ? AbortSignal.any([signal, timeout]) : timeout;
       try {
         const response = await fetcher(url, {
           redirect: 'follow',
-          signal: controller.signal,
+          signal: combined,
           headers: { 'user-agent': 'xcsh-aws-ce-research/2' },
         });
         if (!response.ok) throw new Error(`HTTP ${response.status}`);
@@ -200,11 +206,10 @@ async function research(fetcher: typeof fetch): Promise<AwsCeObservation['resear
         if (url === AWS_CE_F5_GUIDE_URL) f5Body = normalized;
         return { url, normalizedSha256: sha256Hex(normalized) };
       } catch (error) {
+        signal?.throwIfAborted();
         throw new Error(
           `Official AWS CE research failed for ${url}: ${error instanceof Error ? error.message : String(error)}`,
         );
-      } finally {
-        clearTimeout(timer);
       }
     }),
   );
@@ -563,16 +568,45 @@ export async function observeAwsResources(
   );
 }
 
+export function discoveryExec(
+  api: AwsExecApi,
+  scope: { profile?: string; region?: string },
+  signal?: AbortSignal,
+): AwsExecApi {
+  return {
+    async exec(command, args) {
+      signal?.throwIfAborted();
+      const result = await api.exec(
+        command,
+        [
+          ...args,
+          ...scopeArgs({
+            profile: awsScopeFlag(args, '--profile') ? undefined : scope.profile,
+            region: awsScopeFlag(args, '--region') ? undefined : scope.region,
+          }),
+        ],
+        { signal },
+      );
+      signal?.throwIfAborted();
+      return result;
+    },
+  };
+}
+
 export async function discoverAwsCompute(
   input: AwsComputeDiscoveryInput,
-  api: AwsExecApi,
+  executor: AwsExecApi,
   fetcher: typeof fetch = fetch,
+  signal?: AbortSignal,
 ): Promise<AwsCeObservation> {
+  signal?.throwIfAborted();
   const instanceTypes = validateInput(input);
-  const researchReceipt = await research(fetcher);
-  const identity = await json<Record<string, unknown>>(api, ['sts', 'get-caller-identity']);
-  if (String(identity.Account) !== input.accountId) throw new Error('AWS CLI returned a different account');
-  const arn = String(identity.Arn ?? '');
+  const scope = { profile: input.profile, region: input.resourceRegion ?? selectedAwsScope().region };
+  const api = discoveryExec(executor, scope, signal);
+  const researchReceipt = await research(fetcher, signal);
+  const identity = await readAwsIdentity(api, {}, signal);
+  if (identity.Account !== input.accountId) throw new Error('AWS CLI returned a different account');
+  const arn = identity.Arn;
   if (!arn.startsWith(`arn:${input.partition}:`)) throw new Error('AWS CLI returned a different partition');
   const [regionResult, agreements] = await Promise.all([
     json<{ Regions?: Array<Record<string, unknown>> }>(api, ['ec2', 'describe-regions', '--all-regions']),
@@ -632,6 +666,7 @@ export async function discoverAwsCompute(
     selectedRegion,
     { deploymentName: input.deploymentName, planSha256s: [...new Set(input.ownedPlanSha256s ?? [])].sort() },
   );
+  signal?.throwIfAborted();
   researchReceipt.commands = [
     'aws sts get-caller-identity',
     'aws ec2 describe-regions --all-regions',
@@ -647,7 +682,12 @@ export async function discoverAwsCompute(
   ];
   return {
     schemaVersion: AWS_CE_SCHEMA_VERSION,
-    identity: { accountId: input.accountId, partition: input.partition, arn },
+    identity: {
+      accountId: input.accountId,
+      partition: input.partition,
+      arn,
+      ...(input.profile ? { profile: input.profile } : {}),
+    },
     agreement: {
       productId: AWS_CE_MARKETPLACE_PRODUCT_ID,
       active: activeAgreements.length > 0,

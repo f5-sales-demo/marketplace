@@ -1,4 +1,5 @@
 import { jsonArgs } from './arguments';
+import { sanitizeAwsOutput } from './evidence';
 import type { AwsRawResult } from './types';
 
 // ---------------------------------------------------------------------------
@@ -61,17 +62,18 @@ export class AwsAccessDeniedError extends AwsExecError {
  */
 export function detectAwsError(stderr: string, exitCode: number): AwsExecError {
   const lower = stderr.toLowerCase();
+  stderr = sanitizeAwsOutput(stderr);
 
   if (
     lower.includes('unable to locate credentials') ||
-    lower.includes('could not be found') ||
+    lower.includes('config profile could not be found') ||
     lower.includes('no credentials')
   ) {
     return new AwsAuthError(`${stderr.trim()}\nRun: xcsh plugin setup aws`, exitCode);
   }
 
   if (
-    lower.includes('expiredtoken') ||
+    lower.includes('expired') ||
     lower.includes('invalidclienttokenid') ||
     lower.includes('token included in the request is expired') ||
     lower.includes('sso token') ||
@@ -81,7 +83,7 @@ export function detectAwsError(stderr: string, exitCode: number): AwsExecError {
   }
 
   if (
-    lower.includes('throttling') ||
+    /throttl|rate limit|too many requests|\b429\b/.test(lower) ||
     lower.includes('requestlimitexceeded') ||
     lower.includes('rate exceeded') ||
     lower.includes('toomanyrequests')
@@ -90,7 +92,7 @@ export function detectAwsError(stderr: string, exitCode: number): AwsExecError {
   }
 
   if (
-    lower.includes('accessdenied') ||
+    /access.?denied|permission denied|forbidden|\b403\b/.test(lower) ||
     lower.includes('unauthorizedoperation') ||
     lower.includes('not authorized to perform')
   ) {
@@ -121,7 +123,7 @@ export function parseAwsJsonOutput<T>(raw: string): T {
     return JSON.parse(raw) as T;
   } catch (err) {
     if (err instanceof AwsExecError) throw err;
-    throw new AwsExecError(`Failed to parse aws CLI output: ${(err as Error).message}`);
+    throw new AwsExecError('Failed to parse aws CLI output');
   }
 }
 
@@ -134,8 +136,10 @@ export interface AwsExecApi {
 }
 
 export async function execAwsJson<T>(api: AwsExecApi, args: string[], signal?: AbortSignal): Promise<T> {
+  signal?.throwIfAborted();
   const fullArgs = jsonArgs(args);
   const result = await api.exec('aws', fullArgs, { signal });
+  signal?.throwIfAborted();
   if (result.exitCode !== 0) {
     throw detectAwsError(result.stderr, result.exitCode);
   }
@@ -143,7 +147,9 @@ export async function execAwsJson<T>(api: AwsExecApi, args: string[], signal?: A
 }
 
 export async function execAwsRaw(api: AwsExecApi, args: string[], signal?: AbortSignal): Promise<AwsRawResult> {
+  signal?.throwIfAborted();
   const result = await api.exec('aws', args, { signal });
+  signal?.throwIfAborted();
   if (result.exitCode !== 0) {
     throw detectAwsError(result.stderr, result.exitCode);
   }

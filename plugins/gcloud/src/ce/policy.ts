@@ -20,8 +20,8 @@ export function parseGcpCePolicy(text: string, observedAt = new Date().toISOStri
     normalizedSha256: `sha256:${createHash('sha256').update(normalized).digest('hex')}`,
   };
 }
-export async function readGcpCePolicy(fetcher: typeof fetch = fetch): Promise<GcpPolicyReceipt> {
-  const response = await fetcher(GCP_CE_POLICY_URL);
+export async function readGcpCePolicy(fetcher: typeof fetch = fetch, signal?: AbortSignal): Promise<GcpPolicyReceipt> {
+  const response = await fetcher(GCP_CE_POLICY_URL, { signal });
   if (!response.ok) throw new Error('CE policy retrieval failed');
   return parseGcpCePolicy(await response.text());
 }

@@ -1,4 +1,6 @@
 import type { PresentationAPI } from '@f5-sales-demo/xcsh/presentation';
+import { glabArgvEvidence, sanitizeGlabText, sanitizeGlabValue } from './glab/evidence';
+import { gitLabHost, gitLabProject } from './glab/scope';
 import { helpArgs, issueListArgs, issueViewArgs } from './tools/command-args';
 import { findMutation } from './tools/glab-exec-guard';
 
@@ -25,27 +27,48 @@ export function presentTool<T extends { name: string; label?: string }>(tool: T,
   const scope = (input: unknown): Section[] => {
     const values = Object.fromEntries(
       Object.entries(record(input)).filter(([k]) =>
-        ['project', 'state', 'search', 'query', 'limit', 'issue', 'comments', 'labels'].includes(k),
+        ['project', 'state', 'search', 'query', 'limit', 'issue', 'id', 'comments', 'labels'].includes(k),
       ),
     );
-    return Object.keys(values).length ? [fields(values, 'Requested scope')] : [];
+    return Object.keys(values).length ? [fields({ Host: gitLabHost, ...values }, 'Requested scope')] : [];
   };
   const command = (input: unknown): Section[] => {
     const i = record(input);
     let args: string[] | undefined;
-    if (tool.name === 'glab_issue_list' && typeof i.project === 'string' && i.project)
-      args = issueListArgs(i, i.project);
-    if (
-      tool.name === 'glab_issue_view' &&
-      typeof i.project === 'string' &&
-      i.project &&
-      ['string', 'number'].includes(typeof i.issue)
-    )
-      args = issueViewArgs(i as any, i.project);
-    if (tool.name === 'glab_help' && (i.command_path === undefined || typeof i.command_path === 'string'))
-      args = helpArgs(i.command_path as string | undefined);
-    if (tool.name === 'glab_exec' && strings(i.args) && i.args.length && !findMutation(i.args).blocked) args = i.args;
-    return args ? [p.command(['glab', ...args])] : [];
+    try {
+      if (tool.name === 'glab_issue_list' && typeof i.project === 'string' && i.project)
+        args = issueListArgs(i, gitLabProject(i.project));
+      if (
+        tool.name === 'glab_issue_view' &&
+        typeof i.project === 'string' &&
+        i.project &&
+        (typeof i.issue === 'string' || typeof i.issue === 'number')
+      )
+        args = issueViewArgs({ issue: i.issue, comments: i.comments !== false }, gitLabProject(i.project));
+      if (tool.name === 'glab_help' && (i.command_path === undefined || typeof i.command_path === 'string'))
+        args = helpArgs(i.command_path as string | undefined);
+      if (tool.name === 'glab_exec' && strings(i.args) && i.args.length && !findMutation(i.args).blocked) args = i.args;
+    } catch {
+      return [];
+    }
+    return args ? [p.command(['glab', ...glabArgvEvidence(args).safe])] : [];
+  };
+  const safeInput = (input: unknown) => {
+    const request = record(input);
+    const safe = strings(request.args) ? { ...request, args: glabArgvEvidence(request.args).safe } : request;
+    return sanitizeGlabValue(safe);
+  };
+  const safeDetails = (details: unknown) => {
+    const d = record(details);
+    return record(
+      sanitizeGlabValue({
+        ...d,
+        ...(strings(d.commandArgs) ? { commandArgs: glabArgvEvidence(d.commandArgs).safe } : {}),
+        ...(Array.isArray(d.commands) && d.commands.every(strings)
+          ? { commands: d.commands.map((args) => glabArgvEvidence(args).safe) }
+          : {}),
+      }),
+    );
   };
   const table = (
     items: Record<string, unknown>[],
@@ -57,22 +80,40 @@ export function presentTool<T extends { name: string; label?: string }>(tool: T,
   return p.withPresentation(tool, {
     call: (input: unknown, options: Options) => ({
       summary: tool.label ?? tool.name,
-      sections: [...command(input), ...(options.expanded ? p.data(input, 'Complete request') : scope(input))],
+      sections: [
+        ...command(input),
+        ...(options.expanded ? p.data(safeInput(input), 'Complete request') : scope(safeInput(input))),
+      ],
     }),
     result: (result: Result, options: Options, input: unknown) => {
-      const d = record(result.details),
+      const d = safeDetails(result.details),
         i = record(d.issue);
-      const base = scope(input);
+      const base = scope(safeInput(input));
       const texts: Section[] = result.content
         .filter((b) => b.type === 'text')
         .map((b) => ({
           kind: 'code',
           title: result.isError ? 'Complete corrective guidance' : 'Complete output',
-          text: b.text ?? '',
+          text: sanitizeGlabText(b.text ?? ''),
         }));
-      const fallback = () => ({ sections: [...base, ...texts] });
+      const args =
+        Array.isArray(d.commands) && d.commands.every(strings)
+          ? d.commands
+          : strings(d.commandArgs) && d.commandArgs.length
+            ? [d.commandArgs]
+            : [];
+      const executed = args.map((argv) => p.command(['glab', ...argv]));
+      const fallback = () => ({
+        sections: [
+          ...base,
+          ...executed,
+          ...texts,
+          ...(options.expanded && typeof d.fullOutput === 'string'
+            ? [{ kind: 'code' as const, title: 'Complete partial output', text: d.fullOutput }]
+            : []),
+        ],
+      });
       if (result.isError || result.content.some((b) => b.type !== 'text')) return fallback();
-      const executed = strings(d.commandArgs) && d.commandArgs.length ? [p.command(['glab', ...d.commandArgs])] : [];
       const complete = (summary: string, sections: Section[], evidence: unknown = d) => ({
         summary,
         expandedEvidence: 'provided' as const,
@@ -90,6 +131,7 @@ export function presentTool<T extends { name: string; label?: string }>(tool: T,
         return complete(d.partial ? 'Partial search results' : d.items.length ? 'Issues' : 'No matches', [
           fields(
             {
+              Host: value(d.host ?? gitLabHost),
               Project: value(d.project),
               Query: value(d.query),
               'Returned rows': d.items.length,
@@ -127,6 +169,7 @@ export function presentTool<T extends { name: string; label?: string }>(tool: T,
         return complete('Issue', [
           fields(
             {
+              Host: value(d.host ?? gitLabHost),
               Project: value(d.project),
               Issue: i.iid,
               Title: i.title,
@@ -157,10 +200,74 @@ export function presentTool<T extends { name: string; label?: string }>(tool: T,
             : []),
         ]);
       }
+      if (/^glab_(?:mr|pipeline)_(?:list|view)$/.test(tool.name)) {
+        const mergeRequest = tool.name.startsWith('glab_mr_');
+        const entry = mergeRequest ? 'Merge request' : 'Pipeline';
+        const id = mergeRequest ? 'iid' : 'id';
+        const rowsReturned = rows(d.records) ? d.records : undefined;
+        const individual = record(d.record);
+        if (rowsReturned) {
+          return complete(d.partial ? 'Partial results' : rowsReturned.length ? `${entry} results` : 'No matches', [
+            fields(
+              {
+                Host: value(d.host),
+                Project: value(d.project),
+                'Returned rows': rowsReturned.length,
+                'Effective limit': value(d.limit),
+                'Additional results may exist': value(d.possiblyMore),
+                ...(d.errorType ? { Error: d.errorType } : {}),
+              },
+              `${entry} list`,
+            ),
+            ...(strings(d.warnings)
+              ? d.warnings.map((text) => ({ kind: 'code' as const, title: 'Read warning', text }))
+              : []),
+            table(
+              rowsReturned,
+              [
+                { key: id, label: 'ID' },
+                ...(mergeRequest
+                  ? [
+                      { key: 'title', label: 'Title' },
+                      { key: 'state', label: 'State' },
+                    ]
+                  : [
+                      { key: 'ref', label: 'Ref' },
+                      { key: 'status', label: 'Status' },
+                    ]),
+                { key: 'web_url', label: 'URL' },
+              ],
+              `${entry} results`,
+            ),
+          ]);
+        }
+        if (typeof individual[id] === 'number') {
+          return complete(entry, [
+            fields(
+              {
+                Host: value(d.host),
+                Project: value(d.project),
+                [entry]: individual[id],
+                ...(mergeRequest
+                  ? {
+                      Title: value(individual.title),
+                      State: value(individual.state),
+                      Ref: value(individual.source_branch),
+                    }
+                  : { Ref: value(individual.ref), Status: value(individual.status), Commit: value(individual.sha) }),
+                URL: value(individual.web_url),
+              },
+              `${entry} details`,
+            ),
+          ]);
+        }
+      }
       if (['glab_help', 'glab_exec'].includes(tool.name)) {
         if (d.fullOutput !== undefined && typeof d.fullOutput !== 'string') return fallback();
         const output =
-          typeof d.fullOutput === 'string' ? d.fullOutput : result.content.map((b) => b.text ?? '').join('\n');
+          typeof d.fullOutput === 'string'
+            ? d.fullOutput
+            : result.content.map((b) => sanitizeGlabText(b.text ?? '')).join('\n');
         return complete(
           'CLI output',
           [

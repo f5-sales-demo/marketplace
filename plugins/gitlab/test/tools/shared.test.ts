@@ -37,6 +37,19 @@ describe('execGlab cancellation guard (no false-cancel)', () => {
     expect(r.code).toBe(0);
   });
 
+  it('launches no CLI process for a cancelled request', async () => {
+    let calls = 0;
+    const api: GlabExecApi = {
+      cwd: '/tmp',
+      async exec() {
+        calls++;
+        return { stdout: '', stderr: '', code: 0, killed: false };
+      },
+    };
+    await expect(execGlab(api, ['issue', 'list'], AbortSignal.abort())).rejects.toThrow('Command was cancelled');
+    expect(calls).toBe(0);
+  });
+
   it('treats an actual kill (empty stdout + non-zero code) as cancelled', async () => {
     const api: GlabExecApi = {
       cwd: '/tmp',

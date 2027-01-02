@@ -116,11 +116,31 @@ function consumesNextAsValue(prev: string): boolean {
   return /^-[A-Za-z]$/.test(prev);
 }
 
-export function findMutation(args: string[]): { blocked: boolean; reason?: string } {
-  const positionals = args.filter((a, i) => {
-    if (a.startsWith('-')) return false;
-    return !(i > 0 && consumesNextAsValue(args[i - 1]));
+export function glabApiEndpoint(args: string[]): string | undefined {
+  for (let index = 0; index < args.length; index++) {
+    const arg = args[index];
+    if (arg === 'api') continue;
+    if (arg.startsWith('--')) {
+      const flag = arg.split('=', 1)[0];
+      if (!arg.includes('=') && (LONG_VALUE_FLAGS.has(flag) || flag === '--output')) index++;
+    } else if (/^-[A-Za-z]/.test(arg)) {
+      const valueFlag = [...arg.slice(1)].findIndex((letter) => SHORT_VALUE_FLAGS.has(letter));
+      if (valueFlag !== -1 && valueFlag === arg.length - 2) index++;
+    } else {
+      return arg;
+    }
+  }
+}
+
+export function glabPositionals(args: string[]): string[] {
+  return args.filter((arg, index) => {
+    if (arg.startsWith('-')) return false;
+    return !(index > 0 && consumesNextAsValue(args[index - 1]));
   });
+}
+
+export function findMutation(args: string[]): { blocked: boolean; reason?: string } {
+  const positionals = glabPositionals(args);
   if (positionals.length === 0) return { blocked: true, reason: 'no glab command provided' };
   const top = positionals[0];
 
