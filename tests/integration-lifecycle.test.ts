@@ -196,13 +196,21 @@ const cliProbes = [
   {
     plugin: 'gcloud',
     cli: 'gcloud',
-    args: ['auth', 'list', '--filter=status:ACTIVE', '--format=json'],
-    stdout: '[{"account":"fixture@example.com"}]',
+    args: [
+      'config',
+      'list',
+      '--format=json(core.account,core.project,compute.region,compute.zone,auth.impersonate_service_account,auth.credential_file_override,auth.access_token_file,auth.disable_credentials)',
+    ],
+    stdout:
+      '{"core":{"account":"fixture@example.com","project":"fixture-project"},"compute":{"region":"fixture-region","zone":"fixture-zone"}}',
     value: {
       account: 'fixture@example.com',
       project: 'fixture-project',
+      projectNumber: '123456789012',
+      lifecycleState: 'ACTIVE',
       region: 'fixture-region',
       zone: 'fixture-zone',
+      impersonated: false,
     },
   },
   {
@@ -214,9 +222,16 @@ const cliProbes = [
   },
 ];
 
-const gcloudConfig = {
-  args: ['config', 'list', '--format=json'],
-  stdout: '{"core":{"project":"fixture-project"},"compute":{"region":"fixture-region","zone":"fixture-zone"}}',
+const gcloudProject = {
+  args: [
+    'projects',
+    'describe',
+    'fixture-project',
+    '--project=fixture-project',
+    '--account=fixture@example.com',
+    '--format=json(projectId,projectNumber,lifecycleState)',
+  ],
+  stdout: '{"projectId":"fixture-project","projectNumber":"123456789012","lifecycleState":"ACTIVE"}',
 };
 
 type ProbeStep = {
@@ -343,7 +358,7 @@ describe('startup CLI probes', () => {
         const steps = [{ ...provider, delay: 0.25 }];
         await withCliProbe(
           provider,
-          provider.plugin === 'gcloud' ? [...steps, gcloudConfig] : steps,
+          provider.plugin === 'gcloud' ? [...steps, gcloudProject] : steps,
           async (definition, definitions, directory) => {
             let callbackRanDuringProbe = false;
             const timer = setInterval(() => {
@@ -374,17 +389,13 @@ describe('startup CLI probes', () => {
           ],
           [
             { code: 1, stderr: 'permission denied (403 Forbidden)' },
-            provider.plugin === 'gcloud'
-              ? { state: 'setup_required', reason: 'not_authenticated' }
-              : { state: 'unavailable', reason: 'permission_denied' },
+            { state: 'unavailable', reason: 'permission_denied' },
           ],
         ];
-        if (provider.plugin !== 'gcloud') {
-          cases.push([
-            { code: 1, stderr: 'credential expired' },
-            { state: 'setup_required', reason: 'expired' },
-          ]);
-        }
+        cases.push([
+          { code: 1, stderr: 'credential expired' },
+          { state: 'setup_required', reason: 'expired' },
+        ]);
         for (const [response, status] of cases) {
           await withCliProbe(
             provider,
@@ -436,7 +447,7 @@ describe('startup CLI probes', () => {
           provider.plugin === 'gcloud'
             ? [
                 { ...provider, delay: 0.1 },
-                { ...gcloudConfig, waitForTermination: true },
+                { ...gcloudProject, waitForTermination: true },
               ]
             : [waiting];
         try {
@@ -453,11 +464,18 @@ describe('startup CLI probes', () => {
   }
 
   it.skipIf(process.platform === 'win32')(
-    'Google Cloud preserves optional config failure and retry results',
+    'Google Cloud classifies explicit project failures and retry results',
     async () => {
       const provider = cliProbes.find(({ plugin }) => plugin === 'gcloud')!;
       for (const [response, status] of [
-        [{ code: 1 }, { state: 'degraded', reason: 'invalid_response' }],
+        [
+          { code: 1, stderr: 'permission denied' },
+          { state: 'unavailable', reason: 'permission_denied' },
+        ],
+        [
+          { code: 1, stderr: 'invalid_grant' },
+          { state: 'setup_required', reason: 'expired' },
+        ],
         [
           { code: 1, stderr: 'HTTP 429\nRetry-After: 120' },
           { state: 'rate_limited', reason: 'rate_limited', retryAfterMs: 120_000 },
@@ -466,7 +484,7 @@ describe('startup CLI probes', () => {
       ] as const) {
         await withCliProbe(
           provider,
-          [provider, { ...gcloudConfig, ...response }],
+          [provider, { ...gcloudProject, ...response }],
           async (definition, _definitions, directory) => {
             expect(await definition.probe()).toEqual(status);
             expect(existsSync(join(directory, '1.finished'))).toBe(true);

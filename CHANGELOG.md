@@ -15,6 +15,8 @@ and this project adheres to
 
 ## [Unreleased]
 
+- **`gcloud`** v1.7.0 verifies explicit Google Cloud project readiness and Person identity, adds scoped compute and storage reads, sanitizes CLI evidence, and preserves Customer Edge capability gates. (#2087)
+
 - **`gitlab`** v1.6.0 binds setup, Person, and reads to GitLab.com. It adds project-scoped merge request and pipeline reads with bounded pagination and sanitized evidence. (#2088)
 
 - **`asm-migration`** bumped to v2.3.6

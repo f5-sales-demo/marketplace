@@ -1,9 +1,9 @@
 import { helpArgs } from '../gcloud/arguments';
-import type { GcloudExecApi } from '../gcloud/exec';
+import { execGcloudRaw, type GcloudExecApi } from '../gcloud/exec';
 import type { PluginInterface } from '../gcloud/types';
 import { HELP_PATH_PATTERN } from '../gcloud/types';
 import gcloudHelpDescription from '../prompts/gcloud-help.md' with { type: 'text' };
-import { detectErrorType, errorResult, makeExecApi, textResult } from './shared';
+import { detectErrorType, errorResult, makeExecApi, renderError, textResult } from './shared';
 
 /**
  * `makeApi` is injected by tests so a validation case can assert what the tool lets
@@ -58,18 +58,15 @@ export function createGcloudHelpTool(pi: PluginInterface, makeApi: (cwd: string)
       const api = makeApi(ctx.cwd);
 
       try {
-        const result = await api.exec('gcloud', args, { signal });
-        if (result.exitCode !== 0) {
-          const msg = result.stderr || result.stdout || `gcloud ${commandPath} --help failed (exit ${result.exitCode})`;
-          return errorResult(`Error: ${msg}`, { ...base, errorType: 'exec_error' });
-        }
+        const result = await execGcloudRaw(api, args, signal);
         const output = result.stdout || result.stderr;
         if (!output.trim()) {
           return errorResult(`No help output for "gcloud ${commandPath}".`, { ...base, errorType: 'exec_error' });
         }
         return textResult(output, base);
       } catch (err) {
-        return errorResult(`Error: ${err instanceof Error ? err.message : String(err)}`, {
+        signal?.throwIfAborted();
+        return errorResult(`Error: ${renderError(err)}`, {
           ...base,
           errorType: detectErrorType(err),
         });

@@ -4,7 +4,7 @@ import { GCP_CE_IMAGE_PROJECT, GCP_CE_OPERATIONS, type GcpCeImage, type GcpCeInt
 const NAME = /^[a-z][a-z0-9-]{0,61}[a-z0-9]$|^[a-z]$/;
 export function validateScope(project: string, region?: string) {
   if (!PROJECT_ID_PATTERN.test(project)) throw new Error('Invalid explicit GCP project');
-  if (region !== undefined && !/^[a-z]+(?:-[a-z]+)+\d$/.test(region)) throw new Error('Invalid GCP region');
+  if (region !== undefined && !/^[a-z]+(?:-[a-z]+)+\d+$/.test(region)) throw new Error('Invalid GCP region');
 }
 function name(value: string) {
   if (typeof value !== 'string' || !NAME.test(value)) throw new Error('Invalid GCP resource name');
