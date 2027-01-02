@@ -5,11 +5,21 @@
 # Priority 2: emit $MOCK_GLAB_HELP when set.
 # Priority 3: route by argv to a fixture under $GLAB_BENCH_FIXTURES.
 #
-# Argv routing exists because Bun resolves inherited-spawn binaries and env from
-# the PATH/env captured at process startup and does not observe later
-# process.env mutations. The unmodified tool layer spawns `glab` with inherited
-# env, so it cannot pass MOCK_GLAB_FIXTURE per call; routing on the argv the tool
-# actually sends keeps the mock deterministic.
+# Noncredential transport settings used by the GitLab.com scope check.
+case "$*" in
+"config get api_host --host gitlab.com")
+  echo 'gitlab.com'
+  exit 0
+  ;;
+"config get api_protocol --host gitlab.com")
+  echo 'https'
+  exit 0
+  ;;
+"config get subfolder --host gitlab.com")
+  exit 0
+  ;;
+esac
+
 if [ -n "$MOCK_GLAB_FIXTURE" ] && [ -f "$MOCK_GLAB_FIXTURE" ]; then
   cat "$MOCK_GLAB_FIXTURE"
   exit 0

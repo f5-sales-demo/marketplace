@@ -40,7 +40,7 @@ describe('detectGlabError', () => {
   });
   it('preserves the decorated not-found message text', () => {
     const e = detectGlabError('404 not found', '', 1);
-    expect(e.message).toContain('not found (404/403)');
+    expect(e.message).toContain('not found (404)');
   });
   it('uses stdout when stderr is empty', () => {
     const e = detectGlabError('', 'could not resolve project', 1);
