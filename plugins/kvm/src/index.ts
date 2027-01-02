@@ -21,9 +21,10 @@ interface KvmExtensionApi {
 const factory = async (pi: KvmExtensionApi, invokeController: ControllerInvoker = defaultInvokeController) => {
   const presentTool = <T extends { name: string; label?: string }>(tool: T) => enrichTool(tool, pi.presentation);
   pi.setLabel('KVM SMSv2');
+  const supported = supportsKvmController();
   async function probe(signal?: AbortSignal) {
     signal?.throwIfAborted();
-    if (!supportsKvmController()) return { state: 'unavailable', reason: 'unsupported_host' };
+    if (!supported) return { state: 'unavailable', reason: 'unsupported_host' };
     try {
       const result = await invokeController(
         'setup',
@@ -59,7 +60,8 @@ const factory = async (pi: KvmExtensionApi, invokeController: ControllerInvoker 
     name: 'KVM Secure Mesh Site v2',
     plugin: 'kvm',
     kind: 'local',
-    dependencies: ['platform'],
+    // The runtime checks dependencies before calling probe.
+    dependencies: supported ? ['platform'] : [],
     setup: {
       pluginDependencies: ['platform'],
       requiredEnvironment: ['XCSH_API_URL', 'XCSH_API_TOKEN', 'XCSH_NAMESPACE'],

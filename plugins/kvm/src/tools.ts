@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
 export const KVM_SMSV2_PROTOCOL = 'kvm.smsv2/v3';
@@ -97,8 +98,17 @@ export async function runController(
   }
 }
 
-export function supportsKvmController() {
-  return process.platform === 'linux' && process.arch === 'x64';
+export function supportsKvmController(
+  host: Pick<NodeJS.Process, 'platform' | 'arch'> = process,
+  readRelease = () => readFileSync('/etc/os-release', 'utf8'),
+) {
+  if (host.platform !== 'linux' || host.arch !== 'x64') return false;
+  try {
+    const release = readRelease();
+    return /^ID=(?:ubuntu|"ubuntu")$/m.test(release) && /^VERSION_ID=(?:24\.04|"24\.04")$/m.test(release);
+  } catch {
+    return false;
+  }
 }
 
 export const invokeController: ControllerInvoker = async (
