@@ -1,6 +1,7 @@
 import sfExecDescription from '../prompts/sf-exec.md' with { type: 'text' };
 import { type CommandCatalog, CommandValidationError } from '../sf/command-catalog';
 import type { SfExecApi } from '../sf/exec';
+import { redactSalesforceEchoes } from '../sf/sanitize';
 import { createCommandCatalog, executeValidatedCommand } from '../sf/validated-command';
 import type { PluginHost, ToolUpdateCallback } from './plugin-host';
 import { findMutation } from './sf-exec-guard';
@@ -42,7 +43,7 @@ export function createSfExecTool(
       }
       for (const a of args) {
         if (hasControlChars(a)) {
-          return errorResult(`Error: argument contains a control character: "${a}"`, base);
+          return errorResult('Error: an argument contains a control character.', base);
         }
       }
       const mutation = findMutation(args);
@@ -59,9 +60,9 @@ export function createSfExecTool(
         result = await executeValidatedCommand(catalog ?? createCommandCatalog(api), api, args, signal);
       } catch (error) {
         if (error instanceof CommandValidationError)
-          return errorResult(error.message, {
+          return errorResult(redactSalesforceEchoes(error.message, args), {
             ...base,
-            validation: { state: 'rejected', diagnostics: [error.message] },
+            validation: { state: 'rejected', diagnostics: [redactSalesforceEchoes(error.message, args)] },
           });
         throw error;
       }

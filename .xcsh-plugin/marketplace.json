@@ -310,7 +310,7 @@
     {
       "name": "salesforce",
       "description": "Salesforce pipeline intelligence with shared lifecycle setup, account discovery, context, and reporting tools",
-      "version": "3.2.4",
+      "version": "3.2.5",
       "author": {
         "name": "f5-sales-demo"
       },
@@ -334,18 +334,30 @@
       "minimumRuntimeVersion": "25.2.0",
       "source": "./plugins/salesforce",
       "category": "development",
-      "tags": ["salesforce", "development", "cli", "crm", "xcsh-extension"],
+      "tags": [
+        "salesforce",
+        "development",
+        "cli",
+        "crm",
+        "xcsh-extension"
+      ],
       "recommended": true,
       "lifecycle": {
         "mode": "integrated",
-        "integrations": ["salesforce"],
+        "integrations": [
+          "salesforce"
+        ],
         "requirements": [
           "xcsh 25.2.0 or later (reviewed private configuration and shared presentation)",
           "Salesforce CLI",
           "An authenticated default Salesforce org"
         ],
         "setupRequired": true,
-        "collectedData": ["accounts", "identifiers", "business_profile"],
+        "collectedData": [
+          "accounts",
+          "identifiers",
+          "business_profile"
+        ],
         "pluginDependencies": [],
         "prerequisites": [],
         "readiness": {
@@ -354,9 +366,19 @@
           "action": "setup",
           "check": "Read the authenticated default Salesforce org through the Salesforce CLI"
         },
-        "hosts": ["Linux", "macOS", "Windows"],
-        "platforms": ["linux", "darwin", "win32"],
-        "setupInput": ["Salesforce org URL, browser authentication and reviewed private org configuration"],
+        "hosts": [
+          "Linux",
+          "macOS",
+          "Windows"
+        ],
+        "platforms": [
+          "linux",
+          "darwin",
+          "win32"
+        ],
+        "setupInput": [
+          "Salesforce org URL, browser authentication and reviewed private org configuration"
+        ],
         "persistentChanges": [
           "Salesforce CLI and authenticated default org",
           "Private Salesforce plugin configuration"

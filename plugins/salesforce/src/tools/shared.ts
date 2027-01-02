@@ -6,6 +6,7 @@ import {
   SfNoDefaultOrgError,
   SfNotFoundError,
   SfProcessNotStartedError,
+  SfProviderError,
   SfQueryError,
   SfSessionExpiredError,
 } from '../sf/exec';
@@ -23,6 +24,9 @@ export type SfErrorType =
   | 'session_expired'
   | 'no_default_org'
   | 'invalid_query'
+  | 'permission_denied'
+  | 'network'
+  | 'rate_limited'
   | 'exec_error';
 
 export interface SfToolDetails {
@@ -74,6 +78,7 @@ export function detectErrorType(err: unknown): SfErrorType {
   if (err instanceof SfSessionExpiredError) return 'session_expired';
   if (err instanceof SfNoDefaultOrgError) return 'no_default_org';
   if (err instanceof SfQueryError) return 'invalid_query';
+  if (err instanceof SfProviderError) return err.kind;
   return 'exec_error';
 }
 
@@ -128,6 +133,7 @@ export function makeExecApi(
       // resurrecting exactly that false cancel. A signal that aborts *during*
       // the run is still honored and cancels for real.
       const signal = options?.signal;
+      const active = signal && !signal.aborted ? signal : undefined;
       const stdin = options?.stdin;
       let executable = command;
       const timeout = AbortSignal.timeout(30_000);
@@ -141,7 +147,7 @@ export function makeExecApi(
           stdin: stdin === undefined ? 'ignore' : Buffer.from(stdin),
           stdout: 'pipe',
           stderr: 'pipe',
-          signal: signal && !signal.aborted ? AbortSignal.any([signal, timeout]) : timeout,
+          signal: active ? AbortSignal.any([active, timeout]) : timeout,
         });
       } catch (error) {
         if (
@@ -163,6 +169,7 @@ export function makeExecApi(
         new Response(child.stderr).text(),
         child.exited,
       ]);
+      if (!active?.aborted && timeout.aborted) throw new SfProviderError('Salesforce CLI timed out.', 1, 'network');
       return {
         stdout: stdout.trim(),
         stderr: stderr.trim(),
@@ -219,17 +226,20 @@ export function withCommandEvidence<T extends { name: string; execute: (...args:
     ...tool,
     execute: (async (...args: unknown[]) => {
       const evidence: CommandEvidence = { commands: [], withheld: 0 };
+      const signal = args[2] instanceof AbortSignal && !args[2].aborted ? args[2] : undefined;
       return commandScope.run(evidence, async () => {
         let result: Awaited<ReturnType<typeof execute>>;
         try {
           result = await execute(...args);
         } catch (err) {
+          signal?.throwIfAborted();
           rethrowCancellation(err);
           result = errorResult(renderError(err), {
             tool: tool.name as SfToolDetails['tool'],
             errorType: detectErrorType(err),
           });
         }
+        signal?.throwIfAborted();
         // Snapshot before returning: late asynchronous work must not mutate delivered evidence.
         const snapshot = { commands: evidence.commands.map((argv) => [...argv]), withheld: evidence.withheld };
         return sanitize({

@@ -17,6 +17,8 @@ and this project adheres to
 
 - **`kvm`** v3.2.7 checks host and Platform readiness before setup, reports unsupported hosts, propagates cancellation to controller processes, and preserves recovery receipts. (#2089)
 
+- **`salesforce`** v3.2.5 reuses the authenticated Salesforce CLI org, verifies reviewed report mappings once before saving, retains actual scoped command evidence, and redacts credential arguments and diagnostics. (#2090)
+
 - **`aws`** v2.4.0 verifies the AWS profile, caller identity, and region in setup and scoped tools. It sanitizes command evidence and recovers interrupted Customer Edge applies from durable checkpoints. (#2086)
 
 - **`gcloud`** v1.7.0 verifies explicit Google Cloud project readiness and Person identity, adds scoped compute and storage reads, sanitizes CLI evidence, and preserves Customer Edge capability gates. (#2087)

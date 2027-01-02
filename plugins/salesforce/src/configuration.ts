@@ -514,7 +514,13 @@ async function validateQueryMappings(
   }
 }
 
-async function atomicWrite(path: string, baseline: string, config: PrivateConfiguration, signal?: AbortSignal) {
+async function atomicWrite(
+  path: string,
+  baseline: string,
+  config: PrivateConfiguration,
+  verifySelection: (signal?: AbortSignal) => Promise<void>,
+  signal?: AbortSignal,
+) {
   const parent = dirname(path);
   await mkdir(parent, { recursive: true, mode: 0o700 });
   const info = await lstat(parent);
@@ -536,9 +542,10 @@ async function atomicWrite(path: string, baseline: string, config: PrivateConfig
     } finally {
       await file.close();
     }
-    signal?.throwIfAborted();
+    await verifySelection(signal);
     if (digest(await privateFile(path)) !== baseline)
       throw new Error('Configuration changed during review; retry setup.');
+    signal?.throwIfAborted();
     await rename(temporary, path);
   } finally {
     await unlink(temporary).catch(() => {});
@@ -559,13 +566,27 @@ export async function prepareSalesforceConfiguration(
   const identity = await resolveIdentity(api, target, signal);
   const config = await discoverConfiguration(api, identity, signal);
   config.mappings = previous.orgs[identity.orgId]?.mappings ?? config.mappings;
-  const validate = async (answers: Readonly<Record<string, string>>, currentSignal?: AbortSignal) => {
+  const verifySelection = async (currentSignal?: AbortSignal) => {
     currentSignal?.throwIfAborted();
     if (!sameIdentity(identity, await resolveIdentity(api, target, currentSignal)))
       throw new Error('Salesforce organization changed during configuration review.');
+    currentSignal?.throwIfAborted();
+  };
+  let validated: { key: string; config: OrgConfiguration } | undefined;
+  let applying = false;
+  let applied = false;
+  const validate = async (answers: Readonly<Record<string, string>>, currentSignal?: AbortSignal) => {
+    currentSignal?.throwIfAborted();
+    await verifySelection(currentSignal);
     if (digest(await privateFile(path)) !== baseline)
       throw new Error('Configuration changed during review; retry setup.');
-    await validateQueryMappings(api, config, answersToMappings(answers), currentSignal);
+    const mappings = answersToMappings(answers);
+    const key = JSON.stringify(mappings);
+    const reviewed = structuredClone(config);
+    await validateQueryMappings(api, reviewed, mappings, currentSignal);
+    currentSignal?.throwIfAborted();
+    reviewed.mappings = mappings;
+    validated = { key, config: reviewed };
   };
   return {
     title: 'Salesforce private configuration',
@@ -607,14 +628,26 @@ export async function prepareSalesforceConfiguration(
     ],
     validate,
     apply: async (answers, currentSignal) => {
-      await validate(answers, currentSignal);
-      config.mappings = answersToMappings(answers);
-      await atomicWrite(
-        path,
-        baseline,
-        { version: 1, orgs: { ...previous.orgs, [identity.orgId]: config } },
-        currentSignal,
-      );
+      currentSignal?.throwIfAborted();
+      if (applied || applying) throw new Error('This Salesforce configuration review has already been submitted.');
+      applying = true;
+      try {
+        const key = JSON.stringify(answersToMappings(answers));
+        if (validated?.key !== key) await validate(answers, currentSignal);
+        if (validated?.key !== key) throw new Error('Salesforce configuration answers changed during review.');
+        const reviewed = validated.config;
+        validated = undefined;
+        await atomicWrite(
+          path,
+          baseline,
+          { version: 1, orgs: { ...previous.orgs, [identity.orgId]: reviewed } },
+          verifySelection,
+          currentSignal,
+        );
+        applied = true;
+      } finally {
+        applying = false;
+      }
     },
   };
 }

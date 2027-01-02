@@ -1,11 +1,13 @@
-import { readFile } from 'node:fs/promises';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { createRequire } from 'node:module';
-import { resolve } from 'node:path';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import type { SalesforceContext } from '../plugins/salesforce/src/context/salesforce-context';
 
 type Snapshot = { state: string; reason?: string; retryAfterMs?: number; value?: SalesforceContext };
-type Plan = { steps: { kind: string; argv: string[] }[]; validate?: () => Promise<void> };
+type SetupStep = { kind: string; argv: string[]; stdin?: string };
+type Plan = { steps: SetupStep[]; validate?: (signal?: AbortSignal) => Promise<void> };
 type Definition = {
   probe(signal?: AbortSignal): Promise<Snapshot>;
   prepareSetup(): Promise<Plan>;
@@ -21,6 +23,7 @@ type Tool = {
 export async function qualifySalesforceLifecycle(runtimeRoot: string, pluginRoot: string) {
   const load = (root: string, path: string) => import(pathToFileURL(resolve(root, path)).href);
   const { presentation } = await load(runtimeRoot, 'src/extensibility/presentation.ts');
+  const { executeReviewedSetup } = await load(runtimeRoot, 'src/integrations/setup.ts');
   const { default: factory } = await load(pluginRoot, 'src/index.ts');
   const contextApi = await load(pluginRoot, 'src/context/salesforce-context.ts');
   const runtimeManifest = JSON.parse(await readFile(resolve(runtimeRoot, 'package.json'), 'utf8'));
@@ -41,15 +44,29 @@ export async function qualifySalesforceLifecycle(runtimeRoot: string, pluginRoot
   let available = true;
   let snapshot: Snapshot = { state: 'ready', value: identity };
   let getterFailed = false;
+  let contextReads = 0;
   let response = { code: 0, stdout: '', stderr: '' };
   const calls: string[][] = [];
+  const simulatedSetupEffects: string[][] = [];
+  const expectedLogin = [
+    'sf',
+    'org',
+    'login',
+    'web',
+    '--set-default',
+    '--instance-url',
+    'https://example.my.salesforce.com',
+  ];
   const tools: Tool[] = [];
   const handlers = new Map<string, Handler>();
   let definition: Definition | undefined;
   let prepared: Plan | undefined;
   let validations = 0;
+  const directory = await mkdtemp(join(tmpdir(), 'salesforce-lifecycle-fixture-'));
   const previousUrl = process.env.SF_ORG_INSTANCE_URL;
+  const previousConfiguration = process.env.SF_PIPELINE_CONFIG;
   process.env.SF_ORG_INSTANCE_URL = 'https://example.my.salesforce.com';
+  process.env.SF_PIPELINE_CONFIG = join(directory, 'config.json');
   try {
     await factory({
       presentation,
@@ -72,6 +89,7 @@ export async function qualifySalesforceLifecycle(runtimeRoot: string, pluginRoot
           definition = value;
           return {
             get: async () => {
+              contextReads++;
               if (getterFailed) throw new Error('Synthetic unavailable integration getter');
               return snapshot;
             },
@@ -130,58 +148,126 @@ export async function qualifySalesforceLifecycle(runtimeRoot: string, pluginRoot
     check((await definition.probe(AbortSignal.timeout(30000))).value?.userId === identity.userId, 'ready');
     scenarios.push('ready');
 
-    const beforeReview = calls.length;
-    const plan = await definition.prepareSetup();
-    await plan.validate?.();
-    check(calls.length === beforeReview && validations === 1, 'review never executes setup');
-    check(plan.steps.length === 1 && plan.steps[0].kind === 'login', 'human login review');
-    check(
-      plan.steps[0].argv.join(' ') ===
-        'sf org login web --set-default --instance-url https://example.my.salesforce.com',
-      'reviewed login argv',
-    );
-    scenarios.push('setup-review-only');
+    const integration = definition;
+    const executePlan = (reviewedPlan: Plan) =>
+      executeReviewedSetup(
+        {
+          setupPlan: reviewedPlan,
+          verifyAfterSetup: (_plan: Plan, signal?: AbortSignal) => integration.probe(signal),
+        },
+        reviewedPlan,
+        async (step: SetupStep) => {
+          check(
+            step.kind === 'login' &&
+              step.stdin === 'inherit' &&
+              JSON.stringify(step.argv) === JSON.stringify(expectedLogin),
+            'only the reviewed Salesforce CLI browser login can reach the simulated runner',
+          );
+          check(response.code !== 0, 'the simulated runner never logs in with valid credentials');
+          simulatedSetupEffects.push([...step.argv]);
+          response = { code: 0, stdout: '', stderr: '' };
+          return 0;
+        },
+        AbortSignal.timeout(30000),
+      );
 
-    const hint = handlers.get('before_agent_start');
+    for (let cycle = 0; cycle < 2; cycle++) {
+      const readyPlan = await integration.prepareSetup();
+      check(readyPlan.steps.length === 0, 'ready setup has no effects');
+      check((await executePlan(readyPlan)).state === 'ready', 'ready setup verifies the existing org');
+    }
+    check(
+      prepared === undefined && validations === 0 && simulatedSetupEffects.length === 0,
+      'ready setup bypasses browser preparation',
+    );
+    scenarios.push('ready-setup-zero-effects');
+
+    response = { code: 1, stdout: '', stderr: 'No default org' };
+    const loginPlan = await integration.prepareSetup();
+    check(validations === 0 && simulatedSetupEffects.length === 0, 'preparing a login never executes setup');
+    check(
+      loginPlan.steps.length === 1 &&
+        loginPlan.steps[0].kind === 'login' &&
+        loginPlan.steps[0].stdin === 'inherit' &&
+        JSON.stringify(loginPlan.steps[0].argv) === JSON.stringify(expectedLogin),
+      'unauthenticated setup reviews one exact browser login',
+    );
+    const signedIn = await executePlan(loginPlan);
+    check(signedIn.state === 'ready' && signedIn.value?.orgId === identity.orgId, 'setup verifies the resulting org');
+    check(validations === 1 && simulatedSetupEffects.length === 1, 'one validated browser login');
+    check(
+      (await executePlan(await integration.prepareSetup())).state === 'ready',
+      'authentication is reused after setup',
+    );
+    check(validations === 1 && simulatedSetupEffects.length === 1, 'verified credentials prevent a second login');
+    scenarios.push('unauthenticated-reviewed-browser-login');
+
+    const prompt = handlers.get('before_agent_start');
     const pipelineRequest = { prompt: 'Show my Salesforce pipeline' };
     const beforeHint = calls.length;
-    check(hint && (await hint(pipelineRequest)) === undefined && calls.length === beforeHint, 'hint-absent');
-    scenarios.push('hint-absent');
-    await contextApi.rememberSalesforceReport(
-      identity,
-      {
-        generated: new Date().toISOString(),
-        currencyBreakdown: [{ netNew: { total: 1234567.89 }, forecast: {} }],
-      },
-      'synthetic',
-    );
+    const beforeContext = contextReads;
     check(
-      (await hint?.({ prompt: 'Why is the sky blue?' })) === undefined && calls.length === beforeHint,
-      'unrelated request never reads the previous report',
+      prompt && (await prompt(pipelineRequest)) === undefined,
+      'fresh pipeline request has no automatic identity hint',
     );
-    const message = (await hint?.(pipelineRequest)) as {
-      message?: { display: boolean; customType: string; content: string };
+    const generated = new Date().toISOString();
+    const pipelineReport = {
+      generated,
+      currencyBreakdown: [{ currency: 'CAD', netNew: { total: 1234567.89 }, forecast: {} }],
     };
-    check(message?.message?.display === false && message.message.customType === 'salesforce_hint', 'hidden hint');
+    await contextApi.rememberSalesforceReport(identity, pipelineReport, 'synthetic');
     check(
-      message.message?.content.includes('Currency unknown: 1,234,567.89') &&
-        message.message.content.includes('0 deals, 0 accounts'),
-      'hint fidelity',
+      (await prompt?.({ prompt: 'Why is the sky blue?' })) === undefined,
+      'unrelated request has no automatic identity hint',
     );
-    scenarios.push('hint-present');
+    check((await prompt?.(pipelineRequest)) === undefined, 'cached report is omitted from model context');
+    scenarios.push('no-automatic-identity-hints');
+
+    const userMessage = { role: 'user', content: pipelineRequest.prompt };
+    const legacyHint = { role: 'custom', customType: 'salesforce_hint', content: 'Legacy Salesforce identity' };
+    const context = (await handlers.get('context')?.({ messages: [userMessage, legacyHint] })) as
+      | { messages: { customType?: string; content: string }[] }
+      | undefined;
+    check(
+      context?.messages.includes(userMessage) &&
+        !context.messages.some((message) => message.customType === legacyHint.customType) &&
+        context.messages.some(
+          (message) =>
+            message.customType === 'salesforce_command_guidance' && message.content.includes('sf_pipeline_report'),
+        ),
+      'context removes historic identity hints and keeps explicit pipeline routing',
+    );
+    scenarios.push('legacy-hints-removed');
+
     snapshot = { state: 'unavailable' };
-    check((await hint?.(pipelineRequest)) === undefined, 'hint-unavailable');
-    scenarios.push('hint-unavailable');
+    check((await prompt?.(pipelineRequest)) === undefined, 'unavailable integration does not emit an identity hint');
     getterFailed = true;
-    let rejected = false;
-    try {
-      await hint?.(pipelineRequest);
-    } catch {
-      rejected = true;
-    }
-    check(rejected, 'hint-failed is not invented evidence');
+    check(
+      (await prompt?.(pipelineRequest)) === undefined,
+      'pipeline prompt does not depend on a working identity getter',
+    );
     getterFailed = false;
-    scenarios.push('hint-failed');
+    check(
+      calls.length === beforeHint && contextReads === beforeContext,
+      'prompt and context handlers make no identity reads',
+    );
+    scenarios.push('no-automatic-identity-reads');
+
+    const explicitReport = tools.find((tool) => tool.name === 'sf_pipeline_report');
+    const reportView = JSON.stringify(
+      explicitReport?.presentation.result(
+        { content: [], details: { pipelineReport, pipelineEvidence: { orgAlias: identity.orgAlias } } },
+        { expanded: false, isPartial: false },
+        {},
+      ),
+    );
+    check(
+      reportView?.includes('Pipeline summary') &&
+        reportView.includes('1,234,567.89') &&
+        reportView.includes('synthetic'),
+      'explicit pipeline tool still presents its report and scope',
+    );
+    scenarios.push('explicit-pipeline-result');
     for (const [label, userType, principalType] of [
       ['human-profile', 'Standard', 'user'],
       ['service-profile', 'AutomatedProcess', 'service'],
@@ -225,6 +311,7 @@ export async function qualifySalesforceLifecycle(runtimeRoot: string, pluginRoot
       pluginVersion: pluginManifest.version,
       evidenceTier: 'installed-plugin-module-with-injected-synthetic-responses',
       setupExecuted: false,
+      simulatedSetupEffects,
       serviceProbed: false,
     };
   } finally {
@@ -233,6 +320,9 @@ export async function qualifySalesforceLifecycle(runtimeRoot: string, pluginRoot
     contextApi.configurePersonProfile();
     if (previousUrl === undefined) delete process.env.SF_ORG_INSTANCE_URL;
     else process.env.SF_ORG_INSTANCE_URL = previousUrl;
+    if (previousConfiguration === undefined) delete process.env.SF_PIPELINE_CONFIG;
+    else process.env.SF_PIPELINE_CONFIG = previousConfiguration;
+    await rm(directory, { recursive: true, force: true });
   }
 }
 
