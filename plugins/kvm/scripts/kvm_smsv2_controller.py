@@ -3117,6 +3117,13 @@ def setup_status(store: StateStore, runner: Runner) -> dict[str, Any]:
     accepted = False
     if host.get("state") == "unavailable" or host.get("reason") == "not_authenticated":
         return {**host, "deploymentAccepted": False}
+    if (store.receipts / "interrupted.json").exists():
+        return {
+            **host,
+            "state": "setup_required",
+            "deploymentAccepted": False,
+            "guidance": "Inspect the interrupted operation and fresh status before retrying.",
+        }
     if host.get("state") == "ready":
         try:
             status_receipt = store.read_receipt("status")
@@ -3676,6 +3683,8 @@ def main(argv: list[str] | None = None) -> None:
                                 {"command": args.command, "action": args.action},
                             )
                     raise
+                if mutating:
+                    (store.receipts / "interrupted.json").unlink(missing_ok=True)
         payload = envelope(args.command, result)
         print(json.dumps(payload, sort_keys=True))
     except ControllerCancelledError:

@@ -19,7 +19,7 @@ and this project adheres to
 
 - **`platform`** bumped to v6.2.7. Use F5 login profile terminology in guided setup.
 
-- **`kvm`** bumped to v3.2.7
+- **`kvm`** bumped to v3.2.8
 
 - **`gcloud`** bumped to v1.6.8
 

@@ -1003,6 +1003,24 @@ class ControllerContractTests(unittest.TestCase):
             self.assertEqual(store.read_receipt("interrupted")["command"], "reconcile")
             with store.lock():
                 self.assertTrue(store.root.is_dir())
+            with mock.patch.object(
+                controller, "readiness", return_value={"state": "ready"}
+            ):
+                status = controller.setup_status(store, mock.Mock())
+            self.assertEqual(status["state"], "setup_required")
+            self.assertFalse(status["deploymentAccepted"])
+            self.assertIn("interrupted operation", status["guidance"])
+            self.assertEqual(store.read_receipt("interrupted")["command"], "reconcile")
+            with (
+                mock.patch.object(controller, "StateStore", return_value=store),
+                mock.patch.object(controller, "_validate_before_writes"),
+                mock.patch.object(
+                    controller, "dispatch", return_value={"accepted": True}
+                ),
+                mock.patch("sys.stdout", io.StringIO()),
+            ):
+                controller.main(["--json", "reconcile"])
+            self.assertFalse((store.receipts / "interrupted.json").exists())
 
     def test_xc_read_error_identifies_the_safe_request_path(self):
         request_path = "/api/config/namespaces/system/network_interfaces"
