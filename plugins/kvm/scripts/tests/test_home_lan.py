@@ -814,8 +814,11 @@ class HomeLanContracts(unittest.TestCase):
             ),
             mock.patch.object(controller, "execute_checkpoint"),
             self.assertRaisesRegex(controller.ControllerError, "management identity"),
+            tempfile.TemporaryDirectory() as directory,
         ):
-            controller.prepare_home_lan(mock.Mock(), runner, {})
+            controller.prepare_home_lan(
+                controller.StateStore(pathlib.Path(directory)), runner, {}
+            )
         self.assertEqual(runner.checked.call_args.args[0][-1], "restore")
 
     def test_successful_bridge_records_original_state_for_owned_teardown(self):
@@ -835,6 +838,14 @@ class HomeLanContracts(unittest.TestCase):
             store = controller.StateStore(pathlib.Path(directory))
             store.ensure()
             runner = mock.Mock()
+
+            def inspect_timer(argv):
+                if argv[:2] == ["systemctl", "show"]:
+                    return "loaded"
+                self.assertFalse(store.read_receipt("lan")["inventory"]["bridgeReady"])
+                return ""
+
+            runner.checked.side_effect = inspect_timer
             with (
                 mock.patch.object(
                     controller,
@@ -855,6 +866,66 @@ class HomeLanContracts(unittest.TestCase):
             ):
                 controller.prepare_home_lan(store, runner, {})
             self.assertFalse(store.read_receipt("lan")["inventory"]["bridgeReady"])
+
+    def test_interrupted_bridge_resumes_from_original_inventory_without_reapplying(
+        self,
+    ):
+        before = {
+            "manager": "NetworkManager",
+            "wiredLink": "enp5s0",
+            "bridge": "xckvmlan",
+            "hostAddress": "192.168.2.240",
+            "gateway": "192.168.2.1",
+            "physicalMac": "00:11:22:33:44:55",
+            "subnet": "192.168.2.0/24",
+            "bridgeReady": False,
+            "ipv6": False,
+            "neighbors": [],
+        }
+        with tempfile.TemporaryDirectory() as directory:
+            store = controller.StateStore(pathlib.Path(directory))
+            runner = mock.Mock()
+            with (
+                mock.patch.object(controller, "observe_home_lan", return_value=before),
+                mock.patch.object(
+                    controller,
+                    "execute_checkpoint",
+                    side_effect=controller.ControllerCancelledError("SIGTERM"),
+                ),
+                self.assertRaises(controller.ControllerCancelledError),
+            ):
+                controller.prepare_home_lan(store, runner, {})
+            self.assertFalse(
+                store.read_receipt("lan-preparation")["inventory"]["bridgeReady"]
+            )
+            runner.checked.assert_not_called()
+            runner.checked.side_effect = ["loaded", ""]
+            with (
+                mock.patch.object(
+                    controller,
+                    "observe_home_lan",
+                    return_value={**before, "bridgeReady": True},
+                ),
+                mock.patch.object(controller, "execute_checkpoint") as checkpoint,
+                mock.patch.object(
+                    controller.shutil, "which", return_value="/usr/bin/arping"
+                ),
+                mock.patch.object(controller, "_observed_lan_leases", return_value=[]),
+                mock.patch.object(
+                    controller,
+                    "select_lan_addresses",
+                    return_value=("192.168.2.253", "192.168.2.254"),
+                ),
+                mock.patch.object(controller, "validate_lan_recheck"),
+            ):
+                controller.prepare_home_lan(store, runner, {})
+                checkpoint.assert_not_called()
+            self.assertFalse((store.receipts / "lan-preparation.json").exists())
+            self.assertFalse(store.read_receipt("lan")["inventory"]["bridgeReady"])
+            self.assertEqual(
+                runner.checked.call_args.args[0],
+                ["sudo", "systemctl", "stop", "kvm-smsv2-lan-rollback.timer"],
+            )
 
     def test_restore_skips_expired_transient_timers(self):
         with tempfile.TemporaryDirectory() as directory:

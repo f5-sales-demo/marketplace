@@ -490,7 +490,7 @@
     {
       "name": "salesforce",
       "description": "Salesforce pipeline intelligence with shared lifecycle setup, account discovery, context, and reporting tools",
-      "version": "3.2.5",
+      "version": "3.2.6",
       "author": {
         "name": "f5-sales-demo"
       },
@@ -918,7 +918,7 @@
     {
       "name": "kvm",
       "description": "Dual-NIC KVM Secure Mesh Site v2 with isolated SLO, home-LAN SLI, inside VIP, and rollback-protected host preparation",
-      "version": "3.2.6",
+      "version": "3.2.7",
       "homepage": "https://github.com/f5-sales-demo/marketplace/tree/main/plugins/kvm",
       "license": "Apache-2.0",
       "author": {
@@ -952,10 +952,11 @@
           "kvm"
         ],
         "requirements": [
-          "Terraform CLI",
-          "libvirt and qemu system access",
-          "curl",
-          "F5 Distributed Cloud Platform integration"
+          "Ubuntu 24.04 x86-64 with access to /dev/kvm",
+          "libvirt and QEMU system access",
+          "Passwordless sudo",
+          "Terraform CLI and curl",
+          "F5 Distributed Cloud Platform integration with an active F5 login profile and application namespace"
         ],
         "setupRequired": true,
         "setupAuthorization": "install",
@@ -967,19 +968,21 @@
           "kind": "integration",
           "id": "kvm",
           "action": "setup",
-          "check": "Read KVM controller setup status"
+          "check": "Read KVM controller setup status, including host, privileges, Platform context, and owned deployment"
         },
         "hosts": [
-          "Linux x86-64 with KVM and libvirt"
+          "Ubuntu 24.04 x86-64 with KVM and libvirt"
         ],
         "platforms": [
           "linux"
         ],
         "setupInput": [
-          "An active F5 Distributed Cloud context and interactive sudo if needed"
+          "An active F5 login profile and application namespace"
         ],
         "persistentChanges": [],
-        "setupNotes": [],
+        "setupNotes": [
+          "The controller checks passwordless sudo before installation or deployment."
+        ],
         "setupEffects": [
           {
             "description": "Apply kvm host setup",
@@ -996,8 +999,7 @@
               "XCSH_API_URL",
               "XCSH_API_TOKEN",
               "XCSH_NAMESPACE"
-            ],
-            "stdin": "inherit"
+            ]
           }
         ],
         "setupEnvironment": [

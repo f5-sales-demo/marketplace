@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
 import { presentation } from '@f5-sales-demo/xcsh/presentation';
 import { presentTool } from '../src/presentation';
-import { KVM_SMSV2_CONTROLLER } from '../src/tools';
+import { controllerArgv, KVM_SMSV2_CONTROLLER } from '../src/tools';
 
 type PluginSection = ReturnType<typeof presentation.data>[number];
 const tool = (action: string) => presentTool({ name: `kvm_smsv2_${action}`, label: `KVM ${action}` }, presentation);
@@ -52,21 +52,16 @@ test('readiness summarizes state, consequential checks and capacity units', () =
 test('call declares exact controller argv including params and effective scope', () => {
   const args = { siteName: "synthetic ' site", applicationNamespace: '' };
   const v = tool('deploy').presentation.call(args, { expanded: false, isPartial: false });
-  expect(v.sections?.find((s) => s.kind === 'code')?.argv).toEqual([
-    KVM_SMSV2_CONTROLLER,
-    '--json',
-    'deploy',
-    '--params',
-    JSON.stringify(args),
-  ]);
+  const instructions = v.sections?.find((section) => section.kind === 'code');
+  const deploy = [KVM_SMSV2_CONTROLLER, '--json', 'deploy', '--params', JSON.stringify(args)];
+  expect(instructions?.text).toBe(presentation.command(deploy).text);
+  if (instructions?.argv) expect(instructions.argv).toEqual(deploy);
+
   const empty = tool('readiness').presentation.call({ ignored: true }, { expanded: false, isPartial: false });
-  expect(empty.sections?.find((s) => s.kind === 'code')?.argv).toEqual([
-    KVM_SMSV2_CONTROLLER,
-    '--json',
-    'readiness',
-    '--params',
-    '{}',
-  ]);
+  const readiness = [KVM_SMSV2_CONTROLLER, '--json', 'readiness', '--params', '{}'];
+  const emptyInstructions = empty.sections?.find((section) => section.kind === 'code');
+  expect(emptyInstructions?.text).toBe(presentation.command(readiness).text);
+  if (emptyInstructions?.argv) expect(emptyInstructions.argv).toEqual(readiness);
 });
 test('status retains acceptance, identity, traffic counts and absent resources', () => {
   const v = view('status', {
@@ -188,17 +183,14 @@ test('declared Bash and Zsh commands reconstruct exact argv using a harmless exe
     .presentation.call(args, { expanded: false, isPartial: false })
     .sections?.find((s) => s.kind === 'code');
   expect(declared?.kind).toBe('code');
-  if (declared?.kind !== 'code' || !declared.argv) throw new Error('Missing declared argv');
-  const harmless = presentation.command([
-    'python3',
-    '-c',
-    'import json,sys; print(json.dumps(sys.argv[1:]))',
-    ...declared.argv,
-  ]);
+  const argv = controllerArgv('deploy', args);
+  if (declared?.kind !== 'code') throw new Error('Missing declared command');
+  expect(declared.text).toBe(presentation.command(argv).text);
+  const harmless = presentation.command(['python3', '-c', 'import json,sys; print(json.dumps(sys.argv[1:]))', ...argv]);
   for (const shell of ['bash', 'zsh']) {
     const executed = Bun.spawnSync([shell, '-c', harmless.text], { stdout: 'pipe', stderr: 'pipe' });
     expect(executed.exitCode).toBe(0);
-    expect(JSON.parse(new TextDecoder().decode(executed.stdout))).toEqual(declared.argv);
+    expect(JSON.parse(new TextDecoder().decode(executed.stdout))).toEqual(argv);
   }
 });
 

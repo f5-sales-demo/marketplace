@@ -157,10 +157,10 @@ customer files and results out of public receipts.
 
 ## Authentication
 
-Run `xcsh plugin setup salesforce` from an interactive terminal. xcsh
-shows the immutable installer, login, dependency, environment-name,
-profile-collection, and verification plan before asking for confirmation.
-The plugin never performs authentication from a model-callable tool.
+Run `xcsh plugin setup salesforce` from an interactive terminal to verify the
+default org and review private report mappings. xcsh reuses working Salesforce
+CLI authentication. When sign-in is required, setup shows the Salesforce CLI
+browser login command and its instance URL before execution.
 
 For an organization with My Domain, set its login URL before setup:
 
@@ -250,13 +250,13 @@ give me a full account overview for ACCOUNT NAME including contacts, open opport
 | Skill              | Purpose                                     |
 | ------------------ | ------------------------------------------- |
 | `salesforce-index` | Routes requests to the right skill or agent |
-| `salesforce-auth`  | Container-adapted org authentication        |
+| `salesforce-auth`  | Reviewed Salesforce CLI org authentication  |
 
 ## Commands
 
 | Command                        | Purpose                                                   |
 | ------------------------------ | --------------------------------------------------------- |
-| `xcsh plugin setup salesforce` | Review and run Salesforce installation and authentication |
+| `xcsh plugin setup salesforce` | Verify the default org and review private report mappings |
 | `/salesforce:sf-status`        | Check org connection status                               |
 
 ## CLI Agent

@@ -3,14 +3,8 @@
 set -euo pipefail
 
 repository=https://github.com/f5-sales-demo/xcsh.git
-branch="${XCSH_DEVELOPMENT_BRANCH:-main}"
-git check-ref-format "refs/heads/$branch"
-reference="refs/heads/$branch"
+reference=refs/heads/main
 remote_head=$(git ls-remote --heads "$repository" "$reference")
-if [[ -z "$remote_head" && "$branch" != main ]]; then
-  reference=refs/heads/main
-  remote_head=$(git ls-remote --heads "$repository" "$reference")
-fi
 read -r revision reported_ref <<<"$remote_head"
 if [[ ! "$revision" =~ ^[0-9a-f]{40}$ || "$reported_ref" != "$reference" ]]; then
   printf 'Could not resolve xcsh development ref %s\n' "$reference" >&2

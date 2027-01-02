@@ -22,6 +22,7 @@ import pwd
 import re
 import select
 import shutil
+import signal
 import socket
 import subprocess
 import sys
@@ -35,7 +36,7 @@ import zipfile
 from typing import Any
 
 SCHEMA_VERSION = "kvm.smsv2/v3"
-CONTROLLER_VERSION = "3.0.2"
+CONTROLLER_VERSION = "3.0.3"
 TERRAFORM_VERSION = "1.16.3"
 TERRAFORM_SHA256 = "093b6ae9a2228af5029c41606bc96eb583553528aad1bfe7e0b4d62fc91e25d8"
 OWNER = "xcsh-kvm-smsv2-v3"
@@ -101,6 +102,75 @@ XC_READ_RETRY_DELAY_SECONDS = 2
 
 class ControllerError(RuntimeError):
     pass
+
+
+class ControllerCancelledError(Exception):
+    """Stop without classifying an interrupted provider call as a failure."""
+
+
+def _cancel_controller(signum: int, _frame: Any) -> None:
+    for interrupt in (signal.SIGINT, signal.SIGTERM):
+        signal.signal(interrupt, signal.SIG_IGN)
+    raise ControllerCancelledError(signal.Signals(signum).name)
+
+
+def _unattended_argv(argv: list[str]) -> list[str]:
+    if argv[0] == "sudo" and argv[1:2] != ["-n"]:
+        return ["sudo", "-n", *argv[1:]]
+    return argv
+
+
+def _stop_child_group(process: subprocess.Popen[Any], terraform: bool) -> None:
+    with contextlib.suppress(ProcessLookupError):
+        os.killpg(process.pid, signal.SIGINT if terraform else signal.SIGTERM)
+    if process.stdin and not process.stdin.closed:
+        process.stdin.close()
+    process.stdin = None
+    try:
+        process.communicate(timeout=30 if terraform else 5)
+    except subprocess.TimeoutExpired:
+        with contextlib.suppress(ProcessLookupError):
+            os.killpg(process.pid, signal.SIGKILL)
+        process.communicate()
+
+
+@contextlib.contextmanager
+def _managed_child(argv: list[str], **options: Any) -> Iterator[subprocess.Popen[Any]]:
+    pending = None
+
+    def defer(signum: int, _frame: Any) -> None:
+        nonlocal pending
+        pending = signum
+
+    # Defer cancellation during Popen so the controller always obtains the
+    # child PID before it can unwind and reap the process group.
+    signals = [
+        signum
+        for signum in (signal.SIGINT, signal.SIGTERM)
+        if signal.getsignal(signum) is _cancel_controller
+    ]
+    for signum in signals:
+        signal.signal(signum, defer)
+    try:
+        process = subprocess.Popen(
+            _unattended_argv(argv), start_new_session=True, **options
+        )
+    except BaseException:
+        for signum in signals:
+            signal.signal(signum, _cancel_controller)
+        raise
+    try:
+        for signum in signals:
+            signal.signal(signum, _cancel_controller)
+        if pending is not None:
+            _cancel_controller(pending, None)
+        yield process
+    finally:
+        if process.returncode is None:
+            _stop_child_group(process, pathlib.Path(argv[0]).name == "terraform")
+        for stream in (process.stdin, process.stdout, process.stderr):
+            if stream and not stream.closed:
+                stream.close()
 
 
 def allowed_lan_subnet(value: str) -> bool:
@@ -447,62 +517,55 @@ def bridge_transaction_command(manager: str, wired_link: str, bridge: str) -> li
 def execute_checkpoint(argv: list[str]) -> None:
     environment = dict(os.environ)
     environment["LC_ALL"] = "C"
-    try:
-        process = subprocess.Popen(
-            argv,
-            stdin=subprocess.PIPE,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.STDOUT,
-            env=environment,
-        )
-    except OSError as error:
-        raise ControllerError("NetworkManager checkpoint could not start") from error
     output = bytearray()
     deadline = time.monotonic() + 130
     prompt = b'Type "Yes" to commit the changes:'
     marker = b"KVM_BRIDGE_VERIFIED\n"
     try:
-        if process.stdout is None or process.stdin is None:
-            raise ControllerError("NetworkManager checkpoint streams are unavailable")
-        while time.monotonic() < deadline:
-            ready, _, _ = select.select([process.stdout], [], [], 1)
-            if not ready:
-                if process.poll() is not None:
-                    break
-                continue
-            chunk = os.read(process.stdout.fileno(), 4096)
-            if not chunk:
-                break
-            output.extend(chunk)
-            if len(output) > 8192:
-                del output[:-8192]
-            if prompt in output:
-                verified = marker in output
-                if verified:
-                    process.stdin.write(b"Yes\n")
-                    process.stdin.flush()
-                process.stdin.close()
-                process.wait(timeout=15)
-                if verified and process.returncode == 0:
-                    return
+        with _managed_child(
+            argv,
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            env=environment,
+        ) as process:
+            if process.stdout is None or process.stdin is None:
                 raise ControllerError(
-                    "NetworkManager checkpoint rejected an unverified bridge"
+                    "NetworkManager checkpoint streams are unavailable"
                 )
-        raise ControllerError(
-            "NetworkManager checkpoint ended without verified confirmation"
-        )
+            while time.monotonic() < deadline:
+                ready, _, _ = select.select([process.stdout], [], [], 1)
+                if not ready:
+                    if process.poll() is not None:
+                        break
+                    continue
+                chunk = os.read(process.stdout.fileno(), 4096)
+                if not chunk:
+                    break
+                output.extend(chunk)
+                if len(output) > 8192:
+                    del output[:-8192]
+                if prompt in output:
+                    verified = marker in output
+                    if verified:
+                        process.stdin.write(b"Yes\n")
+                        process.stdin.flush()
+                    process.stdin.close()
+                    process.wait(timeout=15)
+                    if verified and process.returncode == 0:
+                        return
+                    raise ControllerError(
+                        "NetworkManager checkpoint rejected an unverified bridge"
+                    )
+            raise ControllerError(
+                "NetworkManager checkpoint ended without verified confirmation"
+            )
+    except OSError as error:
+        raise ControllerError("NetworkManager checkpoint could not start") from error
     except subprocess.TimeoutExpired as error:
         raise ControllerError(
             "NetworkManager checkpoint confirmation timed out"
         ) from error
-    finally:
-        if process.poll() is None:
-            process.kill()
-            process.wait()
-        if process.stdin and not process.stdin.closed:
-            process.stdin.close()
-        if process.stdout:
-            process.stdout.close()
 
 
 def observe_home_lan(runner: Runner) -> dict[str, Any]:
@@ -647,6 +710,62 @@ def _observed_lan_leases(runner: Runner, subnet: str) -> list[str]:
     return leases
 
 
+def _prepare_lan_bridge(runner: Runner, snapshot: dict[str, Any]) -> dict[str, Any]:
+    argv = bridge_transaction_command(
+        snapshot["manager"], snapshot["wiredLink"], snapshot["bridge"]
+    )
+    command = [
+        *argv,
+        snapshot["hostAddress"],
+        snapshot["gateway"],
+        snapshot["physicalMac"],
+        "yes" if snapshot["ipv6"] else "no",
+    ]
+    if snapshot["manager"] == "NetworkManager":
+        execute_checkpoint(command)
+    elif runner.run(command, timeout=150).returncode:
+        raise ControllerError(
+            "timed bridge transaction failed; original network configuration must be verified"
+        )
+    try:
+        verified = observe_home_lan(runner)
+        if (
+            not verified["bridgeReady"]
+            or verified["subnet"] != snapshot["subnet"]
+            or verified["hostAddress"] != snapshot["hostAddress"]
+        ):
+            raise ControllerError("bridge transaction changed the management identity")
+    except ControllerError:
+        try:
+            runner.checked(
+                [
+                    "sudo",
+                    "python3",
+                    str(pathlib.Path(__file__).with_name("bridge-prep.py")),
+                    "restore",
+                ],
+                timeout=155,
+            )
+        except ControllerError as error:
+            raise ControllerError(
+                "bridge validation and management rollback failed; inspect the host rollback timer"
+            ) from error
+        raise
+    return verified
+
+
+def _finish_lan_preparation(runner: Runner, pending: pathlib.Path) -> None:
+    if not pending.exists():
+        return
+    timer = "kvm-smsv2-lan-rollback.timer"
+    loaded = runner.checked(
+        ["systemctl", "show", "--property=LoadState", "--value", timer]
+    )
+    if loaded.strip() not in ("", "not-found"):
+        runner.checked(["sudo", "systemctl", "stop", timer])
+    pending.unlink()
+
+
 def prepare_home_lan(
     store: StateStore,
     runner: Runner,
@@ -655,54 +774,20 @@ def prepare_home_lan(
     allow_missing_owned: bool = False,
 ) -> dict[str, Any]:
     snapshot = observe_home_lan(runner)
+    pending = store.receipts / "lan-preparation.json"
     original_snapshot = snapshot
-    if not snapshot["bridgeReady"]:
-        argv = bridge_transaction_command(
-            snapshot["manager"], snapshot["wiredLink"], snapshot["bridge"]
-        )
-        command = [
-            *argv,
-            snapshot["hostAddress"],
-            snapshot["gateway"],
-            snapshot["physicalMac"],
-            "yes" if snapshot["ipv6"] else "no",
-        ]
-        if snapshot["manager"] == "NetworkManager":
-            execute_checkpoint(command)
-        elif runner.run(command, timeout=150).returncode:
+    if pending.exists():
+        original_snapshot = store.read_receipt("lan-preparation")["inventory"]
+        if any(
+            snapshot.get(field) != original_snapshot.get(field)
+            for field in ("wiredLink", "bridge", "hostAddress", "gateway", "subnet")
+        ):
             raise ControllerError(
-                "timed bridge transaction failed; original network configuration must be verified"
+                "management identity changed during bridge preparation"
             )
-        try:
-            verified = observe_home_lan(runner)
-            if (
-                not verified["bridgeReady"]
-                or verified["subnet"] != snapshot["subnet"]
-                or verified["hostAddress"] != snapshot["hostAddress"]
-            ):
-                raise ControllerError(
-                    "bridge transaction changed the management identity"
-                )
-            runner.checked(
-                ["sudo", "systemctl", "stop", "kvm-smsv2-lan-rollback.timer"]
-            )
-        except ControllerError:
-            try:
-                runner.checked(
-                    [
-                        "sudo",
-                        "python3",
-                        str(pathlib.Path(__file__).with_name("bridge-prep.py")),
-                        "restore",
-                    ],
-                    timeout=155,
-                )
-            except ControllerError as error:
-                raise ControllerError(
-                    "bridge validation and management rollback failed; inspect the host rollback timer"
-                ) from error
-            raise
-        snapshot = verified
+    if not snapshot["bridgeReady"]:
+        store.write_receipt("lan-preparation", {"inventory": original_snapshot})
+        snapshot = _prepare_lan_bridge(runner, snapshot)
     if not shutil.which("arping"):
         raise ControllerError(
             "iputils-arping is required for best-effort LAN conflict probing"
@@ -772,11 +857,25 @@ def prepare_home_lan(
         config["lan"] = addresses
         path = store.root / "deployment.json"
         fd, temporary = tempfile.mkstemp(prefix=".deployment.", dir=store.root)
-        with os.fdopen(fd, "w", encoding="utf-8") as stream:
-            json.dump(config, stream, sort_keys=True)
-            stream.write("\n")
-        os.chmod(temporary, 0o600)
-        os.replace(temporary, path)
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as stream:
+                json.dump(config, stream, sort_keys=True)
+                stream.write("\n")
+                stream.flush()
+                os.fsync(stream.fileno())
+            os.chmod(temporary, 0o600)
+            os.replace(temporary, path)
+        finally:
+            with contextlib.suppress(FileNotFoundError):
+                os.unlink(temporary)
+        expected = None
+    validate_lan_recheck(
+        addresses,
+        expected,
+        lambda address: _lan_arp_mac(runner, snapshot["bridge"], address),
+        allow_missing_owned=allow_missing_owned,
+    )
+    if pending.exists() or not (store.receipts / "lan.json").exists():
         store.write_receipt(
             "lan",
             {
@@ -785,13 +884,7 @@ def prepare_home_lan(
                 "dhcpExclusionVerified": False,
             },
         )
-        expected = None
-    validate_lan_recheck(
-        addresses,
-        expected,
-        lambda address: _lan_arp_mac(runner, snapshot["bridge"], address),
-        allow_missing_owned=allow_missing_owned,
-    )
+    _finish_lan_preparation(runner, pending)
     return addresses
 
 
@@ -1243,15 +1336,18 @@ class Runner:
         input_text: str | None = None,
     ) -> subprocess.CompletedProcess[str]:
         try:
-            return subprocess.run(
+            with _managed_child(
                 argv,
+                stdin=subprocess.DEVNULL if input_text is None else subprocess.PIPE,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
                 text=True,
-                input=input_text,
-                capture_output=True,
-                check=False,
-                timeout=timeout,
                 env=self._environment(env),
-            )
+            ) as process:
+                stdout, stderr = process.communicate(input_text, timeout=timeout)
+                return subprocess.CompletedProcess(
+                    argv, process.returncode, stdout, stderr
+                )
         except (OSError, subprocess.TimeoutExpired) as error:
             return subprocess.CompletedProcess(argv, 127, "", type(error).__name__)
 
@@ -1427,10 +1523,7 @@ def _install_terraform(runner: Runner) -> None:
         )
 
 
-def readiness(
-    runner: Runner | None = None, store: StateStore | None = None
-) -> dict[str, Any]:
-    runner = runner or Runner()
+def supported_host() -> bool:
     os_release: dict[str, str] = {}
     try:
         for line in pathlib.Path("/etc/os-release").read_text().splitlines():
@@ -1438,7 +1531,39 @@ def readiness(
             if sep:
                 os_release[key] = value.strip().strip('"')
     except OSError:
-        pass
+        return False
+    return (
+        os_release.get("ID") == "ubuntu"
+        and os_release.get("VERSION_ID") == "24.04"
+        and platform.machine() == "x86_64"
+    )
+
+
+def passwordless_sudo(runner: Runner) -> bool:
+    return runner.run(["sudo", "-n", "true"]).returncode == 0
+
+
+def readiness(
+    runner: Runner | None = None, store: StateStore | None = None
+) -> dict[str, Any]:
+    runner = runner or Runner()
+    if not supported_host():
+        return {
+            "state": "unavailable",
+            "reason": "unsupported_host",
+            "guidance": "KVM requires Ubuntu 24.04 x86-64.",
+            "checks": {"platform": False},
+        }
+    store = store or StateStore()
+    bound_store = store if (store.root / "deployment.json").is_file() else None
+    sudo_ready = passwordless_sudo(runner)
+    try:
+        _credentials()
+        if bound_store is None:
+            _application_namespace({}, os.environ.get("XCSH_NAMESPACE"))
+        context_ready = True
+    except ControllerError:
+        context_ready = False
     commands = {name: shutil.which(name) is not None for name in REQUIRED_COMMANDS}
     packages = {name: package_ready(runner, name) for name in APT_PACKAGES}
     terraform_ready = commands["terraform"] and terraform_version_ready(runner)
@@ -1459,7 +1584,7 @@ def readiness(
     }
     virtualization = runner.run(["test", "-r", "/dev/kvm"]).returncode == 0
     cpu = os.cpu_count() or 0
-    selected_storage = storage_root(store)
+    selected_storage = storage_root(bound_store)
     storage_available = pathlib.Path(selected_storage).is_dir()
     disk = shutil.disk_usage(selected_storage).free // 2**30 if storage_available else 0
     memory = _memory_gib()
@@ -1478,10 +1603,14 @@ def readiness(
     except (ControllerError, TypeError):
         lan = {"bridgeReady": False, "gap": "wired LAN discovery is incomplete"}
     checks: dict[str, Any] = {
-        "platform": os_release.get("ID") == "ubuntu"
-        and os_release.get("VERSION_ID") == "24.04"
-        and platform.machine() == "x86_64",
-        "passwordlessSudo": runner.run(["sudo", "-n", "true"]).returncode == 0,
+        "platform": True,
+        "passwordlessSudo": sudo_ready,
+        "platformContext": context_ready,
+        "libvirtAccess": commands["virsh"]
+        and runner.run(
+            ["virsh", "--readonly", "--connect", "qemu:///system", "uri"]
+        ).returncode
+        == 0,
         "commands": commands,
         "packages": packages,
         "terraform": {"requiredVersion": TERRAFORM_VERSION, "ready": terraform_ready},
@@ -1498,7 +1627,7 @@ def readiness(
             "storageRoot": selected_storage,
             "storageAvailable": storage_available,
             "ready": storage_available
-            and capacity_ready(cpu, memory, disk, store=store, runner=runner),
+            and capacity_ready(cpu, memory, disk, store=bound_store, runner=runner),
         },
     }
     core_ready = (
@@ -1513,10 +1642,25 @@ def readiness(
             service["active"] and service["enabled"] for service in services.values()
         )
         and virtualization
+        and checks["libvirtAccess"]
         and artifacts_ready
         and checks["capacity"]["ready"]
     )
     checks["coreReady"] = core_ready
+    if not sudo_ready:
+        return {
+            "state": "unavailable",
+            "reason": "permission_denied",
+            "guidance": "Verify passwordless sudo with sudo -n true.",
+            "checks": checks,
+        }
+    if not context_ready:
+        return {
+            "state": "setup_required",
+            "reason": "not_authenticated",
+            "guidance": "Select an active F5 login profile and application namespace in Platform.",
+            "checks": checks,
+        }
     return {
         "state": "ready" if core_ready and lan["bridgeReady"] else "setup_required",
         "checks": checks,
@@ -1995,6 +2139,40 @@ def _terraform_env(store: StateStore | None = None) -> dict[str, str]:
     return env
 
 
+def _application_namespace(params: dict[str, Any], fallback: str | None) -> str:
+    selected = params.get("applicationNamespace") or fallback
+    if not selected:
+        raise ControllerError(
+            "application namespace is required from applicationNamespace or "
+            "XCSH_NAMESPACE"
+        )
+    if (
+        not isinstance(selected, str)
+        or selected == NAMESPACE
+        or not re.fullmatch(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?", selected)
+    ):
+        raise ControllerError("selected application namespace is invalid or system")
+    return selected
+
+
+def _validate_before_writes(
+    command: str,
+    action: str | None,
+    params: dict[str, Any],
+    store: StateStore,
+    runner: Runner,
+) -> None:
+    if not supported_host():
+        raise ControllerError("only Ubuntu 24.04 x86_64 is supported")
+    _credentials()
+    if not (store.root / "deployment.json").exists() and (
+        command in ("deploy", "reconcile") or (command == "setup" and action == "apply")
+    ):
+        _application_namespace(params, os.environ.get("XCSH_NAMESPACE"))
+    if not passwordless_sudo(runner):
+        raise ControllerError("passwordless sudo is required; verify sudo -n true")
+
+
 def _config(store: StateStore, params: dict[str, Any]) -> dict[str, Any]:
     path = store.root / "deployment.json"
     if path.exists():
@@ -2015,23 +2193,11 @@ def _config(store: StateStore, params: dict[str, Any]) -> dict[str, Any]:
                 "persisted application namespace differs from the requested namespace"
             )
         storage_root(store)
-    else:
-        selected_namespace = params.get("applicationNamespace") or os.environ.get(
-            "XCSH_NAMESPACE"
-        )
-        if not selected_namespace:
-            raise ControllerError(
-                "application namespace is required from applicationNamespace or "
-                "XCSH_NAMESPACE"
-            )
-    if (
-        not isinstance(selected_namespace, str)
-        or selected_namespace == NAMESPACE
-        or not re.fullmatch(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?", selected_namespace)
-    ):
-        raise ControllerError("selected application namespace is invalid or system")
-    if path.exists():
+        _application_namespace({}, selected_namespace)
         return value
+    selected_namespace = _application_namespace(
+        params, os.environ.get("XCSH_NAMESPACE")
+    )
     site = str(params.get("siteName") or default_site_name(socket.gethostname()))
     if not re.fullmatch(r"[a-z0-9](?:[a-z0-9-]{0,126}[a-z0-9])?", site):
         raise ControllerError("site name is not a valid XC name")
@@ -2956,6 +3122,15 @@ def setup_status(store: StateStore, runner: Runner) -> dict[str, Any]:
     """Report ready only for a currently accepted, receipt-bound deployment."""
     host = readiness(runner, store)
     accepted = False
+    if host.get("state") == "unavailable" or host.get("reason") == "not_authenticated":
+        return {**host, "deploymentAccepted": False}
+    if (store.receipts / "interrupted.json").exists():
+        return {
+            **host,
+            "state": "setup_required",
+            "deploymentAccepted": False,
+            "guidance": "Inspect the interrupted operation and fresh status before retrying.",
+        }
     if host.get("state") == "ready":
         try:
             status_receipt = store.read_receipt("status")
@@ -3448,7 +3623,7 @@ def dispatch(
             return _setup_resume(store, runner)
         raise ControllerError("setup action must be status, apply, or resume")
     if command == "readiness":
-        return readiness(runner)
+        return readiness(runner, store)
     if command == "deploy":
         return _deploy(store, params, runner)
     if command == "status":
@@ -3487,19 +3662,46 @@ def main(argv: list[str] | None = None) -> None:
         payload = envelope(args.command, ok=False, error="params must be a JSON object")
         print(json.dumps(payload, sort_keys=True), file=sys.stderr)
         raise SystemExit(2) from error
+    handlers = {
+        signum: signal.signal(signum, _cancel_controller)
+        for signum in (signal.SIGINT, signal.SIGTERM)
+    }
     try:
-        if args.command == "setup" and args.action == "apply":
-            _credentials()
         store = StateStore()
+        runner = Runner()
+        mutating = args.command in ("deploy", "reconcile", "destroy") or (
+            args.command == "setup" and args.action in ("apply", "resume")
+        )
+        if mutating:
+            _validate_before_writes(args.command, args.action, params, store, runner)
         if args.command == "readiness" or (
             args.command == "setup" and args.action == "status"
         ):
-            result = dispatch(args.command, args.action, params, store, Runner())
+            result = dispatch(args.command, args.action, params, store, runner)
         else:
             with store.lock():
-                result = dispatch(args.command, args.action, params, store, Runner())
+                try:
+                    result = dispatch(args.command, args.action, params, store, runner)
+                except ControllerCancelledError:
+                    if mutating:
+                        with contextlib.suppress(OSError):
+                            store.write_receipt(
+                                "interrupted",
+                                {"command": args.command, "action": args.action},
+                            )
+                    raise
+                if mutating:
+                    (store.receipts / "interrupted.json").unlink(missing_ok=True)
         payload = envelope(args.command, result)
         print(json.dumps(payload, sort_keys=True))
+    except ControllerCancelledError:
+        payload = envelope(
+            args.command,
+            ok=False,
+            error="KVM operation cancelled; inspect receipts and status before retrying.",
+        )
+        print(json.dumps(payload, sort_keys=True), file=sys.stderr)
+        raise SystemExit(130) from None
     except (
         ControllerError,
         OSError,
@@ -3511,6 +3713,9 @@ def main(argv: list[str] | None = None) -> None:
         payload = envelope(args.command, ok=False, error=str(error))
         print(json.dumps(payload, sort_keys=True), file=sys.stderr)
         raise SystemExit(1) from None
+    finally:
+        for signum, handler in handlers.items():
+            signal.signal(signum, handler)
 
 
 if __name__ == "__main__":
