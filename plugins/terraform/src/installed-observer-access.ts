@@ -45,14 +45,13 @@ import { openGcpObserverWireKeyReader } from './gcp-observer-wire-key-reader';
 import { type OriginalGcpSshClientProfile, readOriginalGcpSshClientProfile } from './gcp-ssh-client-profile';
 import {
   assertOriginalApplyCallback,
-  assertOriginalApplyGroupClosed,
   assertOriginalApplyLifetime,
   type OriginalApplyCallbackContext,
+  originalAccessClosureDeadline,
 } from './installed-apply-controller';
 import { linuxMonotonicMs } from './linux-clock';
 import { bindOriginalAccessReaderCollection } from './original-access-reader-source';
 import { prepareOriginalInputs, sharePendingOriginalRead } from './original-input-pair';
-import { hasFinalReaderReserveExpired, inspectFinalReaderReserve } from './reader-final-reserve';
 
 type OriginalInstalledGcpObserverAccessView = Awaited<
   ReturnType<Awaited<ReturnType<typeof openInstalledGcpObserverAccess>>['read']>
@@ -466,28 +465,7 @@ export async function openInstalledGcpObserverAccess(input: InstalledGcpObserver
       if (closure) return closure;
       closing = true;
       closure = (async () => {
-        let deadline = Math.min(context.budget.deadline + 300000, linuxMonotonicMs() + 300000);
-        if (finalCallback) {
-          if (
-            finalCallback.phase !== 'after' ||
-            !finalCallback.reserve ||
-            finalCallback.original !== context ||
-            finalCallback.nonce !== callback.nonce ||
-            finalCallback.execution.output !== callback.execution.output
-          )
-            throw new Error('Original observer final closure callback differs');
-          const reserve = finalCallback.reserve;
-          try {
-            await assertOriginalApplyCallback(finalCallback);
-          } catch (error) {
-            if (!hasFinalReaderReserveExpired(reserve)) throw error;
-          }
-          if (hasFinalReaderReserveExpired(reserve)) {
-            await assertOriginalApplyGroupClosed(finalCallback);
-            // Drain already-owned sources after proof of physical closure.
-            deadline = linuxMonotonicMs() + 300000;
-          } else deadline = inspectFinalReaderReserve(reserve).finalDeadlineMs;
-        }
+        const deadline = await originalAccessClosureDeadline(callback, finalCallback);
         let watching = true;
         const watch = (async () => {
           while (watching) {

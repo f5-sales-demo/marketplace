@@ -3,6 +3,7 @@ import {
   assertOriginalApplyCallback,
   createInstalledApplyController,
   type OriginalApplyCallbackContext,
+  originalAccessClosureDeadline,
 } from '../src/installed-apply-controller';
 import { createInstalledCaptureContext } from '../src/installed-capture-context';
 import type { InstalledGcpCapture } from '../src/installed-runtime';
@@ -186,6 +187,13 @@ test('final callback uses original five-minute reserve after operation expiry wi
   expect(callback.original).toBe(run.context);
   expect(callback.reserve).toBe(reserve);
   expect(callback.original.budget.deadline).toBe(start + 7200000);
+  expect(await originalAccessClosureDeadline(callback, callback)).toBe(real + 300000);
+  run.setNow(real + 300001);
+  await expect(originalAccessClosureDeadline(callback, callback)).rejects.toThrow('acknowledged group closure');
+  await expect(originalAccessClosureDeadline(callback, { ...callback })).rejects.toThrow('closure callback differs');
+  const unissued = Object.create(callback) as OriginalApplyCallbackContext;
+  await expect(originalAccessClosureDeadline(callback, unissued)).rejects.toThrow('required for group closure proof');
+  await expect(assertOriginalApplyCallback(callback)).rejects.toThrow('reserve is exhausted');
   await expect(run.control.finalCapture(finished, reserve)).rejects.toThrow('already');
   await run.control.closeAfterExecutorExit();
   expect(run.counts().closes).toBe(1);

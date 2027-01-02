@@ -3920,6 +3920,26 @@ async function assertOriginalApplyCallback(value) {
   if (!verify) throw new Error('Original apply callback context required');
   await verify();
 }
+async function originalAccessClosureDeadline(callback, finalCallback) {
+  if (!finalCallback) return Math.min(callback.original.budget.deadline + 300000, linuxMonotonicMs() + 300000);
+  if (
+    finalCallback.phase !== 'after' ||
+    !finalCallback.reserve ||
+    finalCallback.original !== callback.original ||
+    finalCallback.nonce !== callback.nonce ||
+    finalCallback.execution.output !== callback.execution.output
+  )
+    throw new Error('Original access final closure callback differs');
+  const reserve = finalCallback.reserve;
+  try {
+    await assertOriginalApplyCallback(finalCallback);
+  } catch (error) {
+    if (!hasFinalReaderReserveExpired(reserve)) throw error;
+  }
+  if (!hasFinalReaderReserveExpired(reserve)) return inspectFinalReaderReserve(reserve).finalDeadlineMs;
+  await assertOriginalApplyGroupClosed2(finalCallback);
+  return linuxMonotonicMs() + 300000;
+}
 var sameIdentity = (left, right) => ['pid', 'group', 'start', 'boot'].every((key) => left[key] === right[key]);
 function createInstalledApplyController(original, worker, hooks) {
   const now = hooks.clock ?? linuxMonotonicMs,
@@ -4052,7 +4072,7 @@ function createInstalledApplyController(original, worker, hooks) {
         await original.assertInputs();
         if (!closureInputs) throw new Error('Original acknowledged output input leases required');
         await closureInputs.assertOriginal();
-        const { assertRecordedProcessGroupAbsent } = await import('./chunk-t7ecybnq.js');
+        const { assertRecordedProcessGroupAbsent } = await import('./chunk-ab7epqy2.js');
         await assertRecordedProcessGroupAbsent(execution.identity);
         await original.assertInputs();
         await closureInputs.assertOriginal();
@@ -27873,7 +27893,6 @@ export {
   gcp_ssh_client_pins_default,
   handoffOriginalEarlyGcpVmEvidence2,
   hasAuditControlCharacters,
-  hasFinalReaderReserveExpired,
   inspectFinalReaderReserve,
   inspectOriginalGcpInsertBodies2,
   inspectOriginalGcpInventoryScope2,
@@ -27916,6 +27935,7 @@ export {
   openOriginalGcpObserverClientPayload,
   openOriginalGcpObserverSshCommand,
   openOriginalGcpObserverSshInputLease,
+  originalAccessClosureDeadline,
   owned,
   persistOriginalReaderGroupSet2,
   prepareOriginalCreationScope,

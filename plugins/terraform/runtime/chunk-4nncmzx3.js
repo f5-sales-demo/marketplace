@@ -69,7 +69,6 @@ import {
   gcp_ssh_client_pins_default,
   handoffOriginalEarlyGcpVmEvidence2,
   hasAuditControlCharacters,
-  hasFinalReaderReserveExpired,
   inspectFinalReaderReserve,
   inspectOriginalGcpInsertBodies2,
   inspectOriginalGcpInventoryScope2,
@@ -108,6 +107,7 @@ import {
   openOriginalGcpObserverClientPayload,
   openOriginalGcpObserverSshCommand,
   openOriginalGcpObserverSshInputLease,
+  originalAccessClosureDeadline,
   owned,
   persistOriginalReaderGroupSet2,
   prepareOriginalCreationScope,
@@ -155,7 +155,7 @@ import {
   startOriginalGcpObserverClientAbiPreparation,
   TerraformApplyHookParser2,
   validateIntent,
-} from './chunk-whkph323.js';
+} from './chunk-85dek762.js';
 
 var hash = (value) => createHash('sha256').update(value).digest('hex');
 var auditReasonPrefix = Buffer.from('f2e4b2c0062f1a2d', 'hex');
@@ -1862,20 +1862,8 @@ async function openInstalledGcpCeAccess(input) {
       if (closure) return closure;
       closing = true;
       closure = (async () => {
-        let deadline = Math.min(context.budget.deadline + 300000, linuxMonotonicMs() + 300000);
         const after = finalCallback ?? (callback.phase === 'after' ? callback : undefined);
-        if (after) {
-          await assertOriginalApplyCallback(after);
-          if (
-            after.phase !== 'after' ||
-            !after.reserve ||
-            after.original !== context ||
-            after.nonce !== callback.nonce ||
-            after.execution.output !== callback.execution.output
-          )
-            throw new Error('Original CE final closure callback differs');
-          deadline = inspectFinalReaderReserve(after.reserve).finalDeadlineMs;
-        }
+        const deadline = await originalAccessClosureDeadline(callback, after);
         let watching = true;
         const watch = (async () => {
           while (watching) {
@@ -2279,27 +2267,7 @@ async function openInstalledGcpObserverAccess(input) {
       if (closure) return closure;
       closing = true;
       closure = (async () => {
-        let deadline = Math.min(context.budget.deadline + 300000, linuxMonotonicMs() + 300000);
-        if (finalCallback) {
-          if (
-            finalCallback.phase !== 'after' ||
-            !finalCallback.reserve ||
-            finalCallback.original !== context ||
-            finalCallback.nonce !== callback.nonce ||
-            finalCallback.execution.output !== callback.execution.output
-          )
-            throw new Error('Original observer final closure callback differs');
-          const reserve = finalCallback.reserve;
-          try {
-            await assertOriginalApplyCallback(finalCallback);
-          } catch (error) {
-            if (!hasFinalReaderReserveExpired(reserve)) throw error;
-          }
-          if (hasFinalReaderReserveExpired(reserve)) {
-            await assertOriginalApplyGroupClosed2(finalCallback);
-            deadline = linuxMonotonicMs() + 300000;
-          } else deadline = inspectFinalReaderReserve(reserve).finalDeadlineMs;
-        }
+        const deadline = await originalAccessClosureDeadline(callback, finalCallback);
         let watching = true;
         const watch = (async () => {
           while (watching) {

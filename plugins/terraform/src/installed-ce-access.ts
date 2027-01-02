@@ -20,11 +20,11 @@ import {
   assertOriginalApplyCallback,
   assertOriginalApplyLifetime,
   type OriginalApplyCallbackContext,
+  originalAccessClosureDeadline,
 } from './installed-apply-controller';
 import { linuxMonotonicMs } from './linux-clock';
 import { bindOriginalAccessReaderCollection } from './original-access-reader-source';
 import { prepareOriginalInputs } from './original-input-pair';
-import { inspectFinalReaderReserve } from './reader-final-reserve';
 
 type OriginalInstalledGcpCeAccessView = Awaited<
   ReturnType<Awaited<ReturnType<typeof openInstalledGcpCeAccess>>['read']>
@@ -307,20 +307,8 @@ export async function openInstalledGcpCeAccess(input: InstalledGcpCeAccessInput)
       if (closure) return closure;
       closing = true;
       closure = (async () => {
-        let deadline = Math.min(context.budget.deadline + 300000, linuxMonotonicMs() + 300000);
         const after = finalCallback ?? (callback.phase === 'after' ? callback : undefined);
-        if (after) {
-          await assertOriginalApplyCallback(after);
-          if (
-            after.phase !== 'after' ||
-            !after.reserve ||
-            after.original !== context ||
-            after.nonce !== callback.nonce ||
-            after.execution.output !== callback.execution.output
-          )
-            throw new Error('Original CE final closure callback differs');
-          deadline = inspectFinalReaderReserve(after.reserve).finalDeadlineMs;
-        }
+        const deadline = await originalAccessClosureDeadline(callback, after);
         let watching = true;
         const watch = (async () => {
           while (watching) {

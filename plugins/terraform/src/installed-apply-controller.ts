@@ -9,7 +9,12 @@ import {
   readOriginalExecutionCompletion,
   readOriginalExecutionPrefix,
 } from './original-output-stream';
-import { assertFinalReaderReserve, type FinalReaderReserve, inspectFinalReaderReserve } from './reader-final-reserve';
+import {
+  assertFinalReaderReserve,
+  type FinalReaderReserve,
+  hasFinalReaderReserveExpired,
+  inspectFinalReaderReserve,
+} from './reader-final-reserve';
 import type { ExecutionCaptureAdmission } from './signal-free-executor';
 
 export interface OriginalApplyCallbackContext {
@@ -91,6 +96,31 @@ export async function assertOriginalApplyCallback(value: OriginalApplyCallbackCo
   const verify = callbacks.get(value);
   if (!verify) throw new Error('Original apply callback context required');
   await verify();
+}
+/** Drain already-owned access readers after the original group is proven
+ * closed. This deadline applies only to closure and grants no capture time. */
+export async function originalAccessClosureDeadline(
+  callback: OriginalApplyCallbackContext,
+  finalCallback?: OriginalApplyCallbackContext,
+): Promise<number> {
+  if (!finalCallback) return Math.min(callback.original.budget.deadline + 300000, linuxMonotonicMs() + 300000);
+  if (
+    finalCallback.phase !== 'after' ||
+    !finalCallback.reserve ||
+    finalCallback.original !== callback.original ||
+    finalCallback.nonce !== callback.nonce ||
+    finalCallback.execution.output !== callback.execution.output
+  )
+    throw new Error('Original access final closure callback differs');
+  const reserve = finalCallback.reserve;
+  try {
+    await assertOriginalApplyCallback(finalCallback);
+  } catch (error) {
+    if (!hasFinalReaderReserveExpired(reserve)) throw error;
+  }
+  if (!hasFinalReaderReserveExpired(reserve)) return inspectFinalReaderReserve(reserve).finalDeadlineMs;
+  await assertOriginalApplyGroupClosed(finalCallback);
+  return linuxMonotonicMs() + 300000;
 }
 interface ControllerHooks {
   /** Compiled server hooks only; never a tool argument. */
