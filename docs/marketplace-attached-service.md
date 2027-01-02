@@ -58,6 +58,15 @@ MARKETPLACE_CAMPAIGN_SOURCE="$verified_release_commit" \
     --extension "$marketplace_checkout/scripts/observe-marketplace-campaign.ts"
 ```
 
+Keep the driver bound to the original process, terminal and session context for the entire replay. A session
+switch, branch or repeated start closes admission and discards pending execution evidence. Treat
+`session_switch`, `session_branch`, `session_start_repeated` and `session_shutdown` as stop signals. xcsh
+36.0.4 can drop the explicitly loaded observer when it reconstructs a session with extension discovery
+disabled, so a replaced session may emit no observer event. Stop the driver before sending any further
+prompt when the session or context changes. Start a fresh process with the explicit extensions and a new
+private capture directory, then repeat the observer, native readiness and arm checks below before sending
+a prompt.
+
 1. Confirm `observer_loaded` in the private journal. In that same terminal run `/plugins status salesforce` and
    inspect the actual ready result. Status in another process does not warm the session's readiness cache.
 2. When the selected plugin is ready, run `/marketplace-campaign-arm salesforce`. The operator or terminal

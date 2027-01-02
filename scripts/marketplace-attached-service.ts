@@ -58,7 +58,10 @@ interface ObserverAPI {
   setActiveTools(names: string[]): Promise<void>;
   registerCommand(name: string, command: { description: string; handler: (args: string) => Promise<void> }): void;
   on(name: 'session_start', handler: (event: unknown, ctx: { hasUI: boolean }) => Promise<void>): void;
-  on(name: 'agent_start' | 'agent_end' | 'session_shutdown', handler: () => void): void;
+  on(
+    name: 'agent_start' | 'agent_end' | 'session_shutdown' | 'session_switch' | 'session_branch',
+    handler: () => void,
+  ): void;
   on(name: 'message_end', handler: (event: { message: { role: string } }) => void): void;
   on(
     name: 'tool_call',
@@ -87,13 +90,23 @@ export function observeAttachedService(
 ) {
   const sequence = reviewedSequence(scenario, plugin);
   let state: 'loading' | 'unarmed' | 'arming' | 'armed' | 'running' | 'closed' = 'loading';
+  let sessionStarted = false;
   let stepIndex = 0;
   let observingTurn = false;
   const calls = new Set<string>();
   const starts = new Map<string, Dispatch | undefined>();
   let pending: (Dispatch & { id: string; step: AttachedStep }) | undefined;
 
+  const closeAdmission = (event: string) => {
+    state = 'closed';
+    observingTurn = false;
+    pending = undefined;
+    starts.clear();
+    record({ event, completedSteps: stepIndex, expectedSteps: sequence.length });
+  };
   api.on('session_start', async (_event, ctx) => {
+    if (sessionStarted) closeAdmission('session_start_repeated');
+    sessionStarted = true;
     await api.setActiveTools([]);
     if (state !== 'loading') return;
     const registered = api.getAllTools();
@@ -130,14 +143,8 @@ export function observeAttachedService(
       observingTurn = true;
     }
   });
-  for (const name of ['agent_end', 'session_shutdown'])
-    api.on(name, () => {
-      state = 'closed';
-      observingTurn = false;
-      pending = undefined;
-      starts.clear();
-      record({ event: name, completedSteps: stepIndex, expectedSteps: sequence.length });
-    });
+  for (const name of ['agent_end', 'session_shutdown', 'session_switch', 'session_branch'] as const)
+    api.on(name, () => closeAdmission(name));
   api.on('message_end', (event) => {
     if (observingTurn && event.message.role === 'assistant')
       record({ event: 'assistant_message', message: event.message });

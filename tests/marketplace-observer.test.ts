@@ -984,6 +984,60 @@ test.each(['agent start', 'execution result'] as const)(
   },
 );
 
+test.each(['session_switch', 'session_branch', 'session_start'] as const)(
+  'attached service closes admission and discards pending evidence on %s',
+  async (replacement) => {
+    await harness(
+      'attached-service',
+      async ({ handlers, commands, root }) => {
+        await handlers.get('session_start')[0]({}, { hasUI: true });
+        const arm = commands.get('marketplace-campaign-arm').handler;
+        await arm('aws');
+        handlers.get('agent_start')[0]();
+        const call = handlers.get('tool_call')[0];
+        const input = { path: join(root, '..', 'plugin', 'guide.md') };
+        const guidance = { toolName: 'read', toolCallId: 'guidance-before-replacement', input };
+        expect(call(guidance)).toBeUndefined();
+        handlers.get('tool_execution_start')[0]({ ...guidance, args: input });
+
+        await handlers.get(replacement)[0]({}, { hasUI: true });
+        handlers.get('tool_execution_end')[0]({
+          ...guidance,
+          result: { content: [{ type: 'text', text: attachedGuidance }] },
+          isError: false,
+        });
+        await expect(arm('aws')).rejects.toThrow('fresh session');
+        expect(call({ ...guidance, toolCallId: 'fresh-read-after-replacement' })).toMatchObject({ block: true });
+        expect(call({ toolName: 'aws_sts_whoami', toolCallId: 'display-after-replacement', input: {} })).toMatchObject({
+          block: true,
+        });
+
+        const events = attachedEvents(root);
+        const invalidationEvent = replacement === 'session_start' ? 'session_start_repeated' : replacement;
+        expect(events.filter((event) => event.event === invalidationEvent)).toMatchObject([{ completedSteps: 0 }]);
+        expect(events.filter((event) => event.event === 'observer_loaded')).toHaveLength(1);
+        expect(events.filter((event) => event.event === 'ready')).toHaveLength(1);
+        expect(events.filter((event) => event.event === 'execution_result')).toHaveLength(0);
+      },
+      prepareAttached,
+    );
+  },
+);
+
+test('a second session start during observer initialization cannot leave either session armed', async () => {
+  await harness(
+    'attached-service',
+    async ({ handlers, commands, root }) => {
+      const start = handlers.get('session_start')[0];
+      await Promise.all([start({}, { hasUI: true }), start({}, { hasUI: true })]);
+      await expect(commands.get('marketplace-campaign-arm').handler('aws')).rejects.toThrow('fresh session');
+      const events = attachedEvents(root);
+      expect(events.map((event) => event.event)).toEqual(['session_start_repeated']);
+    },
+    prepareAttached,
+  );
+});
+
 test('invalid attached configuration retains the deny guard when startup rejects the scenario', async () => {
   for (const change of ['duplicate step', 'unverified source', 'command rule', 'foreign tool'] as const) {
     await harness(
