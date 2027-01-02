@@ -1,3 +1,5 @@
+import { gitLabIssueIid, gitLabRepoUrl } from '../glab/scope';
+
 export interface IssueListInput {
   state?: string;
   labels?: string[];
@@ -10,7 +12,7 @@ export interface IssueListInput {
 }
 /** Preserve the execution order and defaults; project is the resolved effective scope. */
 export function issueListArgs(input: IssueListInput, project: string): string[] {
-  const args = ['issue', 'list', '--output', 'json', '--repo', project];
+  const args = ['issue', 'list', '--output', 'json', '--repo', gitLabRepoUrl(project)];
   if (input.state === 'closed') args.push('--closed');
   else if (input.state === 'all') args.push('--all');
   if (input.labels?.length) args.push('--label', input.labels.join(','));
@@ -23,7 +25,15 @@ export function issueListArgs(input: IssueListInput, project: string): string[] 
   return args;
 }
 export function issueViewArgs(input: { issue: number | string; comments?: boolean }, project: string): string[] {
-  const args = ['issue', 'view', String(input.issue), '--output', 'json', '--repo', project];
+  const args = [
+    'issue',
+    'view',
+    gitLabIssueIid(input.issue, project),
+    '--output',
+    'json',
+    '--repo',
+    gitLabRepoUrl(project),
+  ];
   if (input.comments !== false) args.push('--comments');
   return args;
 }

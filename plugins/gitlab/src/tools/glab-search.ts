@@ -1,12 +1,13 @@
 import { resolveProject } from '../glab/config';
 import type { GlabExecApi } from '../glab/exec';
-import { execGlabJson, GlabAuthError } from '../glab/exec';
+import { execGlabJson, GlabAuthError, GlabExecError } from '../glab/exec';
 import { formatIssueTable } from '../glab/formatters';
-import { executeGraphQL } from '../glab/graphql';
+import { executeGraphQL, graphqlSearchArgs } from '../glab/graphql';
+import { gitLabHost, gitLabRepoUrl } from '../glab/scope';
 import type { GlabIssue, GraphQLIssueNode } from '../glab/types';
 import glabSearchDescription from '../prompts/glab-search.md' with { type: 'text' };
 import type { PluginHost, ToolUpdateCallback } from './plugin-host';
-import { detectErrorType, errorResult, makeExecApi, textResult } from './shared';
+import { detectErrorType, errorResult, makeExecApi, renderError, textResult } from './shared';
 
 /**
  * `makeApi` is injected by tests so a validation case can assert what the tool lets
@@ -40,9 +41,9 @@ export function createGlabSearchTool(pi: PluginHost, makeApi: (cwd: string) => G
       ctx: { cwd: string },
     ) {
       const api = makeApi(ctx.cwd);
-      const project = await resolveProject(params.project, ctx.cwd, (cmd, args) => api.exec(cmd, args));
+      const project = await resolveProject(params.project, ctx.cwd, signal);
       if (!project) {
-        return errorResult('No GitLab project configured. Run: xcsh plugin setup gitlab', {
+        return errorResult('Select a GitLab.com project by path or use a checkout with a GitLab.com origin.', {
           errorType: 'setup_required',
         });
       }
@@ -52,6 +53,8 @@ export function createGlabSearchTool(pi: PluginHost, makeApi: (cwd: string) => G
       let restSucceeded = false;
       let graphqlSucceeded = false;
       const warnings: string[] = [];
+      const graphqlArgs = graphqlSearchArgs(project, params.query, limit, params.state);
+      let failure: unknown;
 
       const restArgs = [
         'issue',
@@ -59,7 +62,7 @@ export function createGlabSearchTool(pi: PluginHost, makeApi: (cwd: string) => G
         '--output',
         'json',
         '--repo',
-        project,
+        gitLabRepoUrl(project),
         '--search',
         params.query,
         '--per-page',
@@ -70,28 +73,37 @@ export function createGlabSearchTool(pi: PluginHost, makeApi: (cwd: string) => G
       if (params.labels?.length) restArgs.push('--label', params.labels.join(','));
 
       try {
-        issues = await execGlabJson<GlabIssue[]>(api, restArgs, signal);
+        const rows = await execGlabJson<GlabIssue[]>(api, restArgs, signal);
+        if (!Array.isArray(rows)) throw new GlabExecError('GitLab REST did not return an issue list.');
+        issues = rows;
         restSucceeded = true;
       } catch (err) {
         if (signal?.aborted) throw err;
         if (err instanceof GlabAuthError)
           return errorResult((err as Error).message, { errorType: detectErrorType(err) });
+        failure = err;
         warnings.push('REST issue search unavailable; returned evidence may be incomplete.');
       }
 
       let graphqlNodes: GraphQLIssueNode[] = [];
       try {
-        graphqlNodes = await executeGraphQL(api, project, params.query, limit, signal, params.state);
+        const graphql = await executeGraphQL(api, graphqlArgs, signal);
+        graphqlNodes = graphql.nodes;
         graphqlSucceeded = true;
+        if (graphql.partial) warnings.push('GraphQL reported errors alongside its returned project issues.');
       } catch (err) {
         if (signal?.aborted) throw err;
+        failure ??= err;
         warnings.push('GraphQL comment search unavailable; returned evidence covers REST only.');
       }
       if (!restSucceeded && !graphqlSucceeded)
-        return errorResult(
-          'GitLab search unavailable: REST and GraphQL failed. No verified result count is available.',
-          { errorType: 'exec_error' },
-        );
+        return errorResult(`GitLab search sources failed. ${renderError(failure)}`, {
+          tool: 'glab_search',
+          errorType: detectErrorType(failure),
+          host: gitLabHost,
+          project,
+          commands: [restArgs, graphqlArgs],
+        });
 
       if (graphqlNodes.length > 0) {
         const seenIids = new Set(issues.map((i) => i.iid));
@@ -102,13 +114,14 @@ export function createGlabSearchTool(pi: PluginHost, makeApi: (cwd: string) => G
           const lowerQuery = params.query.toLowerCase();
           const inTitle = node.title.toLowerCase().includes(lowerQuery);
           const inComments = node.notes.nodes.some((n) => n.body.toLowerCase().includes(lowerQuery));
-          if (inTitle || inComments) {
+          const matchesLabels = params.labels?.every((label) => node.labels.nodes.some(({ title }) => title === label));
+          if ((inTitle || inComments) && matchesLabels !== false) {
             issues.push({
               id: iid,
               iid,
               title: node.title,
               description: '',
-              state: node.state === 'OPEN' ? 'opened' : 'closed',
+              state: ['open', 'opened'].includes(node.state.toLowerCase()) ? 'opened' : 'closed',
               labels: node.labels.nodes.map((l) => l.title),
               assignees: node.assignees.nodes.map((a) => ({ username: a.username, name: a.username })),
               author: { username: '', name: '' },
@@ -123,13 +136,18 @@ export function createGlabSearchTool(pi: PluginHost, makeApi: (cwd: string) => G
         }
       }
 
-      return textResult(formatIssueTable(issues), {
+      if (issues.length > limit) warnings.push('Combined sources exceeded the requested result limit.');
+      const items = issues.slice(0, limit);
+      return textResult(formatIssueTable(items), {
         tool: 'glab_search',
         partial: warnings.length > 0,
         warnings,
         sources: { rest: restSucceeded, graphql: graphqlSucceeded },
-        items: issues,
-        total: issues.length,
+        items,
+        total: items.length,
+        host: gitLabHost,
+        limit,
+        commands: [restArgs, graphqlArgs],
         project,
         query: params.query,
       });

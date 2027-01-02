@@ -1,7 +1,7 @@
 {
   "name": "gitlab",
-  "description": "GitLab CLI integration with shared lifecycle readiness, profile discovery, and issue management tools",
-  "version": "1.5.7",
+  "description": "GitLab.com CLI integration with shared setup, Person collection, issues, merge requests, and pipelines",
+  "version": "1.5.8",
   "author": {
     "name": "f5-sales-demo",
     "url": "https://github.com/f5-sales-demo"
@@ -28,23 +28,23 @@
   "lifecycle": {
     "mode": "integrated",
     "integrations": ["gitlab"],
-    "requirements": ["GitLab CLI", "An authenticated GitLab account"],
+    "requirements": ["GitLab CLI", "An authenticated GitLab.com account"],
     "setupRequired": true,
-    "collectedData": ["accounts"],
+    "collectedData": ["accounts", "sameAs", "additionalProperty"],
     "pluginDependencies": [],
     "readiness": {
       "kind": "integration",
       "id": "gitlab",
       "action": "setup",
-      "check": "Read the GitLab account from glab api user"
+      "check": "Read the authenticated account using glab api user --hostname gitlab.com"
     },
     "hosts": ["Linux", "macOS", "Windows"],
     "platforms": ["linux", "darwin", "win32"],
     "setupInput": ["GitLab.com account and browser sign-in"],
     "persistentChanges": [],
     "setupNotes": [
-      "Linux package installation requires sudo and an apt repository carrying the CLI.",
-      "Linux prerequisite installation uses noninteractive sudo and requires an apt repository that supplies the package."
+      "Linux prerequisite installation uses noninteractive sudo and requires an apt repository that supplies the package.",
+      "Project selection stays in the current workspace."
     ],
     "setupEffects": [
       {
@@ -82,9 +82,22 @@
         "platform": "win32"
       },
       {
-        "description": "Sign in to gitlab",
+        "description": "Sign in to GitLab.com",
         "kind": "login",
-        "argv": ["glab", "auth", "login", "--hostname", "gitlab.com", "--git-protocol", "https", "--web"],
+        "argv": [
+          "glab",
+          "auth",
+          "login",
+          "--hostname",
+          "gitlab.com",
+          "--api-host",
+          "gitlab.com",
+          "--api-protocol",
+          "https",
+          "--git-protocol",
+          "https",
+          "--web"
+        ],
         "persists": "GitLab CLI authentication",
         "stdin": "inherit"
       }

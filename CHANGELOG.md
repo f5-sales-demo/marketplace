@@ -15,6 +15,8 @@ and this project adheres to
 
 ## [Unreleased]
 
+- **`gitlab`** bumped to v1.5.8
+
 - **`asm-migration`** bumped to v2.3.6
 
 - **`platform`** bumped to v6.2.7. Use F5 login profile terminology in guided setup.
