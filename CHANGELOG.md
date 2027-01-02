@@ -15,7 +15,7 @@ and this project adheres to
 
 ## [Unreleased]
 
-- **`aws`** v2.4.0 verifies the AWS profile, caller identity, and region in setup and scoped tools. It sanitizes command evidence and recovers interrupted Customer Edge applies from durable checkpoints. (#2086)
+- **`aws`** v2.4.1 verifies the AWS profile, caller identity, and region in setup and scoped tools. It sanitizes command evidence and recovers interrupted Customer Edge applies from durable checkpoints. (#2086)
 
 - **`asm-migration`** bumped to v2.3.6
 

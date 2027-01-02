@@ -115,6 +115,30 @@ test.each([
   await expect(aws.prepareSetup()).rejects.toThrow('authentication could not be verified');
 });
 
+test('Person reports scope drift using a supported reason while readiness keeps the configuration reason', async () => {
+  process.env.AWS_REGION = 'us-east-2';
+  const probes = awsSetup(
+    {
+      async exec() {
+        process.env.AWS_REGION = 'us-west-2';
+        return {
+          code: 0,
+          stderr: '',
+          stdout: JSON.stringify({ Account: '123456789012', Arn: 'arn:aws:iam::123456789012:user/fixture' }),
+        };
+      },
+    },
+    () => '/fixture/aws',
+  );
+  expect(await probes.probe()).toEqual({ state: 'unavailable', reason: 'invalid_configuration' });
+  process.env.AWS_REGION = 'us-east-2';
+  expect(await awsPersonCollector(probes.probe).collect()).toEqual({
+    facts: {},
+    observations: [],
+    sourceState: { state: 'unavailable', reason: 'invalid_response' },
+  });
+});
+
 test('Person preserves AWS account associations and skips claims that STS cannot verify', async () => {
   const aws = fixture();
   const collector = awsPersonCollector(aws.probe);

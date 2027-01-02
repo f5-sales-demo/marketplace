@@ -26,8 +26,11 @@ export function awsPersonCollector(probe: ReturnType<typeof awsSetup>['probe']) 
     available: async () => true,
     async collect(signal?: AbortSignal) {
       const status = await probe(signal);
-      if (status.state !== 'ready')
-        return { facts: {}, observations: [], sourceState: { state: status.state, reason: status.reason } };
+      if (status.state !== 'ready') {
+        // Person persists a narrower set of failure reasons than integration readiness.
+        const reason = status.reason === 'invalid_configuration' ? 'invalid_response' : status.reason;
+        return { facts: {}, observations: [], sourceState: { state: status.state, reason } };
+      }
       return { ...awsAccountProfile(status.value), sourceState: { state: 'ready' as const } };
     },
   };
