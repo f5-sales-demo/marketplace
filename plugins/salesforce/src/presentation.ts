@@ -10,7 +10,39 @@ import { queryView } from './presentation/query';
 import type { Args, Options, Result, View } from './presentation/shared';
 import { code, context, evidence, fields, hint, incomplete, literal, record, texts } from './presentation/shared';
 import { type CommandEvidence, commandEvidenceText } from './sf/command-evidence';
+import { salesforceArgvEvidence, sanitize } from './sf/sanitize';
 import type { WriteReceipt } from './tools/sf-write';
+
+function safeArgs(input: unknown): Args {
+  const args = record(input);
+  if (Array.isArray(args.args) && args.args.every((value) => typeof value === 'string'))
+    return sanitize({ ...args, args: salesforceArgvEvidence(args.args).args });
+  return sanitize(args);
+}
+
+function resultArgv(name: string, args: Args, evidence?: CommandEvidence) {
+  const requested = toolArgv(name, args);
+  if (!evidence || !requested) return requested;
+  if (name === 'sf_exec') {
+    if (evidence.withheld) return;
+    const original = commandContext(args);
+    return evidence.commands.find((argv) => {
+      const executed = commandContext({ args: argv.slice(1) });
+      return (
+        Boolean(original.family) &&
+        original.family === executed.family &&
+        (!original.params.query || executed.params.query === original.params.query)
+      );
+    });
+  }
+  const valueFlag = name === 'sf_query' ? '--query' : name === 'sf_describe' ? '--sobject' : undefined;
+  const valueIndex = valueFlag ? requested.indexOf(valueFlag) : -1;
+  return evidence.commands.find(
+    (argv) =>
+      requested.slice(0, 3).every((value, index) => argv[index] === value) &&
+      (!valueFlag || valueIndex < 0 || argv[argv.indexOf(valueFlag) + 1] === requested[valueIndex + 1]),
+  );
+}
 
 const adapters = {
   sf_exec: execView,
@@ -42,7 +74,7 @@ export function presentTool<T extends { name: string; label?: string }>(
     call: (input: unknown, options: Options): View => {
       if (writeOperation)
         return styled({ sections: [hint(`${writeOperation} one Salesforce record with terminal approval`)] }, options);
-      const args = record(input);
+      const args = safeArgs(input);
       if (options.expanded)
         // The host labels expanded call arguments; the result owns the runnable block.
         return { sections: [literal(args)] };
@@ -101,8 +133,8 @@ export function presentTool<T extends { name: string; label?: string }>(
           content: result.content.filter((block) => block.text !== commandEvidenceText(modelEvidence)),
         };
       }
-      const args: Args = record(input);
-      const argv = toolArgv(tool.name, args);
+      const args = safeArgs(input);
+      const argv = resultArgv(tool.name, args, modelEvidence);
       if (result.isError && tool.name !== 'sf_exec')
         return styled(
           {
@@ -119,6 +151,8 @@ export function presentTool<T extends { name: string; label?: string }>(
         );
       const adapter = adapters[tool.name as keyof typeof adapters];
       const view = adapter ? adapter(p, result, options, args) : { sections: evidence(p, result, args) };
+      if (options.expanded && modelEvidence?.withheld)
+        view.sections.push(hint('Sensitive arguments were removed from command evidence.'));
       if (argv)
         view.sections = [
           ...view.sections.filter((section) => !['SOQL', 'SOSL', 'Query'].includes(section.title ?? '')),

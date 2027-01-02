@@ -1,5 +1,5 @@
 import { recordSalesforceCommand } from './command-evidence';
-import { sanitize } from './sanitize';
+import { redactSalesforceEchoes } from './sanitize';
 import type { SfJsonResult, SfRawResult } from './types';
 
 export type { SfRawResult } from './types';
@@ -46,6 +46,31 @@ export class SfExecError extends Error {
     super(`sf CLI error (exit ${exitCode}): ${message}`);
     this.name = 'SfExecError';
   }
+}
+
+export type SfProviderFailure = 'permission_denied' | 'network' | 'rate_limited';
+
+export class SfProviderError extends SfExecError {
+  constructor(
+    message: string,
+    exitCode: number,
+    readonly kind: SfProviderFailure,
+    readonly retryAfterMs?: number,
+  ) {
+    super(message, exitCode);
+    this.name = 'SfProviderError';
+  }
+}
+
+export function retryAfterMsFromHeaders(text: string, now = Date.now()): number | undefined {
+  const retryAfter = text.match(/(?:^|\r?\n)retry-after:\s*([^\r\n]+)/i)?.[1]?.trim();
+  if (retryAfter && /^\d+$/.test(retryAfter)) return Number(retryAfter) * 1000;
+  if (retryAfter) {
+    const retryAt = Date.parse(retryAfter);
+    if (Number.isFinite(retryAt)) return Math.max(0, retryAt - now);
+  }
+  const reset = text.match(/(?:^|\r?\n)x-ratelimit-reset:\s*(\d+)/i)?.[1];
+  return reset ? Math.max(0, Number(reset) * 1000 - now) : undefined;
 }
 
 // The line sf emits between the caret block and its explanation of what went wrong.
@@ -109,15 +134,22 @@ const QUERY_ERROR_CODES: ReadonlySet<string> = new Set([
 export function detectSfError(message: string, exitCode: number, query?: string, errorCode?: string): Error {
   const lower = message.toLowerCase();
   const code = (errorCode ?? '').toUpperCase();
-  if (code === 'INVALID_SESSION_ID' || lower.includes('invalid_session_id')) {
+  const diagnostic = [code, message].join('\n');
+  if (/request[_ -]?limit[_ -]?exceeded|rate limit|too many requests|\b429\b/i.test(diagnostic))
+    return new SfProviderError(message, exitCode, 'rate_limited', retryAfterMsFromHeaders(message));
+  if (/invalid_session_id|session expired|expired credentials|expired access token|invalid_grant/i.test(diagnostic))
     return new SfSessionExpiredError();
-  }
-  if (lower.includes('no default org')) {
-    return new SfNoDefaultOrgError();
-  }
-  if (lower.includes('no orgs found')) {
+  if (/insufficient[_ ]access|permission denied|access denied|forbidden|\b403\b/i.test(diagnostic))
+    return new SfProviderError(message, exitCode, 'permission_denied');
+  if (
+    /network|enotfound|econn(?:reset|refused)|etimedout|timed? out|failed to connect|could not connect|connection (?:refused|reset)/i.test(
+      diagnostic,
+    )
+  )
+    return new SfProviderError(message, exitCode, 'network');
+  if (/no default org|no default environment|NoDefaultEnvError/i.test(diagnostic)) return new SfNoDefaultOrgError();
+  if (/no orgs found|no authorization information|not authenticated|AuthInfoCreationError/i.test(diagnostic))
     return new SfAuthError();
-  }
   const isQueryError =
     QUERY_ERROR_CODES.has(code) ||
     lower.includes('malformed_query') ||
@@ -156,14 +188,17 @@ export async function execSfJson(
 ): Promise<SfJsonResult> {
   const argv = [...args, '--json'];
   if (!api.recordsCommands) recordSalesforceCommand(argv);
-  const result = sanitize(await api.exec('sf', argv, { signal }));
+  const active = signal && !signal.aborted ? signal : undefined;
+  const result = redactSalesforceEchoes(await api.exec('sf', argv, { signal }), argv);
+  active?.throwIfAborted();
   if (!result.stdout.trim() && result.exitCode !== 0) {
     throw detectSfError(result.stderr || 'Salesforce CLI returned no output', result.exitCode, query);
   }
   const parsed = parseSfJsonOutput(result.stdout);
   if (parsed.status !== 0 || result.exitCode !== 0) {
     throw detectSfError(
-      parsed.message || result.stderr || `Salesforce command failed (${parsed.name ?? parsed.status})`,
+      [parsed.message, result.stderr].filter(Boolean).join('\n') ||
+        `Salesforce command failed (${parsed.name ?? parsed.status})`,
       parsed.status || result.exitCode,
       query,
       parsed.name,
@@ -174,7 +209,9 @@ export async function execSfJson(
 
 export async function execSfRaw(api: SfExecApi, args: string[], signal?: AbortSignal): Promise<SfRawResult> {
   if (!api.recordsCommands) recordSalesforceCommand(args);
-  const result = sanitize(await api.exec('sf', args, { signal }));
+  const active = signal && !signal.aborted ? signal : undefined;
+  const result = redactSalesforceEchoes(await api.exec('sf', args, { signal }), args);
+  active?.throwIfAborted();
   const queryIndex = args.indexOf('--query');
   const query = queryIndex >= 0 ? args[queryIndex + 1] : args.find((arg) => arg.startsWith('--query='))?.slice(8);
   let structured: SfJsonResult | undefined;
@@ -185,7 +222,7 @@ export async function execSfRaw(api: SfExecApi, args: string[], signal?: AbortSi
   }
   if (structured && structured.status !== 0)
     throw detectSfError(
-      structured.message || result.stderr || 'Salesforce command failed',
+      [structured.message, result.stderr].filter(Boolean).join('\n') || 'Salesforce command failed',
       structured.status,
       query,
       structured.name,

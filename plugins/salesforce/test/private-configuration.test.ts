@@ -336,3 +336,49 @@ test('sanitization removes nested credentials, URLs, headers and raw JSON before
     secret,
   );
 });
+
+test('a reviewed submission performs mapping validation once and rechecks the org immediately before saving', async () => {
+  const file = await path();
+  let orgId = org.id;
+  let mappingQueries = 0;
+  const selectedApi = {
+    async exec(command: string, args: string[]) {
+      if (args[0] === 'org')
+        return { stdout: JSON.stringify({ status: 0, result: { ...org, id: orgId } }), stderr: '', exitCode: 0 };
+      if (args[args.indexOf('--query') + 1]?.startsWith('SELECT Amount FROM Opportunity')) mappingQueries++;
+      return api.exec(command, args);
+    },
+  };
+  const plan = await prepareSalesforceConfiguration(selectedApi, undefined, undefined, file);
+  await plan.validate(defaults);
+  expect(mappingQueries).toBe(1);
+  orgId = '00D000000000002';
+  await expect(plan.apply(defaults)).rejects.toThrow('organization changed');
+  expect(mappingQueries).toBe(1);
+  await expect(readFile(file)).rejects.toThrow();
+  expect(await readdir(join(file, '..'))).toEqual([]);
+  orgId = org.id;
+  const refreshed = await prepareSalesforceConfiguration(selectedApi, undefined, undefined, file);
+  await refreshed.validate(defaults);
+  await refreshed.apply(defaults);
+  expect(mappingQueries).toBe(2);
+  await expect(refreshed.apply(defaults)).rejects.toThrow('already been submitted');
+  expect(mappingQueries).toBe(2);
+});
+
+test('a cancelled configuration submission keeps the file and CLI untouched', async () => {
+  const file = await path();
+  let calls = 0;
+  const tracked = {
+    async exec(command: string, args: string[]) {
+      calls++;
+      return api.exec(command, args);
+    },
+  };
+  const plan = await prepareSalesforceConfiguration(tracked, undefined, undefined, file);
+  const before = calls;
+  const reason = new Error('fixture review cancelled');
+  await expect(plan.apply(defaults, AbortSignal.abort(reason))).rejects.toBe(reason);
+  expect(calls).toBe(before);
+  await expect(readFile(file)).rejects.toThrow();
+});
