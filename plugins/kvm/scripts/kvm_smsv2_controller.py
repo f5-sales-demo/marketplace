@@ -24,6 +24,7 @@ import select
 import shutil
 import signal
 import socket
+import stat
 import subprocess
 import sys
 import tempfile
@@ -36,7 +37,7 @@ import zipfile
 from typing import Any
 
 SCHEMA_VERSION = "kvm.smsv2/v3"
-CONTROLLER_VERSION = "3.0.3"
+CONTROLLER_VERSION = "3.0.4"
 TERRAFORM_VERSION = "1.16.3"
 TERRAFORM_SHA256 = "093b6ae9a2228af5029c41606bc96eb583553528aad1bfe7e0b4d62fc91e25d8"
 OWNER = "xcsh-kvm-smsv2-v3"
@@ -52,6 +53,17 @@ WORKLOAD_ADDRESS = "10.100.0.100"
 WORKLOAD_MAC = "52:54:00:10:00:64"
 DATA_STORAGE_ROOT = "/data/libvirt/images"
 DEFAULT_STORAGE_ROOT = "/var/lib/libvirt/images"
+KVM_DEVICE = pathlib.Path("/dev/kvm")
+CPUINFO = pathlib.Path("/proc/cpuinfo")
+CONTAINER_MARKERS = (
+    pathlib.Path("/.dockerenv"),
+    pathlib.Path("/run/.containerenv"),
+    pathlib.Path("/run/systemd/container"),
+)
+VIRTUALIZATION_GUIDANCE = (
+    "KVM virtualization is unavailable. Enable CPU virtualization for this host "
+    "or expose /dev/kvm to the guest."
+)
 LAN_RANGES = (
     ipaddress.IPv4Network("192.168.0.0/22"),
     ipaddress.IPv4Network("192.168.4.0/23"),
@@ -1539,6 +1551,54 @@ def supported_host() -> bool:
     )
 
 
+def virtualization_unavailable() -> bool:
+    """Check for known hardware limits without requiring device access or loaded modules."""
+    try:
+        if stat.S_ISCHR(KVM_DEVICE.stat().st_mode):
+            return False
+    except (FileNotFoundError, NotADirectoryError):
+        pass
+    except OSError:
+        return False
+    # This setup can load host modules, but it does not attach host devices to a container.
+    for marker in CONTAINER_MARKERS:
+        with contextlib.suppress(OSError):
+            if marker.exists():
+                return True
+    flags, _ = _cpu_virtualization_info()
+    return flags is not None and flags.isdisjoint({"vmx", "svm"})
+
+
+def _cpu_virtualization_info() -> tuple[set[str] | None, str | None]:
+    try:
+        cpuinfo = CPUINFO.read_text()
+    except (OSError, UnicodeError):
+        return None, None
+    records = re.findall(r"^flags[ \t]*:[ \t]*(\S[^\r\n]*)", cpuinfo, re.MULTILINE)
+    vendor = re.search(r"^vendor_id[ \t]*:[ \t]*(\S+)", cpuinfo, re.MULTILINE)
+    flags = {flag for record in records for flag in record.split()} if records else None
+    return flags, vendor[1] if vendor else None
+
+
+def _kvm_vendor_module() -> str:
+    flags, vendor = _cpu_virtualization_info()
+    if flags is not None:
+        if "vmx" in flags and "svm" not in flags:
+            return "kvm_intel"
+        if "svm" in flags and "vmx" not in flags:
+            return "kvm_amd"
+    if vendor == "GenuineIntel":
+        return "kvm_intel"
+    if vendor in {"AuthenticAMD", "HygonGenuine"}:
+        return "kvm_amd"
+    return "kvm_intel" if "intel" in platform.processor().lower() else "kvm_amd"
+
+
+def _require_setup_virtualization() -> None:
+    if virtualization_unavailable():
+        raise ControllerError(VIRTUALIZATION_GUIDANCE)
+
+
 def passwordless_sudo(runner: Runner) -> bool:
     return runner.run(["sudo", "-n", "true"]).returncode == 0
 
@@ -1553,6 +1613,13 @@ def readiness(
             "reason": "unsupported_host",
             "guidance": "KVM requires Ubuntu 24.04 x86-64.",
             "checks": {"platform": False},
+        }
+    if virtualization_unavailable():
+        return {
+            "state": "unavailable",
+            "reason": "virtualization_unavailable",
+            "guidance": VIRTUALIZATION_GUIDANCE,
+            "checks": {"platform": True, "virtualization": False},
         }
     store = store or StateStore()
     bound_store = store if (store.root / "deployment.json").is_file() else None
@@ -2164,6 +2231,8 @@ def _validate_before_writes(
 ) -> None:
     if not supported_host():
         raise ControllerError("only Ubuntu 24.04 x86_64 is supported")
+    if command == "setup":
+        _require_setup_virtualization()
     _credentials()
     if not (store.root / "deployment.json").exists() and (
         command in ("deploy", "reconcile") or (command == "setup" and action == "apply")
@@ -2171,6 +2240,8 @@ def _validate_before_writes(
         _application_namespace(params, os.environ.get("XCSH_NAMESPACE"))
     if not passwordless_sudo(runner):
         raise ControllerError("passwordless sudo is required; verify sudo -n true")
+    if command == "setup":
+        _require_setup_virtualization()
 
 
 def _config(store: StateStore, params: dict[str, Any]) -> dict[str, Any]:
@@ -3509,17 +3580,28 @@ def _erase_resume_credentials(runner: Runner) -> None:
         runner.run(["sudo", "shred", "--remove", path])
 
 
+def _setup_readiness(runner: Runner, store: StateStore) -> dict[str, Any]:
+    status = readiness(runner, store)
+    if status.get("reason") == "virtualization_unavailable":
+        raise ControllerError(VIRTUALIZATION_GUIDANCE)
+    return status
+
+
 def _setup_apply(
-    store: StateStore, params: dict[str, Any], runner: Runner
+    store: StateStore,
+    params: dict[str, Any],
+    runner: Runner,
+    before: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     _credentials()
+    if before is None:
+        before = _setup_readiness(runner, store)
     config = _config(store, params)
     _recover_interrupted_ownership(
         store, store.root / "terraform", config["siteName"], runner
     )
     initial_inventory = inventory(runner, store)
     reject_collisions(initial_inventory)
-    before = readiness(runner, store)
     reboot_required = False
     if not before["checks"]["platform"]:
         raise ControllerError("only Ubuntu 24.04 x86_64 is supported")
@@ -3539,10 +3621,7 @@ def _setup_apply(
             runner.checked(["sudo", "usermod", "--append", "--groups", group, user])
             reboot_required = True
     if not before["checks"]["modules"]:
-        for module in (
-            "kvm",
-            "kvm_intel" if "intel" in platform.processor().lower() else "kvm_amd",
-        ):
+        for module in ("kvm", _kvm_vendor_module()):
             if runner.run(["sudo", "modprobe", module]).returncode:
                 raise ControllerError(f"kernel module {module} could not be loaded")
     for service, observed in before["checks"]["services"].items():
@@ -3550,7 +3629,7 @@ def _setup_apply(
             runner.checked(
                 ["sudo", "systemctl", "enable", "--now", service], timeout=120
             )
-    after = readiness(runner, store)
+    after = _setup_readiness(runner, store)
     if not after["checks"]["capacity"]["ready"]:
         raise ControllerError(
             "host capacity is below 10 CPU, 34 GiB available memory, or 125 GiB free disk"
@@ -3616,10 +3695,13 @@ def dispatch(
         if action == "status":
             return setup_status(store, runner)
         if action == "apply":
+            _require_setup_virtualization()
             _credentials()
+            before = _setup_readiness(runner, store)
             install_bundle(store)
-            return _setup_apply(store, params, runner)
+            return _setup_apply(store, params, runner, before)
         if action == "resume":
+            _require_setup_virtualization()
             return _setup_resume(store, runner)
         raise ControllerError("setup action must be status, apply, or resume")
     if command == "readiness":

@@ -1,8 +1,8 @@
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync, statSync } from 'node:fs';
 import { resolve } from 'node:path';
 
 export const KVM_SMSV2_PROTOCOL = 'kvm.smsv2/v3';
-export const KVM_SMSV2_CONTROLLER_VERSION = '3.0.3';
+export const KVM_SMSV2_CONTROLLER_VERSION = '3.0.4';
 export const KVM_SMSV2_CONTROLLER = resolve(import.meta.dir, '..', 'scripts', 'kvm-smsv2ctl');
 
 interface ExtensionApi {
@@ -109,6 +109,44 @@ export function supportsKvmController(
   } catch {
     return false;
   }
+}
+
+const containerMarkers = ['/.dockerenv', '/run/.containerenv', '/run/systemd/container'];
+export const virtualizationGuidance =
+  'KVM virtualization is unavailable. Enable CPU virtualization for this host or expose /dev/kvm to the guest.';
+
+function hasKvmDevice() {
+  try {
+    return statSync('/dev/kvm').isCharacterDevice();
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code;
+    return code === 'ENOENT' || code === 'ENOTDIR' ? false : undefined;
+  }
+}
+
+/** An unknown capability or missing user access stays on the existing setup path. */
+export function virtualizationUnavailable({
+  hasDevice = hasKvmDevice,
+  inContainer = () => containerMarkers.some((marker) => existsSync(marker)),
+  readCpuInfo = () => readFileSync('/proc/cpuinfo', 'utf8'),
+} = {}) {
+  if (hasDevice() !== false) return false;
+  // This setup can load host modules, but it does not attach host devices to a container.
+  if (inContainer()) return true;
+  try {
+    const flags = [...readCpuInfo().matchAll(/^flags[ \t]*:[ \t]*(\S[^\r\n]*)/gm)];
+    return (
+      flags.length > 0 &&
+      !flags.some(([, values]) => values.split(/\s+/).some((flag) => flag === 'vmx' || flag === 'svm'))
+    );
+  } catch {
+    return false;
+  }
+}
+
+export function kvmHostUnavailableReason(): 'unsupported_host' | 'virtualization_unavailable' | undefined {
+  if (!supportsKvmController()) return 'unsupported_host';
+  if (virtualizationUnavailable()) return 'virtualization_unavailable';
 }
 
 export const invokeController: ControllerInvoker = async (

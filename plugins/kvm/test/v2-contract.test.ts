@@ -7,9 +7,11 @@ import kvmExtension from '../src/index';
 import {
   controllerEnvironment,
   createKvmSmsv2Tools,
+  kvmHostUnavailableReason,
   parseControllerEnvelope,
   runController,
   supportsKvmController,
+  virtualizationUnavailable,
 } from '../src/tools';
 
 const root = join(import.meta.dir, '..');
@@ -155,9 +157,9 @@ test('registers setup steps within the xcsh integration timeout contract', async
       },
     },
   });
-  expect(integration?.setup?.steps?.length).toBeGreaterThan(0);
-  expect(integration?.setup?.steps?.map((step) => step.timeoutMs)).toEqual([7_200_000]);
-  expect(integration?.dependencies).toEqual(supportsKvmController() ? ['platform'] : []);
+  const unavailable = kvmHostUnavailableReason();
+  expect(integration?.setup?.steps?.map((step) => step.timeoutMs)).toEqual(unavailable ? [] : [7_200_000]);
+  expect(integration?.dependencies).toEqual(unavailable ? [] : ['platform']);
   expect(integration?.setup?.pluginDependencies).toEqual(['platform']);
 });
 
@@ -173,7 +175,11 @@ test('unsupported host status bypasses the Platform readiness gate and never sta
   const platform = Object.getOwnPropertyDescriptor(process, 'platform');
   if (!platform?.configurable) throw new Error('Cannot simulate an unsupported host');
   let integration:
-    | { dependencies: string[]; setup: { pluginDependencies: string[] }; probe(): Promise<unknown> }
+    | {
+        dependencies: string[];
+        setup: { pluginDependencies: string[]; steps: unknown[]; verification: unknown[] };
+        probe(): Promise<unknown>;
+      }
     | undefined;
   const Type = new Proxy({}, { get: () => () => ({}) });
   try {
@@ -194,11 +200,114 @@ test('unsupported host status bypasses the Platform readiness gate and never sta
       },
     );
     expect(integration?.setup.pluginDependencies).toEqual(['platform']);
+    expect(integration?.setup.steps).toEqual([]);
+    expect(integration?.setup.verification).toHaveLength(1);
     expect(integration?.dependencies).toEqual([]);
     expect(await integration?.probe()).toEqual({ state: 'unavailable', reason: 'unsupported_host' });
   } finally {
     Object.defineProperty(process, 'platform', platform);
   }
+});
+
+test('reports unavailable virtualization only for confirmed hardware or container limitations', () => {
+  const fixture = (hasDevice: boolean | undefined, inContainer: boolean, cpuinfo?: string) => ({
+    hasDevice: () => hasDevice,
+    inContainer: () => inContainer,
+    readCpuInfo: () => {
+      if (cpuinfo === undefined) throw new Error('unreadable');
+      return cpuinfo;
+    },
+  });
+  const blocked = 'processor : 0\nflags : fpu hypervisor\n';
+  expect(virtualizationUnavailable(fixture(true, true, blocked))).toBe(false);
+  expect(virtualizationUnavailable(fixture(undefined, true, blocked))).toBe(false);
+  expect(virtualizationUnavailable(fixture(false, false, blocked))).toBe(true);
+  expect(virtualizationUnavailable(fixture(false, true, 'flags : fpu vmx\n'))).toBe(true);
+  expect(virtualizationUnavailable(fixture(false, false, 'flags : fpu vmx\n'))).toBe(false);
+  expect(virtualizationUnavailable(fixture(false, false, 'flags : fpu svm\n'))).toBe(false);
+  expect(virtualizationUnavailable(fixture(false, false, 'model name : Unknown\n'))).toBe(false);
+  expect(virtualizationUnavailable(fixture(false, false))).toBe(false);
+});
+
+test('unavailable hardware does not enter Platform setup or invoke the controller', async () => {
+  let integration:
+    | {
+        dependencies: string[];
+        probe: () => Promise<unknown>;
+        setup: { validate: () => Promise<void>; steps: unknown[]; verification: unknown[] };
+      }
+    | undefined;
+  let controllerCalls = 0;
+  await kvmExtension(
+    {
+      presentation,
+      typebox: { Type: {} },
+      setLabel: () => {},
+      integrations: {
+        register: (definition: unknown) => {
+          integration = definition as typeof integration;
+        },
+      },
+    },
+    () => {
+      controllerCalls++;
+      throw new Error('The unavailable host must not invoke the controller');
+    },
+    () => 'virtualization_unavailable',
+  );
+  expect(integration?.dependencies).toEqual([]);
+  expect(integration?.setup.steps).toEqual([]);
+  expect(integration?.setup.verification).toHaveLength(1);
+  expect(await integration?.probe()).toEqual({
+    state: 'unavailable',
+    reason: 'unsupported_host',
+    guidance: expect.stringContaining('/dev/kvm'),
+  });
+  await expect(integration?.setup.validate()).rejects.toThrow('/dev/kvm');
+  expect(controllerCalls).toBe(0);
+});
+
+test('refreshes readiness and the prepared plan when a device appears in the session', async () => {
+  let reason: ReturnType<typeof kvmHostUnavailableReason> = 'virtualization_unavailable';
+  let integration:
+    | {
+        probe: () => Promise<unknown>;
+        prepareSetup: () => Promise<{ steps: unknown[] }>;
+      }
+    | undefined;
+  let probes = 0;
+  await kvmExtension(
+    {
+      presentation,
+      typebox: { Type: {} },
+      setLabel: () => {},
+      integrations: {
+        register: (definition: unknown) => {
+          integration = definition as typeof integration;
+        },
+      },
+    },
+    (command, _params, action) => {
+      expect(command).toBe('setup');
+      expect(action).toBe('status');
+      probes++;
+      return {
+        schemaVersion: 'kvm.smsv2/v3',
+        controllerVersion: '3.0.4',
+        action: command,
+        ok: true,
+        result: { state: 'setup_required', reason: 'not_authenticated' },
+      };
+    },
+    () => reason,
+  );
+  expect(await integration?.probe()).toMatchObject({ state: 'unavailable', reason: 'unsupported_host' });
+  expect((await integration?.prepareSetup())?.steps).toEqual([]);
+  expect(probes).toBe(0);
+  reason = undefined;
+  expect(await integration?.probe()).toMatchObject({ state: 'setup_required', reason: 'not_authenticated' });
+  expect((await integration?.prepareSetup())?.steps).toHaveLength(1);
+  expect(probes).toBe(1);
 });
 
 test('integration setup remains required until the owned deployment is accepted', async () => {
@@ -239,18 +348,14 @@ test('integration setup remains required until the owned deployment is accepted'
         result: { state: 'setup_required', deploymentAccepted: false },
       };
     },
+    () => undefined,
   );
-  if (supportsKvmController()) {
-    expect(await integration?.probe?.()).toEqual({
-      state: 'setup_required',
-      reason: 'dependency_missing',
-      value: expect.anything(),
-    });
-    expect(calls).toEqual([{ command: 'setup', action: 'status' }]);
-  } else {
-    expect(await integration?.probe?.()).toEqual({ state: 'unavailable', reason: 'unsupported_host' });
-    expect(calls).toEqual([]);
-  }
+  expect(await integration?.probe?.()).toEqual({
+    state: 'setup_required',
+    reason: 'dependency_missing',
+    value: expect.anything(),
+  });
+  expect(calls).toEqual([{ command: 'setup', action: 'status' }]);
 });
 
 test('integration readiness probe uses the active F5 login profile environment', async () => {
@@ -302,15 +407,14 @@ test('integration readiness probe uses the active F5 login profile environment',
         result: { state: 'ready', deploymentAccepted: true },
       };
     },
+    () => undefined,
   );
 
-  if (supportsKvmController()) {
-    expect(await integration?.probe?.()).toEqual({ state: 'ready', value: expect.anything() });
-    expect(observedEnvironment?.XCSH_API_URL).toBe('https://active.example.test');
-    expect(observedEnvironment?.XCSH_API_TOKEN).toBe('active-token');
-    expect(observedEnvironment?.XCSH_NAMESPACE).toBe('active-namespace');
-    expect(observedEnvironment?.LD_PRELOAD).not.toBe('/untrusted/library.so');
-  }
+  expect(await integration?.probe?.()).toEqual({ state: 'ready', value: expect.anything() });
+  expect(observedEnvironment?.XCSH_API_URL).toBe('https://active.example.test');
+  expect(observedEnvironment?.XCSH_API_TOKEN).toBe('active-token');
+  expect(observedEnvironment?.XCSH_NAMESPACE).toBe('active-namespace');
+  expect(observedEnvironment?.LD_PRELOAD).not.toBe('/untrusted/library.so');
 });
 
 test('all tools pass cancellation to their controller and skip pre-cancelled invocations', async () => {
