@@ -11,16 +11,33 @@ function sensitiveFlag(arg: string | undefined) {
   return arg?.startsWith('--') && sensitiveName.test(arg.slice(2).split('=', 1)[0]);
 }
 
+function isTerminalControl(code: number) {
+  return code <= 31 || (code >= 127 && code <= 159);
+}
+
+export function hasTerminalControls(text: string) {
+  for (const character of text) {
+    if (isTerminalControl(character.charCodeAt(0))) return true;
+  }
+  return false;
+}
+
+function stripTerminalControls(text: string) {
+  let output = '';
+  for (const character of Bun.stripANSI(text)) {
+    if (!isTerminalControl(character.charCodeAt(0)) || character === '\t' || character === '\n' || character === '\r') {
+      output += character;
+    }
+  }
+  return output;
+}
+
 function safeText(text: string) {
-  return (
-    text
-      // biome-ignore lint/suspicious/noControlCharactersInRegex: remove terminal controls from CLI evidence
-      .replace(/\x1b\[[0-?]*[ -/]*[@-~]|[\x00-\x08\x0b-\x0c\x0e-\x1f\x7f-\x9f]/g, '')
-      .replace(/-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z ]*PRIVATE KEY-----/g, hidden)
-      .replace(/\bBearer\s+[A-Za-z0-9._~+/=-]+/gi, `Bearer ${hidden}`)
-      .replace(/([?&](?:x-goog-signature|x-goog-credential|sig)=)[^&#\s"'<>]+/gi, `$1${hidden}`)
-      .replace(assignment, `$1${hidden}`)
-  );
+  return stripTerminalControls(text)
+    .replace(/-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z ]*PRIVATE KEY-----/g, hidden)
+    .replace(/\bBearer\s+[A-Za-z0-9._~+/=-]+/gi, `Bearer ${hidden}`)
+    .replace(/([?&](?:x-goog-signature|x-goog-credential|sig)=)[^&#\s"'<>]+/gi, `$1${hidden}`)
+    .replace(assignment, `$1${hidden}`);
 }
 
 function redactEchoes(text: string, values: readonly string[]) {

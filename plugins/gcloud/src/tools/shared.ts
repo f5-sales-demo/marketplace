@@ -1,3 +1,5 @@
+import { bindCleanupObservationConcurrency } from '../ce/bounded-cleanup-observations';
+import { withGcloudCommandGroups } from '../gcloud/command-groups';
 import { safeOutput } from '../gcloud/evidence';
 import {
   GcloudAuthError,
@@ -41,11 +43,17 @@ export interface GcloudToolDetails {
 // Result helpers
 // ---------------------------------------------------------------------------
 
-export function textResult(text: string, details?: GcloudToolDetails) {
+export interface GcloudToolResult {
+  content: Array<{ type: 'text'; text: string }>;
+  details: GcloudToolDetails | undefined;
+  isError?: true;
+}
+
+export function textResult(text: string, details?: GcloudToolDetails): GcloudToolResult {
   return { content: [{ type: 'text' as const, text }], details };
 }
 
-export function errorResult(text: string, details?: GcloudToolDetails) {
+export function errorResult(text: string, details?: GcloudToolDetails): GcloudToolResult {
   return { content: [{ type: 'text' as const, text }], isError: true, details };
 }
 
@@ -84,28 +92,31 @@ export function hasControlChars(arg: string): boolean {
 // ---------------------------------------------------------------------------
 
 export function makeExecApi(cwd: string): GcloudExecApi {
-  return {
-    async exec(command: string, args: string[], options?: { signal?: AbortSignal }): Promise<GcloudRawResult> {
-      const signal = options?.signal;
-      signal?.throwIfAborted();
-      const child = Bun.spawn([command, ...args], {
-        cwd,
-        env: { ...process.env, CLOUDSDK_CORE_DISABLE_PROMPTS: '1' },
-        stdin: 'ignore',
-        stdout: 'pipe',
-        stderr: 'pipe',
-        signal,
-      });
-      if (!child.stdout || !child.stderr) {
-        return { stdout: '', stderr: 'Failed to capture output', exitCode: 1 };
-      }
-      const [stdout, stderr, exitCode] = await Promise.all([
-        new Response(child.stdout).text(),
-        new Response(child.stderr).text(),
-        child.exited,
-      ]);
-      signal?.throwIfAborted();
-      return { stdout: stdout.trim(), stderr: stderr.trim(), exitCode: exitCode ?? 1 };
-    },
-  };
+  return bindCleanupObservationConcurrency(
+    withGcloudCommandGroups({
+      async exec(command: string, args: string[], options?: { signal?: AbortSignal }): Promise<GcloudRawResult> {
+        const signal = options?.signal;
+        signal?.throwIfAborted();
+        const child = Bun.spawn([command, ...args], {
+          cwd,
+          env: { ...process.env, CLOUDSDK_CORE_DISABLE_PROMPTS: '1' },
+          stdin: 'ignore',
+          stdout: 'pipe',
+          stderr: 'pipe',
+          signal,
+        });
+        if (!child.stdout || !child.stderr) {
+          return { stdout: '', stderr: 'Failed to capture output', exitCode: 1 };
+        }
+        const [stdout, stderr, exitCode] = await Promise.all([
+          new Response(child.stdout).text(),
+          new Response(child.stderr).text(),
+          child.exited,
+        ]);
+        signal?.throwIfAborted();
+        return { stdout: stdout.trim(), stderr: stderr.trim(), exitCode: exitCode ?? 1 };
+      },
+    }),
+    3,
+  );
 }

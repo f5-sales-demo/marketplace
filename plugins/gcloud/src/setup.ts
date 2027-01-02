@@ -1,4 +1,5 @@
 import manifest from '../.xcsh-plugin/plugin.json';
+import { hasTerminalControls } from './gcloud/evidence';
 import {
   detectGcloudError,
   GcloudAuthError,
@@ -37,6 +38,7 @@ export interface GcloudContext {
   account?: string;
   project: string;
   projectNumber: string;
+  lifecycleState: 'ACTIVE';
   region?: string;
   zone?: string;
   impersonated: boolean;
@@ -71,8 +73,7 @@ type GcloudReadiness = GcloudReadinessFailure | { state: 'ready'; value: GcloudC
 
 function property(value: unknown) {
   if (typeof value !== 'string' || !value || value.length > 4096) return undefined;
-  // biome-ignore lint/suspicious/noControlCharactersInRegex: provider properties must not include terminal controls
-  return /[\x00-\x1f\x7f-\x9f]/.test(value) ? undefined : value;
+  return hasTerminalControls(value) ? undefined : value;
 }
 
 function selection(stdout: string, tokenOverride: boolean): GcloudSelection {
@@ -176,7 +177,14 @@ export function gcloudProbes(
       return {
         state: 'ready' as const,
         selectionKey,
-        value: { ...project, account, region: before.region, zone: before.zone, impersonated },
+        value: {
+          ...project,
+          lifecycleState: 'ACTIVE' as const,
+          account,
+          region: before.region,
+          zone: before.zone,
+          impersonated,
+        },
       };
     } catch (err) {
       signal?.throwIfAborted();
@@ -222,7 +230,7 @@ export function gcloudSetup(probes: ReturnType<typeof gcloudProbes>, interactive
     throw new Error(setupGuidance(status.reason));
   };
   const declared = {
-    pluginDependencies: [],
+    pluginDependencies: manifest.lifecycle.pluginDependencies,
     requiredEnvironment: [],
     profileFields: manifest.lifecycle.collectedData,
     steps: [

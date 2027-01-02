@@ -1455,14 +1455,21 @@ describe('provider integration lifecycle', () => {
       const module = await import(`../plugins/${plugin}/${entrypoint}`);
       const installArgv = module[exportName] as (platform: string) => string[];
       expect(installArgv('darwin')[0]).toBe('brew');
-      expect(installArgv('linux')).toEqual(expect.arrayContaining(['apt-get']));
+      if (plugin === 'terraform') {
+        const args = installArgv('linux');
+        expect(args[0]).toBe('python3');
+        expect(args[1]).toMatch(/\/scripts\/install_terraform\.py$/);
+        expect(args).not.toContain('sudo');
+      } else {
+        expect(installArgv('linux')).toEqual(expect.arrayContaining(['apt-get']));
+      }
       expect(installArgv('win32')).toEqual(['winget', 'install', '--exact', '--id', expectedWindowsId]);
     }
   });
 
   it('binds unattended Linux installers to the catalog with noninteractive sudo', async () => {
     if (process.platform !== 'linux') return;
-    for (const plugin of ['aws', 'azure', 'gcloud', 'gitlab', 'terraform']) {
+    for (const plugin of ['aws', 'azure', 'gcloud', 'gitlab']) {
       const manifest = await Bun.file(
         join(import.meta.dir, '..', 'plugins', plugin, '.xcsh-plugin/plugin.json'),
       ).json();
@@ -1481,6 +1488,20 @@ describe('provider integration lifecycle', () => {
       const plan = definitions.find((definition) => definition.setup)?.setup;
       expect(plan?.steps.some((step) => JSON.stringify(step.argv) === JSON.stringify(effects[0].argv))).toBe(true);
     }
+
+    const terraformRoot = join(import.meta.dir, '..', 'plugins', 'terraform');
+    const manifest = await Bun.file(join(terraformRoot, '.xcsh-plugin/plugin.json')).json();
+    const effects = manifest.lifecycle.setupEffects.filter(
+      (effect: { platform?: string; unattended?: boolean }) => effect.platform === 'linux' && effect.unattended,
+    );
+    const definitions = await definitionsFor('terraform');
+    const plan = definitions.find((definition) => definition.setup)?.setup;
+    expect(effects).toHaveLength(3);
+    expect(
+      plan?.steps.map((step) =>
+        step.argv?.map((arg) => (arg.startsWith(terraformRoot + '/') ? arg.slice(terraformRoot.length + 1) : arg)),
+      ),
+    ).toEqual(effects.map((effect: { argv: string[] }) => effect.argv));
   });
 
   it('registers exactly the manifest-declared provider integrations', async () => {
@@ -1992,6 +2013,19 @@ describe('provider integration lifecycle', () => {
     }
   });
 
+  it('declares GCloud Platform installation dependency while Terraform remains optional', async () => {
+    const definitions = await definitionsFor('gcloud');
+    const gcloud = definitions.find((definition) => definition.id === 'gcloud');
+    expect(gcloud?.dependencies).toEqual(['platform']);
+    expect(gcloud?.setup?.pluginDependencies).toEqual(['platform']);
+    const manifest = await Bun.file(join(import.meta.dir, '..', 'plugins/gcloud/.xcsh-plugin/plugin.json')).json();
+    const catalog = await Bun.file(join(import.meta.dir, '..', '.xcsh-plugin/marketplace.json')).json();
+    expect(manifest.lifecycle.pluginDependencies).toEqual(['platform']);
+    expect(
+      catalog.plugins.find((entry: { name: string }) => entry.name === 'gcloud').lifecycle.pluginDependencies,
+    ).toEqual(['platform']);
+  });
+
   it('runs KVM setup through its idempotent v2 controller', async () => {
     const [kvm] = await definitionsFor('kvm');
     const controller = join(import.meta.dir, '..', 'plugins', 'kvm', 'scripts', 'kvm-smsv2ctl');
@@ -2360,7 +2394,8 @@ describe('Ghostty unsupported host readiness', () => {
     'unsupported_platform:requires_ubuntu_24.04_amd64_or_arm64',
   ]) {
     it(`classifies ${reason} as unavailable and skips install-authorized setup`, async () => {
-      const definition = (await definitionsFor('ghostty'))[0]!;
+      const definition = (await definitionsFor('ghostty'))[0];
+      if (!definition) throw new Error('Ghostty integration fixture was not registered');
       const spawn = spyOn(Bun, 'spawnSync').mockReturnValue({
         exitCode: 1,
         stdout: new TextEncoder().encode(JSON.stringify({ state: 'unavailable', reason })),

@@ -1,7 +1,7 @@
 {
   "name": "terraform",
   "description": "Senior DevOps Infrastructure-as-Code plugin providing HashiCorp Registry proactive version checks, HCL authoring, testing frameworks, and troubleshooting playbooks.",
-  "version": "2.3.4",
+  "version": "2.4.433",
   "homepage": "https://github.com/f5-sales-demo/marketplace/tree/main/plugins/terraform",
   "license": "Apache-2.0",
   "author": {
@@ -40,8 +40,7 @@
     "setupInput": [],
     "persistentChanges": [],
     "setupNotes": [
-      "Linux package installation requires sudo and an apt repository carrying the CLI.",
-      "Linux prerequisite installation uses noninteractive sudo and requires an apt repository that supplies the package."
+      "Linux uses noninteractive, checksum-verified user-scope installers for Terraform, the observer runtime, and SSH clients."
     ],
     "setupEffects": [
       {
@@ -54,20 +53,24 @@
       {
         "description": "Install Terraform CLI",
         "kind": "install",
-        "argv": [
-          "sudo",
-          "-n",
-          "env",
-          "DEBIAN_FRONTEND=noninteractive",
-          "NEEDRESTART_MODE=l",
-          "apt-get",
-          "-o",
-          "DPkg::Lock::Timeout=120",
-          "install",
-          "--yes",
-          "terraform"
-        ],
+        "argv": ["python3", "scripts/install_terraform.py"],
         "persists": "Terraform CLI",
+        "platform": "linux",
+        "unattended": true
+      },
+      {
+        "description": "Install Observer runtime",
+        "kind": "install",
+        "argv": ["python3", "-I", "-B", "scripts/install_runtime.py"],
+        "persists": "Observer runtime",
+        "platform": "linux",
+        "unattended": true
+      },
+      {
+        "description": "Install SSH clients",
+        "kind": "install",
+        "argv": ["python3", "-I", "-B", "scripts/install_ssh_clients.py"],
+        "persists": "SSH clients",
         "platform": "linux",
         "unattended": true
       },
@@ -81,5 +84,6 @@
     ],
     "setupAuthorization": "install"
   },
-  "minimumRuntimeVersion": "23.5.1"
+  "minimumRuntimeVersion": "25.2.6",
+  "extensions": ["extensions/integration.ts", "runtime/index.js"]
 }

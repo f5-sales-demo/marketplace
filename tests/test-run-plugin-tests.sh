@@ -74,7 +74,7 @@ new_fixture() {
   cp "$SOURCE_ROOT/scripts/run-plugin-tests.sh" "$root/scripts/run-plugin-tests.sh"
   cp "$SOURCE_ROOT/scripts/check-plugin-runtime-dependencies.sh" \
     "$root/scripts/check-plugin-runtime-dependencies.sh"
-  for plugin in aws azure gcloud platform github gitlab salesforce; do
+  for plugin in aws azure gcloud platform github gitlab salesforce terraform; do
     mkdir -p "$root/plugins/$plugin/.xcsh-plugin"
     cp "$SOURCE_ROOT/plugins/$plugin/.xcsh-plugin/plugin.json" "$root/plugins/$plugin/.xcsh-plugin/plugin.json"
     cp "$SOURCE_ROOT/plugins/$plugin/package.json" "$root/plugins/$plugin/package.json"
@@ -104,7 +104,7 @@ if [ -e "$INSTALL_FAILURE/state/test-ran" ]; then
 else
   pass "an install failure stops before bun tests"
 fi
-if grep -Eq 'install --frozen-lockfile( --ignore-scripts)?\|(true|1)' "$INSTALL_FAILURE/state/calls"; then
+if grep -Eq 'install( --force)? --frozen-lockfile( --ignore-scripts)?\|(true|1)' "$INSTALL_FAILURE/state/calls"; then
   pass "dependency installs disable browser downloads"
 else
   fail "dependency installs must set PUPPETEER_SKIP_DOWNLOAD=true"
@@ -112,8 +112,14 @@ fi
 
 MISSING_LOCK=$(new_fixture missing-lock)
 if PATH="$MISSING_LOCK/bin:$MISSING_LOCK/tools" XCSH_TEST_RUNTIME_ROOT="$MISSING_LOCK/runtime" TEST_STATE="$MISSING_LOCK/state" \
-  bash "$MISSING_LOCK/scripts/run-plugin-tests.sh" >/dev/null 2>&1; then
+  bash "$MISSING_LOCK/scripts/run-plugin-tests.sh" >"$MISSING_LOCK/state/failure.log" 2>&1; then
   fail "a Bun-tested plugin without a lockfile must fail the runner"
+fi
+if ! grep -Fq 'FATAL: demo has Bun tests but no bun.lock' "$MISSING_LOCK/state/failure.log"; then
+  fail "a missing lockfile must fail at the actual lock precondition"
+fi
+if [ -e "$MISSING_LOCK/state/calls" ]; then
+  fail "a missing lockfile must stop before dependency installation"
 fi
 if [ -e "$MISSING_LOCK/state/test-ran" ]; then
   fail "bun tests must not run without a lockfile"
@@ -136,3 +142,33 @@ if grep -Fq 'All plugin suites passed.' "$WORK/minimum.log"; then
   fail "a hermetic failure must not print success"
 fi
 pass "a hermetic failure stops the runner before success"
+
+# Exercise the actual exit trap with the same restricted PATH as the plugin suites.
+sed -n '/^# Keep the plugin dependency graphs frozen\./,/^trap cleanup EXIT/p' \
+  "$SOURCE_ROOT/scripts/run-plugin-tests.sh" >"$WORK/cleanup-driver.sh"
+cat >>"$WORK/cleanup-driver.sh" <<'EOF'
+linked="$CLEANUP_FIXTURE/xcsh"
+mkdir "$linked" "$XCSH_TEST_RUNTIME_ROOT"
+printf '%s\n' frozen-install > "$linked/identity"
+mv "$linked" "$TEST_DEPS/host-0"
+ln -s "$XCSH_TEST_RUNTIME_ROOT" "$linked"
+HOST_LINKS+=("$linked")
+SANITIZED_BIN=$(mktemp -d)
+printf '%s\n' "$TEST_DEPS" "$SANITIZED_BIN" > "$CLEANUP_FIXTURE/temporary-paths"
+export PATH="$SANITIZED_BIN"
+exit 7
+EOF
+mkdir "$WORK/cleanup-fixture"
+status=0
+TMPDIR="$WORK/cleanup-fixture" CLEANUP_FIXTURE="$WORK/cleanup-fixture" \
+  XCSH_TEST_RUNTIME_ROOT="$WORK/cleanup-fixture/host" \
+  bash "$WORK/cleanup-driver.sh" >"$WORK/cleanup.log" 2>&1 || status=$?
+if [ "$status" -ne 7 ] || [ -L "$WORK/cleanup-fixture/xcsh" ] ||
+  ! grep -Fxq frozen-install "$WORK/cleanup-fixture/xcsh/identity"; then
+  cat "$WORK/cleanup.log" >&2
+  fail "exit under the hermetic PATH must restore the original SDK and preserve the failure status"
+fi
+while IFS= read -r temp_path; do
+  [ ! -e "$temp_path" ] || fail "test runner left a scratch directory"
+done <"$WORK/cleanup-fixture/temporary-paths"
+pass "exit under the hermetic PATH restores the original SDK and removes scratch"

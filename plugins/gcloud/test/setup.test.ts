@@ -189,13 +189,13 @@ describe('Google Cloud Person collection', () => {
       return { email: account };
     });
     fake.config = { core: { project, account: service } };
-    expect((await collector.collect()).facts.accounts).toMatchObject([
-      { identifier: service, principalType: 'service' },
-    ]);
+    expect((await collector.collect()).facts).toMatchObject({
+      accounts: [{ identifier: service, principalType: 'service' }],
+    });
     fake.config = { ...selection, auth: { impersonate_service_account: `${service},${impersonated}` } };
-    expect((await collector.collect()).facts.accounts).toMatchObject([
-      { identifier: impersonated, principalType: 'service' },
-    ]);
+    expect((await collector.collect()).facts).toMatchObject({
+      accounts: [{ identifier: impersonated, principalType: 'service' }],
+    });
     expect(requests).toBe(0);
   });
 

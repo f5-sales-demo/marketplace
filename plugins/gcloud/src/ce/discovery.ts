@@ -1,7 +1,15 @@
 import { createHash } from 'node:crypto';
-import { execGcloudRaw, type GcloudExecApi, GcloudExecError, parseGcloudJsonOutput } from '../gcloud/exec';
+import { type GcloudExecApi, parseGcloudJsonOutput } from '../gcloud/exec';
 import { basename } from '../gcloud/formatters';
 import { ZONE_PATTERN } from '../gcloud/types';
+import type { GcpPreflightPort } from './preflight';
+import { createGcpPreflightPort } from './preflight-port';
+import { privateGcpReadFailure } from './private-read-failure';
+import {
+  GCP_PUBLISHER_IMAGE_CONTRACT,
+  type GcpPublisherImageContract,
+  verifyGcpPublisherImageSupport,
+} from './publisher-image-support';
 import { GCP_CE_IMAGE_PROJECT, type GcpCeDiscovery, type GcpCeImage, type GcpCeReceipt } from './types';
 import { validateImage, validateScope } from './validation';
 
@@ -20,13 +28,17 @@ export function fingerprint(value: unknown): string {
     .update(JSON.stringify(stable(value)))
     .digest('hex')}`;
 }
-export function selectF5Images(rows: GcpCeImage[]): GcpCeImage[] {
+export function selectF5Images(
+  rows: GcpCeImage[],
+  publisherProfile: GcpPublisherImageContract = GCP_PUBLISHER_IMAGE_CONTRACT,
+): GcpCeImage[] {
   if (!Array.isArray(rows)) throw new Error('Malformed image inventory');
   return rows
     .flatMap((image) => {
       try {
-        image = { ...image, architecture: image.architecture ?? 'X86_64' };
+        // Unspecified publisher metadata does not establish x86 image identity.
         validateImage(image);
+        if (image.publisherSupport) verifyGcpPublisherImageSupport(image.publisherSupport, image, publisherProfile);
         return [
           {
             id: image.id,
@@ -35,6 +47,7 @@ export function selectF5Images(rows: GcpCeImage[]): GcpCeImage[] {
             licenses: [...image.licenses],
             architecture: image.architecture,
             status: image.status,
+            ...(image.publisherSupport ? { publisherSupport: structuredClone(image.publisherSupport) } : {}),
           },
         ];
       } catch {
@@ -48,21 +61,21 @@ export async function discoverGcp(
   project: string,
   region: string,
   signal?: AbortSignal,
+  publisherPortFactory: (api: GcloudExecApi, project: string) => GcpPreflightPort = createGcpPreflightPort,
+  publisherProfile: GcpPublisherImageContract = GCP_PUBLISHER_IMAGE_CONTRACT,
 ): Promise<GcpCeDiscovery> {
   validateScope(project, region);
   const receipts: GcpCeReceipt[] = [];
   async function query<T>(args: string[]): Promise<T> {
-    const output = await execGcloudRaw(api, args, signal).catch((err: unknown) => {
-      if (err instanceof GcloudExecError) {
-        err.message = 'GCP discovery query failed';
-        delete err.evidence;
-      }
-      throw err;
-    });
+    if (signal?.aborted) throw new Error('Discovery cancelled');
+    const scopedArgs = [...args, `--billing-project=${project}`];
+    const output = await api.exec('gcloud', scopedArgs, { signal });
+    if (output.exitCode !== 0)
+      throw privateGcpReadFailure('GCP discovery query failed', args.slice(0, 2).join('-'), output);
     const value = parseGcloudJsonOutput<T>(output.stdout);
     receipts.push({
       source: 'gcloud',
-      argv: [...args],
+      argv: scopedArgs,
       observedAt: new Date().toISOString(),
       sha256: fingerprint(value),
     });
@@ -70,17 +83,69 @@ export async function discoverGcp(
   }
   // gcloud automatically consumes list pagination. Do not add --limit; standard
   // public OS images must be excluded even when an explicit project is supplied.
-  const images = selectF5Images(
-    await query<GcpCeImage[]>([
-      'compute',
-      'images',
-      'list',
-      `--project=${GCP_CE_IMAGE_PROJECT}`,
-      '--no-standard-images',
-      '--filter=name~^f5xc-ce',
-      '--format=json(id,name,selfLink,status,licenses,architecture)',
-    ]),
+  const rows = await query<Array<GcpCeImage & { creationTimestamp?: string }>>([
+    'compute',
+    'images',
+    'list',
+    `--project=${GCP_CE_IMAGE_PROJECT}`,
+    '--no-standard-images',
+    '--filter=name~^f5xc-ce',
+    '--format=json(id,name,selfLink,status,licenses,architecture,creationTimestamp)',
+  ]);
+  if (!Array.isArray(rows)) throw new Error('Malformed image inventory');
+  const imageSupportUnavailable: NonNullable<GcpCeDiscovery['imageSupportUnavailable']> = [];
+  const candidates = rows.filter(
+    (image) =>
+      typeof image.name === 'string' &&
+      /^f5xc-ce-crt-[0-9]{8}-[0-9]{4}-multi-byol$/.test(image.name) &&
+      image.status === 'READY',
   );
+  const dated = candidates.map((image) => ({ image, time: Date.parse(image.creationTimestamp ?? '') }));
+  const allDated = dated.every((entry) => Number.isFinite(entry.time));
+  const newest = allDated && dated.length ? Math.max(...dated.map((entry) => entry.time)) : undefined;
+  const latest = dated.filter((entry) => entry.time === newest);
+  const current = latest.length === 1 && latest[0].image.id === publisherProfile.image.id;
+  const selected: GcpCeImage[] = [];
+  for (const image of rows) {
+    if (image.architecture === 'X86_64' && !image.publisherSupport) {
+      selected.push(...selectF5Images([image], publisherProfile));
+      continue;
+    }
+    if (image.id !== publisherProfile.image.id || image.name !== publisherProfile.image.name) continue;
+    if (!current) {
+      imageSupportUnavailable.push({ imageId: publisherProfile.image.id, reason: 'publisher_profile_not_current' });
+      continue;
+    }
+    try {
+      signal?.throwIfAborted();
+      const port = publisherPortFactory(api, project);
+      const raw = (await port.query(
+        image.selfLink.replace('https://www.googleapis.com', ''),
+        undefined,
+        signal,
+      )) as Record<string, unknown>;
+      if (
+        !port.publisherSupport ||
+        ['id', 'name', 'selfLink', 'status', 'licenses'].some(
+          (key) => fingerprint(raw[key]) !== fingerprint(image[key as keyof typeof image]),
+        ) ||
+        (raw.architecture ?? null) !== (image.architecture ?? null)
+      )
+        throw new Error('Independent original image observation differs');
+      const support = await port.publisherSupport(raw, signal);
+      verifyGcpPublisherImageSupport(support, raw, publisherProfile);
+      selected.push(
+        ...selectF5Images(
+          [{ ...image, architecture: image.architecture ?? null, publisherSupport: support }],
+          publisherProfile,
+        ),
+      );
+    } catch {
+      signal?.throwIfAborted();
+      imageSupportUnavailable.push({ imageId: publisherProfile.image.id, reason: 'publisher_support_unavailable' });
+    }
+  }
+  const images = selected.sort((a, b) => a.name.localeCompare(b.name));
   const billing = await query<{ billingEnabled?: boolean }>([
     'billing',
     'projects',
@@ -127,6 +192,7 @@ export async function discoverGcp(
     observedAt: new Date().toISOString(),
     receipts,
     images,
+    ...(imageSupportUnavailable.length ? { imageSupportUnavailable } : {}),
     machineTypes: machines
       .map((m) => ({
         name: m.name,

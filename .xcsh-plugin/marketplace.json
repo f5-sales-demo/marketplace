@@ -22,13 +22,26 @@
       "minimumRuntimeVersion": "23.5.1",
       "source": "./plugins/docs-tools",
       "category": "productivity",
-      "keywords": ["mdx", "documentation", "validation", "starlight", "astro"],
-      "tags": ["docs", "linting", "content-review", "f5xc"],
+      "keywords": [
+        "mdx",
+        "documentation",
+        "validation",
+        "starlight",
+        "astro"
+      ],
+      "tags": [
+        "docs",
+        "linting",
+        "content-review",
+        "f5xc"
+      ],
       "repository": "https://github.com/f5-sales-demo/marketplace",
       "lifecycle": {
         "mode": "content",
         "integrations": [],
-        "requirements": ["Documentation content only"],
+        "requirements": [
+          "Documentation content only"
+        ],
         "setupRequired": false,
         "collectedData": [],
         "pluginDependencies": [],
@@ -36,8 +49,16 @@
           "kind": "installation",
           "check": "Discover the shipped skills and commands after installation."
         },
-        "hosts": ["Linux", "macOS", "Windows"],
-        "platforms": ["linux", "darwin", "win32"],
+        "hosts": [
+          "Linux",
+          "macOS",
+          "Windows"
+        ],
+        "platforms": [
+          "linux",
+          "darwin",
+          "win32"
+        ],
         "setupInput": [],
         "persistentChanges": [],
         "setupNotes": []
@@ -55,13 +76,26 @@
       "minimumRuntimeVersion": "23.5.1",
       "source": "./plugins/sales-engineer",
       "category": "productivity",
-      "keywords": ["sales-engineer", "demo", "persona", "presentation", "f5xc"],
-      "tags": ["demo", "sales", "persona", "f5xc"],
+      "keywords": [
+        "sales-engineer",
+        "demo",
+        "persona",
+        "presentation",
+        "f5xc"
+      ],
+      "tags": [
+        "demo",
+        "sales",
+        "persona",
+        "f5xc"
+      ],
       "repository": "https://github.com/f5-sales-demo/marketplace",
       "lifecycle": {
         "mode": "content",
         "integrations": [],
-        "requirements": ["Sales engineering content only"],
+        "requirements": [
+          "Sales engineering content only"
+        ],
         "setupRequired": false,
         "collectedData": [],
         "pluginDependencies": [],
@@ -69,8 +103,16 @@
           "kind": "installation",
           "check": "Discover the shipped skills and commands after installation."
         },
-        "hosts": ["Linux", "macOS", "Windows"],
-        "platforms": ["linux", "darwin", "win32"],
+        "hosts": [
+          "Linux",
+          "macOS",
+          "Windows"
+        ],
+        "platforms": [
+          "linux",
+          "darwin",
+          "win32"
+        ],
         "setupInput": [],
         "persistentChanges": [],
         "setupNotes": []
@@ -88,13 +130,27 @@
       "minimumRuntimeVersion": "23.5.1",
       "source": "./plugins/docs-pipeline",
       "category": "productivity",
-      "keywords": ["docs", "pipeline", "astro", "starlight", "content", "authoring"],
-      "tags": ["docs", "pipeline", "content", "f5xc"],
+      "keywords": [
+        "docs",
+        "pipeline",
+        "astro",
+        "starlight",
+        "content",
+        "authoring"
+      ],
+      "tags": [
+        "docs",
+        "pipeline",
+        "content",
+        "f5xc"
+      ],
       "repository": "https://github.com/f5-sales-demo/marketplace",
       "lifecycle": {
         "mode": "content",
         "integrations": [],
-        "requirements": ["Documentation pipeline content only"],
+        "requirements": [
+          "Documentation pipeline content only"
+        ],
         "setupRequired": false,
         "collectedData": [],
         "pluginDependencies": [],
@@ -102,8 +158,16 @@
           "kind": "installation",
           "check": "Discover the shipped skills and commands after installation."
         },
-        "hosts": ["Linux", "macOS", "Windows"],
-        "platforms": ["linux", "darwin", "win32"],
+        "hosts": [
+          "Linux",
+          "macOS",
+          "Windows"
+        ],
+        "platforms": [
+          "linux",
+          "darwin",
+          "win32"
+        ],
         "setupInput": [],
         "persistentChanges": [],
         "setupNotes": []
@@ -121,13 +185,26 @@
       "minimumRuntimeVersion": "23.5.1",
       "source": "./plugins/brand",
       "category": "productivity",
-      "keywords": ["brand", "design-system", "colors", "typography", "accessibility"],
-      "tags": ["brand", "design", "visual-identity", "f5xc"],
+      "keywords": [
+        "brand",
+        "design-system",
+        "colors",
+        "typography",
+        "accessibility"
+      ],
+      "tags": [
+        "brand",
+        "design",
+        "visual-identity",
+        "f5xc"
+      ],
       "repository": "https://github.com/f5-sales-demo/marketplace",
       "lifecycle": {
         "mode": "content",
         "integrations": [],
-        "requirements": ["Brand guidance content only"],
+        "requirements": [
+          "Brand guidance content only"
+        ],
         "setupRequired": false,
         "collectedData": [],
         "pluginDependencies": [],
@@ -135,8 +212,16 @@
           "kind": "installation",
           "check": "Discover the shipped skills and commands after installation."
         },
-        "hosts": ["Linux", "macOS", "Windows"],
-        "platforms": ["linux", "darwin", "win32"],
+        "hosts": [
+          "Linux",
+          "macOS",
+          "Windows"
+        ],
+        "platforms": [
+          "linux",
+          "darwin",
+          "win32"
+        ],
         "setupInput": [],
         "persistentChanges": [],
         "setupNotes": []
@@ -165,12 +250,20 @@
         "mutual-action-plan",
         "f5xc"
       ],
-      "tags": ["sales", "qualification", "deal-management", "forecast", "f5xc"],
+      "tags": [
+        "sales",
+        "qualification",
+        "deal-management",
+        "forecast",
+        "f5xc"
+      ],
       "repository": "https://github.com/f5-sales-demo/marketplace",
       "lifecycle": {
         "mode": "content",
         "integrations": [],
-        "requirements": ["MEDDPICC content only"],
+        "requirements": [
+          "MEDDPICC content only"
+        ],
         "setupRequired": false,
         "collectedData": [],
         "pluginDependencies": [],
@@ -178,8 +271,16 @@
           "kind": "installation",
           "check": "Discover the shipped skills and commands after installation."
         },
-        "hosts": ["Linux", "macOS", "Windows"],
-        "platforms": ["linux", "darwin", "win32"],
+        "hosts": [
+          "Linux",
+          "macOS",
+          "Windows"
+        ],
+        "platforms": [
+          "linux",
+          "darwin",
+          "win32"
+        ],
         "setupInput": [],
         "persistentChanges": [],
         "setupNotes": []
@@ -188,13 +289,16 @@
     {
       "name": "platform",
       "description": "Provider-neutral F5 Distributed Cloud Secure Mesh Site v2 capabilities, configuration, bootstrap, and status tools",
-      "version": "6.2.7",
+      "version": "6.3.127",
       "homepage": "https://github.com/f5-sales-demo/marketplace/tree/main/plugins/platform",
       "license": "Apache-2.0",
       "author": {
         "name": "f5-sales-demo"
       },
-      "minimumRuntimeVersion": "23.5.1",
+      "minimumRuntimeVersion": "25.2.6",
+      "extensions": [
+        "runtime/index.js"
+      ],
       "source": "./plugins/platform",
       "category": "productivity",
       "keywords": [
@@ -212,12 +316,24 @@
         "crud",
         "spec-aware"
       ],
-      "tags": ["console", "browser", "automation", "f5xc", "api", "platform", "openapi"],
+      "tags": [
+        "console",
+        "browser",
+        "automation",
+        "f5xc",
+        "api",
+        "platform",
+        "openapi"
+      ],
       "repository": "https://github.com/f5-sales-demo/marketplace",
       "lifecycle": {
         "mode": "integrated",
-        "integrations": ["platform"],
-        "requirements": ["An active F5 login profile or F5 Distributed Cloud API URL, tenant and token"],
+        "integrations": [
+          "platform"
+        ],
+        "requirements": [
+          "An active F5 login profile or F5 Distributed Cloud API URL, tenant and token"
+        ],
         "setupRequired": true,
         "collectedData": [],
         "pluginDependencies": [],
@@ -227,13 +343,30 @@
           "action": "setup",
           "check": "Read the namespace list using the active F5 Distributed Cloud context"
         },
-        "hosts": ["Linux", "macOS", "Windows"],
-        "platforms": ["linux", "darwin", "win32"],
-        "setupInput": ["An F5 Distributed Cloud tenant and a credential with namespace read access"],
-        "persistentChanges": ["The F5 login profile and its stored credentials"],
-        "setupNotes": ["Open the native F5 login profile wizard."],
-        "guidedSetup": "login_wizard",
-        "setupEnvironment": ["XCSH_API_URL", "XCSH_API_TOKEN", "XCSH_TENANT"]
+        "hosts": [
+          "Linux",
+          "macOS",
+          "Windows"
+        ],
+        "platforms": [
+          "linux",
+          "darwin",
+          "win32"
+        ],
+        "setupInput": [
+          "An F5 Distributed Cloud tenant and a credential with namespace read access"
+        ],
+        "persistentChanges": [
+          "The F5 login profile and its stored credentials"
+        ],
+        "setupNotes": [
+          "Use the F5 sign-in wizard offered by the installed xcsh runtime."
+        ],
+        "setupEnvironment": [
+          "XCSH_API_URL",
+          "XCSH_API_TOKEN",
+          "XCSH_TENANT"
+        ]
       }
     },
     {
@@ -244,17 +377,30 @@
         "name": "f5-sales-demo"
       },
       "homepage": "https://github.com/f5-sales-demo/marketplace/tree/main/plugins/osint-framework",
-      "keywords": ["osint", "reconnaissance", "intelligence", "investigation", "security"],
+      "keywords": [
+        "osint",
+        "reconnaissance",
+        "intelligence",
+        "investigation",
+        "security"
+      ],
       "license": "Apache-2.0",
       "repository": "https://github.com/f5-sales-demo/marketplace",
       "minimumRuntimeVersion": "23.5.1",
       "source": "./plugins/osint-framework",
       "category": "security",
-      "tags": ["osint", "recon", "security", "intelligence"],
+      "tags": [
+        "osint",
+        "recon",
+        "security",
+        "intelligence"
+      ],
       "lifecycle": {
         "mode": "content",
         "integrations": [],
-        "requirements": ["OSINT framework content only"],
+        "requirements": [
+          "OSINT framework content only"
+        ],
         "setupRequired": false,
         "collectedData": [],
         "pluginDependencies": [],
@@ -262,8 +408,16 @@
           "kind": "installation",
           "check": "Discover the shipped skills and commands after installation."
         },
-        "hosts": ["Linux", "macOS", "Windows"],
-        "platforms": ["linux", "darwin", "win32"],
+        "hosts": [
+          "Linux",
+          "macOS",
+          "Windows"
+        ],
+        "platforms": [
+          "linux",
+          "darwin",
+          "win32"
+        ],
         "setupInput": [],
         "persistentChanges": [],
         "setupNotes": []
@@ -281,13 +435,31 @@
       "minimumRuntimeVersion": "23.5.1",
       "source": "./plugins/firecrawl",
       "category": "productivity",
-      "keywords": ["firecrawl", "scrape", "crawl", "web-scraping", "markdown", "self-hosted", "local", "open-source"],
-      "tags": ["firecrawl", "scraping", "web", "local"],
+      "keywords": [
+        "firecrawl",
+        "scrape",
+        "crawl",
+        "web-scraping",
+        "markdown",
+        "self-hosted",
+        "local",
+        "open-source"
+      ],
+      "tags": [
+        "firecrawl",
+        "scraping",
+        "web",
+        "local"
+      ],
       "repository": "https://github.com/f5-sales-demo/marketplace",
       "lifecycle": {
         "mode": "integrated",
-        "integrations": ["firecrawl"],
-        "requirements": ["A reachable local Firecrawl service"],
+        "integrations": [
+          "firecrawl"
+        ],
+        "requirements": [
+          "A reachable local Firecrawl service"
+        ],
         "setupRequired": true,
         "collectedData": [],
         "pluginDependencies": [],
@@ -297,8 +469,16 @@
           "action": "verify",
           "check": "Read the Firecrawl health endpoint"
         },
-        "hosts": ["Linux", "macOS", "Windows"],
-        "platforms": ["linux", "darwin", "win32"],
+        "hosts": [
+          "Linux",
+          "macOS",
+          "Windows"
+        ],
+        "platforms": [
+          "linux",
+          "darwin",
+          "win32"
+        ],
         "setupInput": [],
         "persistentChanges": [],
         "setupNotes": [
@@ -310,7 +490,7 @@
     {
       "name": "salesforce",
       "description": "Salesforce pipeline intelligence with shared lifecycle setup, account discovery, context, and reporting tools",
-      "version": "3.2.6",
+      "version": "3.2.7",
       "author": {
         "name": "f5-sales-demo"
       },
@@ -419,12 +599,22 @@
         "f5xc",
         "atlassian"
       ],
-      "tags": ["status", "network-intelligence", "routing", "peering", "f5xc"],
+      "tags": [
+        "status",
+        "network-intelligence",
+        "routing",
+        "peering",
+        "f5xc"
+      ],
       "repository": "https://github.com/f5-sales-demo/marketplace",
       "lifecycle": {
         "mode": "on_demand",
-        "integrations": ["cloudstatus"],
-        "requirements": ["Network access when a cloud-status command is invoked"],
+        "integrations": [
+          "cloudstatus"
+        ],
+        "requirements": [
+          "Network access when a cloud-status command is invoked"
+        ],
         "setupRequired": false,
         "collectedData": [],
         "pluginDependencies": [],
@@ -432,8 +622,16 @@
           "kind": "installation",
           "check": "Discover the installed status commands. Network access is checked on first use."
         },
-        "hosts": ["Linux", "macOS", "Windows"],
-        "platforms": ["linux", "darwin", "win32"],
+        "hosts": [
+          "Linux",
+          "macOS",
+          "Windows"
+        ],
+        "platforms": [
+          "linux",
+          "darwin",
+          "win32"
+        ],
         "setupInput": [],
         "persistentChanges": [],
         "setupNotes": []
@@ -451,21 +649,45 @@
       "minimumRuntimeVersion": "23.8.0",
       "source": "./plugins/azure",
       "category": "development",
-      "keywords": ["azure", "az", "cloud", "f5xc", "customer-edge", "secure-mesh-site"],
-      "tags": ["azure", "cloud", "f5xc", "customer-edge", "xcsh-extension"],
+      "keywords": [
+        "azure",
+        "az",
+        "cloud",
+        "f5xc",
+        "customer-edge",
+        "secure-mesh-site"
+      ],
+      "tags": [
+        "azure",
+        "cloud",
+        "f5xc",
+        "customer-edge",
+        "xcsh-extension"
+      ],
       "repository": "https://github.com/f5-sales-demo/marketplace",
       "recommended": true,
       "lifecycle": {
         "mode": "integrated",
-        "integrations": ["azure", "azure_resource_graph"],
-        "requirements": ["Azure CLI", "Resource Graph extension", "An authenticated Azure account"],
+        "integrations": [
+          "azure",
+          "azure_resource_graph"
+        ],
+        "requirements": [
+          "Azure CLI",
+          "Resource Graph extension",
+          "An authenticated Azure account"
+        ],
         "setupRequired": true,
         "setupEffects": [
           {
             "platform": "darwin",
             "description": "Install Azure CLI",
             "kind": "install",
-            "argv": ["brew", "install", "azure-cli"],
+            "argv": [
+              "brew",
+              "install",
+              "azure-cli"
+            ],
             "persists": "Azure CLI"
           },
           {
@@ -492,25 +714,46 @@
             "platform": "win32",
             "description": "Install Azure CLI",
             "kind": "install",
-            "argv": ["winget", "install", "--exact", "--id", "Microsoft.AzureCLI"],
+            "argv": [
+              "winget",
+              "install",
+              "--exact",
+              "--id",
+              "Microsoft.AzureCLI"
+            ],
             "persists": "Azure CLI"
           },
           {
             "description": "Sign in to Microsoft with device authorization",
             "kind": "login",
-            "argv": ["az", "login", "--use-device-code"],
+            "argv": [
+              "az",
+              "login",
+              "--use-device-code"
+            ],
             "persists": "Azure CLI sign-in",
             "stdin": "inherit"
           },
           {
             "description": "Add the Resource Graph extension",
             "kind": "install",
-            "argv": ["az", "extension", "add", "--name", "resource-graph"],
+            "argv": [
+              "az",
+              "extension",
+              "add",
+              "--name",
+              "resource-graph"
+            ],
             "persists": "Resource Graph extension",
             "unattended": true
           }
         ],
-        "collectedData": ["accounts", "worksFor", "jobTitle", "additionalProperty"],
+        "collectedData": [
+          "accounts",
+          "worksFor",
+          "jobTitle",
+          "additionalProperty"
+        ],
         "pluginDependencies": [],
         "readiness": {
           "kind": "integration",
@@ -518,9 +761,19 @@
           "action": "setup",
           "check": "Verify the selected Azure tenant, subscription, authentication and Resource Graph read access"
         },
-        "hosts": ["Linux", "macOS", "Windows"],
-        "platforms": ["linux", "darwin", "win32"],
-        "setupInput": ["Microsoft account and device sign-in"],
+        "hosts": [
+          "Linux",
+          "macOS",
+          "Windows"
+        ],
+        "platforms": [
+          "linux",
+          "darwin",
+          "win32"
+        ],
+        "setupInput": [
+          "Microsoft account and device sign-in"
+        ],
         "persistentChanges": [],
         "setupNotes": [
           "Linux CLI installation requires sudo and a configured Azure CLI apt repository.",
@@ -758,14 +1011,17 @@
     },
     {
       "name": "gcloud",
-      "description": "Google Cloud authentication and CLI tools with gated Customer Edge discovery and lifecycle readiness planning",
-      "version": "1.7.0",
+      "description": "Google Cloud authentication and Customer Edge saved-plan deployment, recovery and owned cleanup",
+      "version": "1.7.205",
       "homepage": "https://github.com/f5-sales-demo/marketplace/tree/main/plugins/gcloud",
       "license": "Apache-2.0",
       "author": {
         "name": "f5-sales-demo"
       },
-      "minimumRuntimeVersion": "23.8.0",
+      "minimumRuntimeVersion": "25.2.6",
+      "extensions": [
+        "runtime/index.js"
+      ],
       "source": "./plugins/gcloud",
       "category": "development",
       "keywords": [
@@ -798,7 +1054,9 @@
           "email",
           "additionalProperty"
         ],
-        "pluginDependencies": [],
+        "pluginDependencies": [
+          "platform"
+        ],
         "readiness": {
           "kind": "integration",
           "id": "gcloud",
@@ -1027,21 +1285,49 @@
         "name": "f5-sales-demo"
       },
       "homepage": "https://github.com/f5-sales-demo/marketplace/tree/main/plugins/github",
-      "keywords": ["github", "gh", "git", "pr", "issues", "ci", "workflow", "git-sops", "github-ops"],
+      "keywords": [
+        "github",
+        "gh",
+        "git",
+        "pr",
+        "issues",
+        "ci",
+        "workflow",
+        "git-sops",
+        "github-ops"
+      ],
       "license": "Apache-2.0",
       "repository": "https://github.com/f5-sales-demo/marketplace",
       "minimumRuntimeVersion": "23.5.1",
       "source": "./plugins/github",
       "category": "development",
-      "tags": ["github", "development", "cli", "workflow", "xcsh-extension"],
+      "tags": [
+        "github",
+        "development",
+        "cli",
+        "workflow",
+        "xcsh-extension"
+      ],
       "recommended": true,
       "lifecycle": {
         "mode": "integrated",
-        "integrations": ["github", "github_email"],
-        "requirements": ["GitHub CLI", "An authenticated GitHub account"],
+        "integrations": [
+          "github",
+          "github_email"
+        ],
+        "requirements": [
+          "GitHub CLI",
+          "An authenticated GitHub account"
+        ],
         "setupRequired": true,
         "setupAuthorization": "install",
-        "collectedData": ["accounts", "email", "identifiers", "sameAs", "additionalProperty"],
+        "collectedData": [
+          "accounts",
+          "email",
+          "identifiers",
+          "sameAs",
+          "additionalProperty"
+        ],
         "pluginDependencies": [],
         "readiness": {
           "kind": "integration",
@@ -1049,9 +1335,19 @@
           "action": "setup",
           "check": "Verify the GitHub account, associated email access, and reported OAuth grants"
         },
-        "hosts": ["Linux", "macOS", "Windows"],
-        "platforms": ["linux", "darwin", "win32"],
-        "setupInput": ["GitHub account and interactive sign-in"],
+        "hosts": [
+          "Linux",
+          "macOS",
+          "Windows"
+        ],
+        "platforms": [
+          "linux",
+          "darwin",
+          "win32"
+        ],
+        "setupInput": [
+          "GitHub account and interactive sign-in"
+        ],
         "persistentChanges": [],
         "setupNotes": [
           "For a user account, xcsh can save the profile link, verified email addresses, and supplied display name, company, location, bio, website, and X handle in its private Person profile.",
@@ -1064,7 +1360,11 @@
           {
             "description": "Install GitHub CLI",
             "kind": "install",
-            "argv": ["brew", "install", "gh"],
+            "argv": [
+              "brew",
+              "install",
+              "gh"
+            ],
             "persists": "GitHub CLI",
             "platform": "darwin"
           },
@@ -1091,7 +1391,13 @@
           {
             "description": "Install GitHub CLI",
             "kind": "install",
-            "argv": ["winget", "install", "--exact", "--id", "GitHub.cli"],
+            "argv": [
+              "winget",
+              "install",
+              "--exact",
+              "--id",
+              "GitHub.cli"
+            ],
             "persists": "GitHub CLI",
             "platform": "win32"
           },
@@ -1125,7 +1431,9 @@
       "author": {
         "name": "f5-sales-demo"
       },
-      "extensions": ["extensions/integration.ts"],
+      "extensions": [
+        "extensions/integration.ts"
+      ],
       "xcsh": {
         "name": "Herdr",
         "version": "1.3.7"
@@ -1133,12 +1441,25 @@
       "minimumRuntimeVersion": "23.5.1",
       "source": "./plugins/herdr",
       "category": "development",
-      "keywords": ["herdr", "terminal", "multiplexer", "panes", "agents"],
-      "tags": ["terminal", "orchestration", "agents", "xcsh-extension"],
+      "keywords": [
+        "herdr",
+        "terminal",
+        "multiplexer",
+        "panes",
+        "agents"
+      ],
+      "tags": [
+        "terminal",
+        "orchestration",
+        "agents",
+        "xcsh-extension"
+      ],
       "repository": "https://github.com/f5-sales-demo/marketplace",
       "lifecycle": {
         "mode": "integrated",
-        "integrations": ["herdr"],
+        "integrations": [
+          "herdr"
+        ],
         "requirements": [
           "Supported 64-bit Linux, macOS, or Windows host",
           "HTTPS access to the f5-sales-demo/herdr stable manifest and release"
@@ -1152,8 +1473,16 @@
           "action": "setup",
           "check": "Verify the installed Herdr binary and receipt"
         },
-        "hosts": ["Linux", "macOS", "Windows"],
-        "platforms": ["linux", "darwin", "win32"],
+        "hosts": [
+          "Linux",
+          "macOS",
+          "Windows"
+        ],
+        "platforms": [
+          "linux",
+          "darwin",
+          "win32"
+        ],
         "setupInput": [],
         "persistentChanges": [],
         "setupNotes": [],
@@ -1161,14 +1490,24 @@
           {
             "description": "Apply verified Herdr installation",
             "kind": "install",
-            "argv": ["sh", "<plugin>/scripts/install-unix.sh", "apply", "1.3.5"],
+            "argv": [
+              "sh",
+              "<plugin>/scripts/install-unix.sh",
+              "apply",
+              "1.3.5"
+            ],
             "persists": "Herdr binary and installation receipt",
             "platform": "linux"
           },
           {
             "description": "Apply verified Herdr installation",
             "kind": "install",
-            "argv": ["sh", "<plugin>/scripts/install-unix.sh", "apply", "1.3.5"],
+            "argv": [
+              "sh",
+              "<plugin>/scripts/install-unix.sh",
+              "apply",
+              "1.3.5"
+            ],
             "persists": "Herdr binary and installation receipt",
             "platform": "darwin"
           },
@@ -1203,18 +1542,34 @@
         "name": "f5-sales-demo"
       },
       "homepage": "https://github.com/f5-sales-demo/marketplace/tree/main/plugins/asm-migration",
-      "keywords": ["asm", "waf", "migration", "f5xc", "xcsh-extension"],
+      "keywords": [
+        "asm",
+        "waf",
+        "migration",
+        "f5xc",
+        "xcsh-extension"
+      ],
       "license": "Apache-2.0",
       "repository": "https://github.com/f5-sales-demo/marketplace",
       "minimumRuntimeVersion": "23.5.1",
       "source": "./plugins/asm-migration",
       "category": "security",
-      "tags": ["asm", "waf", "security", "migration", "f5xc"],
+      "tags": [
+        "asm",
+        "waf",
+        "security",
+        "migration",
+        "f5xc"
+      ],
       "recommended": false,
       "lifecycle": {
         "mode": "integrated",
-        "integrations": ["asm_migration"],
-        "requirements": ["Bun runtime"],
+        "integrations": [
+          "asm_migration"
+        ],
+        "requirements": [
+          "Bun runtime"
+        ],
         "setupRequired": true,
         "collectedData": [],
         "pluginDependencies": [],
@@ -1224,32 +1579,63 @@
           "action": "verify",
           "check": "Run bun --version"
         },
-        "hosts": ["Linux", "macOS", "Windows"],
-        "platforms": ["linux", "darwin", "win32"],
+        "hosts": [
+          "Linux",
+          "macOS",
+          "Windows"
+        ],
+        "platforms": [
+          "linux",
+          "darwin",
+          "win32"
+        ],
         "setupInput": [],
         "persistentChanges": [],
-        "setupNotes": ["Install Bun separately if it is missing."]
+        "setupNotes": [
+          "Install Bun separately if it is missing."
+        ]
       }
     },
     {
       "name": "terraform",
       "description": "Senior DevOps Infrastructure-as-Code plugin providing HashiCorp Registry proactive version checks, HCL authoring, testing frameworks, and troubleshooting playbooks.",
-      "version": "2.3.4",
+      "version": "2.4.433",
       "homepage": "https://github.com/f5-sales-demo/marketplace/tree/main/plugins/terraform",
       "license": "Apache-2.0",
       "author": {
         "name": "f5-sales-demo"
       },
-      "minimumRuntimeVersion": "23.5.1",
+      "minimumRuntimeVersion": "25.2.6",
+      "extensions": [
+        "extensions/integration.ts",
+        "runtime/index.js"
+      ],
       "source": "./plugins/terraform",
       "category": "development",
-      "keywords": ["terraform", "hcl", "iac", "devops", "hashicorp", "testing", "troubleshooting"],
-      "tags": ["terraform", "iac", "devops", "f5xc"],
+      "keywords": [
+        "terraform",
+        "hcl",
+        "iac",
+        "devops",
+        "hashicorp",
+        "testing",
+        "troubleshooting"
+      ],
+      "tags": [
+        "terraform",
+        "iac",
+        "devops",
+        "f5xc"
+      ],
       "repository": "https://github.com/f5-sales-demo/marketplace",
       "lifecycle": {
         "mode": "integrated",
-        "integrations": ["terraform"],
-        "requirements": ["Terraform CLI"],
+        "integrations": [
+          "terraform"
+        ],
+        "requirements": [
+          "Terraform CLI"
+        ],
         "setupRequired": true,
         "collectedData": [],
         "pluginDependencies": [],
@@ -1259,19 +1645,30 @@
           "action": "setup",
           "check": "Run terraform version"
         },
-        "hosts": ["Linux", "macOS", "Windows"],
-        "platforms": ["linux", "darwin", "win32"],
+        "hosts": [
+          "Linux",
+          "macOS",
+          "Windows"
+        ],
+        "platforms": [
+          "linux",
+          "darwin",
+          "win32"
+        ],
         "setupInput": [],
         "persistentChanges": [],
         "setupNotes": [
-          "Linux package installation requires sudo and an apt repository carrying the CLI.",
-          "Linux prerequisite installation uses noninteractive sudo and requires an apt repository that supplies the package."
+          "Linux uses noninteractive, checksum-verified user-scope installers for Terraform, the observer runtime, and SSH clients."
         ],
         "setupEffects": [
           {
             "description": "Install Terraform CLI",
             "kind": "install",
-            "argv": ["brew", "install", "terraform"],
+            "argv": [
+              "brew",
+              "install",
+              "terraform"
+            ],
             "persists": "Terraform CLI",
             "platform": "darwin"
           },
@@ -1279,26 +1676,49 @@
             "description": "Install Terraform CLI",
             "kind": "install",
             "argv": [
-              "sudo",
-              "-n",
-              "env",
-              "DEBIAN_FRONTEND=noninteractive",
-              "NEEDRESTART_MODE=l",
-              "apt-get",
-              "-o",
-              "DPkg::Lock::Timeout=120",
-              "install",
-              "--yes",
-              "terraform"
+              "python3",
+              "scripts/install_terraform.py"
             ],
             "persists": "Terraform CLI",
             "platform": "linux",
             "unattended": true
           },
           {
+            "description": "Install Observer runtime",
+            "kind": "install",
+            "argv": [
+              "python3",
+              "-I",
+              "-B",
+              "scripts/install_runtime.py"
+            ],
+            "persists": "Observer runtime",
+            "platform": "linux",
+            "unattended": true
+          },
+          {
+            "description": "Install SSH clients",
+            "kind": "install",
+            "argv": [
+              "python3",
+              "-I",
+              "-B",
+              "scripts/install_ssh_clients.py"
+            ],
+            "persists": "SSH clients",
+            "platform": "linux",
+            "unattended": true
+          },
+          {
             "description": "Install Terraform CLI",
             "kind": "install",
-            "argv": ["winget", "install", "--exact", "--id", "Hashicorp.Terraform"],
+            "argv": [
+              "winget",
+              "install",
+              "--exact",
+              "--id",
+              "Hashicorp.Terraform"
+            ],
             "persists": "Terraform CLI",
             "platform": "win32"
           }
@@ -1315,7 +1735,9 @@
         "name": "f5-sales-demo"
       },
       "license": "Apache-2.0",
-      "extensions": ["src/index.ts"],
+      "extensions": [
+        "src/index.ts"
+      ],
       "xcsh": {
         "name": "Ansible",
         "version": "0.1.2"
@@ -1323,8 +1745,16 @@
       "minimumRuntimeVersion": "25.2.3",
       "source": "./plugins/ansible",
       "category": "development",
-      "keywords": ["ansible", "playbook", "f5xc"],
-      "tags": ["ansible", "automation", "xcsh-extension"],
+      "keywords": [
+        "ansible",
+        "playbook",
+        "f5xc"
+      ],
+      "tags": [
+        "ansible",
+        "automation",
+        "xcsh-extension"
+      ],
       "repository": "https://github.com/f5-sales-demo/marketplace",
       "lifecycle": {
         "mode": "on_demand",
@@ -1341,11 +1771,19 @@
           "kind": "installation",
           "check": "Discover the installed Ansible tools. The controller is checked on first use."
         },
-        "hosts": ["Ubuntu controller for playbook execution"],
-        "platforms": ["linux", "darwin", "win32"],
+        "hosts": [
+          "Ubuntu controller for playbook execution"
+        ],
+        "platforms": [
+          "linux",
+          "darwin",
+          "win32"
+        ],
         "setupInput": [],
         "persistentChanges": [],
-        "setupNotes": ["Installation does not change the controller."]
+        "setupNotes": [
+          "Installation does not change the controller."
+        ]
       }
     },
     {
@@ -1356,7 +1794,9 @@
       "author": {
         "name": "f5-sales-demo"
       },
-      "extensions": ["extensions/integration.ts"],
+      "extensions": [
+        "extensions/integration.ts"
+      ],
       "xcsh": {
         "name": "Xorg",
         "version": "1.3.3"
@@ -1365,13 +1805,26 @@
       "source": "./plugins/xorg",
       "category": "development",
       "homepage": "https://github.com/f5-sales-demo/marketplace/tree/main/plugins/xorg",
-      "keywords": ["xorg", "at-spi", "xtest", "pipewire"],
-      "tags": ["linux", "desktop", "automation"],
+      "keywords": [
+        "xorg",
+        "at-spi",
+        "xtest",
+        "pipewire"
+      ],
+      "tags": [
+        "linux",
+        "desktop",
+        "automation"
+      ],
       "repository": "https://github.com/f5-sales-demo/marketplace",
       "lifecycle": {
         "mode": "integrated",
-        "integrations": ["xorg"],
-        "requirements": ["Ubuntu 24.04 with passwordless sudo"],
+        "integrations": [
+          "xorg"
+        ],
+        "requirements": [
+          "Ubuntu 24.04 with passwordless sudo"
+        ],
         "setupRequired": true,
         "setupAuthorization": "install",
         "collectedData": [],
@@ -1382,8 +1835,12 @@
           "action": "setup",
           "check": "Read xorgctl capabilities and setup status"
         },
-        "hosts": ["Ubuntu 24.04 with passwordless sudo"],
-        "platforms": ["linux"],
+        "hosts": [
+          "Ubuntu 24.04 with passwordless sudo"
+        ],
+        "platforms": [
+          "linux"
+        ],
         "setupInput": [],
         "persistentChanges": [],
         "setupNotes": [],
@@ -1391,7 +1848,13 @@
           {
             "description": "Apply xorg host setup",
             "kind": "install",
-            "argv": ["<plugin>/scripts/xorgctl", "setup", "apply", "--params", "{\"expected_version\":\"1.3.2\"}"],
+            "argv": [
+              "<plugin>/scripts/xorgctl",
+              "setup",
+              "apply",
+              "--params",
+              "{\"expected_version\":\"1.3.2\"}"
+            ],
             "persists": "Xorg packages, desktop services and xorgctl installation",
             "platform": "linux"
           }
@@ -1406,7 +1869,9 @@
       "author": {
         "name": "f5-sales-demo"
       },
-      "extensions": ["extensions/integration.ts"],
+      "extensions": [
+        "extensions/integration.ts"
+      ],
       "xcsh": {
         "name": "Zoom",
         "version": "1.3.8"
@@ -1415,24 +1880,47 @@
       "source": "./plugins/zoom",
       "category": "productivity",
       "homepage": "https://github.com/f5-sales-demo/marketplace/tree/main/plugins/zoom",
-      "keywords": ["zoom", "meeting", "accessibility", "virtual-camera"],
-      "tags": ["zoom", "meeting", "automation"],
+      "keywords": [
+        "zoom",
+        "meeting",
+        "accessibility",
+        "virtual-camera"
+      ],
+      "tags": [
+        "zoom",
+        "meeting",
+        "automation"
+      ],
       "repository": "https://github.com/f5-sales-demo/marketplace",
       "lifecycle": {
         "mode": "integrated",
-        "integrations": ["zoom"],
-        "requirements": ["Ubuntu 24.04 amd64", "Zoom Workplace 7.2.1.5760", "Xorg, Herdr, and Ghostty plugins"],
+        "integrations": [
+          "zoom"
+        ],
+        "requirements": [
+          "Ubuntu 24.04 amd64",
+          "Zoom Workplace 7.2.1.5760",
+          "Xorg, Herdr, and Ghostty plugins"
+        ],
         "setupRequired": true,
         "collectedData": [],
-        "pluginDependencies": ["xorg", "herdr", "ghostty"],
+        "pluginDependencies": [
+          "xorg",
+          "herdr",
+          "ghostty"
+        ],
         "readiness": {
           "kind": "integration",
           "id": "zoom",
           "action": "setup",
           "check": "Read Zoom setup and camera readiness"
         },
-        "hosts": ["Ubuntu 24.04 amd64"],
-        "platforms": ["linux"],
+        "hosts": [
+          "Ubuntu 24.04 amd64"
+        ],
+        "platforms": [
+          "linux"
+        ],
         "setupInput": [],
         "persistentChanges": [],
         "setupNotes": [],
@@ -1440,7 +1928,12 @@
           {
             "description": "Apply zoom host setup",
             "kind": "install",
-            "argv": ["python3", "<plugin>/scripts/zoom-setup.py", "apply", "--json"],
+            "argv": [
+              "python3",
+              "<plugin>/scripts/zoom-setup.py",
+              "apply",
+              "--json"
+            ],
             "persists": "Zoom Workplace installation and desktop configuration",
             "platform": "linux"
           }
@@ -1455,7 +1948,9 @@
       "author": {
         "name": "f5-sales-demo"
       },
-      "extensions": ["extensions/integration.ts"],
+      "extensions": [
+        "extensions/integration.ts"
+      ],
       "xcsh": {
         "name": "Ghostty",
         "version": "1.2.4"
@@ -1464,25 +1959,46 @@
       "source": "./plugins/ghostty",
       "category": "development",
       "homepage": "https://github.com/f5-sales-demo/marketplace/tree/main/plugins/ghostty",
-      "keywords": ["ghostty", "terminal", "xorg", "herdr"],
-      "tags": ["linux", "terminal", "xorg"],
+      "keywords": [
+        "ghostty",
+        "terminal",
+        "xorg",
+        "herdr"
+      ],
+      "tags": [
+        "linux",
+        "terminal",
+        "xorg"
+      ],
       "repository": "https://github.com/f5-sales-demo/marketplace",
       "lifecycle": {
         "mode": "integrated",
-        "integrations": ["ghostty"],
-        "requirements": ["Ubuntu Linux", "Xorg and Herdr marketplace plugins"],
+        "integrations": [
+          "ghostty"
+        ],
+        "requirements": [
+          "Ubuntu Linux",
+          "Xorg and Herdr marketplace plugins"
+        ],
         "setupRequired": true,
         "setupAuthorization": "install",
         "collectedData": [],
-        "pluginDependencies": ["xorg", "herdr"],
+        "pluginDependencies": [
+          "xorg",
+          "herdr"
+        ],
         "readiness": {
           "kind": "integration",
           "id": "ghostty",
           "action": "setup",
           "check": "Read the Ghostty installation status"
         },
-        "hosts": ["Ubuntu Linux"],
-        "platforms": ["linux"],
+        "hosts": [
+          "Ubuntu Linux"
+        ],
+        "platforms": [
+          "linux"
+        ],
         "setupInput": [],
         "persistentChanges": [],
         "setupNotes": [],
@@ -1490,7 +2006,12 @@
           {
             "description": "Install Ghostty with a classic Snap fallback and apply desktop configuration",
             "kind": "install",
-            "argv": ["python3", "<plugin>/scripts/ghostty-setup.py", "apply", "1.2.3"],
+            "argv": [
+              "python3",
+              "<plugin>/scripts/ghostty-setup.py",
+              "apply",
+              "1.2.3"
+            ],
             "persists": "Ghostty binary and desktop configuration",
             "platform": "linux"
           }
@@ -1505,10 +2026,19 @@
         "name": "f5-sales-demo"
       },
       "homepage": "https://github.com/f5-sales-demo/marketplace/tree/main/plugins/artex",
-      "keywords": ["artex", "waf", "api-security", "attack-simulation", "f5xc", "xcsh-extension"],
+      "keywords": [
+        "artex",
+        "waf",
+        "api-security",
+        "attack-simulation",
+        "f5xc",
+        "xcsh-extension"
+      ],
       "license": "Apache-2.0",
       "repository": "https://github.com/f5-sales-demo/marketplace",
-      "extensions": ["src/index.ts"],
+      "extensions": [
+        "src/index.ts"
+      ],
       "xcsh": {
         "name": "ARTEX",
         "version": "0.8.3"
@@ -1516,11 +2046,20 @@
       "minimumRuntimeVersion": "23.5.1",
       "source": "./plugins/artex",
       "category": "security",
-      "tags": ["artex", "waf", "security", "verification", "attack-simulation", "f5xc"],
+      "tags": [
+        "artex",
+        "waf",
+        "security",
+        "verification",
+        "attack-simulation",
+        "f5xc"
+      ],
       "recommended": false,
       "lifecycle": {
         "mode": "integrated",
-        "integrations": ["artex"],
+        "integrations": [
+          "artex"
+        ],
         "requirements": [
           "An ARTEX source directory or supported archive",
           "Rootless Podman or Docker with Compose",
@@ -1536,8 +2075,16 @@
           "action": "setup",
           "check": "Read ARTEX readiness and service status"
         },
-        "hosts": ["Linux", "macOS", "Windows"],
-        "platforms": ["linux", "darwin", "win32"],
+        "hosts": [
+          "Linux",
+          "macOS",
+          "Windows"
+        ],
+        "platforms": [
+          "linux",
+          "darwin",
+          "win32"
+        ],
         "setupInput": [
           "An ARTEX source directory or supported archive path",
           "An ARTEX admin password: accept a one-time generated suggestion or enter a masked custom value",
@@ -1560,7 +2107,9 @@
       "author": {
         "name": "f5-sales-demo"
       },
-      "extensions": ["src/index.ts"],
+      "extensions": [
+        "src/index.ts"
+      ],
       "xcsh": {
         "name": "Chrome Console",
         "version": "1.3.6"
@@ -1569,13 +2118,29 @@
       "source": "./plugins/chrome",
       "category": "development",
       "homepage": "https://github.com/f5-sales-demo/marketplace/tree/main/plugins/chrome",
-      "keywords": ["chrome", "console", "audit logs", "browser diagnostics", "HAR", "Client-Side Defense"],
-      "tags": ["f5xc", "browser", "rbac"],
+      "keywords": [
+        "chrome",
+        "console",
+        "audit logs",
+        "browser diagnostics",
+        "HAR",
+        "Client-Side Defense"
+      ],
+      "tags": [
+        "f5xc",
+        "browser",
+        "rbac"
+      ],
       "repository": "https://github.com/f5-sales-demo/marketplace",
       "lifecycle": {
         "mode": "integrated",
-        "integrations": ["chrome"],
-        "requirements": ["Google Chrome", "A macOS desktop session or Ubuntu with Xvfb and xauth"],
+        "integrations": [
+          "chrome"
+        ],
+        "requirements": [
+          "Google Chrome",
+          "A macOS desktop session or Ubuntu with Xvfb and xauth"
+        ],
         "setupRequired": true,
         "setupAuthorization": "install",
         "collectedData": [],
@@ -1586,10 +2151,18 @@
           "action": "setup",
           "check": "Launch sandboxed Chrome in a temporary profile on the default display."
         },
-        "hosts": ["Ubuntu 24.04", "macOS desktop"],
-        "platforms": ["linux", "darwin"],
+        "hosts": [
+          "Ubuntu 24.04",
+          "macOS desktop"
+        ],
+        "platforms": [
+          "linux",
+          "darwin"
+        ],
         "setupInput": [],
-        "persistentChanges": ["Chrome and display packages selected for installation on Ubuntu"],
+        "persistentChanges": [
+          "Chrome and display packages selected for installation on Ubuntu"
+        ],
         "setupNotes": [
           "Direct interactive installation continues into setup. Ubuntu dependency installation runs unattended with passwordless sudo. On macOS, setup uses the existing Chrome installation and desktop. The launch check uses a private temporary profile."
         ],
@@ -1597,7 +2170,11 @@
           {
             "description": "Install Xvfb and xauth when missing",
             "kind": "install",
-            "argv": ["/bin/bash", "<plugin>/scripts/setup-linux.sh", "display"],
+            "argv": [
+              "/bin/bash",
+              "<plugin>/scripts/setup-linux.sh",
+              "display"
+            ],
             "persists": "Ubuntu Xvfb and xauth packages",
             "platform": "linux",
             "unattended": true
@@ -1605,7 +2182,11 @@
           {
             "description": "Install Google Chrome when missing",
             "kind": "install",
-            "argv": ["/bin/bash", "<plugin>/scripts/setup-linux.sh", "chrome"],
+            "argv": [
+              "/bin/bash",
+              "<plugin>/scripts/setup-linux.sh",
+              "chrome"
+            ],
             "persists": "Vendor Google Chrome Debian package",
             "platform": "linux",
             "unattended": true

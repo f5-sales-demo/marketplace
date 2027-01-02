@@ -27,22 +27,39 @@ command -v bun >/dev/null 2>&1 || {
   exit 2
 }
 
-for plugin_dir in plugins/*; do
+# Check every Bun suite before installing dependencies or starting unrelated checks.
+# The later per-plugin guard also detects a lock removed while earlier suites run.
+for plugin_dir in plugins/*/; do
   if find "$plugin_dir" -name '*.test.ts' -not -path '*/node_modules/*' -print -quit | grep -q . &&
-    [[ ! -f "$plugin_dir/bun.lock" ]]; then
-    printf 'FATAL: %s has Bun tests but no bun.lock\n' "$plugin_dir" >&2
+    [ ! -f "$plugin_dir/bun.lock" ]; then
+    printf 'FATAL: %s has Bun tests but no bun.lock\n' "$(basename "$plugin_dir")" >&2
     exit 1
   fi
 done
+
+# The lockfiles are not enough: an existing workspace can remain physically linked to an
+# obsolete xcsh/provider graph and make source tests exercise different code than the
+# manifests specify. Repair from the frozen locks before any suite runs, then fail if the
+# installed graph still disagrees.
+if ! bash scripts/check-plugin-runtime-dependencies.sh --repair; then
+  echo "FATAL: plugin runtime dependency precondition failed" >&2
+  exit 1
+fi
+
+# Verify driver coverage and CLI attribution before running the actual suites.
+bash tests/test-run-plugin-tests-native-only.sh || exit 1
+bash tests/test-hermetic-cli-diagnostic.sh || exit 1
+bash tests/test-hermetic-python-startup.sh || exit 1
 
 # Keep the plugin dependency graphs frozen. Use the same current xcsh host for
 # declarations, registration, and plugin tests, including coordinated source changes.
 TEST_DEPS="$(mktemp -d)" || exit 1
 RM_BIN="$(command -v rm)"
+PLUGIN_TEST_ORIGINAL_PATH="$PATH"
 HOST_LINKS=()
 SANITIZED_BIN=""
-cleanup() {
-  local status=$? i linked restore_failed=false
+restore_test_hosts() {
+  local i linked restore_failed=false
   for i in "${!HOST_LINKS[@]}"; do
     linked="${HOST_LINKS[$i]}"
     if [[ -L "$linked" && "$(readlink "$linked")" == "$XCSH_TEST_RUNTIME_ROOT" ]]; then
@@ -55,10 +72,16 @@ cleanup() {
       fi
     fi
   done
-  [[ -z "$SANITIZED_BIN" ]] || "$RM_BIN" -rf "$SANITIZED_BIN"
   if $restore_failed; then
-    exit 1
+    return 1
   fi
+  HOST_LINKS=()
+}
+cleanup() {
+  local status=$?
+  export PATH="$PLUGIN_TEST_ORIGINAL_PATH"
+  [[ -z "$SANITIZED_BIN" ]] || "$RM_BIN" -rf "$SANITIZED_BIN"
+  restore_test_hosts || exit 1
   "$RM_BIN" -rf "$TEST_DEPS"
   exit "$status"
 }
@@ -97,15 +120,26 @@ done
 
 XCSH_VALIDATION_PACKAGE="$XCSH_TEST_RUNTIME_ROOT/package.json" bun scripts/validate-agent-permissions.ts || exit 1
 # Inventory discovery is isolated because registrations populate process-wide caches.
-bun test tests/chrome-integration.test.ts tests/presentation-tracker.test.ts tests/presentation-ownership.test.ts tests/installed-salesforce-verifier.test.ts tests/native-capture-contract.test.ts tests/marketplace-qualification.test.ts tests/marketplace-observer.test.ts tests/salesforce-lifecycle-qualification.test.ts tests/salesforce-fixture-outcomes.test.ts || exit 1
+bun test tests/chrome-integration.test.ts tests/presentation-tracker.test.ts tests/presentation-ownership.test.ts tests/installed-salesforce-verifier.test.ts tests/native-capture-contract.test.ts tests/gcp-ce-runtime.test.ts tests/gcp-bootstrap-bridge.test.ts tests/marketplace-qualification.test.ts tests/marketplace-observer.test.ts tests/salesforce-lifecycle-qualification.test.ts tests/salesforce-fixture-outcomes.test.ts || exit 1
+# Ordinary PYTHONPATH imports cannot qualify isolated native actor startup.
+python3 -B scripts/ci_gcp_test_prerequisites.py verify-runtime || exit 1
 python3 tests/test_native_capture_tools.py || exit 1
+
+# Keep the exact native fixture archive available for prerequisite regressions.
+if [[ -z "${CE_TEST_PYTHON_ARCHIVE:-}" ]]; then
+  gcp_fixture_temp="$TEST_DEPS/gcp-fixture"
+  mkdir "$gcp_fixture_temp" || exit 1
+  CE_TEST_PYTHON_ARCHIVE=$(python3 -B scripts/ci_gcp_test_prerequisites.py install --runner-root "$gcp_fixture_temp" --print-archive) || exit 1
+  export CE_TEST_PYTHON_ARCHIVE
+fi
+python3 -B -m pytest -q tests/test_ci_gcp_test_prerequisites.py tests/test_pre_commit_tracker.py || exit 1
 (
   set -e
-  cp docs/marketplace-presentation-todo.md "$TEST_DEPS/presentation-tracker.md"
+  cp docs/marketplace-presentation-todo.md "$TEST_DEPS/presentation-tracker.md" || exit 1
   XCSH_TEST_PRESENTATION_TRACKER="$TEST_DEPS/presentation-tracker.md" TRACKER_ACTION=update \
-    bun test scripts/presentation-inventory.test.ts
-  bun test scripts/salesforce-campaign-observer.test.ts scripts/observed-lifecycle-component.test.ts scripts/observe-marketplace-lifecycle.test.ts
-  cd scripts/agent-validation-runtime
+    bun test scripts/presentation-inventory.test.ts || exit 1
+  bun test scripts/salesforce-campaign-observer.test.ts scripts/observed-lifecycle-component.test.ts scripts/observe-marketplace-lifecycle.test.ts || exit 1
+  cd scripts/agent-validation-runtime || exit 1
   bun test .
 ) || exit 1
 
@@ -143,7 +177,15 @@ for _entry in "${_path_entries[@]}"; do
       [ "$_name" = "$_cli" ] && continue 2
     done
     # First one wins, which preserves the precedence the original PATH had.
-    [ -e "$SANITIZED_BIN/$_name" ] || _links+=("$_exe")
+    [ -e "$SANITIZED_BIN/$_name" ] && continue
+    if [[ "$_name" =~ ^python([0-9]+(\.[0-9]+)*)?$ ]]; then
+      # Standalone Python must retain its original path and venv configuration.
+      # An executable symlink in this directory loses the relocated stdlib root.
+      printf '#!/usr/bin/env bash\nexec %q "$@"\n' "$_exe" >"$SANITIZED_BIN/$_name"
+      chmod 700 "$SANITIZED_BIN/$_name"
+    else
+      _links+=("$_exe")
+    fi
   done
   # Creating one process per executable made this setup take minutes on developer
   # workstations with large PATH directories. ln accepts multiple sources when the final
@@ -173,16 +215,37 @@ done
 
 failed=()
 
-for suite in plugins/*/scripts/tests/run-tests.sh; do
-  [ -f "$suite" ] || continue
-  plugin="$(basename "$(dirname "$(dirname "$(dirname "$suite")")")")"
+for plugin_dir in plugins/*/; do
+  plugin="$(basename "$plugin_dir")"
+  suite="${plugin_dir}scripts/tests/run-tests.sh"
+  has_bun_tests=0
+  if find "$plugin_dir" -name '*.test.ts' -not -path '*/node_modules/*' -print -quit | grep -q .; then
+    has_bun_tests=1
+  fi
+  # Native-only plugins such as Terraform have no shell wrapper. Their Bun
+  # suites are still required in the normal pass with real cloud CLIs absent.
+  [ -f "$suite" ] || [ "$has_bun_tests" -eq 1 ] || continue
   printf '\n==> %s\n' "$plugin"
 
   ok=0
-  bash "$suite" || ok=1
+  if [ -f "$suite" ]; then
+    bash "$suite" || ok=1
+  fi
 
   # Only run bun tests where the plugin actually has some.
-  if find "plugins/$plugin" -name '*.test.ts' -not -path '*/node_modules/*' -print -quit | grep -q .; then
+  if [ "$has_bun_tests" -eq 1 ]; then
+    # Every Bun-tested plugin must declare an exact reproducible dependency graph. Without
+    # a lockfile, imports can resolve from workstation leftovers and hide a broken checkout.
+    if [ ! -f "plugins/$plugin/bun.lock" ]; then
+      printf 'FATAL: %s has Bun tests but no bun.lock\n' "$plugin" >&2
+      exit 1
+    fi
+
+    # These native late-entry cases retain a real two-hour monotonic origin.
+    # A fresh CI VM must acquire that history before creating their source scopes.
+    if [[ "$plugin" == terraform ]]; then
+      python3 -B scripts/ci_gcp_test_prerequisites.py wait-clock || exit 1
+    fi
     (cd "plugins/$plugin" && bun test .) || ok=1
   fi
 
@@ -196,5 +259,11 @@ fi
 
 # Keep the chosen host linked while the cloud-CLI stubs exercise the same tests.
 bash scripts/check-tests-are-hermetic.sh || exit 1
+restore_test_hosts || exit 1
+if ! bash scripts/check-plugin-runtime-dependencies.sh; then
+  echo "FATAL: plugin runtime dependency postcondition failed" >&2
+  exit 1
+fi
+bash scripts/run-plugin-minimum-runtime.sh salesforce || exit 1
 
 printf '\nAll plugin suites passed.\n'

@@ -1,0 +1,8 @@
+{
+  "name": "@xcsh/google-auth-sdk",
+  "version": "11.3.4",
+  "description": "Generated Google auth-library UserRefreshClient bundle",
+  "type": "module",
+  "exports": "./bundle.json",
+  "license": "Apache-2.0"
+}

@@ -1,3 +1,4 @@
+import { hasTerminalControls } from './gcloud/evidence';
 import type { GcloudExecApi } from './gcloud/exec';
 import type { GcloudContext, GcloudReadinessFailure, gcloudProbes } from './setup';
 import { makeExecApi } from './tools/shared';
@@ -79,8 +80,7 @@ export async function readGoogleUser(
     )
       return;
     const name = typeof user.name === 'string' ? user.name.trim() : '';
-    // biome-ignore lint/suspicious/noControlCharactersInRegex: keep terminal controls out of private Person data
-    const safeName = name.length <= 200 && !/[\x00-\x1f\x7f-\x9f]/.test(name) ? name : '';
+    const safeName = name.length <= 200 && !hasTerminalControls(name) ? name : '';
     return { email: user.email.toLowerCase(), ...(safeName ? { name: safeName } : {}) };
   } catch {
     signal?.throwIfAborted();

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'bun:test';
-import { Type } from '@sinclair/typebox';
+import * as typebox from '@sinclair/typebox';
 import { discoverGcp, fingerprint, selectF5Images } from '../../src/ce/discovery';
 import { planGcpCe } from '../../src/ce/planner';
 import type { GcpCeDiscovery, GcpCeIntent } from '../../src/ce/types';
@@ -19,7 +19,7 @@ function intent(): GcpCeIntent {
     project: 'test-project',
     region: 'northamerica-northeast1',
     deploymentName: 'ce-test',
-    loginProfile: 'lab',
+    platformContext: 'lab',
     engine: 'native',
     operation: 'deploy',
     sites: [
@@ -80,19 +80,19 @@ describe('GCP readiness boundary', () => {
     expect(tf.unavailable).toContain('shared_terraform_gcp_runner_not_available');
     expect(tf.planHash).not.toBe(native.planHash);
   });
-  it('binds the submitted F5 login selector and rejects the retired intent field', () => {
+  it('binds the F5 login selector without changing the original intent hash representation', () => {
     const current = intent();
     const observed = discovery();
     const planned = planGcpCe(current, observed);
-    expect(planned.intent.loginProfile).toBe(current.loginProfile);
+    const { platformContext, ...publicIntent } = current;
+    expect(planGcpCe({ ...publicIntent, loginProfile: platformContext }, observed).planHash).toBe(planned.planHash);
     const selector = 'lab@00000000-0000-4000-8000-000000000001';
-    const updated = planGcpCe({ ...current, loginProfile: selector }, observed);
-    expect(updated.intent.loginProfile).toBe(selector);
+    const updated = planGcpCe({ ...publicIntent, loginProfile: selector }, observed);
+    expect(updated.intent.platformContext).toBe(selector);
     expect(updated.planHash).not.toBe(planned.planHash);
-    const { loginProfile, ...withoutLoginProfile } = current;
-    expect(() =>
-      planGcpCe({ ...withoutLoginProfile, platformContext: loginProfile } as unknown as GcpCeIntent, observed),
-    ).toThrow('Unsupported intent field');
+    expect(() => planGcpCe({ ...current, loginProfile: selector }, observed)).toThrow(
+      'F5 login profile and persisted context selector differ',
+    );
   });
   it('rejects overlap, shared VPC and non-boundary CIDRs', () => {
     for (const mutation of [
@@ -142,6 +142,27 @@ describe('GCP readiness boundary', () => {
     i.sites[0].nodes[1].interfaces[1].vrf = 'changed';
     expect(() => planGcpCe(i, discovery())).toThrow('homogeneous');
   });
+  it('accepts identical HA interfaces regardless of JSON field order but binds actual topology changes', () => {
+    const i = intent();
+    const node = i.sites[0].nodes[0];
+    i.sites[0].nodes.push({ ...structuredClone(node), name: 'node-b' }, { ...structuredClone(node), name: 'node-c' });
+    const d = discovery();
+    const original = planGcpCe(i, d).planHash;
+    i.sites[0].nodes[1].interfaces = node.interfaces.map((nic) => ({
+      cidr: nic.cidr,
+      subnet: nic.subnet,
+      network: nic.network,
+      vrf: nic.vrf,
+      role: nic.role,
+      index: nic.index,
+    }));
+    expect(planGcpCe(i, d).planHash).toBe(original);
+    for (const field of ['network', 'subnet', 'vrf'] as const) {
+      const changed = structuredClone(i);
+      changed.sites[0].nodes[1].interfaces[1][field] = 'changed';
+      expect(() => planGcpCe(changed, discovery())).toThrow('homogeneous');
+    }
+  });
   it('discovers current CE CRT image names as well as legacy CECRT names', () => {
     const current = {
       ...image,
@@ -150,6 +171,14 @@ describe('GCP readiness boundary', () => {
     };
     expect(selectF5Images([current, image])).toHaveLength(2);
   });
+
+  it('does not infer x86 identity from missing, null or unspecified publisher architecture', () => {
+    for (const architecture of [undefined, null, 'ARCHITECTURE_UNSPECIFIED', 'ARM64']) {
+      expect(Reflect.apply(selectF5Images, undefined, [[{ ...image, architecture }]])).toEqual([]);
+    }
+    expect(selectF5Images([image])).toEqual([image]);
+  });
+
   it('rejects standard OS images, mutable alias identities and missing license', () => {
     expect(
       selectF5Images([
@@ -194,6 +223,8 @@ describe('GCP readiness boundary', () => {
     };
     const d = await discoverGcp(api, 'test-project', 'northamerica-northeast1', signal);
     expect(calls[0]).toContain('--no-standard-images');
+    expect(calls.every((args) => args.includes('--billing-project=test-project'))).toBe(true);
+    expect(d.receipts.map((receipt) => receipt.argv)).toEqual(calls);
     expect(calls.flat().some((a) => a.startsWith('--limit'))).toBe(false);
     expect(calls.at(-1)).toContain('--zones=northamerica-northeast1-a');
     expect(d.receipts).toHaveLength(5);
@@ -216,10 +247,85 @@ const boundary = async () => ({
   reason: 'gcp_provider_not_published' as const,
 });
 describe('GCP typed tools', () => {
+  it('collects HA readiness preflight without admitting deployment or requesting approval', async () => {
+    const i = intent();
+    const node = i.sites[0].nodes[0];
+    i.sites[0].nodes.push({ ...structuredClone(node), name: 'node-b' }, { ...structuredClone(node), name: 'node-c' });
+    let collections = 0;
+    const tools = createGcpCeTools(
+      { typebox },
+      () => ({
+        exec: async (_command, args) => {
+          const value =
+            args[0] === 'billing'
+              ? { billingEnabled: true }
+              : args[0] === 'services'
+                ? [{ config: { name: 'compute.googleapis.com' } }, { config: { name: 'serviceusage.googleapis.com' } }]
+                : args[1] === 'regions'
+                  ? { quotas: [], zones: [node.zone] }
+                  : args[1] === 'images'
+                    ? [image]
+                    : discovery().machineTypes;
+          return { stdout: JSON.stringify(value), stderr: '', exitCode: 0 };
+        },
+      }),
+      boundary,
+      async () => {
+        throw new Error('must not open a mutation runtime');
+      },
+      async (observed) => {
+        collections++;
+        expect(fingerprint(observed)).toBe(fingerprint(i));
+        return {
+          schemaVersion: 1,
+          project: i.project,
+          region: i.region,
+          intentFingerprint: fingerprint(i),
+          observedAt: new Date().toISOString(),
+          receipts: [],
+          checks: {
+            iam: 'verified',
+            quota: 'verified',
+            organizationPolicy: 'verified',
+            image: 'verified',
+            machineNicLimit: 'verified',
+            zone: 'verified',
+            licenseUseFee: 'none',
+            legalAcceptance: 'unknown',
+            zoneCapacity: 'not-reserved',
+          },
+        };
+      },
+      async () => ({
+        identity: 'f5xc-ce-automation-policy/v2',
+        url: 'https://example.test/policy',
+        normalizedSha256: fingerprint('policy'),
+        observedAt: new Date().toISOString(),
+      }),
+      undefined,
+      async () => {
+        throw new Error('funding unavailable');
+      },
+    );
+    const tool = tools.find((t) => t.name === 'gcp_ce_plan');
+    if (!tool) throw new Error('missing plan tool');
+    const result = await tool.execute('id', { project: i.project, region: i.region, intent: i }, undefined, null, {
+      cwd: '/tmp',
+    });
+    expect(collections).toBe(1);
+    expect(result.isError).not.toBe(true);
+    expect(result.details.plan).toMatchObject({
+      executable: false,
+      approval: 'not-requested',
+      actions: [],
+      preflight: { intentFingerprint: fingerprint(i) },
+    });
+    expect(result.details.mutationAttempted).not.toBe(true);
+  });
   it('rejects every mutation before any cloud command', async () => {
     let calls = 0;
     const tools = createGcpCeTools(
-      { typebox: { Type } },
+      { typebox },
       () => ({
         exec: async () => {
           calls++;
@@ -240,7 +346,7 @@ describe('GCP typed tools', () => {
   it('rejects wrong engine before discovery', async () => {
     let calls = 0;
     const t = createGcpCeTools(
-      { typebox: { Type } },
+      { typebox },
       () => ({
         exec: async () => {
           calls++;
@@ -262,7 +368,7 @@ describe('GCP typed tools', () => {
   });
   it('allowlists inventory and keeps label ownership and health unknown', async () => {
     const t = createGcpCeTools(
-      { typebox: { Type } },
+      { typebox },
       () => ({
         exec: async () => ({
           stdout: JSON.stringify([
@@ -305,10 +411,81 @@ it('binds current policy receipt into the readiness plan hash', () => {
   expect(withPolicy.planHash).not.toBe(planGcpCe(i, d).planHash);
 });
 
+for (const requestedEngine of [undefined, 'native', 'terraform'] as const)
+  it(`reports exact owning-engine mismatch before any cloud adapter: ${requestedEngine ?? 'native-default'}`, async () => {
+    let adapters = 0;
+    let reads = 0;
+    const tool = createGcpCeTools(
+      { typebox },
+      () => {
+        adapters++;
+        return {
+          exec: async () => {
+            reads++;
+            throw new Error('unexpected cloud read');
+          },
+        };
+      },
+      boundary,
+    ).find((candidate) => candidate.name === 'gcp_ce_plan');
+    if (!tool) throw new Error('Missing plan tool');
+    const declared = intent();
+    declared.engine = requestedEngine === 'terraform' ? 'native' : 'terraform';
+    const result = await tool.execute(
+      'id',
+      {
+        project: declared.project,
+        region: declared.region,
+        ...(requestedEngine === undefined ? {} : { engine: requestedEngine }),
+        intent: declared,
+      },
+      undefined,
+      null,
+      { cwd: '/tmp' },
+    );
+    expect(result.isError).toBe(true);
+    expect(result.details).toMatchObject({
+      reason: 'owning_engine_mismatch',
+      requestedEngine: requestedEngine ?? 'native',
+      owningEngine: declared.engine,
+      cloudReadAttempted: false,
+      mutationAttempted: false,
+    });
+    expect(adapters).toBe(0);
+    expect(reads).toBe(0);
+  });
+
+it('an invalid owning-engine value is refused without echoing its untrusted input', async () => {
+  let reads = 0;
+  const tool = createGcpCeTools(
+    { typebox },
+    () => ({
+      exec: async () => {
+        reads++;
+        throw new Error('unexpected cloud read');
+      },
+    }),
+    boundary,
+  ).find((candidate) => candidate.name === 'gcp_ce_plan');
+  if (!tool) throw new Error('Missing plan tool');
+  const declared = intent();
+  declared.engine = 'private-invalid-engine-canary' as never;
+  const result = await tool.execute(
+    'id',
+    { project: declared.project, region: declared.region, engine: 'terraform', intent: declared },
+    undefined,
+    null,
+    { cwd: '/tmp' },
+  );
+  expect(result.isError).toBe(true);
+  expect(JSON.stringify(result)).not.toContain('private-invalid-engine-canary');
+  expect(reads).toBe(0);
+});
+
 it('qualifies explicit project identity and region-scoped status and diagnosis', async () => {
   const calls: string[][] = [];
   const tools = createGcpCeTools(
-    { typebox: { Type } },
+    { typebox },
     () => ({
       async exec(_command, args) {
         calls.push(args);
@@ -351,7 +528,7 @@ it('replays discovery and a non-executable readiness plan in the explicit scope'
   const seen: string[][] = [];
   const controller = new AbortController();
   const tools = createGcpCeTools(
-    { typebox: { Type } },
+    { typebox },
     () => ({
       async exec(_command, args, options) {
         seen.push(args);
@@ -369,11 +546,13 @@ it('replays discovery and a non-executable readiness plan in the explicit scope'
         return { stdout: JSON.stringify(value), stderr: '', exitCode: 0 };
       },
     }),
-    async (signal) => {
+    async (_fetcher, signal) => {
       expect(signal).toBe(controller.signal);
       return boundary();
     },
-    async (signal) => {
+    undefined,
+    undefined,
+    async (_fetcher, signal) => {
       expect(signal).toBe(controller.signal);
       return {
         identity: 'f5xc-ce-automation-policy/v2',
@@ -400,8 +579,9 @@ it('replays discovery and a non-executable readiness plan in the explicit scope'
       expect(output.details).toMatchObject({ availability: 'unavailable', plan: { executable: false } });
     }
   }
-  expect(seen).toHaveLength(10);
-  expect(seen.filter((args) => args[1] !== 'images').every((args) => args.includes(`--project=${input.project}`))).toBe(
-    true,
-  );
+  const discoveryCalls = seen.slice(0, 10);
+  expect(discoveryCalls).toHaveLength(10);
+  expect(
+    discoveryCalls.filter((args) => args[1] !== 'images').every((args) => args.includes(`--project=${input.project}`)),
+  ).toBe(true);
 });

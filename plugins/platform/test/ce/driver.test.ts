@@ -24,8 +24,8 @@ const kvmImageResolution = {
   >,
   publication: {
     repository: 'f5-sales-demo/api-specs-enriched' as const,
-    tag: 'v7.0.9' as const,
-    commit: '1c4f4eb8dd6cd9c440c241b995a6c0ef1bcd23ab' as const,
+    tag: 'v12.5.4' as const,
+    commit: '02cd65f02dccbc76f5f7a65097a0d6b84478f8c3' as const,
     asset: 'openapi.json' as const,
     sha256: `sha256:${'a'.repeat(64)}`,
   },
@@ -54,7 +54,7 @@ function driver() {
 describe('SMSv2 AWS CE driver', () => {
   it('uses only the verified typed system-namespace CRUD paths', async () => {
     const calls: Array<{ url: string; method: string }> = [];
-    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    globalThis.fetch = (async (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
       calls.push({ url: String(input), method: init?.method ?? 'GET' });
       return new Response('{}', { status: 200 });
     }) as typeof fetch;

@@ -1,5 +1,14 @@
 import { PROJECT_ID_PATTERN } from '../gcloud/types';
-import { GCP_CE_IMAGE_PROJECT, GCP_CE_OPERATIONS, type GcpCeImage, type GcpCeIntent } from './types';
+import { assertGcpTerraformObserverScope, gcpTerraformObserverIdentity } from './observer-scope';
+import { assertGcpPublisherImageSupportStructure } from './publisher-image-support';
+import { validateGcpSiteAccess } from './site-access';
+import {
+  GCP_CE_IMAGE_PROJECT,
+  GCP_CE_OPERATIONS,
+  type GcpCeImage,
+  type GcpCeIntent,
+  type GcpCeIntentInput,
+} from './types';
 
 const NAME = /^[a-z][a-z0-9-]{0,61}[a-z0-9]$|^[a-z]$/;
 export function validateScope(project: string, region?: string) {
@@ -24,13 +33,11 @@ export function validateImage(image: GcpCeImage) {
   name(image.name);
   if (!/^f5xc-ce(?:-crt|crt)-[a-z0-9-]+$/.test(image.name)) throw new Error('Image is not an F5 CE image');
   const expected = `https://www.googleapis.com/compute/v1/projects/${GCP_CE_IMAGE_PROJECT}/global/images/${image.name}`;
-  if (
-    !/^\d+$/.test(image.id) ||
-    image.selfLink !== expected ||
-    image.status !== 'READY' ||
-    image.architecture !== 'X86_64'
-  )
-    throw new Error('Image must pin an exact ready x86 F5-owned image identity');
+  if (!/^\d+$/.test(image.id) || image.selfLink !== expected || image.status !== 'READY')
+    throw new Error('Image must pin an exact ready F5-owned image identity');
+  if (image.publisherSupport !== undefined) assertGcpPublisherImageSupportStructure(image.publisherSupport, image);
+  else if (image.architecture !== 'X86_64')
+    throw new Error('Explicit publisher x86 metadata or original support evidence required');
   if (
     !Array.isArray(image.licenses) ||
     image.licenses.length === 0 ||
@@ -46,14 +53,42 @@ export function validateImage(image: GcpCeImage) {
 function keys(value: object, allowed: string[]) {
   if (Object.keys(value).some((key) => !allowed.includes(key))) throw new Error('Unsupported intent field');
 }
+export function isF5LoginProfileSelector(value: unknown): value is string {
+  return (
+    typeof value === 'string' &&
+    /^[a-z0-9][a-z0-9_.-]{0,252}(?:@[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})?$/i.test(value)
+  );
+}
+
+export function selectF5LoginProfile(loginProfile?: string, platformContext?: string) {
+  if (loginProfile !== undefined && !isF5LoginProfileSelector(loginProfile))
+    throw new Error('Explicit F5 login profile required');
+  if (loginProfile !== undefined && platformContext !== undefined && loginProfile !== platformContext)
+    throw new Error('F5 login profile and persisted context selector differ');
+  return loginProfile ?? platformContext;
+}
+
+/** Normalize tool input to the original persisted field before computing ownership hashes. */
+export function normalizeGcpCeIntent(input: GcpCeIntentInput): GcpCeIntent {
+  if (!input || typeof input !== 'object' || Array.isArray(input) || !Object.hasOwn(input, 'loginProfile'))
+    return input as GcpCeIntent;
+  const { loginProfile, platformContext, ...original } = input;
+  return { ...original, platformContext: selectF5LoginProfile(loginProfile, platformContext)! };
+}
+
 export function validateIntent(intent: GcpCeIntent) {
-  if (intent?.schemaVersion !== 1) throw new Error('Unsupported GCP CE intent version');
+  if (intent?.schemaVersion !== 1 && intent?.schemaVersion !== 2) throw new Error('Unsupported GCP CE intent version');
+  if (
+    (intent.schemaVersion === 1 && Object.hasOwn(intent, 'observer')) ||
+    (intent.schemaVersion === 2 && !intent.observer)
+  )
+    throw new Error('Observer scope requires its complete version2 intent');
   keys(intent, [
     'schemaVersion',
     'project',
     'region',
     'deploymentName',
-    'loginProfile',
+    'platformContext',
     'engine',
     'operation',
     'sites',
@@ -61,30 +96,35 @@ export function validateIntent(intent: GcpCeIntent) {
     'diskGiB',
     'image',
     'ipForwarding',
+    'initialVersions',
+    'initialAccess',
+    ...(intent.schemaVersion === 2 ? ['observer'] : []),
     'egress',
     'ingress',
     'routing',
   ]);
-  keys(intent.image, ['id', 'name', 'selfLink', 'licenses', 'architecture', 'status']);
+  keys(intent.image, ['id', 'name', 'selfLink', 'licenses', 'architecture', 'status', 'publisherSupport']);
   keys(intent.egress, ['mode', 'resource']);
   keys(intent.ingress, ['profile']);
   keys(intent.routing, ['profile', 'destinationCidrs']);
   validateScope(intent.project, intent.region);
   name(intent.deploymentName);
   name(intent.machineType);
-  if (
-    typeof intent.loginProfile !== 'string' ||
-    !/^[a-z0-9][a-z0-9_.-]{0,252}(?:@[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})?$/i.test(
-      intent.loginProfile,
-    )
-  ) {
-    throw new Error('Explicit F5 login profile required');
-  }
+  if (!isF5LoginProfileSelector(intent.platformContext)) throw new Error('Explicit F5 context required');
   if (!['native', 'terraform'].includes(intent.engine)) throw new Error('Explicit owning engine required');
   if (!GCP_CE_OPERATIONS.includes(intent.operation)) throw new Error('Unsupported CE operation');
   if (intent.ipForwarding !== true) throw new Error('CE requires IP forwarding');
   if (!Number.isInteger(intent.diskGiB) || intent.diskGiB < 80) throw new Error('CE disk requires at least 80 GiB');
   validateImage(intent.image);
+  if (intent.initialAccess !== undefined) validateGcpSiteAccess(intent.initialAccess);
+  if (intent.initialVersions) {
+    keys(intent.initialVersions, ['software', 'os']);
+    if (
+      !/^crt-\d{8}-\d{4}$/.test(intent.initialVersions.software) ||
+      !/^\d+\.\d{4}\.\d+$/.test(intent.initialVersions.os)
+    )
+      throw new Error('Explicit initial software/OS version pair required');
+  }
   if (!['external-ip', 'cloud-nat', 'firewall', 'proxy'].includes(intent.egress.mode))
     throw new Error('Unsupported egress');
   if (['firewall', 'proxy'].includes(intent.egress.mode) && !intent.egress.resource)
@@ -130,10 +170,18 @@ export function validateIntent(intent: GcpCeIntent) {
           throw new Error('NIC subnets must not overlap');
         ranges.push(range);
       }
-      const current = JSON.stringify(node.interfaces);
+      const current = JSON.stringify(
+        node.interfaces.map(({ index, role, vrf, network, subnet, cidr }) => [index, role, vrf, network, subnet, cidr]),
+      );
       if (shape !== undefined && shape !== current)
         throw new Error('HA NIC order, networks, subnets and VRFs must be homogeneous');
       shape = current;
     }
+  }
+  if (intent.schemaVersion === 2) {
+    const observer = intent.observer;
+    if (!observer) throw new Error('Versioned observer scope required');
+    assertGcpTerraformObserverScope(observer, intent);
+    gcpTerraformObserverIdentity(intent);
   }
 }
