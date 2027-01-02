@@ -1,5 +1,7 @@
 import type { PresentationAPI } from '@f5-sales-demo/xcsh/presentation';
 import { helpArgs, inventoryArgs, jsonArgs, listArgs } from './gcloud/arguments';
+import { safeArgv, safeOutput, safeValue } from './gcloud/evidence';
+import { projectIdentityArgs } from './gcloud/project';
 import { buildGcloudArgs } from './tools/gcloud-exec-guard';
 
 type Result = { content: readonly { type: string; text?: string }[]; details?: unknown; isError?: boolean };
@@ -47,14 +49,19 @@ function argv(name: string, args: Record<string, unknown>): string[] | undefined
         ? ['gcloud', ...buildGcloudArgs(args.args)]
         : undefined;
     case 'gcp_project_identity':
-      return typeof args.project === 'string'
-        ? ['gcloud', ...jsonArgs(['projects', 'describe', args.project, `--project=${args.project}`])]
-        : undefined;
+      return typeof args.project === 'string' ? ['gcloud', ...projectIdentityArgs(args.project)] : undefined;
     case 'gcp_ce_inventory':
     case 'gcp_ce_status':
     case 'gcp_ce_diagnose':
       return typeof args.project === 'string' && typeof args.deploymentName === 'string'
-        ? ['gcloud', ...jsonArgs(inventoryArgs(args.project, args.deploymentName))]
+        ? [
+            'gcloud',
+            ...inventoryArgs(
+              args.project,
+              args.deploymentName,
+              typeof args.region === 'string' ? args.region : undefined,
+            ),
+          ]
         : undefined;
   }
 }
@@ -67,32 +74,60 @@ export function presentTool<T extends { name: string; label?: string }>(tool: T,
         ['project', 'region', 'zone', 'filter', 'limit', 'deploymentName', 'engine'].includes(key),
       ),
     );
+    if (tool.name === 'gcloud_exec' && command) {
+      const projectFlag = command.findIndex((arg) => arg === '--project' || arg.startsWith('--project='));
+      if (projectFlag >= 0) scope.project = command[projectFlag].split('=', 2)[1] ?? command[projectFlag + 1];
+    }
+    if (['gcloud_compute_instances_list', 'gcloud_storage_buckets_list'].includes(tool.name) && !scope.project) {
+      scope.project = 'Active gcloud configuration';
+    }
     return [
-      ...(command ? [p.command(command)] : []),
-      fields(
-        {
-          ...scope,
-          Coverage: 'Returned cloud data does not establish platform, interface, routing or application health.',
-        },
-        'Scope',
-      ),
+      ...(command ? [p.command(safeArgv(command))] : []),
+      ...(Object.keys(scope).length ? [fields(record(safeValue(scope)), 'Scope')] : []),
     ];
   };
   return p.withPresentation(tool, {
-    call: (input: unknown, options: Options) => ({
-      sections: options.expanded ? p.data(record(input)) : prefix(record(input)),
-    }),
+    call: (input: unknown, options: Options) => {
+      const args = record(input);
+      const safeInput =
+        Array.isArray(args.args) && args.args.every((entry) => typeof entry === 'string')
+          ? { ...args, args: safeArgv(args.args) }
+          : args;
+      return { sections: options.expanded ? p.data(safeValue(safeInput)) : prefix(args) };
+    },
     result: (result: Result, options: Options, input: unknown) => {
-      const details = record(result.details),
-        base = prefix(record(input));
+      const args = record(input);
+      const command = argv(tool.name, args);
+      const details = record(result.details);
+      const base = prefix(args);
+      const partialWarning = options.isPartial ? ['Partial result; execution has not completed.'] : [];
       const texts: Section[] = result.content
         .filter((b) => b.type === 'text')
         .map((b) => ({
           kind: 'code',
           title: result.isError ? 'Complete corrective guidance' : 'CLI evidence',
-          text: b.text ?? '',
+          text: safeOutput(b.text ?? '', command),
         }));
-      if (result.isError) return { summary: 'Google Cloud operation failed', sections: [...base, ...texts] };
+      if (result.isError) {
+        const diagnostics: Section[] = [];
+        if (options.expanded) {
+          if (typeof details.fullOutput === 'string' && details.fullOutput) {
+            diagnostics.push({
+              kind: 'code',
+              title: 'CLI standard output',
+              text: safeOutput(details.fullOutput, command),
+            });
+          }
+          if (typeof details.stderr === 'string' && details.stderr) {
+            diagnostics.push({ kind: 'code', title: 'CLI diagnostics', text: safeOutput(details.stderr, command) });
+          }
+        }
+        return {
+          summary: 'Google Cloud operation failed',
+          sections: [...base, ...texts, ...diagnostics],
+          warnings: partialWarning,
+        };
+      }
       const collection = (
         {
           gcloud_projects_list: 'projects',
@@ -111,7 +146,13 @@ export function presentTool<T extends { name: string; label?: string }>(tool: T,
           expandedEvidence: 'provided' as const,
           sections: [
             ...base,
-            fields({ 'Returned rows': items.length }, 'Results'),
+            fields(
+              {
+                'Returned rows': items.length,
+                ...(items.length === 0 ? { Status: 'No matching results' } : {}),
+              },
+              'Results',
+            ),
             {
               ...p.table(
                 items,
@@ -124,7 +165,7 @@ export function presentTool<T extends { name: string; label?: string }>(tool: T,
               ? [fields(metadata, 'Coverage and health boundaries')]
               : p.data(metadata, 'Coverage and metadata')),
           ],
-          warnings: options.isPartial ? ['Partial result; execution has not completed.'] : [],
+          warnings: partialWarning,
         };
       }
       if (tool.name === 'gcloud_config_list' && Object.keys(record(details.config)).length)
@@ -207,6 +248,7 @@ export function presentTool<T extends { name: string; label?: string }>(tool: T,
                 ]),
           ],
           warnings: [
+            ...partialWarning,
             'Discovery does not qualify IAM, organization policy, capacity, NIC limits or license acceptance.',
           ],
         };
@@ -242,31 +284,47 @@ export function presentTool<T extends { name: string; label?: string }>(tool: T,
                   ),
                 ]),
           ],
-          warnings: ['Readiness plan is non-executable; no mutation or approval was attempted.'],
+          warnings: [...partialWarning, 'Readiness plan is non-executable; no mutation or approval was attempted.'],
         };
       }
       if (
         tool.name === 'gcloud_exec' &&
         typeof details.fullOutput === 'string' &&
-        (details.modelPreviewTruncated === true || result.content.some((block) => block.text === details.fullOutput))
+        (details.fullOutput === '' ||
+          details.modelPreviewTruncated === true ||
+          result.content.some((block) => block.text === details.fullOutput))
       ) {
-        const { fullOutput, ...metadata } = details;
+        const { fullOutput, stderr, ...metadata } = details;
+        const output = safeOutput(fullOutput, command);
+        const diagnostics: Section[] =
+          typeof stderr === 'string' && stderr
+            ? [{ kind: 'code', title: 'CLI diagnostics', text: safeOutput(stderr, command) }]
+            : [];
         const completeOutput = () => {
+          if (!output) return [fields({ Status: 'No standard output' }, 'Result')];
           try {
-            return p.data(JSON.parse(fullOutput), 'Complete CLI result');
+            return p.data(JSON.parse(output), 'Complete CLI result');
           } catch {
-            return [{ kind: 'code' as const, title: 'Complete CLI output', text: fullOutput }];
+            return [{ kind: 'code' as const, title: 'Complete CLI output', text: output }];
           }
         };
         return {
           expandedEvidence: 'provided' as const,
-          sections: [...base, ...completeOutput(), ...(options.expanded ? p.data(metadata, 'Metadata') : [])],
-          warnings: details.modelPreviewTruncated
-            ? ['Model preview was truncated; complete CLI output is available.']
-            : [],
+          sections: [
+            ...base,
+            ...completeOutput(),
+            ...diagnostics,
+            ...(options.expanded ? p.data(safeValue(metadata), 'Metadata') : []),
+          ],
+          warnings: [
+            ...partialWarning,
+            ...(details.modelPreviewTruncated
+              ? ['Model preview was truncated; complete CLI output is available.']
+              : []),
+          ],
         };
       }
-      return { sections: [...base, ...texts] };
+      return { sections: [...base, ...texts], warnings: partialWarning };
     },
   });
 }

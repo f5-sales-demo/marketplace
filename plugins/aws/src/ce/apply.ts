@@ -1,12 +1,14 @@
-import { chmod, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { scopeArgs } from '../aws/arguments';
+import { sanitizeAwsOutput } from '../aws/evidence';
 import type { AwsExecApi } from '../aws/exec';
 import type { AwsCeToolContext } from './artifacts';
 import { loadAwsCheckpoint, loadAwsPlan, saveAwsCheckpoint } from './artifacts';
-import { canonicalSha256, fingerprintObservation, safeHexEqual, sha256Hex } from './canonical';
+import { canonicalSha256, fingerprintObservation, safeHexEqual } from './canonical';
 import { renderAwsCeCloudInit } from './cloud-init';
-import { discoverAwsCompute, observeAwsResources } from './discovery';
+import { discoverAwsCompute, discoveryExec, observeAwsResources } from './discovery';
 import { consumeAwsBootstrapRef } from './token-consumer';
 import type { AwsCeAction, AwsCeCheckpoint, AwsCeF5Capabilities, AwsCeObservation, AwsCePlan } from './types';
 import { AWS_CE_SCHEMA_VERSION } from './types';
@@ -60,7 +62,7 @@ function replaceArgs(args: string[], planSha256: string, values: Record<string, 
   return args.map((arg) => {
     let result = arg.replaceAll('__PLAN_SHA256__', planSha256);
     for (const [placeholder, value] of Object.entries(values)) result = result.replaceAll(placeholder, value);
-    if (/__[A-Z0-9_]+__/.test(result)) throw new Error(`AWS action has an unresolved runtime placeholder: ${result}`);
+    if (/__[A-Z0-9_]+__/.test(result)) throw new Error('AWS action has an unresolved runtime placeholder');
     if (Array.from(result).some((character) => character.charCodeAt(0) < 32 || character.charCodeAt(0) === 127))
       throw new Error('AWS action argv contains a control character');
     return result;
@@ -110,13 +112,78 @@ function assertGate(action: AwsCeAction, input: AwsCeApplyInput): void {
     throw new Error('End-to-end traffic evidence is not healthy');
 }
 
+const activeApplies = new Set<string>();
+
 export async function executeAwsCeApply(
   input: AwsCeApplyInput,
   ctx: AwsCeToolContext,
   api: AwsExecApi,
   fetcher: typeof fetch = fetch,
+  signal?: AbortSignal,
+) {
+  signal?.throwIfAborted();
+  const session = ctx.sessionManager.getSessionId();
+  if (activeApplies.has(session)) throw new Error('An AWS CE apply is already running in this session.');
+  activeApplies.add(session);
+  try {
+    return await applyAwsCePlan(input, ctx, api, fetcher, signal);
+  } finally {
+    activeApplies.delete(session);
+  }
+}
+
+async function recoverVpcCreate(plan: AwsCePlan, action: AwsCeAction, api: AwsExecApi) {
+  if (action.kind !== 'vpc-create' || !action.capture || !plan.intent.vpc.cidr) return;
+  const digest = plan.planSha256;
+  const response = await api.exec('aws', [
+    'ec2',
+    'describe-vpcs',
+    '--filters',
+    'Name=tag:xcsh-managed-by,Values=aws-ce',
+    `Name=tag:xcsh-deployment-id,Values=${plan.deploymentName}`,
+    `Name=tag:xcsh-plan-sha256,Values=${digest}`,
+    `Name=cidr,Values=${plan.intent.vpc.cidr}`,
+    '--region',
+    plan.region,
+    '--output',
+    'json',
+  ]);
+  if (response.exitCode !== 0) return;
+  const result = JSON.parse(response.stdout) as {
+    Vpcs?: Array<{
+      VpcId?: string;
+      OwnerId?: string;
+      CidrBlock?: string;
+      State?: string;
+      Tags?: Array<{ Key: string; Value: string }>;
+    }>;
+  };
+  if (result.Vpcs?.length !== 1) return;
+  const vpc = result.Vpcs[0];
+  const tags = Object.fromEntries((vpc.Tags ?? []).map(({ Key, Value }) => [Key, Value]));
+  if (
+    vpc.OwnerId === plan.accountId &&
+    vpc.CidrBlock === plan.intent.vpc.cidr &&
+    vpc.State === 'available' &&
+    vpc.VpcId &&
+    /^vpc-[0-9a-f]{8,21}$/.test(vpc.VpcId) &&
+    tags['xcsh-managed-by'] === 'aws-ce' &&
+    tags['xcsh-deployment-id'] === plan.deploymentName &&
+    tags['xcsh-plan-sha256'] === digest
+  )
+    return { [action.capture.placeholder]: vpc.VpcId };
+}
+
+async function applyAwsCePlan(
+  input: AwsCeApplyInput,
+  ctx: AwsCeToolContext,
+  api: AwsExecApi,
+  fetcher: typeof fetch,
+  signal?: AbortSignal,
 ) {
   const { plan, observation } = await loadAwsPlan(ctx.sessionManager, input.planId, input.planSha256);
+  if (!ctx.sessionManager.getArtifactsDir())
+    throw new Error('Persist the xcsh session before applying an AWS CE plan.');
   assertAwsApplyAllowed(plan, {
     planId: input.planId,
     planSha256: input.planSha256,
@@ -137,7 +204,9 @@ export async function executeAwsCeApply(
     [
       ...new Set([
         ...observation.resources.filter((resource) => resource.owned).map((resource) => resource.id),
-        ...Object.values(existing?.resolvedValues ?? {}).filter((value) => resourceIdPattern.test(value)),
+        ...Object.values(existing?.resolvedValues ?? {}).filter(
+          (value) => resourceIdPattern.test(value) && !value.startsWith('eipassoc-'),
+        ),
       ]),
     ].sort();
   const ownershipPlanSha256s = [
@@ -153,6 +222,7 @@ export async function executeAwsCeApply(
   const current = await discoverAwsCompute(
     {
       accountId: plan.accountId,
+      profile: observation.identity.profile,
       partition: plan.partition,
       deploymentName: plan.deploymentName,
       requiredEnis: plan.interfaces.length,
@@ -168,8 +238,14 @@ export async function executeAwsCeApply(
     },
     api,
     fetcher,
+    signal,
   );
-  assertAwsObservationFresh(plan, current, existing?.observationFingerprint ?? plan.observationFingerprint, [
+  // The new plan digest is admitted for ownership observation, but the original
+  // scope fingerprint was computed before that digest existed.
+  const baseline = existing?.observationFingerprint
+    ? current
+    : { ...current, ownershipPlanSha256s: observation.ownershipPlanSha256s };
+  assertAwsObservationFresh(plan, baseline, existing?.observationFingerprint ?? plan.observationFingerprint, [
     ...brownfieldIds,
     ...observedOwnedIds(),
   ]);
@@ -183,6 +259,7 @@ export async function executeAwsCeApply(
   const expectedPrefix = plan.actions.slice(0, existing?.completedActionIds.length ?? 0).map((action) => action.id);
   if (existing && JSON.stringify(existing.completedActionIds) !== JSON.stringify(expectedPrefix))
     throw new Error('AWS CE checkpoint is not an ordered prefix of the immutable plan');
+  signal?.throwIfAborted();
   if (ctx.hasUI) {
     if (!(await ctx.ui.confirm('Apply immutable AWS CE plan', `${plan.planId}\n${plan.planSha256}`)))
       throw new Error('AWS CE apply was not approved');
@@ -195,6 +272,7 @@ export async function executeAwsCeApply(
     )
       throw new Error('AWS CE teardown was not approved');
   }
+  signal?.throwIfAborted();
   const completed = new Set(existing?.completedActionIds ?? []);
   const checkpoint: AwsCeCheckpoint = {
     schemaVersion: AWS_CE_SCHEMA_VERSION,
@@ -202,41 +280,63 @@ export async function executeAwsCeApply(
     planSha256: plan.planSha256,
     completedActionIds: [...completed],
     observationFingerprint: existing?.observationFingerprint,
+    ownedStateFingerprint: existing?.ownedStateFingerprint,
+    pendingActionId: existing?.pendingActionId,
     resolvedValues: { ...(existing?.resolvedValues ?? {}) },
     state: 'running',
   };
+  const scope = { profile: observation.identity.profile, region: plan.region };
+  const read = discoveryExec(api, scope, signal);
+  const pending = checkpoint.pendingActionId;
+  if (pending && plan.actions[completed.size]?.id !== pending)
+    throw new Error('AWS CE checkpoint contains an invalid pending action.');
   for (const action of plan.actions) {
     if (completed.has(action.id)) continue;
+    signal?.throwIfAborted();
     let launchDirectory: string | undefined;
+    let resolvedValues = checkpoint.resolvedValues;
     try {
       await assertAwsActionOwnership(plan, action, api);
       assertGate(action, input);
-      if (action.command && action.args) {
+      if (pending === action.id) {
+        const recovered = await recoverVpcCreate(plan, action, read);
+        if (!recovered)
+          throw new Error(
+            `AWS action ${action.id} may have taken effect. Inspect fresh status and passive diagnostics before planning changes to the affected resource`,
+          );
+        resolvedValues = { ...resolvedValues, ...recovered };
+      } else if (action.command && action.args) {
+        const values = { ...checkpoint.resolvedValues };
         if (action.requiresBootstrap && action.node) {
           const reference = input.bootstrapRefs?.find((item) => item.node === action.node)?.reference;
           if (!reference) throw new Error(`A just-in-time bootstrap reference is required for node ${action.node}`);
           const token = await consumeAwsBootstrapRef(reference, ctx.sessionManager.getSessionId());
-          const root = join(tmpdir(), 'xcsh-aws-ce-launch', sha256Hex(ctx.sessionManager.getSessionId()).slice(0, 24));
-          await mkdir(root, { recursive: true, mode: 0o700 });
-          await chmod(root, 0o700);
-          launchDirectory = await mkdtemp(join(root, 'node-'));
-          await chmod(launchDirectory, 0o700);
+          launchDirectory = await mkdtemp(join(tmpdir(), 'xcsh-aws-ce-launch-'));
           const path = join(launchDirectory, 'cloud-init.yaml');
           await writeFile(
             path,
             renderAwsCeCloudInit({ siteName: plan.siteName, nodeName: `${plan.deploymentName}-${action.node}`, token }),
             { mode: 0o600 },
           );
-          checkpoint.resolvedValues.__BOOTSTRAP_FILE__ = path;
+          values.__BOOTSTRAP_FILE__ = path;
         }
-        const args = replaceArgs(action.args, plan.planSha256, checkpoint.resolvedValues);
-        const result = await api.exec(action.command, args);
-        if (launchDirectory) {
-          delete checkpoint.resolvedValues.__BOOTSTRAP_FILE__;
-          await rm(launchDirectory, { recursive: true, force: true });
-          launchDirectory = undefined;
+        const args = replaceArgs(action.args, plan.planSha256, values);
+        signal?.throwIfAborted();
+        if (action.mutates) {
+          checkpoint.pendingActionId = action.id;
+          await saveAwsCheckpoint(ctx.sessionManager, checkpoint);
+          if (signal?.aborted) {
+            checkpoint.pendingActionId = undefined;
+            signal.throwIfAborted();
+          }
         }
-        if (result.exitCode !== 0) throw new Error(`AWS action ${action.id} failed: ${result.stderr.slice(0, 500)}`);
+        // Allow an acknowledged success to be recorded even when cancellation
+        // races with the command response. Killing the child alone proves no outcome.
+        const result = await api.exec(action.command, [...args, ...scopeArgs({ profile: scope.profile })], { signal });
+        if (result.exitCode !== 0) {
+          signal?.throwIfAborted();
+          throw new Error(`AWS action ${action.id} failed: ${sanitizeAwsOutput(result.stderr).slice(0, 500)}`);
+        }
         if (action.capture || action.captures) {
           let raw: unknown;
           try {
@@ -247,43 +347,59 @@ export async function executeAwsCeApply(
           for (const capture of [...(action.capture ? [action.capture] : []), ...(action.captures ?? [])]) {
             const value = valueAtPath(raw, capture.path);
             if (!value) throw new Error(`AWS action ${action.id} did not return ${capture.path}`);
-            checkpoint.resolvedValues[capture.placeholder] = value;
+            values[capture.placeholder] = value;
           }
         }
+        delete values.__BOOTSTRAP_FILE__;
+        resolvedValues = values;
       }
-      completed.add(action.id);
-      checkpoint.completedActionIds = [...completed];
-      checkpoint.failedActionId = undefined;
+      if (launchDirectory) {
+        await rm(launchDirectory, { recursive: true, force: true });
+        launchDirectory = undefined;
+      }
       if (action.mutates) {
         const ids = [
           ...new Set([
             ...brownfieldIds,
             ...observation.resources.filter((resource) => resource.owned).map((resource) => resource.id),
-            ...Object.values(checkpoint.resolvedValues).filter((value) => resourceIdPattern.test(value)),
+            ...Object.values(resolvedValues).filter(
+              (value) => resourceIdPattern.test(value) && !value.startsWith('eipassoc-'),
+            ),
           ]),
         ].sort();
-        if (ids.length) {
-          const resources = await observeAwsResources(api, ids, plan.region, {
-            deploymentName: plan.deploymentName,
-            planSha256s: ownershipPlanSha256s,
-          });
-          const ownedIds = ids.filter((id) => !brownfieldIds.includes(id));
-          checkpoint.ownedStateFingerprint = canonicalSha256(
-            resources.filter((resource) => ownedIds.includes(resource.id)),
-          );
-          checkpoint.observationFingerprint = fingerprintObservation({ ...current, resources }, ids);
-        }
+        // Complete the read-only receipt for the acknowledged mutation, even
+        // if the caller cancelled. Keep this bounded and dispatch no further writes.
+        const receipt = discoveryExec(api, scope, AbortSignal.timeout(30_000));
+        const resources = await observeAwsResources(receipt, ids, plan.region, {
+          deploymentName: plan.deploymentName,
+          planSha256s: ownershipPlanSha256s,
+        });
+        const ownedIds = ids.filter((id) => !brownfieldIds.includes(id));
+        checkpoint.ownedStateFingerprint = canonicalSha256(
+          resources.filter((resource) => ownedIds.includes(resource.id)),
+        );
+        checkpoint.observationFingerprint = fingerprintObservation({ ...current, resources }, ids);
       }
+      checkpoint.resolvedValues = resolvedValues;
+      completed.add(action.id);
+      checkpoint.completedActionIds = [...completed];
+      checkpoint.failedActionId = undefined;
+      checkpoint.pendingActionId = undefined;
       await saveAwsCheckpoint(ctx.sessionManager, checkpoint);
     } catch (error) {
       if (launchDirectory) await rm(launchDirectory, { recursive: true, force: true });
-      delete checkpoint.resolvedValues.__BOOTSTRAP_FILE__;
       checkpoint.state = 'partial';
       checkpoint.failedActionId = action.id;
       await saveAwsCheckpoint(ctx.sessionManager, checkpoint);
+      signal?.throwIfAborted();
       throw new Error(
-        `${error instanceof Error ? error.message : String(error)}. Resume with the same plan ID and SHA-256; ${completed.size}/${plan.actions.length} actions are checkpointed.`,
+        `${sanitizeAwsOutput(error instanceof Error ? error.message : String(error))}. ${completed.size}/${plan.actions.length} actions are checkpointed.`,
       );
+    }
+    if (signal?.aborted) {
+      checkpoint.state = 'partial';
+      await saveAwsCheckpoint(ctx.sessionManager, checkpoint);
+      signal.throwIfAborted();
     }
   }
   checkpoint.state = 'complete';

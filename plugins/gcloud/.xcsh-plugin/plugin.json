@@ -1,7 +1,7 @@
 {
   "name": "gcloud",
   "description": "Google Cloud authentication and CLI tools with gated Customer Edge discovery and lifecycle readiness planning",
-  "version": "1.6.8",
+  "version": "1.7.0",
   "homepage": "https://github.com/f5-sales-demo/marketplace/tree/main/plugins/gcloud",
   "license": "Apache-2.0",
   "author": {
@@ -26,23 +26,24 @@
   "lifecycle": {
     "mode": "integrated",
     "integrations": ["gcloud"],
-    "requirements": ["Google Cloud CLI", "An authenticated Google Cloud account"],
+    "requirements": ["Google Cloud CLI", "Google Cloud credentials and read access to the selected project"],
     "setupRequired": true,
-    "collectedData": ["accounts"],
+    "collectedData": ["accounts", "email", "additionalProperty"],
     "pluginDependencies": [],
     "readiness": {
       "kind": "integration",
       "id": "gcloud",
       "action": "setup",
-      "check": "Read active Google Cloud account and configuration"
+      "check": "Read the explicit Google Cloud project with the selected gcloud credentials"
     },
     "hosts": ["Linux", "macOS", "Windows"],
     "platforms": ["linux", "darwin", "win32"],
     "setupInput": ["Google account and browser sign-in"],
     "persistentChanges": [],
     "setupNotes": [
-      "Linux package installation requires sudo and an apt repository carrying the CLI.",
-      "Linux prerequisite installation uses noninteractive sudo and requires an apt repository that supplies the package."
+      "Select a project in gcloud or set CLOUDSDK_CORE_PROJECT. Readiness verifies that project without changing CLI configuration.",
+      "Linux prerequisite installation uses noninteractive sudo and requires an apt repository that supplies the package.",
+      "Sign-in runs only when required and needs an interactive terminal."
     ],
     "setupEffects": [
       {

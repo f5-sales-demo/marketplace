@@ -12,3 +12,5 @@ Returns a table of bucket name, location, storage class, and creation time.
 | `limit`   | Optional positive integer capping the number of results     |
 
 For richer queries (custom projections, sorting, sub-field selection), run `gcloud_exec` with `storage buckets list` and your own `--filter`/`--format` flags.
+
+Set `project` when the request names a project. An explicit project overrides the active gcloud configuration.

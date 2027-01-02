@@ -6,8 +6,10 @@ import type { GcpCeEngine, GcpCeIntent } from '../ce/types';
 import { validateIntent, validateScope } from '../ce/validation';
 import { inventoryArgs } from '../gcloud/arguments';
 import { execGcloudJson, type GcloudExecApi } from '../gcloud/exec';
+import { basename } from '../gcloud/formatters';
+import { readProjectIdentity } from '../gcloud/project';
 import type { PluginInterface } from '../gcloud/types';
-import { makeExecApi } from './shared';
+import { detectErrorType, makeExecApi } from './shared';
 
 function result(tool: string, data: Record<string, unknown>, isError = false) {
   return {
@@ -26,7 +28,8 @@ const UNKNOWN = {
 export function createGcpCeTools(
   pi: PluginInterface,
   makeApi: (cwd: string) => GcloudExecApi = makeExecApi,
-  contract = resolveGcpContract,
+  contract = (signal?: AbortSignal) => resolveGcpContract(fetch, signal),
+  readPolicy = (signal?: AbortSignal) => readGcpCePolicy(fetch, signal),
 ) {
   const { Type } = pi.typebox;
   const definitions = [
@@ -91,21 +94,10 @@ export function createGcpCeTools(
         validateScope(params.project, params.region);
         if (params.engine !== undefined && !['native', 'terraform'].includes(params.engine))
           throw new Error('Invalid owning engine');
-        if (signal?.aborted) throw new Error('Operation cancelled');
+        signal?.throwIfAborted();
         const api = makeApi(ctx.cwd);
         if (tool === 'gcp_project_identity') {
-          const raw = await execGcloudJson<{ projectId?: string; projectNumber?: string; lifecycleState?: string }>(
-            api,
-            ['projects', 'describe', params.project, `--project=${params.project}`],
-            signal,
-          );
-          if (raw.projectId !== params.project || !/^\d+$/.test(raw.projectNumber ?? ''))
-            throw new Error('Project identity mismatch');
-          return result(tool, {
-            project: raw.projectId,
-            projectNumber: raw.projectNumber,
-            lifecycleState: raw.lifecycleState,
-          });
+          return result(tool, await readProjectIdentity(api, params.project, signal));
         }
         if (['gcp_compute_discover', 'gcp_ce_plan'].includes(tool)) {
           if (!params.region) throw new Error('Explicit region required');
@@ -120,8 +112,10 @@ export function createGcpCeTools(
           if (tool === 'gcp_ce_plan') validateIntent(params.intent as GcpCeIntent);
           const discovery = await discoverGcp(api, params.project, params.region, signal);
           if (tool === 'gcp_compute_discover') return result(tool, { discovery });
-          const boundary = await contract();
-          const policyReceipt = await readGcpCePolicy();
+          const boundary = await contract(signal);
+          signal?.throwIfAborted();
+          const policyReceipt = await readPolicy(signal);
+          signal?.throwIfAborted();
           const plan = planGcpCe(params.intent as GcpCeIntent, discovery, Date.now(), policyReceipt);
           return result(tool, { availability: 'unavailable', boundary, plan });
         }
@@ -130,14 +124,16 @@ export function createGcpCeTools(
             throw new Error('Exact deployment name required');
           const raw = await execGcloudJson<Array<Record<string, unknown>>>(
             api,
-            inventoryArgs(params.project, params.deploymentName),
+            inventoryArgs(params.project, params.deploymentName, params.region),
             signal,
           );
           if (!Array.isArray(raw)) throw new Error('Malformed inventory');
           // Allowlist fields: never export metadata, startup scripts, service accounts or bootstrap.
           const instances = raw
             .filter(
-              (r) => (r.labels as Record<string, string> | undefined)?.['xcsh-deployment'] === params.deploymentName,
+              (r) =>
+                (r?.labels as Record<string, string> | undefined)?.['xcsh-deployment'] === params.deploymentName &&
+                (!params.region || (typeof r.zone === 'string' && basename(r.zone).startsWith(`${params.region}-`))),
             )
             .map((r) => ({
               id: r.id,
@@ -150,6 +146,7 @@ export function createGcpCeTools(
             schemaVersion: 1,
             project: params.project,
             deploymentName: params.deploymentName,
+            ...(params.region ? { region: params.region } : {}),
             observedAt: new Date().toISOString(),
             instances,
             cloudProvisioning: 'observed',
@@ -158,7 +155,8 @@ export function createGcpCeTools(
             owningEngine: 'not-established',
           });
         }
-        const boundary = await contract();
+        const boundary = await contract(signal);
+        signal?.throwIfAborted();
         return result(
           tool,
           {
@@ -176,11 +174,17 @@ export function createGcpCeTools(
           },
           true,
         );
-      } catch {
+      } catch (err) {
+        signal?.throwIfAborted();
         // Cloud errors and caller-controlled fields can contain private values.
         return result(
           tool,
-          { availability: 'unavailable', reason: 'validation_or_read_failed', mutationAttempted: false },
+          {
+            availability: 'unavailable',
+            reason: 'validation_or_read_failed',
+            errorType: detectErrorType(err),
+            mutationAttempted: false,
+          },
           true,
         );
       }

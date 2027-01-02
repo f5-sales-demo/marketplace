@@ -1,9 +1,11 @@
 import type { AwsExecApi } from '../aws/exec';
+import { readAwsIdentity } from '../aws/scope';
 import type { PluginInterface } from '../aws/types';
 import type { AwsCeToolContext } from '../ce/artifacts';
 import { loadAwsCheckpoint, loadAwsPlan } from '../ce/artifacts';
 import { sha256Hex } from '../ce/canonical';
-import { makeExecApi } from './shared';
+import { discoveryExec } from '../ce/discovery';
+import { makeExecApi, renderError } from './shared';
 
 async function collect(api: AwsExecApi, args: string[], category: string) {
   const result = await api.exec('aws', args);
@@ -44,12 +46,13 @@ export function createAwsCeDiagnoseTool(pi: PluginInterface, makeApi: (cwd: stri
         mode: 'passive' | 'active';
         activeTarget?: { destinationIp: string; destinationPort: number; protocol: 'tcp' | 'udp' };
       },
-      _signal: AbortSignal | undefined,
+      signal: AbortSignal | undefined,
       _update: unknown,
       ctx: AwsCeToolContext,
     ) {
       try {
-        const { plan } = await loadAwsPlan(ctx.sessionManager, params.planId, params.planSha256);
+        signal?.throwIfAborted();
+        const { plan, observation } = await loadAwsPlan(ctx.sessionManager, params.planId, params.planSha256);
         if (params.mode === 'active') {
           if (
             !params.activeTarget ||
@@ -71,7 +74,11 @@ export function createAwsCeDiagnoseTool(pi: PluginInterface, makeApi: (cwd: stri
           )
             throw new Error('Active diagnostics were not approved');
         }
-        const api = makeApi(ctx.cwd);
+        const scope = { profile: observation.identity.profile, region: plan.region };
+        const api = discoveryExec(makeApi(ctx.cwd), scope, signal);
+        const identity = await readAwsIdentity(api, scope, signal);
+        if (identity.Account !== plan.accountId || identity.Arn !== observation.identity.arn)
+          throw new Error('AWS CE status and diagnosis require the AWS principal used to plan the operation.');
         const checkpoint = await loadAwsCheckpoint(ctx.sessionManager, plan.planId, plan.planSha256);
         const ownedInstances = [
           ...new Set([
@@ -206,11 +213,12 @@ export function createAwsCeDiagnoseTool(pi: PluginInterface, makeApi: (cwd: stri
           details: { tool: 'aws_ce_diagnose', mode: params.mode, results },
         };
       } catch (error) {
+        signal?.throwIfAborted();
         return {
           content: [
             {
               type: 'text' as const,
-              text: `AWS CE diagnostics failed: ${error instanceof Error ? error.message : String(error)}`,
+              text: `AWS CE diagnostics failed: ${renderError(error)}`,
             },
           ],
           isError: true,

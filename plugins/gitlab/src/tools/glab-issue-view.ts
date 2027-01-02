@@ -34,9 +34,9 @@ export function createGlabIssueViewTool(pi: PluginHost, makeApi: (cwd: string) =
       ctx: { cwd: string },
     ) {
       const api = makeApi(ctx.cwd);
-      const project = await resolveProject(params.project, ctx.cwd, (cmd, args) => api.exec(cmd, args));
+      const project = await resolveProject(params.project, ctx.cwd, signal);
       if (!project) {
-        return errorResult('No GitLab project configured. Run: xcsh plugin setup gitlab', {
+        return errorResult('Select a GitLab.com project by path or use a checkout with a GitLab.com origin.', {
           errorType: 'setup_required',
         });
       }
@@ -45,7 +45,13 @@ export function createGlabIssueViewTool(pi: PluginHost, makeApi: (cwd: string) =
 
       try {
         const issue = await execGlabJson<GlabIssue>(api, args, signal);
-        return textResult(formatIssueDetail(issue), { tool: 'glab_issue_view', issue, project, commandArgs: args });
+        return textResult(formatIssueDetail(issue), {
+          tool: 'glab_issue_view',
+          issue,
+          host: 'gitlab.com',
+          project,
+          commandArgs: args,
+        });
       } catch (err) {
         if (err instanceof GlabAuthError)
           return errorResult((err as Error).message, { errorType: detectErrorType(err) });

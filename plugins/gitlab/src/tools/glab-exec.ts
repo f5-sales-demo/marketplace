@@ -1,9 +1,12 @@
+import { glabArgvEvidence } from '../glab/evidence';
 import type { GlabExecApi } from '../glab/exec';
-import { execGlab } from '../glab/exec';
+import { execGlab, GlabExecError } from '../glab/exec';
+import { gitLabHost } from '../glab/scope';
 import glabExecDescription from '../prompts/glab-exec.md' with { type: 'text' };
 import { findMutation } from './glab-exec-guard';
+import { bindRawGlabScope } from './glab-raw-scope';
 import type { PluginHost, ToolUpdateCallback } from './plugin-host';
-import { errorResult, hasControlChars, makeExecApi, textResult } from './shared';
+import { detectErrorType, errorResult, hasControlChars, makeExecApi, renderError, textResult } from './shared';
 
 const GLAB_EXEC_MAX_OUTPUT = 50000;
 
@@ -38,19 +41,35 @@ export function createGlabExecTool(pi: PluginHost, makeApi: (cwd: string) => Gla
       }
       for (const a of args) {
         if (hasControlChars(a)) {
-          return errorResult(`Error: argument contains a control character: "${a}"`, { tool: 'glab_exec' });
+          return errorResult('Error: an argument contains a control character.', { tool: 'glab_exec' });
         }
       }
       const mutation = findMutation(args);
       if (mutation.blocked) {
         return errorResult(
-          `Error: ${mutation.reason}. glab_exec is read-only by default. Run write operations through an explicitly confirmed path, not glab_exec.`,
+          'Error: glab_exec accepts recognized read-only operations. Run writes through an explicitly confirmed path.',
           { tool: 'glab_exec' },
         );
       }
 
-      const api = makeApi(ctx.cwd);
-      const result = await execGlab(api, args, signal);
+      const bound = await bindRawGlabScope(args, ctx.cwd, signal);
+      const api = makeApi(bound.cwd);
+      const commandArgs = glabArgvEvidence(bound.args).safe;
+      let result: Awaited<ReturnType<typeof execGlab>>;
+      try {
+        result = await execGlab(api, bound.args, signal);
+      } catch (error) {
+        if (signal?.aborted || (error instanceof Error && error.message === 'Command was cancelled')) throw error;
+        const failed = error instanceof GlabExecError ? error.result : undefined;
+        return errorResult(renderError(error), {
+          ...(failed?.stdout ? { fullOutput: failed.stdout, partial: true } : {}),
+          ...(failed?.stderr ? { stderr: failed.stderr } : {}),
+          tool: 'glab_exec',
+          host: gitLabHost,
+          commandArgs,
+          errorType: detectErrorType(error),
+        });
+      }
       let out = result.stdout;
       const fullOutput = out;
       if (out.length > GLAB_EXEC_MAX_OUTPUT) {
@@ -60,7 +79,8 @@ export function createGlabExecTool(pi: PluginHost, makeApi: (cwd: string) => Gla
         tool: 'glab_exec',
         fullOutput,
         stderr: result.stderr,
-        commandArgs: args,
+        host: gitLabHost,
+        commandArgs,
         modelPreviewTruncated: out !== fullOutput,
       });
     },

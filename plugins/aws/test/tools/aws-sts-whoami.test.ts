@@ -68,8 +68,13 @@ it.each([undefined, '', '   '])('uses default identity for omitted/blank profile
   const tool = createAwsStsWhoamiTool({ typebox: mockTypebox }, () => ({
     exec: async (command: string, args: string[]) => {
       calls.push([command, ...args]);
+      if (args[0] === 'configure') return { stdout: 'us-east-1', stderr: '', exitCode: 0 };
       return {
-        stdout: JSON.stringify({ Account: 'synthetic', Arn: 'synthetic', UserId: 'synthetic' }),
+        stdout: JSON.stringify({
+          Account: '123456789012',
+          Arn: 'arn:aws:iam::123456789012:user/fixture',
+          UserId: 'fixture',
+        }),
         stderr: '',
         exitCode: 0,
       };
@@ -77,8 +82,8 @@ it.each([undefined, '', '   '])('uses default identity for omitted/blank profile
   }));
   const result = await tool.execute('fixture', { profile }, undefined, null, { cwd: '/tmp' });
   expect(result.isError).not.toBe(true);
-  expect(calls).toHaveLength(1);
-  expect(calls[0]).not.toContain('--profile');
+  expect(calls.filter((call) => call[1] === 'sts')).toHaveLength(1);
+  expect(calls.every((call) => !call.includes('--profile'))).toBe(true);
   expect(result.details.identity).toBeTruthy();
 });
 

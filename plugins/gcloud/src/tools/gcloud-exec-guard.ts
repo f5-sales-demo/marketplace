@@ -58,6 +58,7 @@ export const DANGEROUS_VERBS: ReadonlySet<string> = new Set([
   // vector. Route token minting through the confirmed cli-operator path, not the
   // read-only passthrough.
   'print-access-token',
+  'print-refresh-token',
   'print-identity-token',
   'reset-windows-password',
   'simulate-maintenance-event',
@@ -172,6 +173,24 @@ export function isRead(verb: string): boolean {
 
 export function checkGcloud(args: string[]): { blocked: boolean; reason?: string } {
   const positionals = getPositionals(args);
+
+  const blockedFlags = new Set([
+    '--flags-file',
+    '--log-http',
+    '--access-token-file',
+    '--credential-file-override',
+    '--trace-token',
+  ]);
+  if (args.some((arg) => blockedFlags.has(arg.split('=', 1)[0]))) {
+    return {
+      blocked: true,
+      reason: 'gcloud_exec does not allow flags that load credentials, commands or HTTP traces.',
+    };
+  }
+  const command = positionals[0] === 'alpha' || positionals[0] === 'beta' ? positionals.slice(1) : positionals;
+  if (command.includes('auth') && command.includes('describe')) {
+    return { blocked: true, reason: 'gcloud_exec does not expose credential descriptions.' };
+  }
 
   // 1. No command at all.
   if (positionals.length === 0) {

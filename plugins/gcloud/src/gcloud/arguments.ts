@@ -9,7 +9,7 @@ export function jsonArgs(args: string[]): string[] {
 }
 export function listArgs(
   kind: 'projects' | 'instances' | 'buckets',
-  params: { filter?: string; limit?: number; zone?: string },
+  params: { project?: string; filter?: string; limit?: number; zone?: string },
 ): string[] {
   const args =
     kind === 'projects'
@@ -17,6 +17,7 @@ export function listArgs(
       : kind === 'instances'
         ? ['compute', 'instances', 'list']
         : ['storage', 'buckets', 'list'];
+  if (kind !== 'projects' && params.project) args.push(`--project=${params.project}`);
   if (kind === 'instances' && params.zone) args.push(`--zones=${params.zone}`);
   if (params.filter) args.push(`--filter=${params.filter}`);
   if (params.limit !== undefined) args.push(`--limit=${String(params.limit)}`);
@@ -25,13 +26,13 @@ export function listArgs(
 export function helpArgs(path?: string): string[] {
   return [...(path?.trim().split(' ').filter(Boolean) ?? []), '--help'];
 }
-export function inventoryArgs(project: string, deploymentName: string): string[] {
+export function inventoryArgs(project: string, deploymentName: string, region?: string): string[] {
   return [
     'compute',
     'instances',
     'list',
     `--project=${project}`,
-    `--filter=labels.xcsh-deployment=${deploymentName}`,
+    `--filter=labels.xcsh-deployment=${deploymentName}${region ? ` AND zone:(${region}-)` : ''}`,
     '--format=json(id,name,zone,status,labels)',
   ];
 }

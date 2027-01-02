@@ -37,7 +37,7 @@ export interface PluginInterface {
 }
 
 export const INSTANCE_ID_PATTERN = /^i-[0-9a-f]{8,17}$/;
-export const REGION_PATTERN = /^[a-z]{2}-[a-z]+-\d$/;
+export const REGION_PATTERN = /^[a-z]{2}(?:-[a-z]+)+-\d+$/;
 export const S3_URI_PATTERN = /^s3:\/\/[a-z0-9./-]+$/;
 // Require a non-dash first character so a value like `--profile -foo` (which would
 // otherwise pass the charset check) cannot be a leading dash and be mistaken for a

@@ -1,5 +1,6 @@
 import type { GlabExecApi } from './exec';
-import { execGlab } from './exec';
+import { execGlabJson } from './exec';
+import { gitLabHost } from './scope';
 import type { GraphQLIssueNode, GraphQLSearchResponse } from './types';
 
 export function buildSearchQuery(includeState: boolean): string {
@@ -29,27 +30,33 @@ query SearchIssues($projectPath: ID!, $search: String!, $first: Int!${stateVar})
 }`.trim();
 }
 
+export function graphqlSearchArgs(project: string, search: string, limit: number, state?: string): string[] {
+  const includeState = Boolean(state && state !== 'all');
+  const args = [
+    'api',
+    'graphql',
+    '--hostname',
+    gitLabHost,
+    '-f',
+    `query=${buildSearchQuery(includeState)}`,
+    '-f',
+    `projectPath=${project}`,
+    '-f',
+    `search=${search}`,
+    '-F',
+    `first=${limit}`,
+  ];
+  if (includeState) args.push('-f', `state=${state === 'closed' ? 'closed' : 'opened'}`);
+  return args;
+}
+
 export async function executeGraphQL(
-  pi: GlabExecApi,
-  projectPath: string,
-  searchText: string,
-  limit: number,
+  api: GlabExecApi,
+  args: string[],
   signal?: AbortSignal,
-  state?: string,
-): Promise<GraphQLIssueNode[]> {
-  const includeState = !!state && state !== 'all';
-  const query = buildSearchQuery(includeState);
-  const vars: Record<string, unknown> = { projectPath, search: searchText, first: limit };
-  if (includeState) vars.state = state === 'closed' ? 'closed' : 'opened';
-  const variables = JSON.stringify(vars);
-
-  const result = await execGlab(pi, ['api', 'graphql', '-f', `query=${query}`, '-f', `variables=${variables}`], signal);
-
-  const response = JSON.parse(result.stdout) as GraphQLSearchResponse;
-
-  if (response.errors && response.errors.length > 0) {
-    throw new Error(response.errors.map((e) => e.message).join('; '));
-  }
-
-  return response.data?.project?.issues?.nodes ?? [];
+): Promise<{ nodes: GraphQLIssueNode[]; partial: boolean }> {
+  const response = await execGlabJson<GraphQLSearchResponse>(api, args, signal);
+  const nodes = response?.data?.project?.issues?.nodes;
+  if (!Array.isArray(nodes)) throw new Error('GitLab GraphQL did not return project issues.');
+  return { nodes, partial: Boolean(response.errors?.length) };
 }

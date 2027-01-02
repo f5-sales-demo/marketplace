@@ -1,11 +1,22 @@
-import { instanceArgs } from '../aws/arguments';
+import { instanceArgs, jsonArgs, normalizeProfile } from '../aws/arguments';
+import { sanitizeAwsValue } from '../aws/evidence';
 import type { AwsExecApi } from '../aws/exec';
-import { execAwsJson } from '../aws/exec';
+import { detectAwsError, parseAwsJsonOutput } from '../aws/exec';
 import { formatInstanceTable, normalizeReservations } from '../aws/formatters';
-import type { PluginInterface } from '../aws/types';
-import { INSTANCE_ID_PATTERN, REGION_PATTERN } from '../aws/types';
+import type { AwsScope } from '../aws/scope';
+import type { AwsEc2Instance, PluginInterface } from '../aws/types';
+import { INSTANCE_ID_PATTERN } from '../aws/types';
 import awsEc2DescribeDescription from '../prompts/aws-ec2-describe-instances.md' with { type: 'text' };
-import { detectErrorType, errorResult, hasControlChars, makeExecApi, renderError, textResult } from './shared';
+import {
+  detectErrorType,
+  errorResult,
+  invalidScope,
+  makeExecApi,
+  renderError,
+  scopedAwsCommand,
+  scopeText,
+  textResult,
+} from './shared';
 
 // Strict shape for an EC2 `--filters` element. Anchored so a value cannot start
 // with a dash (which the aws CLI would read as a flag → argument injection) and
@@ -23,6 +34,9 @@ export function createAwsEc2DescribeInstancesTool(
   const { Type } = pi.typebox;
 
   const parameters = Type.Object({
+    profile: Type.Optional(
+      Type.String({ description: 'Named AWS profile. Omit to use the selected CLI credentials.' }),
+    ),
     region: Type.Optional(Type.String({ description: 'AWS region, e.g. us-east-1' })),
     instanceIds: Type.Optional(Type.Array(Type.String(), { description: 'Instance IDs, e.g. i-0123456789abcdef0' })),
     filters: Type.Optional(
@@ -37,37 +51,30 @@ export function createAwsEc2DescribeInstancesTool(
     parameters,
     async execute(
       _toolCallId: string,
-      params: { region?: string; instanceIds?: string[]; filters?: string[] },
+      params: AwsScope & { instanceIds?: string[]; filters?: string[] },
       signal: AbortSignal | undefined,
       _onUpdate: unknown,
       ctx: { cwd: string },
     ) {
       const base = { tool: 'aws_ec2_describe_instances' as const };
 
-      if (params.region !== undefined && !REGION_PATTERN.test(params.region)) {
-        return errorResult(`Error: invalid region "${params.region}". Expected a form like "us-east-1".`, base);
-      }
+      const requested = { profile: normalizeProfile(params.profile), region: params.region };
+      const invalid = invalidScope(requested);
+      if (invalid) return errorResult(invalid, base);
 
       if (params.instanceIds) {
         for (const id of params.instanceIds) {
           if (!INSTANCE_ID_PATTERN.test(id)) {
-            return errorResult(`Error: invalid instance ID "${id}". Expected a form like "i-0123456789abcdef0".`, base);
+            return errorResult(`Error: invalid instance ID. Expected a form like "i-0123456789abcdef0".`, base);
           }
         }
       }
 
       if (params.filters) {
         for (const filter of params.filters) {
-          if (hasControlChars(filter)) {
-            return errorResult(`Error: invalid filter "${filter}". Control characters are not allowed.`, base);
-          }
-          // A leading dash would be interpreted by the aws CLI as a flag
-          // (argument injection); the pattern also rejects it, but guard first
-          // so the intent is explicit. Otherwise require the strict
-          // Name=…,Values=… shape.
-          if (filter.startsWith('-') || !EC2_FILTER_PATTERN.test(filter)) {
+          if (!EC2_FILTER_PATTERN.test(filter)) {
             return errorResult(
-              `Error: invalid filter "${filter}". Expected the form "Name=<name>,Values=<v1,v2,...>", e.g. "Name=instance-state-name,Values=running".`,
+              'Error: invalid filter. Expected the form "Name=<name>,Values=<v1,v2,...>", e.g. "Name=instance-state-name,Values=running".',
               base,
             );
           }
@@ -75,13 +82,32 @@ export function createAwsEc2DescribeInstancesTool(
       }
 
       const api = makeApi(ctx.cwd);
-      const args = instanceArgs(params);
-
       try {
-        const raw = await execAwsJson<Record<string, unknown>>(api, args, signal);
-        const instances = normalizeReservations(raw);
-        return textResult(formatInstanceTable(instances), { ...base, instances });
+        const { result, ...evidence } = await scopedAwsCommand(
+          api,
+          requested,
+          (scope) => jsonArgs(instanceArgs({ ...params, ...scope })),
+          signal,
+        );
+        if (result.exitCode !== 0) {
+          const error = detectAwsError(result.stderr || result.stdout, result.exitCode);
+          return errorResult(`Error: ${renderError(error)}`, {
+            ...base,
+            ...evidence,
+            errorType: detectErrorType(error),
+          });
+        }
+        const raw = parseAwsJsonOutput<Record<string, unknown>>(result.stdout);
+        const instances = sanitizeAwsValue(normalizeReservations(raw)) as AwsEc2Instance[];
+        const partial = Boolean(raw.NextToken || evidence.stderr);
+        return textResult([scopeText(evidence.scope), formatInstanceTable(instances)].filter(Boolean).join('\n'), {
+          ...base,
+          ...evidence,
+          instances,
+          partial,
+        });
       } catch (err) {
+        signal?.throwIfAborted();
         return errorResult(`Error: ${renderError(err)}`, { ...base, errorType: detectErrorType(err) });
       }
     },

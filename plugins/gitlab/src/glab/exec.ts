@@ -1,3 +1,5 @@
+import { glabArgvEvidence, sanitizeGlabOutput } from './evidence';
+
 export interface GlabExecResult {
   stdout: string;
   stderr: string;
@@ -11,6 +13,8 @@ export interface GlabExecApi {
 }
 
 export class GlabExecError extends Error {
+  result?: GlabExecResult;
+
   constructor(
     message: string,
     public readonly code = 1,
@@ -29,8 +33,22 @@ export class GlabAuthError extends GlabExecError {
 
 export class GlabNotFoundError extends GlabExecError {
   constructor(message: string, code = 1) {
-    super(`GitLab resource not found (404/403): ${message}`, code);
+    super(`GitLab resource not found (404): ${message}`, code);
     this.name = 'GlabNotFoundError';
+  }
+}
+
+export class GlabPermissionError extends GlabExecError {
+  constructor(message: string, code = 1) {
+    super(`GitLab permission denied: ${message}`, code);
+    this.name = 'GlabPermissionError';
+  }
+}
+
+export class GlabNetworkError extends GlabExecError {
+  constructor(message: string, code = 1) {
+    super(`GitLab network error: ${message}`, code);
+    this.name = 'GlabNetworkError';
   }
 }
 
@@ -41,59 +59,54 @@ export class GlabRateLimitError extends GlabExecError {
   }
 }
 
-/**
- * Classify a failed glab invocation into the appropriate GlabExecError
- * subclass by inspecting stderr (falling back to stdout). Precedence:
- * auth > rate-limit > not-found > generic.
- */
 export function detectGlabError(
   stderr: string,
   stdout: string,
   code: number,
-  _opts?: { args?: readonly string[] },
+  opts?: { args?: readonly string[] },
 ): GlabExecError {
   const raw = (stderr || stdout).trim();
-  const lower = raw.toLowerCase();
-
-  if (lower.includes('auth') || lower.includes('not logged in') || lower.includes('token')) {
-    return new GlabAuthError(raw, code);
-  }
-  if (lower.includes('429') || lower.includes('rate limit') || lower.includes('secondary rate limit')) {
-    return new GlabRateLimitError(raw, code);
-  }
-  if (
-    lower.includes('404') ||
-    lower.includes('403') ||
-    lower.includes('not found') ||
-    lower.includes('could not resolve')
-  ) {
-    return new GlabNotFoundError(raw, code);
-  }
-  return new GlabExecError(`glab command failed (exit ${code}): ${raw}`, code);
-}
-
-export async function checkInstalled(pi: GlabExecApi): Promise<boolean> {
-  const result = await pi.exec('which', ['glab'], { cwd: pi.cwd });
-  return result.code === 0;
-}
-
-export async function checkAuth(pi: GlabExecApi): Promise<boolean> {
-  const result = await pi.exec('glab', ['auth', 'status'], { cwd: pi.cwd });
-  return result.code === 0;
+  const message = sanitizeGlabOutput(raw, glabArgvEvidence(opts?.args ?? []).secrets);
+  if (/\b403\b|forbidden|insufficient.scope|permission denied/i.test(raw))
+    return new GlabPermissionError(message, code);
+  if (/\b401\b|auth.*(?:failed|required)|not logged in|not authenticated|invalid token|token expired/i.test(raw))
+    return new GlabAuthError(message, code);
+  if (/\b429\b|rate limit/i.test(raw)) return new GlabRateLimitError(message, code);
+  if (/\b404\b|not found|could not resolve project/i.test(raw)) return new GlabNotFoundError(message, code);
+  if (/network|connect(?:ion|ing)?|timed? ?out|tls handshake|no such host/i.test(raw))
+    return new GlabNetworkError(message, code);
+  return new GlabExecError(`glab command failed (exit ${code}): ${message}`, code);
 }
 
 export async function execGlab(pi: GlabExecApi, args: string[], signal?: AbortSignal): Promise<GlabExecResult> {
+  if (signal?.aborted) throw new Error('Command was cancelled');
   const result = await pi.exec('glab', args, { signal, cwd: pi.cwd });
-  // Bun.spawn sets killed=true even on successful exits — only treat as
-  // cancelled when killed AND no stdout was captured (actual signal kill).
-  if (result.killed && !result.stdout && result.code !== 0) throw new Error('Command was cancelled');
-  if (result.code !== 0) {
-    throw detectGlabError(result.stderr, result.stdout, result.code, { args });
+  if (signal?.aborted || (result.killed && !result.stdout && result.code !== 0))
+    throw new Error('Command was cancelled');
+
+  const { secrets } = glabArgvEvidence(args);
+  for (const name of ['GITLAB_TOKEN', 'GITLAB_ACCESS_TOKEN', 'OAUTH_TOKEN', 'CI_JOB_TOKEN']) {
+    const value = process.env[name];
+    if (value) secrets.push(value);
   }
-  return result;
+  const sanitized = {
+    ...result,
+    stdout: sanitizeGlabOutput(result.stdout, secrets),
+    stderr: sanitizeGlabOutput(result.stderr, secrets),
+  };
+  if (result.code !== 0) {
+    const error = detectGlabError(sanitized.stderr, sanitized.stdout, result.code);
+    error.result = sanitized;
+    throw error;
+  }
+  return sanitized;
 }
 
 export async function execGlabJson<T = unknown>(pi: GlabExecApi, args: string[], signal?: AbortSignal): Promise<T> {
   const result = await execGlab(pi, args, signal);
-  return JSON.parse(result.stdout) as T;
+  try {
+    return JSON.parse(result.stdout) as T;
+  } catch {
+    throw new GlabExecError('The GitLab CLI returned invalid JSON.');
+  }
 }

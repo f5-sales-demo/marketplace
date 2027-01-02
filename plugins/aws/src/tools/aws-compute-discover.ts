@@ -3,7 +3,7 @@ import type { PluginInterface } from '../aws/types';
 import { saveAwsDiscovery } from '../ce/artifacts';
 import type { AwsComputeDiscoveryInput } from '../ce/discovery';
 import { discoverAwsCompute } from '../ce/discovery';
-import { makeExecApi } from './shared';
+import { makeExecApi, renderError } from './shared';
 
 export function createAwsComputeDiscoverTool(pi: PluginInterface, makeApi: (cwd: string) => AwsExecApi = makeExecApi) {
   const { Type } = pi.typebox;
@@ -27,6 +27,9 @@ export function createAwsComputeDiscoverTool(pi: PluginInterface, makeApi: (cwd:
       'Mandatory read-only AWS Customer Edge research gate. Retrieves the canonical MCN contract and current F5/AWS sources, verifies STS identity and Marketplace agreement, enumerates all regions, pins the regional SSM AMI, and ranks instance, ENI, AZ, quota, policy, TGW, and brownfield evidence deterministically.',
     parameters: Type.Object({
       accountId: Type.String(),
+      profile: Type.Optional(
+        Type.String({ description: 'Named AWS profile. Omit to use the selected CLI credentials.' }),
+      ),
       partition: Type.Union([Type.Literal('aws'), Type.Literal('aws-us-gov'), Type.Literal('aws-cn')]),
       deploymentName: Type.String(),
       requiredEnis: Type.Number({ minimum: 1, maximum: 8 }),
@@ -47,12 +50,12 @@ export function createAwsComputeDiscoverTool(pi: PluginInterface, makeApi: (cwd:
     async execute(
       _id: string,
       params: AwsComputeDiscoveryInput,
-      _signal: AbortSignal | undefined,
+      signal: AbortSignal | undefined,
       _update: unknown,
       ctx: { cwd: string; sessionManager: Parameters<typeof saveAwsDiscovery>[0] },
     ) {
       try {
-        const observation = await discoverAwsCompute(params, makeApi(ctx.cwd));
+        const observation = await discoverAwsCompute(params, makeApi(ctx.cwd), fetch, signal);
         const artifactId = await saveAwsDiscovery(ctx.sessionManager, observation);
         const regions = observation.regions
           .map(
@@ -71,11 +74,12 @@ export function createAwsComputeDiscoverTool(pi: PluginInterface, makeApi: (cwd:
           details: { tool: 'aws_compute_discover', artifactId, observation },
         };
       } catch (error) {
+        signal?.throwIfAborted();
         return {
           content: [
             {
               type: 'text' as const,
-              text: `AWS CE discovery failed: ${error instanceof Error ? error.message : String(error)}`,
+              text: `AWS CE discovery failed: ${renderError(error)}`,
             },
           ],
           isError: true,
