@@ -19,6 +19,8 @@ interface KvmExtensionApi {
   on?(event: string, handler: unknown): void;
 }
 
+const unsupportedHostGuidance = 'KVM requires Ubuntu 24.04 x86-64.';
+
 const factory = async (
   pi: KvmExtensionApi,
   invokeController: ControllerInvoker = defaultInvokeController,
@@ -59,7 +61,7 @@ const factory = async (
   }
   const validate = async (signal?: AbortSignal) => {
     const status = await probe(signal);
-    if (status.reason === 'unsupported_host') throw new Error(status.guidance ?? 'KVM requires Ubuntu 24.04 x86-64.');
+    if (status.reason === 'unsupported_host') throw new Error(status.guidance ?? unsupportedHostGuidance);
     if (status.reason === 'permission_denied')
       throw new Error('KVM setup requires passwordless sudo. Verify sudo -n true.');
     if (status.reason === 'not_authenticated')
@@ -99,7 +101,9 @@ const factory = async (
     setup: setupForHost(hostReason),
     prepareSetup: async (signal?: AbortSignal) => {
       signal?.throwIfAborted();
-      return setupForHost(unavailableReason());
+      const reason = unavailableReason();
+      if (reason) throw new Error(reason === 'unsupported_host' ? unsupportedHostGuidance : virtualizationGuidance);
+      return setupForHost(reason);
     },
     probe,
   });

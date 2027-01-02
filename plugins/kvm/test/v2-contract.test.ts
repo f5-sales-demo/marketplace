@@ -179,6 +179,7 @@ test('unsupported host status bypasses the Platform readiness gate and never sta
         dependencies: string[];
         setup: { pluginDependencies: string[]; steps: unknown[]; verification: unknown[] };
         probe(): Promise<unknown>;
+        prepareSetup(): Promise<unknown>;
       }
     | undefined;
   const Type = new Proxy({}, { get: () => () => ({}) });
@@ -204,6 +205,7 @@ test('unsupported host status bypasses the Platform readiness gate and never sta
     expect(integration?.setup.verification).toHaveLength(1);
     expect(integration?.dependencies).toEqual([]);
     expect(await integration?.probe()).toEqual({ state: 'unavailable', reason: 'unsupported_host' });
+    await expect(integration?.prepareSetup()).rejects.toThrow('KVM requires Ubuntu 24.04 x86-64.');
   } finally {
     Object.defineProperty(process, 'platform', platform);
   }
@@ -302,7 +304,7 @@ test('refreshes readiness and the prepared plan when a device appears in the ses
     () => reason,
   );
   expect(await integration?.probe()).toMatchObject({ state: 'unavailable', reason: 'unsupported_host' });
-  expect((await integration?.prepareSetup())?.steps).toEqual([]);
+  await expect(integration?.prepareSetup()).rejects.toThrow('/dev/kvm');
   expect(probes).toBe(0);
   reason = undefined;
   expect(await integration?.probe()).toMatchObject({ state: 'setup_required', reason: 'not_authenticated' });

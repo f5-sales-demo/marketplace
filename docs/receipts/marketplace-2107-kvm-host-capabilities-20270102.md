@@ -38,3 +38,16 @@ to expose /dev/kvm. Native setup returned the guidance without prompting for
 confirmation. Process tracing found zero controller or setup subprocesses and
 no KVM controller state was created. The fixture and trace were removed.
 [Runtime provenance](marketplace-2099-foundation-20270102.md)
+
+## Native macOS preparation
+
+The first published PR head used the candidate plugin archive at
+daec26b1a555733bd03d701ec011bdc1c747b3e6. The MacBook's notarized Homebrew
+xcsh 36.0.4 and the iMac's notarized xcsh 33.0.1 loaded the isolated candidate
+and returned unavailable/unsupported_host. The MacBook stopped setup with
+the Ubuntu requirement and zero effects. The older iMac runtime displayed a
+confirmation for a plan with zero install commands. End-of-file dismissed
+the prompt before any command ran. In a disposable follow-up fixture on
+that runtime, rejecting plan preparation returned the Ubuntu requirement
+before confirmation while preserving normal plugin status.
+[Candidate PR #2112](https://github.com/f5-sales-demo/marketplace/pull/2112)
