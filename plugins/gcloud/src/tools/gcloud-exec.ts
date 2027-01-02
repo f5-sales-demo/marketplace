@@ -1,9 +1,8 @@
-import type { GcloudExecApi } from '../gcloud/exec';
-import { detectGcloudError } from '../gcloud/exec';
+import { execGcloudRaw, type GcloudExecApi, GcloudExecError } from '../gcloud/exec';
 import type { PluginInterface } from '../gcloud/types';
 import gcloudExecDescription from '../prompts/gcloud-exec.md' with { type: 'text' };
 import { buildGcloudArgs, checkGcloud } from './gcloud-exec-guard';
-import { detectErrorType, errorResult, hasControlChars, makeExecApi, textResult } from './shared';
+import { detectErrorType, errorResult, hasControlChars, makeExecApi, renderError, textResult } from './shared';
 
 const MAX_OUTPUT_LENGTH = 50000;
 
@@ -45,10 +44,7 @@ export function createGcloudExecTool(pi: PluginInterface, makeApi: (cwd: string)
       // Only NUL/control bytes, which malform an execve argv, are rejected.
       for (const arg of args) {
         if (hasControlChars(arg)) {
-          return errorResult(
-            `Error: argument contains a control character and cannot be passed to gcloud: "${arg}"`,
-            base,
-          );
+          return errorResult('Error: argument contains a control character and cannot be passed to gcloud.', base);
         }
       }
 
@@ -59,27 +55,27 @@ export function createGcloudExecTool(pi: PluginInterface, makeApi: (cwd: string)
 
       try {
         const api = makeApi(ctx.cwd);
-        const result = await api.exec('gcloud', buildGcloudArgs(args), { signal });
-        if (result.exitCode !== 0) {
-          // Classify the failure (auth / session-expired / permission / not-found) from
-          // stderr so the agent gets the same errorType the typed tools surface, instead
-          // of a blanket exec_error.
-          const failure = detectGcloudError(result.stderr || result.stdout, result.exitCode);
-          return errorResult(`gcloud command failed (exit ${result.exitCode}): ${failure.message}`, {
-            ...base,
-            errorType: detectErrorType(failure),
-          });
-        }
-        let output = result.stdout;
-        const fullOutput = output;
+        const result = await execGcloudRaw(api, buildGcloudArgs(args), signal);
+        let output = result.stdout || (result.stderr ? 'No standard output. See CLI diagnostics.' : 'No output.');
+        const fullOutput = result.stdout;
         if (output.length > MAX_OUTPUT_LENGTH) {
           output = `${output.slice(0, MAX_OUTPUT_LENGTH)}\n\n[Output truncated at ${MAX_OUTPUT_LENGTH} characters]`;
         }
-        return textResult(output, { ...base, fullOutput, modelPreviewTruncated: output !== fullOutput });
+        return textResult(output, {
+          ...base,
+          fullOutput,
+          ...(result.stderr ? { stderr: result.stderr } : {}),
+          modelPreviewTruncated: fullOutput.length > MAX_OUTPUT_LENGTH,
+        });
       } catch (err) {
-        return errorResult(`Error: ${err instanceof Error ? err.message : String(err)}`, {
+        signal?.throwIfAborted();
+        const evidence = err instanceof GcloudExecError ? err.evidence : undefined;
+        const prefix = err instanceof GcloudExecError ? `gcloud command failed (exit ${err.exitCode})` : 'Error';
+        const message = renderError(err);
+        return errorResult(`${prefix}: ${message.slice(0, MAX_OUTPUT_LENGTH)}`, {
           ...base,
           errorType: detectErrorType(err),
+          ...(evidence ? { fullOutput: evidence.stdout, stderr: evidence.stderr } : {}),
         });
       }
     },

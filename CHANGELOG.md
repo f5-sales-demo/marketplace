@@ -21,7 +21,7 @@ and this project adheres to
 
 - **`kvm`** bumped to v3.2.6
 
-- **`gcloud`** bumped to v1.6.8
+- **`gcloud`** bumped to v1.6.9
 
 - **`chrome`** bumped to v1.3.6
 
