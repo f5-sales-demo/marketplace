@@ -19,7 +19,7 @@ export { visibleWidth } from '../../../scripts/agent-validation-runtime/node_mod
 export { copyableCommand } from '../../../scripts/agent-validation-runtime/node_modules/@f5-sales-demo/xcsh/src/modes/components/copyable-command';
 export { initTheme, setTheme, theme };
 export const plain = (lines: string[]) => Bun.stripANSI(lines.join('\n'));
-export async function registered(name: string, args = {}, requestRender = () => {}) {
+export async function registered(name: string, args = {}, requestRender = () => {}, toolCallId?: string) {
   const symbols = sessionSymbols();
   symbols.bind({
     hasUI: true,
@@ -52,7 +52,7 @@ export async function registered(name: string, args = {}, requestRender = () => 
     new ExtensionRuntime(),
   );
   const tool = wrapRegisteredTool(extension!.tools.get(name)!, {} as never);
-  const component = new ToolExecutionComponent(name, args, {}, tool, { requestRender } as TUI);
+  const component = new ToolExecutionComponent(name, args, {}, tool, { requestRender } as TUI, undefined, toolCallId);
   component.setArgsComplete();
   return component;
 }

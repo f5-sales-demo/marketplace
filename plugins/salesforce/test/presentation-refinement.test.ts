@@ -85,7 +85,8 @@ test('org display reports missing evidence explicitly and whitelists identity', 
   };
   const output = view('sf_org_display', result);
   expect(JSON.stringify(output)).toContain('Connection unknown');
-  expect(JSON.stringify(output)).not.toContain('Default');
+  expect(output.summary).toBe('Unknown · Default org');
+  expect(JSON.stringify(output.sections)).not.toContain('Default');
   expect(JSON.stringify(output)).not.toContain('Connected');
   expect(JSON.stringify(output)).not.toContain('SECRET_SENTINEL');
   expect(JSON.stringify(view('sf_org_display', result, {}, true))).not.toContain('SECRET_SENTINEL');
