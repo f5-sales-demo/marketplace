@@ -5,7 +5,7 @@
     "__init__.py": "e15c038a408c0c4c10311bdec72a98327f2fb24b1d132132691fa2e69fd26fcb",
     "guest_pty.py": "a558393b253f53ce4e663d862a3048737ab1c59dca5c8fc2fb55b636f5f90759",
     "gcp_guest_session.py": "32590252468a0e2d4c753802efcd94fc2ce2026758148a7d7652f432cf4643d6",
-    "gcp_host_trust.py": "71a00c95f10dabd15d4e4355aa6d80af801ab527b21bb155d84ba2747f7e4170",
+    "gcp_host_trust.py": "6d9ac6669a4b435604476156ef09a65df0f48d019a44b14ba627c9ebf0f00a7d",
     "guest_control.py": "6fee424ef312d2c42b5b5c594993d8ab3db9f75d1268a6173ff348fa5220de7d",
     "guest_worker.py": "49ae6f81b6fb03dd92145bf94b362a1b460d29f968e8f0b66c78cefe4b44733e",
     "guest_final_budget.py": "cdc8265b79abf561cae68b345557733a72f7b7d10c5527c22800daf93be066c9",

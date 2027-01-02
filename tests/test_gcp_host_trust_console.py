@@ -54,6 +54,95 @@ def _noble_generation(generated: list[str]) -> bytes:
     ).encode()
 
 
+def test_noble_init_echo_overwritten_by_ipv6_report(tmp_path: Path) -> None:
+    """Match an overwritten banner and ECDSA tail before the original Ed25519 mirror."""
+    generated, wire = _console_key(tmp_path)
+    ecdsa = subprocess.run(
+        [
+            "/usr/bin/ssh-keygen",
+            "-t",
+            "ecdsa",
+            "-b",
+            "256",
+            "-N",
+            "",
+            "-C",
+            "root@gcp-ce-offline-v15-a",
+            "-f",
+            "ecdsa",
+        ],
+        cwd=tmp_path,
+        env={**os.environ, "LANG": "C", "LC_ALL": "C"},
+        capture_output=True,
+        check=True,
+        text=True,
+    ).stdout.splitlines()
+    ecdsa[1] = "Your identification has been saved in /etc/ssh/ssh_host_ecdsa_key"
+    ecdsa[2] = "Your public key has been saved in /etc/ssh/ssh_host_ecdsa_key.pub"
+    original = _noble_generation([*ecdsa, *generated])
+    init = original.splitlines()[0].split(b": ", 1)[1]
+    host = b"gcp-ce-offline-v15-a"
+    stamp = b"2026-10-26T12:00:01.000000+00:00 "
+    journal = stamp + host + b" cloud-init[1198]: "
+    overwritten = (
+        init.split(b" Up ", 1)[0]
+        + b"init[1198]: ci-info: "
+        + b"+" * 19
+        + b"Route IPv6 info"
+        + b"+" * 19
+    )
+    divider = (
+        b"ci-info: +-------+-------------+---------+-----------+--cloud-init[1198]: "
+    )
+    echo = [
+        overwritten,
+        divider + ecdsa[8].encode(),
+        *(row.encode() for row in ecdsa[9:]),
+    ]
+    mirror = [row.encode() for row in generated]
+    ownership = {
+        "campaign": "guest-offline-v15",
+        "nodeName": host.decode(),
+        "instanceId": "12345",
+        "ownershipSha256": "a" * 64,
+    }
+
+    def framed(rows: list[bytes]) -> bytes:
+        return b"".join(journal + row + b"\r\n" for row in rows)
+
+    def verify(suffix: bytes, prefix: bytes = original) -> str:
+        return _verify_serial(prefix + suffix, wire, ownership)
+
+    assert verify(framed(echo + mirror)) == generated[4].split()[0]
+    for changed in (
+        framed(echo + mirror).replace(b"Route IPv6 info", b"Route IPv4 info", 1),
+        framed(echo + mirror).replace(
+            b"init[1198]: ci-info:", b"init[1199]: ci-info:", 1
+        ),
+        framed(echo + mirror).replace(
+            b"--cloud-init[1198]: ", b"--cloud-init[1199]: ", 1
+        ),
+        framed([overwritten, divider + b"|                 | ", *echo[2:], *mirror]),
+        framed(echo[:-1] + mirror),
+        framed(echo + mirror[:-1]),
+        framed(echo)
+        + framed(mirror).replace(stamp, stamp.replace(b"12:00:01", b"12:00:00"), 1),
+        framed(echo + mirror).replace(host, b"foreign-observer", 1),
+        framed(echo + mirror).replace(
+            b"The key fingerprint is:", b"The wrong fingerprint is:", 1
+        ),
+    ):
+        with pytest.raises(ValueError, match="generation"):
+            verify(changed)
+    with pytest.raises(ValueError, match="generation"):
+        verify(framed(echo + mirror), _noble_generation(generated))
+    with pytest.raises(ValueError, match="generation"):
+        verify(
+            framed(echo + mirror),
+            original.replace(b"root@" + host, b"root@foreign-observer", 1),
+        )
+
+
 def test_noble_mirror_resumes_after_original_tty_login_frame(tmp_path: Path) -> None:
     """Require one bounded same-host console frame and the complete original mirror."""
     generated, key = _console_key(tmp_path)

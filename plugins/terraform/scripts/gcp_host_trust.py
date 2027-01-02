@@ -884,8 +884,84 @@ def _contiguous_noble_mirror_indices(
     return set(indices)
 
 
+def _noble_ipv6_overwritten_init_rows(
+    rows: list[str],
+    original: int,
+    mirror: int,
+    echo: int,
+    hostname: str,
+    init: tuple[float, str, str],
+) -> set[int]:
+    """Require the exact console overwrite and a repeat of the preceding ECDSA art."""
+    uptime, producer, init_payload = init
+    border = "+" * 19
+    overwritten = (
+        init_payload.rsplit(" Up ", 1)[0]
+        + f"init[{producer}]: ci-info: {border}Route IPv6 info{border}"
+    )
+    row = GENERATION_JOURNAL_ENVELOPE.fullmatch(rows[echo])
+    if row is None or row["payload"] != overwritten:
+        return set()
+    previous = _checked_mirror_timestamp(row, hostname, producer, overwritten, None)
+
+    msg = "Incomplete or changed overwritten cloud-init generation evidence"
+    ecdsa_start = "Generating public/private ecdsa key pair."
+    starts = [
+        index
+        for index in range(
+            max(0, original - NOBLE_JOURNAL_INTERLEAVED_ROW_LIMIT), original
+        )
+        if (kernel := GENERATION_ENVELOPE.fullmatch(rows[index])) is not None
+        and kernel["pid"] == producer
+        and kernel["payload"] == ecdsa_start
+    ]
+    if len(starts) != 1:
+        raise ValueError(msg)
+    ecdsa, _, indices = _generation_frame(
+        rows, starts[0], producer, uptime, NOBLE_SPLIT_JOURNAL_VERSION
+    )
+    fingerprint = re.fullmatch(
+        r"SHA256:([A-Za-z0-9+/]{43}) " + re.escape(f"root@{hostname}"), ecdsa[4]
+    )
+    if (
+        max(indices) + 1 != original
+        or ecdsa[GENERATION_RANDOMART_START] != "+---[ECDSA 256]---+"
+        or fingerprint is None
+    ):
+        raise ValueError(msg)
+    digest_bytes = base64.b64decode(fingerprint[1] + "=", validate=True)
+    if tuple(ecdsa[GENERATION_RANDOMART_START + 1 :]) != _randomart(digest_bytes)[1:]:
+        raise ValueError(msg)
+
+    # The two console writes overwrite the banner suffix and the first art row.
+    # The next row retains the network table prefix and the second art row.
+    tail = ecdsa[GENERATION_RANDOMART_START + 2 :]
+    if mirror - echo != len(tail) + 1:
+        raise ValueError(msg)
+    tail[0] = (
+        "ci-info: +-------+-------------+---------+-----------+--"
+        f"cloud-init[{producer}]: {tail[0]}"
+    )
+    for index, payload in zip(range(echo + 1, mirror), tail, strict=True):
+        previous = _checked_mirror_timestamp(
+            GENERATION_JOURNAL_ENVELOPE.fullmatch(rows[index]),
+            hostname,
+            producer,
+            payload,
+            previous,
+        )
+    _checked_mirror_timestamp(
+        GENERATION_JOURNAL_ENVELOPE.fullmatch(rows[mirror]),
+        hostname,
+        producer,
+        GENERATION_START,
+        previous,
+    )
+    return set(range(echo, mirror))
+
+
 def _without_noble_generation_mirror(rows: list[str], hostname: str) -> list[str]:
-    """Remove only a payload-identical journal copy of the original producer output."""
+    """Validate Noble journal echoes before removing them from the serial stream."""
     starts = [index for index, row in enumerate(rows) if GENERATION_START in row]
     if len(starts) == 1:
         return _without_noble_late_init_echo(rows, hostname, starts[0])
@@ -929,8 +1005,26 @@ def _without_noble_generation_mirror(rows: list[str], hostname: str) -> list[str
         msg = "Overlapping original and mirrored cloud-init generation evidence"
         raise ValueError(msg)
     if banner["version"] == NOBLE_SPLIT_JOURNAL_VERSION:
-        removed = _split_journal_mirror_indices(
-            rows, mirror, banner_echo, hostname, producer, init_payload, block
+        overwritten = (
+            _noble_ipv6_overwritten_init_rows(
+                rows,
+                original,
+                mirror,
+                banner_echo[0],
+                hostname,
+                (uptime, producer, init_payload),
+            )
+            if banner_echo and split is None
+            else set()
+        )
+        removed = overwritten | _split_journal_mirror_indices(
+            rows,
+            mirror,
+            [] if overwritten else banner_echo,
+            hostname,
+            producer,
+            init_payload,
+            block,
         )
     else:
         removed = _contiguous_noble_mirror_indices(
