@@ -3,6 +3,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'no
 import { readdir, readFile } from 'node:fs/promises';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { gitLabPersonCollector } from '../plugins/gitlab/src/person';
 import {
   call,
   canonicalMeetingId,
@@ -18,6 +19,7 @@ import {
 } from '../plugins/zoom/extensions/integration';
 import { execCommand } from '../scripts/agent-validation-runtime/node_modules/@f5-sales-demo/xcsh/src/exec/exec';
 import { presentation } from '../scripts/agent-validation-runtime/node_modules/@f5-sales-demo/xcsh/src/extensibility/presentation';
+import { PersonProfileService } from '../scripts/agent-validation-runtime/node_modules/@f5-sales-demo/xcsh/src/person-profile/service';
 
 const xorgVersion = (
   await Bun.file(join(import.meta.dir, '..', 'plugins', 'xorg', '.xcsh-plugin', 'plugin.json')).json()
@@ -206,7 +208,7 @@ const cliProbes = [
   {
     plugin: 'gitlab',
     cli: 'glab',
-    args: ['api', 'user'],
+    args: ['api', 'user', '--hostname', 'gitlab.com'],
     stdout: '{"id":123,"username":"fixture-user"}',
     value: { id: 123, username: 'fixture-user' },
   },
@@ -244,7 +246,13 @@ async function withCliProbe(
   const quote = (value: string) => "'" + value.replaceAll("'", "'\\''") + "'";
   try {
     writeFileSync(join(directory, 'which'), '#!/bin/sh\ncommand -v "$1"\n', { mode: 0o755 });
-    const branches = steps.map((step, index) => {
+    const gitlabTransport = [
+      { args: ['config', 'get', 'api_host', '--host', 'gitlab.com'], stdout: 'gitlab.com' },
+      { args: ['config', 'get', 'api_protocol', '--host', 'gitlab.com'], stdout: 'https' },
+      { args: ['config', 'get', 'subfolder', '--host', 'gitlab.com'] },
+    ];
+    const commands = provider.plugin === 'gitlab' && steps.length ? [...steps, ...gitlabTransport] : steps;
+    const branches = commands.map((step: ProbeStep, index) => {
       const exactArgs = step.args.map((arg, i) => '[ "$' + (i + 1) + '" = ' + quote(arg) + ' ]').join(' && ');
       const delay = step.waitForTermination ? 'exec /bin/sleep 5' : '/bin/sleep ' + (step.delay ?? 0);
       return [
@@ -292,6 +300,40 @@ function assertFixtureExited(marker: string) {
   expect(pid).toBeGreaterThan(0);
   expect(() => process.kill(pid, 0)).toThrow(expect.objectContaining({ code: 'ESRCH' }));
 }
+
+it('gitlab Person refresh preserves account provenance and selective forget', async () => {
+  const directory = mkdtempSync(join(tmpdir(), 'gitlab-person-'));
+  try {
+    const service = new PersonProfileService(join(directory, 'private', 'person.json'));
+    const identity = {
+      id: 101,
+      username: 'fixture-user',
+      bot: false,
+      name: 'Fixture User',
+      web_url: 'https://gitlab.com/fixture-user',
+    };
+    service.registerProfileCollector(gitLabPersonCollector(async () => ({ state: 'ready', value: identity })));
+    const first = await service.refresh(['gitlab']);
+    expect(first.facts.accounts).toEqual([
+      { provider: 'gitlab', identifier: '101', principalType: 'user', username: 'fixture-user' },
+    ]);
+    expect(first.facts.additionalProperty).toHaveLength(1);
+    expect(JSON.stringify(first.accountProvenance)).toContain('"gitlab"');
+    expect(JSON.stringify(first.propertyProvenance)).toContain('"gitlab"');
+
+    const repeated = await service.refresh(['gitlab']);
+    expect(repeated.facts.accounts).toHaveLength(1);
+    expect(repeated.facts.additionalProperty).toHaveLength(1);
+
+    await service.forget([], undefined, undefined, undefined, ['gitlab_display_name']);
+    const refreshed = await service.refresh(['gitlab']);
+    expect(refreshed.facts.accounts).toEqual(first.facts.accounts);
+    expect(refreshed.facts.sameAs).toEqual(['https://gitlab.com/fixture-user']);
+    expect(refreshed.facts.additionalProperty ?? []).toEqual([]);
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
 
 describe('startup CLI probes', () => {
   for (const provider of cliProbes) {
