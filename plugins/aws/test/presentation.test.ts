@@ -167,7 +167,9 @@ test('declared commands reproduce execution argv', async () => {
   const makeApi = () => ({
     exec: async (_cmd: string, args: string[]) => {
       calls.push(args);
-      return { stdout: '{}', stderr: '', exitCode: 0 };
+      const stdout =
+        args[0] === 'sts' ? '{"Account":"123456789012","Arn":"arn:aws:iam::123456789012:user/fixture"}' : '{}';
+      return { stdout, stderr: '', exitCode: 0 };
     },
   });
   const cases = [
@@ -184,9 +186,9 @@ test('declared commands reproduce execution argv', async () => {
     ],
   ] as const;
   for (const [tool, input] of cases) {
-    await tool.execute('synthetic', input as never, undefined, undefined, { cwd: '/synthetic' });
+    const outcome = await tool.execute('synthetic', input as never, undefined, undefined, { cwd: '/synthetic' });
     const argv = presentTool(tool, presentation)
-      .presentation.call(input, options)
+      .presentation.result(outcome, options, input)
       .sections.find((s) => s.kind === 'code')?.argv;
     const executed = calls.at(-1);
     expect(executed).toBeDefined();
@@ -232,7 +234,7 @@ const ceEvidenceCases = [
   [
     'aws_compute_discover',
     {
-      observation: { identity: { Account: 'example-account' }, agreement: { active: false }, regions: [] },
+      observation: { identity: { Account: 'synthetic-account' }, agreement: { active: false }, regions: [] },
       artifactId: 'synthetic-artifact',
     },
     'Compute discovery',

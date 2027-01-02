@@ -1,4 +1,5 @@
 import type { PresentationAPI } from '@f5-sales-demo/xcsh/presentation';
+import { awsArgvEvidence, sanitizeAwsOutput, sanitizeAwsValue } from './aws/evidence';
 import { ceSummary } from './presentation/ce';
 import { toolArgv } from './presentation/command';
 
@@ -7,7 +8,8 @@ type Result = { content: readonly { type: string; text?: string }[]; details?: u
 type Options = { expanded: boolean; isPartial: boolean };
 const record = (value: unknown): Record<string, unknown> =>
   value !== null && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : {};
-const texts = (result: Result) => result.content.filter((b) => b.type === 'text').map((b) => b.text ?? '');
+const texts = (result: Result) =>
+  result.content.filter((b) => b.type === 'text').map((b) => sanitizeAwsOutput(b.text ?? ''));
 const literal = (text: string, title: string): Section => ({ kind: 'code', title, text });
 const fields = (values: Record<string, unknown>, title: string): Section => ({
   kind: 'fields',
@@ -40,15 +42,17 @@ const columns = {
 
 /** Domain data only; xcsh owns commands, previews, layout, theme and lifecycle. */
 export function presentTool<T extends { name: string; label?: string }>(tool: T, p: PresentationAPI) {
-  const scope = (args: Record<string, unknown>) =>
+  const scope = (args: Record<string, unknown>, details: Record<string, unknown> = {}) =>
     fields(
       {
-        Profile: typeof args.profile === 'string' && !/^ *$/.test(args.profile) ? args.profile : 'Existing CLI context',
-        Region: args.region ?? 'Existing CLI context',
+        ...(details.accountId ? { Account: details.accountId } : {}),
+        Profile:
+          details.profile ??
+          (typeof args.profile === 'string' && !/^ *$/.test(args.profile) ? args.profile : 'Existing CLI context'),
+        Region: details.region ?? args.region ?? 'Existing CLI context',
         ...(args.target !== undefined ? { Target: args.target } : {}),
         ...(args.instanceIds !== undefined ? { 'Instance IDs': args.instanceIds } : {}),
         ...(args.filters !== undefined ? { Filters: args.filters } : {}),
-        Coverage: 'Account and region coverage are limited to the selected CLI context.',
       },
       'Scope',
     );
@@ -60,27 +64,57 @@ export function presentTool<T extends { name: string; label?: string }>(tool: T,
       const safeArgs = Object.fromEntries(
         Object.entries(args).filter(([key]) => !['source', 'bootstrapRef', 'bootstrapRefs'].includes(key)),
       );
-      return { sections: options.expanded ? p.data(safeArgs) : [...(argv ? [p.command(argv)] : []), scope(safeArgs)] };
+      if (Array.isArray(safeArgs.args) && safeArgs.args.every((arg) => typeof arg === 'string'))
+        safeArgs.args = awsArgvEvidence(safeArgs.args).command;
+      const data = record(sanitizeAwsValue(safeArgs));
+      return {
+        sections: options.expanded
+          ? p.data(data)
+          : [...(argv ? [p.command(awsArgvEvidence(argv).command)] : []), scope(data)],
+      };
     },
     result: (result: Result, options: Options, input: unknown) => {
-      const args = record(input);
-      const details = record(result.details);
-      const argv = toolArgv(tool.name, args);
-      const prefix: Section[] = [...(argv ? [p.command(argv)] : []), scope(args)];
+      const args = record(sanitizeAwsValue(input));
+      const details = record(sanitizeAwsValue(result.details));
+      const argv =
+        Array.isArray(details.command) && details.command.every((arg) => typeof arg === 'string')
+          ? details.command
+          : toolArgv(tool.name, record(input));
+      const prefix: Section[] = [
+        ...(argv ? [p.command(awsArgvEvidence(argv).command)] : []),
+        scope(args, record(details.scope)),
+      ];
+      const evidence = () => [
+        ...(typeof details.fullOutput === 'string' && details.fullOutput
+          ? [literal(details.fullOutput, 'Complete CLI output')]
+          : []),
+        ...(typeof details.stderr === 'string' && details.stderr ? [literal(details.stderr, 'CLI diagnostics')] : []),
+      ];
+      const warnings = [
+        ...(options.isPartial || details.partial ? ['AWS returned partial results or a diagnostic.'] : []),
+        ...(details.modelPreviewTruncated
+          ? ['Model preview was truncated; this view includes the complete CLI result.']
+          : []),
+      ];
       if (result.isError)
         return {
           summary: 'AWS operation failed',
-          sections: [...prefix, ...texts(result).map((t) => literal(t, 'Complete corrective guidance'))],
-          // Runtime retains automatic evidence/completeness for unknown errors.
+          sections: [
+            ...prefix,
+            ...texts(result).map((t) => literal(t, 'Complete corrective guidance')),
+            ...(options.expanded ? evidence() : []),
+          ],
+          warnings,
         };
       if (tool.name === 'aws_sts_whoami' && Object.keys(record(details.identity)).length) {
-        const { identity, ...metadata } = details;
+        const { identity, fullOutput: _output, stderr: _stderr, ...metadata } = details;
         return {
           expandedEvidence: 'provided' as const,
+          warnings,
           sections: [
             ...prefix,
             fields(record(identity), 'Caller identity'),
-            ...(options.expanded ? p.data(metadata, 'Metadata') : []),
+            ...(options.expanded ? [...p.data(metadata, 'Metadata'), ...evidence()] : []),
           ],
         };
       }
@@ -101,14 +135,15 @@ export function presentTool<T extends { name: string; label?: string }>(tool: T,
           ...p.table(data, [...declared, ...extra.map((key) => ({ key, label: key }))], collection),
           previewRows: 12,
         };
-        const { [collection]: _data, ...metadata } = details;
+        const { [collection]: _data, fullOutput: _output, stderr: _stderr, ...metadata } = details;
         return {
           expandedEvidence: 'provided' as const,
+          warnings,
           sections: [
             ...prefix,
             fields({ 'Returned rows': data.length }, 'Results'),
             section,
-            ...(options.expanded ? p.data(metadata, 'Metadata') : []),
+            ...(options.expanded ? [...p.data(metadata, 'Metadata'), ...evidence()] : []),
           ],
         };
       }
@@ -119,19 +154,24 @@ export function presentTool<T extends { name: string; label?: string }>(tool: T,
         };
       }
       if (tool.name === 'aws_exec' && typeof details.fullOutput === 'string') {
+        const output = details.fullOutput;
+        let data: Section[];
         try {
-          const decoded: unknown = JSON.parse(details.fullOutput);
-          return {
-            expandedEvidence: 'provided' as const,
-            sections: [...prefix, ...p.data(decoded, 'CLI result')],
-            warnings: details.modelPreviewTruncated
-              ? ['Model preview was truncated; this view includes the complete CLI result.']
-              : [],
-          };
+          data = p.data(JSON.parse(output), 'CLI result');
         } catch {
-          /* Opaque output retains runtime fallback and full literal output. */
+          data = output ? [literal(output, 'Complete CLI output')] : [fields({ Output: 'No output' }, 'Result')];
         }
-        return { sections: [...prefix, literal(details.fullOutput, 'Complete CLI output')] };
+        return {
+          expandedEvidence: 'provided' as const,
+          sections: [
+            ...prefix,
+            ...data,
+            ...(options.expanded && typeof details.stderr === 'string' && details.stderr
+              ? [literal(details.stderr, 'CLI diagnostics')]
+              : []),
+          ],
+          warnings,
+        };
       }
       // Multi-command CE tools preserve their domain-authored summary and safe evidence.
       const ce = ceSummary(tool.name, details);

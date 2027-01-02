@@ -94,7 +94,10 @@ export async function loadAwsPlan(
 }
 
 export async function saveAwsCheckpoint(session: AwsCeSessionManager, checkpoint: AwsCeCheckpoint) {
-  return session.saveArtifact(JSON.stringify({ kind: 'aws-ce-checkpoint', checkpoint }), 'aws-ce-checkpoint');
+  if (!session.getArtifactsDir()) throw new Error('Persist the xcsh session before applying an AWS CE plan.');
+  const id = await session.saveArtifact(JSON.stringify({ kind: 'aws-ce-checkpoint', checkpoint }), 'aws-ce-checkpoint');
+  if (!id) throw new Error('AWS CE checkpoint could not be persisted.');
+  return id;
 }
 
 export async function loadAwsCheckpoint(
@@ -108,8 +111,7 @@ export async function loadAwsCheckpoint(
   try {
     files = (await readdir(directory))
       .filter((file) => file.endsWith('.aws-ce-checkpoint.log'))
-      .sort()
-      .reverse();
+      .sort((left, right) => Number.parseInt(right, 10) - Number.parseInt(left, 10));
   } catch {
     return undefined;
   }

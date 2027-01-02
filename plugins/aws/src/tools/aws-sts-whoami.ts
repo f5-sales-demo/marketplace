@@ -1,11 +1,22 @@
-import { identityArgs, normalizeProfile } from '../aws/arguments';
+import { identityArgs, jsonArgs, normalizeProfile } from '../aws/arguments';
+import { sanitizeAwsValue } from '../aws/evidence';
 import type { AwsExecApi } from '../aws/exec';
-import { execAwsJson } from '../aws/exec';
-import { formatIdentityDetail, normalizeIdentity } from '../aws/formatters';
-import type { PluginInterface } from '../aws/types';
-import { RESOURCE_NAME_PATTERN } from '../aws/types';
+import { detectAwsError } from '../aws/exec';
+import { formatIdentityDetail } from '../aws/formatters';
+import { type AwsScope, decodeAwsIdentity } from '../aws/scope';
+import type { AwsIdentity, PluginInterface } from '../aws/types';
 import awsStsWhoamiDescription from '../prompts/aws-sts-whoami.md' with { type: 'text' };
-import { detectErrorType, errorResult, makeExecApi, renderError, textResult } from './shared';
+import {
+  awsResultEvidence,
+  detectErrorType,
+  errorResult,
+  invalidScope,
+  makeExecApi,
+  renderError,
+  resolveToolScope,
+  scopeText,
+  textResult,
+} from './shared';
 
 /**
  * `makeApi` is injected by tests so a validation case can assert what the tool lets
@@ -21,6 +32,7 @@ export function createAwsStsWhoamiTool(pi: PluginInterface, makeApi: (cwd: strin
           'Named AWS profile. Omit, use an empty string, or use spaces for the existing default profile. Control characters and unsafe nonblank names are rejected.',
       }),
     ),
+    region: Type.Optional(Type.String({ description: 'AWS region. Omit to use the selected profile region.' })),
   });
 
   return {
@@ -30,29 +42,43 @@ export function createAwsStsWhoamiTool(pi: PluginInterface, makeApi: (cwd: strin
     parameters,
     async execute(
       _toolCallId: string,
-      params: { profile?: string },
+      params: AwsScope,
       signal: AbortSignal | undefined,
       _onUpdate: unknown,
       ctx: { cwd: string },
     ) {
       const base = { tool: 'aws_sts_whoami' as const };
 
-      const profile = normalizeProfile(params.profile);
-      if (profile !== undefined && !RESOURCE_NAME_PATTERN.test(profile)) {
-        return errorResult(
-          `Error: invalid profile "${params.profile}". Only alphanumeric characters, dots, underscores, colons, slashes, and hyphens are allowed.`,
-          base,
-        );
-      }
+      const requested = { profile: normalizeProfile(params.profile), region: params.region };
+      const invalid = invalidScope(requested);
+      if (invalid) return errorResult(invalid, base);
 
       const api = makeApi(ctx.cwd);
-      const args = identityArgs(profile);
-
       try {
-        const raw = await execAwsJson<Record<string, unknown>>(api, args, signal);
-        const identity = normalizeIdentity(raw);
-        return textResult(formatIdentityDetail(identity), { ...base, identity });
+        const { commandScope, display } = await resolveToolScope(api, requested, signal);
+        const args = jsonArgs(identityArgs(commandScope.profile, commandScope.region));
+        const result = await api.exec('aws', args, { signal });
+        signal?.throwIfAborted();
+        const evidence = awsResultEvidence(result, args);
+        if (result.exitCode !== 0) {
+          const error = detectAwsError(result.stderr || result.stdout, result.exitCode);
+          return errorResult(`Error: ${renderError(error)}`, {
+            ...base,
+            ...evidence,
+            errorType: detectErrorType(error),
+          });
+        }
+        const identity = sanitizeAwsValue(decodeAwsIdentity(result.stdout)) as AwsIdentity;
+        const scope = { ...display, accountId: identity.Account };
+        return textResult([formatIdentityDetail(identity), scopeText(scope)].filter(Boolean).join('\n'), {
+          ...base,
+          ...evidence,
+          identity,
+          scope,
+          partial: Boolean(evidence.stderr),
+        });
       } catch (err) {
+        signal?.throwIfAborted();
         return errorResult(`Error: ${renderError(err)}`, { ...base, errorType: detectErrorType(err) });
       }
     },
