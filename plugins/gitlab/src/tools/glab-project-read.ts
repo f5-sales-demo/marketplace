@@ -5,8 +5,22 @@ import type { PluginHost, ToolContext, ToolUpdateCallback } from './plugin-host'
 import { detectErrorType, errorResult, makeExecApi, renderError, textResult } from './shared';
 
 const resources = {
-  mr: { endpoint: 'merge_requests', singular: 'merge request', plural: 'merge requests', idField: 'iid' },
-  pipeline: { endpoint: 'pipelines', singular: 'pipeline', plural: 'pipelines', idField: 'id' },
+  mr: {
+    endpoint: 'merge_requests',
+    singular: 'merge request',
+    plural: 'merge requests',
+    idField: 'iid',
+    list: { name: 'glab_mr_list' },
+    view: { name: 'glab_mr_view' },
+  },
+  pipeline: {
+    endpoint: 'pipelines',
+    singular: 'pipeline',
+    plural: 'pipelines',
+    idField: 'id',
+    list: { name: 'glab_pipeline_list' },
+    view: { name: 'glab_pipeline_view' },
+  },
 } as const;
 
 type Resource = keyof typeof resources;
@@ -27,7 +41,7 @@ export function createGlabProjectReadTool(
 ) {
   const { Type } = pi.typebox;
   const spec = resources[resource];
-  const name = `glab_${resource}_${operation}`;
+  const { name } = spec[operation];
   const projectParameter = Type.Optional(
     Type.String({ description: 'GitLab.com project path, such as group/subgroup/project.' }),
   );

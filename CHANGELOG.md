@@ -15,7 +15,7 @@ and this project adheres to
 
 ## [Unreleased]
 
-- **`gitlab`** bumped to v1.5.9
+- **`gitlab`** v1.6.0 binds setup, Person, and reads to GitLab.com. It adds project-scoped merge request and pipeline reads with bounded pagination and sanitized evidence. (#2088)
 
 - **`asm-migration`** bumped to v2.3.6
 
