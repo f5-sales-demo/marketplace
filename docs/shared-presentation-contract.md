@@ -40,17 +40,18 @@ of Salesforce presentation, and wholesale private-renderer copies, including
 copies whose comments or whitespace changed. These checks supplement review;
 they cannot prove that an independently rewritten renderer shares no behavior.
 
-Salesforce 2.3.15 is now delivered on current `main`. Its six tools use data-only
-adapters and runtime-owned commands, previews, evidence and progress. The
+Salesforce 3.2.5 registers eight tools. They use data-only adapters and
+runtime-owned commands, previews, evidence, and progress. The
 [canonical tracker](marketplace-presentation-todo.md#plugin-salesforce) retains
-its completed qualification and immutable receipts, including real browser setup
-acceptance. The 2.3.11 baseline below is historical provenance.
+the earlier six-tool qualification and its browser setup receipts. The
+[current foundation receipt](receipts/marketplace-2099-foundation-20270102.md)
+records the current source checks and installed version inventory.
 
-The discovery/registration lane remains pinned to published runtime 23.8.0. The
-catalog runner uses the actual installed binary and records its version separately
-(current Mac and Ubuntu qualification lane: 23.9.5). Changing installed qualification does not change
-the discovery fingerprint. A deliberate discovery upgrade requires reconciliation
-of every invalidated claim; it cannot carry forward unsupported VERIFIED rows.
+Discovery runs against the published xcsh 36.0.4 package resolved by the frozen
+validation lock. At the January 2, 2027 inventory, the managed MacBook's installed
+binary reported 36.0.4 and the Ubuntu workstation's reported 35.6.1. A discovery
+upgrade requires reconciliation of every invalidated claim. Each installed
+qualification records the runtime and plugin it actually exercised.
 
 Removed lifecycle registration rows are preserved in the canonical tracker's
 Retired surfaces appendix with their full prior status, evidence, receipt and
@@ -62,7 +63,7 @@ The original private installation receipt verifies 101 files against the exact
 on both Mac and Ubuntu. Neither proof substitutes for historical or fresh native
 terminal captures. The historical automated native baseline is retained in
 [the native receipt](receipts/salesforce-native-baseline-20261018.md).
-The [current foundation receipt](receipts/marketplace-1731-foundation-20261020.md)
+The [October 2026 foundation receipt](receipts/marketplace-1731-foundation-20261020.md)
 requalifies shared inventory, contract, ownership and matrix gates against the
 22-plugin catalog. Historical receipts remain unchanged. This establishes the
 shared contract; each plugin still requires its own executed acceptance.
@@ -116,7 +117,7 @@ proof and model-driven scenarios.
 
 ## Catalog-driven qualification
 
-`bun scripts/marketplace-qualification.ts` prints all 22 canonical plugins in the
+`bun scripts/marketplace-qualification.ts` prints the canonical plugins in the
 campaign order, installed entrypoint conventions, current surface IDs, lifecycle
 requirements and supported service hosts. It reads the existing tracker and adds
 no new discovery fingerprint. Native tools, commands, messages, advisories and
@@ -206,12 +207,10 @@ capture, viewport and progress controls remain available and unchanged.
 
 ## Development and minimum compatibility lanes
 
-The current verified stable development lane is 23.9.5 (GitHub stable release and
-npm `latest`, checked 2026-10-20). Changed runtime plugins migrate their exact
-development pin and frozen lock to that release independently of the manifest
-minimum and peer range. Existing qualified dependency pins remain during the
-per-plugin migration; Salesforce and the 23.8.0 discovery graph retain their
-historical qualification. This dependency lane does not verify any tracker row.
+The shared validation lock resolved published xcsh 36.0.4 on January 2, 2027.
+Record the resolved development version separately from each plugin's manifest
+minimum and peer range. Keep prior qualification receipts for their recorded
+versions. Installed rendering and service gates require their own evidence.
 
 Run `bash scripts/run-plugin-minimum-runtime.sh aws` (or another runtime plugin)
 after focused latest-runtime tests. The runner copies only that plugin into an
