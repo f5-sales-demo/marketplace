@@ -121,9 +121,14 @@ export function observeAttachedService(
     },
   });
   api.on('agent_start', () => {
-    state = state === 'armed' ? 'running' : 'closed';
-    observingTurn = state === 'running';
-    record({ event: 'agent_start', admitted: observingTurn });
+    const admitted = state === 'armed';
+    state = 'closed';
+    observingTurn = false;
+    record({ event: 'agent_start', admitted });
+    if (admitted) {
+      state = 'running';
+      observingTurn = true;
+    }
   });
   for (const name of ['agent_end', 'session_shutdown'])
     api.on(name, () => {
@@ -163,12 +168,15 @@ export function observeAttachedService(
     starts.set(id, starts.has(id) ? undefined : { toolName, args: structuredClone(args) });
   });
   api.on('tool_execution_end', (event) => {
-    const { toolCallId: id, toolName, result, isError } = event;
+    const id = event.toolCallId;
     const start = starts.get(id);
     starts.delete(id);
     if (state !== 'running' || !pending || pending.id !== id) return;
+    // The tool has already executed. A validation or journal failure must not make its step reusable.
+    state = 'closed';
     const { step, args, toolName: admittedTool } = pending;
     pending = undefined;
+    const { toolName, result, isError } = event;
     const matches =
       start?.toolName === admittedTool &&
       toolName === admittedTool &&
@@ -183,10 +191,10 @@ export function observeAttachedService(
         digest(content[0].text) === step.sha256);
 
     if (!matches || (isError === false && !fullGuidance)) {
-      state = 'closed';
       record({ event: 'execution_rejected', toolName, toolCallId: id });
       return;
     }
+    const succeeded = isError === false && result?.isError !== true;
     record({
       event: 'execution_result',
       toolName,
@@ -196,7 +204,9 @@ export function observeAttachedService(
       isError,
       ...(step.kind === 'guidance' ? { guidancePath: step.path, guidanceSha256: step.sha256 } : {}),
     });
-    if (isError !== false || result?.isError === true) state = 'closed';
-    else stepIndex++;
+    if (succeeded) {
+      stepIndex++;
+      state = 'running';
+    }
   });
 }

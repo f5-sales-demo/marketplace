@@ -36,7 +36,7 @@ using this scenario.
 
 Each tool name and guidance path appears once in the sequence. Exact argument variants for a tool share that
 tool's one-use step. A guidance step advances only when the matching execution returns the full reviewed bytes.
-An admitted execution that fails or cannot be matched ends admission for the turn.
+An admitted execution that fails or cannot be matched or recorded ends admission for the turn.
 
 ## Launch and inspect
 

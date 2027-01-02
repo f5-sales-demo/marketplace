@@ -1,6 +1,16 @@
 import { expect, test } from 'bun:test';
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  renameSync,
+  rmdirSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import observe from '../scripts/observe-marketplace-campaign';
@@ -916,6 +926,58 @@ test.each(['missing start', 'changed args', 'duplicate start', 'truncated read',
         expect(receipt.filter((event) => event.event === 'execution_rejected')).toHaveLength(failed ? 0 : 1);
         expect(receipt.filter((event) => event.event === 'execution_result')).toHaveLength(failed ? 1 : 0);
         if (failed) expect(receipt.find((event) => event.event === 'execution_result').isError).toBe(true);
+      },
+      prepareAttached,
+    );
+  },
+);
+
+test.each(['agent start', 'execution result'] as const)(
+  'attached service keeps admission closed when writing the %s fails',
+  async (failure) => {
+    await harness(
+      'attached-service',
+      async ({ handlers, commands, root }) => {
+        await handlers.get('session_start')[0]({}, { hasUI: true });
+        await commands.get('marketplace-campaign-arm').handler('aws');
+        const begin = handlers.get('agent_start')[0];
+        const call = handlers.get('tool_call')[0];
+        const input = { path: join(root, '..', 'plugin', 'guide.md') };
+        const guidance = { toolName: 'read', toolCallId: 'guidance', input };
+        if (failure === 'execution result') {
+          begin();
+          expect(call(guidance)).toBeUndefined();
+          handlers.get('tool_execution_start')[0]({ ...guidance, args: input });
+        }
+
+        const journal = join(root, 'events.jsonl');
+        const saved = join(root, 'events.saved');
+        renameSync(journal, saved);
+        mkdirSync(journal);
+        try {
+          const end = () =>
+            handlers.get('tool_execution_end')[0]({
+              ...guidance,
+              result: { content: [{ type: 'text', text: attachedGuidance }] },
+              isError: false,
+            });
+          expect(failure === 'agent start' ? begin : end).toThrow('EISDIR');
+        } finally {
+          rmdirSync(journal);
+          renameSync(saved, journal);
+        }
+
+        expect(call({ ...guidance, toolCallId: 'fresh-repeat' })).toMatchObject({ block: true });
+        expect(call({ toolName: 'aws_sts_whoami', toolCallId: 'next-step', input: {} })).toMatchObject({
+          block: true,
+        });
+        handlers.get('agent_end')[0]();
+        const events = attachedEvents(root);
+        expect(events.filter((event) => event.event === 'execution_result')).toHaveLength(0);
+        expect(events.find((event) => event.event === 'agent_end')).toMatchObject({
+          completedSteps: 0,
+          expectedSteps: 2,
+        });
       },
       prepareAttached,
     );
