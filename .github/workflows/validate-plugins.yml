@@ -87,10 +87,6 @@ jobs:
           printf 'PYTHONPATH=%s\n' "$plugin_test_python_site" >> "$GITHUB_ENV"
 
       - name: Prepare current xcsh host
-        env:
-          # The login contract is under development on this branch. After its
-          # merge and branch cleanup this job follows xcsh main.
-          XCSH_DEVELOPMENT_BRANCH: refactor/issue-7382-f5-login-profiles
         run: ./scripts/prepare-plugin-test-host.sh
 
       - name: Run plugin test suites
