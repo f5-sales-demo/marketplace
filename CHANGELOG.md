@@ -15,7 +15,7 @@ and this project adheres to
 
 ## [Unreleased]
 
-- **`kvm`** v3.2.8 checks host and Platform readiness before setup, propagates cancellation to controller processes, and preserves ownership and rollback evidence after interruption. (#2089)
+- **`kvm`** v3.2.7 checks host and Platform readiness before setup, reports unsupported hosts, propagates cancellation to controller processes, and preserves recovery receipts. (#2089)
 
 - **`asm-migration`** bumped to v2.3.6
 
