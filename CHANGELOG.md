@@ -15,7 +15,7 @@ and this project adheres to
 
 ## [Unreleased]
 
-- **`gitlab`** bumped to v1.5.8
+- **`gitlab`** bumped to v1.5.9
 
 - **`asm-migration`** bumped to v2.3.6
 

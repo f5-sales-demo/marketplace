@@ -79,9 +79,9 @@ export function detectGlabError(
 }
 
 export async function execGlab(pi: GlabExecApi, args: string[], signal?: AbortSignal): Promise<GlabExecResult> {
-  const active = signal && !signal.aborted;
+  if (signal?.aborted) throw new Error('Command was cancelled');
   const result = await pi.exec('glab', args, { signal, cwd: pi.cwd });
-  if ((active && signal.aborted) || (result.killed && !result.stdout && result.code !== 0))
+  if (signal?.aborted || (result.killed && !result.stdout && result.code !== 0))
     throw new Error('Command was cancelled');
 
   const { secrets } = glabArgvEvidence(args);

@@ -1,7 +1,7 @@
 {
   "name": "gitlab",
   "description": "GitLab.com CLI integration with shared setup, Person collection, issues, merge requests, and pipelines",
-  "version": "1.5.8",
+  "version": "1.5.9",
   "author": {
     "name": "f5-sales-demo",
     "url": "https://github.com/f5-sales-demo"

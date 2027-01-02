@@ -1131,7 +1131,7 @@
     {
       "name": "gitlab",
       "description": "GitLab CLI integration with shared lifecycle readiness, profile discovery, and issue management tools",
-      "version": "1.5.8",
+      "version": "1.5.9",
       "author": {
         "name": "f5-sales-demo"
       },
