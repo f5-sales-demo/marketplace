@@ -1,9 +1,11 @@
 import type { AwsExecApi } from '../aws/exec';
+import { readAwsIdentity } from '../aws/scope';
 import type { PluginInterface } from '../aws/types';
 import type { AwsCeToolContext } from '../ce/artifacts';
 import { loadAwsCheckpoint, loadAwsPlan } from '../ce/artifacts';
 import { sha256Hex } from '../ce/canonical';
-import { makeExecApi } from './shared';
+import { discoveryExec } from '../ce/discovery';
+import { makeExecApi, renderError } from './shared';
 
 async function evidence(api: AwsExecApi, args: string[]) {
   const result = await api.exec('aws', [...args, '--output', 'json']);
@@ -45,13 +47,18 @@ export function createAwsCeStatusTool(pi: PluginInterface, makeApi: (cwd: string
     async execute(
       _id: string,
       params: { planId: string; planSha256: string; f5Evidence?: Record<string, unknown> },
-      _signal: AbortSignal | undefined,
+      signal: AbortSignal | undefined,
       _update: unknown,
       ctx: AwsCeToolContext,
     ) {
       try {
-        const { plan } = await loadAwsPlan(ctx.sessionManager, params.planId, params.planSha256);
-        const api = makeApi(ctx.cwd);
+        signal?.throwIfAborted();
+        const { plan, observation } = await loadAwsPlan(ctx.sessionManager, params.planId, params.planSha256);
+        const scope = { profile: observation.identity.profile, region: plan.region };
+        const api = discoveryExec(makeApi(ctx.cwd), scope, signal);
+        const identity = await readAwsIdentity(api, scope, signal);
+        if (identity.Account !== plan.accountId || identity.Arn !== observation.identity.arn)
+          throw new Error('AWS CE status and diagnosis require the AWS principal used to plan the operation.');
         const checkpoint = await loadAwsCheckpoint(ctx.sessionManager, plan.planId, plan.planSha256);
         const targetGroupArn = checkpoint?.resolvedValues.__NLB_TARGET_GROUP_ARN__;
         const filters = [
@@ -104,11 +111,12 @@ export function createAwsCeStatusTool(pi: PluginInterface, makeApi: (cwd: string
           details: { tool: 'aws_ce_status', status },
         };
       } catch (error) {
+        signal?.throwIfAborted();
         return {
           content: [
             {
               type: 'text' as const,
-              text: `AWS CE status failed: ${error instanceof Error ? error.message : String(error)}`,
+              text: `AWS CE status failed: ${renderError(error)}`,
             },
           ],
           isError: true,

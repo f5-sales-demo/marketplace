@@ -1,7 +1,7 @@
 {
   "name": "aws",
   "description": "AWS CLI integration and deterministic F5 Secure Mesh Site v2 Customer Edge discovery, planning, lifecycle, and diagnostics",
-  "version": "2.3.8",
+  "version": "2.3.9",
   "homepage": "https://github.com/f5-sales-demo/marketplace/tree/main/plugins/aws",
   "license": "Apache-2.0",
   "author": {
@@ -34,15 +34,15 @@
       "kind": "integration",
       "id": "aws",
       "action": "setup",
-      "check": "Run STS GetCallerIdentity"
+      "check": "Verify the selected AWS profile with STS GetCallerIdentity and resolve its configured region"
     },
     "hosts": ["Linux", "macOS", "Windows"],
     "platforms": ["linux", "darwin", "win32"],
     "setupInput": ["An existing AWS SSO profile or AWS credentials"],
     "persistentChanges": [],
     "setupNotes": [
-      "Linux package installation requires sudo and an apt repository carrying the CLI.",
-      "Linux prerequisite installation uses noninteractive sudo and requires an apt repository that supplies the package."
+      "Linux prerequisite installation uses noninteractive sudo and requires an apt repository that supplies the package.",
+      "IAM Identity Center sign-in uses the device code printed by the AWS CLI only when the selected profile needs sign-in."
     ],
     "setupEffects": [
       {
@@ -80,9 +80,9 @@
         "platform": "win32"
       },
       {
-        "description": "Sign in to aws",
+        "description": "Sign in to the selected AWS IAM Identity Center profile",
         "kind": "login",
-        "argv": ["aws", "sso", "login"],
+        "argv": ["aws", "sso", "login", "--use-device-code", "--no-browser"],
         "persists": "AWS CLI authentication"
       }
     ],
