@@ -15,11 +15,13 @@ and this project adheres to
 
 ## [Unreleased]
 
+- **`kvm`** v3.2.7 checks host and Platform readiness before setup, propagates cancellation to controller processes, and preserves ownership and rollback evidence after interruption. (#2089)
+
 - **`asm-migration`** bumped to v2.3.6
 
 - **`platform`** bumped to v6.2.7. Use F5 login profile terminology in guided setup.
 
-- **`kvm`** bumped to v3.2.8
+- **`kvm`** bumped to v3.2.6
 
 - **`gcloud`** bumped to v1.6.8
 
