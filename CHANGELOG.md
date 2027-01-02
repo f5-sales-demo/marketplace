@@ -15,7 +15,7 @@ and this project adheres to
 
 ## [Unreleased]
 
-- **`kvm`** v3.2.8 checks host and Platform readiness before setup, reports unsupported hosts, propagates cancellation to controller processes, and preserves recovery receipts. (#2089)
+- **`kvm`** v3.2.7 checks host and Platform readiness before setup, reports unsupported hosts, propagates cancellation to controller processes, and preserves recovery receipts. (#2089)
 
 - **`aws`** v2.4.0 verifies the AWS profile, caller identity, and region in setup and scoped tools. It sanitizes command evidence and recovers interrupted Customer Edge applies from durable checkpoints. (#2086)
 
