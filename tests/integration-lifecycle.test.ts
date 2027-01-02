@@ -357,7 +357,7 @@ describe('startup CLI probes', () => {
     it.skipIf(process.platform === 'win32')(
       provider.plugin + ' lets the event loop run while its CLI is pending',
       async () => {
-        const steps = [{ ...provider, delay: 0.25 }];
+        const steps: ProbeStep[] = [{ ...provider, delay: 0.25 }];
         if (provider.plugin === 'aws') steps.push(awsConfig);
         if (provider.plugin === 'gcloud') steps.push(gcloudProject);
         await withCliProbe(provider, steps, async (definition, definitions, directory) => {
