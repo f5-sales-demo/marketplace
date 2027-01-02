@@ -633,5 +633,85 @@
     "reason": "Azure identity collection moved to the shared private Person service. The startup identity and debug hooks were removed.",
     "removalSha": "a7c8725b7aa877f909af653839a6d88c161e5863",
     "delivery": "https://github.com/f5-sales-demo/marketplace/issues/2079"
+  },
+  "aws.lifecycle.event.before_agent_start.capture": {
+    "reason": "AWS identity collection moved to private Person. Tools verify the selected AWS scope before use.",
+    "removalSha": "51cf3af90b82c9a59b16fddc49659f65b28caf1a",
+    "delivery": "https://github.com/f5-sales-demo/marketplace/issues/2086"
+  },
+  "aws.lifecycle.event.before_agent_start.defaults": {
+    "reason": "AWS identity collection moved to private Person. Tools verify the selected AWS scope before use.",
+    "removalSha": "51cf3af90b82c9a59b16fddc49659f65b28caf1a",
+    "delivery": "https://github.com/f5-sales-demo/marketplace/issues/2086"
+  },
+  "aws.lifecycle.event.before_agent_start.layout": {
+    "reason": "AWS identity collection moved to private Person. Tools verify the selected AWS scope before use.",
+    "removalSha": "51cf3af90b82c9a59b16fddc49659f65b28caf1a",
+    "delivery": "https://github.com/f5-sales-demo/marketplace/issues/2086"
+  },
+  "aws.lifecycle.event.before_agent_start.outcomes": {
+    "reason": "AWS identity collection moved to private Person. Tools verify the selected AWS scope before use.",
+    "removalSha": "51cf3af90b82c9a59b16fddc49659f65b28caf1a",
+    "delivery": "https://github.com/f5-sales-demo/marketplace/issues/2086"
+  },
+  "aws.lifecycle.event.before_agent_start.fidelity": {
+    "reason": "AWS identity collection moved to private Person. Tools verify the selected AWS scope before use.",
+    "removalSha": "51cf3af90b82c9a59b16fddc49659f65b28caf1a",
+    "delivery": "https://github.com/f5-sales-demo/marketplace/issues/2086"
+  },
+  "aws.lifecycle.event.before_agent_start.expansion": {
+    "reason": "AWS identity collection moved to private Person. Tools verify the selected AWS scope before use.",
+    "removalSha": "51cf3af90b82c9a59b16fddc49659f65b28caf1a",
+    "delivery": "https://github.com/f5-sales-demo/marketplace/issues/2086"
+  },
+  "aws.lifecycle.event.before_agent_start.live": {
+    "reason": "AWS identity collection moved to private Person. Tools verify the selected AWS scope before use.",
+    "removalSha": "51cf3af90b82c9a59b16fddc49659f65b28caf1a",
+    "delivery": "https://github.com/f5-sales-demo/marketplace/issues/2086"
+  },
+  "aws.lifecycle.event.before_agent_start.acceptance": {
+    "reason": "AWS identity collection moved to private Person. Tools verify the selected AWS scope before use.",
+    "removalSha": "51cf3af90b82c9a59b16fddc49659f65b28caf1a",
+    "delivery": "https://github.com/f5-sales-demo/marketplace/issues/2086"
+  },
+  "aws.lifecycle.event.session_start.capture": {
+    "reason": "The AWS automatic identity and debug hook was removed. Setup and readiness report the selected scope.",
+    "removalSha": "51cf3af90b82c9a59b16fddc49659f65b28caf1a",
+    "delivery": "https://github.com/f5-sales-demo/marketplace/issues/2086"
+  },
+  "aws.lifecycle.event.session_start.defaults": {
+    "reason": "The AWS automatic identity and debug hook was removed. Setup and readiness report the selected scope.",
+    "removalSha": "51cf3af90b82c9a59b16fddc49659f65b28caf1a",
+    "delivery": "https://github.com/f5-sales-demo/marketplace/issues/2086"
+  },
+  "aws.lifecycle.event.session_start.layout": {
+    "reason": "The AWS automatic identity and debug hook was removed. Setup and readiness report the selected scope.",
+    "removalSha": "51cf3af90b82c9a59b16fddc49659f65b28caf1a",
+    "delivery": "https://github.com/f5-sales-demo/marketplace/issues/2086"
+  },
+  "aws.lifecycle.event.session_start.outcomes": {
+    "reason": "The AWS automatic identity and debug hook was removed. Setup and readiness report the selected scope.",
+    "removalSha": "51cf3af90b82c9a59b16fddc49659f65b28caf1a",
+    "delivery": "https://github.com/f5-sales-demo/marketplace/issues/2086"
+  },
+  "aws.lifecycle.event.session_start.fidelity": {
+    "reason": "The AWS automatic identity and debug hook was removed. Setup and readiness report the selected scope.",
+    "removalSha": "51cf3af90b82c9a59b16fddc49659f65b28caf1a",
+    "delivery": "https://github.com/f5-sales-demo/marketplace/issues/2086"
+  },
+  "aws.lifecycle.event.session_start.expansion": {
+    "reason": "The AWS automatic identity and debug hook was removed. Setup and readiness report the selected scope.",
+    "removalSha": "51cf3af90b82c9a59b16fddc49659f65b28caf1a",
+    "delivery": "https://github.com/f5-sales-demo/marketplace/issues/2086"
+  },
+  "aws.lifecycle.event.session_start.live": {
+    "reason": "The AWS automatic identity and debug hook was removed. Setup and readiness report the selected scope.",
+    "removalSha": "51cf3af90b82c9a59b16fddc49659f65b28caf1a",
+    "delivery": "https://github.com/f5-sales-demo/marketplace/issues/2086"
+  },
+  "aws.lifecycle.event.session_start.acceptance": {
+    "reason": "The AWS automatic identity and debug hook was removed. Setup and readiness report the selected scope.",
+    "removalSha": "51cf3af90b82c9a59b16fddc49659f65b28caf1a",
+    "delivery": "https://github.com/f5-sales-demo/marketplace/issues/2086"
   }
 }

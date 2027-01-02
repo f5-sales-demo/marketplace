@@ -57,7 +57,7 @@ const factory: ExtensionFactory = async (pi) => {
     name: 'AWS',
     plugin: 'aws',
     kind: 'network',
-    successTtlMs: 0,
+    successTtlMs: 1_000,
     ...setup,
     ...(collector ? {} : { profile: awsAccountProfile }),
   });
