@@ -83,3 +83,100 @@ original collapsed result. The rejected call's input was withheld by
 the guard, so no grounded additional read could be allowed for a second
 attempt. The capture and defaults gates remain open. The pane,
 installation, and private scratch were removed.
+
+## GitHub 3.4.2 scoped repository read
+
+The signed managed MacBook xcsh 36.0.4 installed the immutable GitHub
+3.4.2 package at `f4544b5f51cb16d3b8f42fbbebf543c08a65a1a4`.
+Every cached file and executable mode matched the release tree
+`e8941133d757164c4be99638817bf983febff522`. The deterministic plugin
+archive SHA-256 is
+`7d7117d236d03eced9a38a1ed90b88d1e48dae880888c2146efa5c56319c4fbb`.
+[Immutable GitHub plugin](https://github.com/f5-sales-demo/marketplace/releases/tag/github/v3.4.2)
+
+The shipped typed `gh_repo_view` handler completed one exact authorized
+lookup of the public Marketplace repository. It returned public
+visibility and default branch `main`. The guarded installation denied
+the account and associated-email probes before they reached GitHub CLI.
+The guard admitted no credential, login, setup, or repository write
+actions.
+
+On the Ubuntu NUC, the verified Linux xcsh 36.0.4 executable installed
+the same package and resolved the typed tool through ordinary RPC
+discovery. The guard blocked the account and email probes. No dependency
+installation or repository lookup ran on the NUC. The older xcsh 35.6.1
+runtime rejected the current catalog's guided setup field before the
+installer ran. The current 36.0.4 package resolved the catalog and
+passed the fixture. Both scoped registries, caches, and private
+fixtures were removed.
+
+## Platform and Azure presentation adapters
+
+The Platform 6.2.7 and Azure 4.7.6 plugin trees match the verified
+foundation source `6256a9848f4b3a78b835388fa9612486207aeb62` and
+current Marketplace main. The published xcsh 36.0.4 shared workflow suite
+tested both actual adapters. The canonical inventory tested ownership
+and registered tool coverage. Both packages wrap their tools through
+the public presentation API. The source checks establish the adapter
+gates.
+[Foundation receipt](marketplace-2099-foundation-20270102.md)
+· [Release receipt](marketplace-2103-verification-20270102.md)
+
+The signed managed MacBook and the Ubuntu NUC both installed Platform
+6.2.7 through verified xcsh 36.0.4. Each cache matched the immutable
+release bytes and executable bits. Both reported
+`setup_required / not_authenticated` and listed
+`f5xc_ce_v2_bootstrap`, `f5xc_ce_v2_capabilities`,
+`f5xc_ce_v2_site`, and `f5xc_ce_v2_status` through ordinary RPC.
+After downloading the public catalog, the fixture denied IPv4 and IPv6
+through the operating system. No F5 calls, typed tool calls, or setup
+helpers ran. Both scoped registries, caches and scratch were removed.
+Platform service and rendered lifecycle checks remain open.
+
+## Azure 4.7.6 host acceptance
+
+The signed managed MacBook and Ubuntu NUC each completed two isolated
+preview, install, status, and uninstall cycles using verified xcsh
+36.0.4. The catalog resolved to
+`4f0b0213591590ba42c0728259d3cdca7f4db6be`. Each installed cache matched
+all 102 files and executable modes in immutable release
+`418007a7423babf4ca9bddb56bb83b13cfa622d7`. The Azure and Azure Resource
+Graph integrations both reported `setup_required / cli_missing` with
+the task-only PATH excluding the shared Azure CLI.
+[Immutable Azure package](https://github.com/f5-sales-demo/marketplace/releases/tag/azure/v4.7.6)
+
+The macOS sandbox and Linux seccomp denied lifecycle network
+connections. The managed MacBook made no installer attempt. On the
+NUC, the fixture intercepted one noninteractive sudo invocation per
+cycle before the package manager ran. The shared launcher, plugin
+registries, and Linux package database fingerprints held. Both isolated
+installations and their scratch were removed. Azure account readiness
+and live service require their own acceptance.
+
+## OSINT Framework 1.2.3 delivery
+
+The immutable tag resolves to `bb0e161d5386df61667269bc00fbcf244c39ad77`
+and the delivered plugin tree matches current Marketplace main. The
+tested PR #2064 head had the identical tree. Its required checks,
+manifest validation, and hermetic suite passed.
+[Immutable package](https://github.com/f5-sales-demo/marketplace/releases/tag/osint-framework/v1.2.3)
+· [Delivery checks](https://github.com/f5-sales-demo/marketplace/actions/runs/51809298954)
+
+The downloaded archive matched 101 shipped files and the deterministic
+plugin archive SHA-256 is
+`0f1d28cd4ced6da7cf93f50d2a1d832326341d6c29dc92aa2de5aaa6da92335a`.
+The current-source structural suite passed 18 checks without Internet
+sockets. The same plugin tree participated in the published xcsh 36.0.4
+source inventory. The package declares content and a shell hook instead
+of a native extension. These are delivery and source checks. Live
+workflows and installed hook acceptance remain open. Temporary files
+were removed.
+
+## AWS authorization
+
+A noninteractive check of the existing AWS SSO grant on the managed
+MacBook returned `human_authentication_required` and
+`macbook_supervision_required`. No released AWS plugin service tool was
+run. This corroborates the workstation result, and the tracker retains
+the need to renew the approved grant through the managed work browser,
+verify STS scope, and replay the installed read.
