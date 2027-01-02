@@ -3,10 +3,13 @@ import { existsSync, lstatSync, readFileSync, realpathSync } from 'node:fs';
 import { isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 
+export type AttachedStep = { kind: 'guidance'; path: string; sha256: string } | { kind: 'tool'; tool: string };
+
 export interface Scenario {
   id: string;
   calls: { tool: string; args: Record<string, unknown> }[];
   guidance: string[];
+  sequence?: AttachedStep[];
   guidanceRanges?: { path: string; sha256: string; args: { sel: string; timeout?: number } }[];
   fixtureReads?: {
     root: string;
@@ -23,6 +26,13 @@ export interface Scenario {
     args: { command: string; env: Record<string, string>; timeout: number; description?: string; cwd?: string };
   }[];
 }
+export function guidanceArgsMatch(admitted: Record<string, unknown>, started: Record<string, unknown>) {
+  const normalized = { ...started };
+  // Published read dispatch represents omitted optional fields as null.
+  for (const key of ['sel', 'timeout']) if (!(key in admitted) && normalized[key] === null) delete normalized[key];
+  return isDeepStrictEqual(admitted, normalized);
+}
+
 export const pluginOrder = [
   'aws',
   'azure',

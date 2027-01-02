@@ -4,9 +4,11 @@ import { homedir } from 'node:os';
 import { join, relative, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { isDeepStrictEqual } from 'node:util';
+import { observeAttachedService } from './marketplace-attached-service';
 import {
   assertPrivateCaptureRoot,
   guardScenarioTool,
+  guidanceArgsMatch,
   qualificationCatalog,
   resolveShippedPath,
   selectInstalledPlugin,
@@ -17,6 +19,20 @@ import {
 
 // A read-only observer of the published runtime. It does not manually dispatch lifecycle handlers.
 export default async function observeMarketplaceCampaign(api: any) {
+  const mode = process.env.MARKETPLACE_CAMPAIGN_MODE ?? 'service';
+  try {
+    await setupCampaign(api, mode);
+  } catch (error) {
+    if (mode !== 'attached-service') throw error;
+    api.on('tool_call', () => ({ block: true, reason: 'Attached service observer could not validate the scenario.' }));
+    api.on('session_start', async () => {
+      await api.setActiveTools([]);
+      throw error;
+    });
+  }
+}
+
+async function setupCampaign(api: any, mode: string) {
   const root = process.env.MARKETPLACE_CAMPAIGN_ROOT;
   const plugin = process.env.MARKETPLACE_CAMPAIGN_PLUGIN;
   const selectedName = process.env.MARKETPLACE_CAMPAIGN_NAME;
@@ -26,14 +42,16 @@ export default async function observeMarketplaceCampaign(api: any) {
   const catalog = qualificationCatalog(resolve(import.meta.dir, '..'));
   const selected = catalog.find((item) => item.name === selectedName);
   if (!selected) throw new Error('Unknown catalog plugin');
-  const mode = process.env.MARKETPLACE_CAMPAIGN_MODE ?? 'service';
-  if (!['fixture', 'service', 'guidance'].includes(mode)) throw new Error('Invalid qualification mode');
-  if (mode === 'service' && !selected.serviceHosts.includes(process.platform))
+  if (!['fixture', 'service', 'guidance', 'attached-service'].includes(mode))
+    throw new Error('Invalid qualification mode');
+  if ((mode === 'service' || mode === 'attached-service') && !selected.serviceHosts.includes(process.platform))
     throw new Error('Unsupported service qualification host');
   if (existsSync(join(root, 'events.jsonl'))) throw new Error('Preserve prior evidence; choose a fresh capture root');
   mkdirSync(root, { recursive: true, mode: 0o700 });
   assertPrivateCaptureRoot(root);
   const scenario = validateScenario(JSON.parse(readFileSync(scenarioPath, 'utf8')));
+  if (scenario.sequence !== undefined && mode !== 'attached-service')
+    throw new Error('A reviewed sequence requires attached service mode');
   validateScenarioSources(scenario, plugin);
   const guidance = scenario.guidance.map((path) => resolveShippedPath(plugin, path));
   const activeTools = [
@@ -45,7 +63,13 @@ export default async function observeMarketplaceCampaign(api: any) {
   ];
   const record = (value: any) =>
     appendFileSync(join(root, 'events.jsonl'), `${JSON.stringify({ time: Date.now(), ...value })}\n`, { mode: 0o600 });
-  const manifest = JSON.parse(readFileSync(join(plugin, '.xcsh-plugin/plugin.json'), 'utf8'));
+  const manifestPath = '.xcsh-plugin/plugin.json';
+  const manifest = JSON.parse(
+    readFileSync(
+      mode === 'attached-service' ? resolveShippedPath(plugin, manifestPath) : join(plugin, manifestPath),
+      'utf8',
+    ),
+  );
   if (manifest.name !== selectedName || !manifest.version) throw new Error('Installed manifest identity mismatch');
   const registryPath =
     process.env.MARKETPLACE_CAMPAIGN_REGISTRY ?? join(homedir(), '.xcsh/plugins/installed_plugins.json');
@@ -66,6 +90,42 @@ export default async function observeMarketplaceCampaign(api: any) {
       mode === 'fixture' ? 'installed-native-renderer-with-synthetic-results' : 'installed-runtime-workflow-observer',
     scenarioSha256: createHash('sha256').update(readFileSync(scenarioPath)).digest('hex'),
   };
+  api.registerCommand('marketplace-campaign-exit', {
+    description: 'End private acceptance',
+    handler: async (_args: string, ctx: any) => ctx.shutdown(),
+  });
+  if (mode === 'attached-service') {
+    const source = process.env.MARKETPLACE_CAMPAIGN_SOURCE;
+    if (
+      !source ||
+      !/^[a-f0-9]{40}$/.test(source) ||
+      !process.env.MARKETPLACE_CAMPAIGN_REGISTRY ||
+      plugin !== realpathSync(installed.installPath) ||
+      !Array.isArray(entrypoints) ||
+      !entrypoints.length
+    )
+      throw new Error(
+        'Attached service requires the exact source, scoped registry and canonical installed entrypoints',
+      );
+    if (scenario.calls.some(({ tool }) => !selected.surfaces.includes(`${selectedName}.tool.${tool}`)))
+      throw new Error('Attached service may only observe tools cataloged for the selected plugin');
+    observeAttachedService(
+      api,
+      scenario,
+      plugin,
+      activeTools,
+      {
+        ...provenance,
+        evidenceTier: 'installed-native-service-transcript',
+        source,
+        pluginId: installed.id,
+        pluginPath: plugin,
+        entrypoints: entrypoints.map((path: string) => resolveShippedPath(plugin, path)),
+      },
+      record,
+    );
+    return;
+  }
   if (typeof api.pi.ToolExecutionComponent !== 'function' || typeof api.pi.AssistantMessageComponent !== 'function')
     throw new Error('Published runtime capture components are unavailable');
   const tools = new Map<string, any>();
@@ -192,12 +252,6 @@ export default async function observeMarketplaceCampaign(api: any) {
   const admittedShellCalls = new Map<string, any>();
   const admittedFixtureCalls = new Map<string, any>();
   const consumedFixtureRules = new Set<number>();
-  const guidanceArgsMatch = (admitted: any, started: any) => {
-    const normalized = { ...started };
-    // Published read dispatch represents omitted optional fields as null.
-    for (const key of ['sel', 'timeout']) if (!(key in admitted) && normalized[key] === null) delete normalized[key];
-    return isDeepStrictEqual(admitted, normalized);
-  };
   api.on('tool_execution_start', (event: any) => {
     record({ event: 'execution_start', toolName: event.toolName, toolCallId: event.toolCallId, args: event.args });
     if (event.toolName === 'read') {
@@ -557,10 +611,6 @@ export default async function observeMarketplaceCampaign(api: any) {
     description: 'Capture admitted shipped guidance separately from executed results',
     handler: async (_args: string, ctx: any) =>
       captureItems(guidanceCaptures, join(root, 'guidance'), 'installed-shipped-guidance-rendering', ctx),
-  });
-  api.registerCommand('marketplace-campaign-exit', {
-    description: 'End private acceptance',
-    handler: async (_args: string, ctx: any) => ctx.shutdown(),
   });
   api.registerCommand('marketplace-campaign-appearance', {
     description: 'Set private capture appearance',
