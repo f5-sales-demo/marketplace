@@ -1942,8 +1942,9 @@ describe('provider integration lifecycle', () => {
       argv: [controller, '--json', 'setup', 'apply'],
       timeoutMs: 7_200_000,
       environment: ['XCSH_API_URL', 'XCSH_API_TOKEN', 'XCSH_NAMESPACE'],
-      stdin: 'inherit',
+      isSatisfied: expect.any(Function),
     });
+    expect(kvm.setup?.steps[0]).not.toHaveProperty('stdin');
     expect(kvm.setup?.verification).toEqual([{ argv: [controller, '--json', 'setup', 'status'], timeoutMs: 60_000 }]);
   });
 

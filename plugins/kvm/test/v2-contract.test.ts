@@ -1,9 +1,10 @@
 import { expect, test } from 'bun:test';
-import { readFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { presentation } from '@f5-sales-demo/xcsh/presentation';
 import kvmExtension from '../src/index';
-import { controllerEnvironment, createKvmSmsv2Tools, parseControllerEnvelope } from '../src/tools';
+import { controllerEnvironment, createKvmSmsv2Tools, parseControllerEnvelope, runController } from '../src/tools';
 
 const root = join(import.meta.dir, '..');
 
@@ -201,7 +202,7 @@ test('integration setup remains required until the owned deployment is accepted'
     });
     expect(calls).toEqual([{ command: 'setup', action: 'status' }]);
   } else {
-    expect(await integration?.probe?.()).toEqual({ state: 'unavailable', reason: 'dependency_missing' });
+    expect(await integration?.probe?.()).toEqual({ state: 'unavailable', reason: 'unsupported_host' });
     expect(calls).toEqual([]);
   }
 });
@@ -263,5 +264,48 @@ test('integration readiness probe uses the active F5 login profile environment',
     expect(observedEnvironment?.XCSH_API_TOKEN).toBe('active-token');
     expect(observedEnvironment?.XCSH_NAMESPACE).toBe('active-namespace');
     expect(observedEnvironment?.LD_PRELOAD).not.toBe('/untrusted/library.so');
+  }
+});
+
+test('all tools pass cancellation to their controller and skip pre-cancelled invocations', async () => {
+  const Type = new Proxy({}, { get: () => () => ({}) });
+  const calls: { command: string; signal?: AbortSignal }[] = [];
+  const tools = createKvmSmsv2Tools({ typebox: { Type: Type as never } }, (command, _params, _action, _env, signal) => {
+    calls.push({ command, signal });
+    return { schemaVersion: 'kvm.smsv2/v3', controllerVersion: '3.0.3', action: command, ok: true };
+  });
+  const signal = new AbortController().signal;
+  for (const tool of tools) {
+    await tool.execute('fixture', {}, signal, undefined, {});
+    await expect(tool.execute('fixture', {}, AbortSignal.abort(), undefined, {})).rejects.toThrow();
+  }
+  expect(calls).toEqual(tools.map((tool) => ({ command: tool.name.replace('kvm_smsv2_', ''), signal })));
+});
+
+test('controller cancellation waits for the process to finish its signal handler', async () => {
+  const directory = mkdtempSync(join(tmpdir(), 'kvm-controller-cancellation-'));
+  const abort = new AbortController();
+  const started = join(directory, 'started');
+  const reaped = join(directory, 'finished');
+  const script = [
+    "import { writeFileSync } from 'node:fs';",
+    "process.on('SIGTERM', () => {",
+    "  writeFileSync(process.argv[2], 'done');",
+    '  process.exit(0);',
+    '});',
+    "writeFileSync(process.argv[1], 'ready');",
+    'setTimeout(() => process.exit(2), 4000);',
+  ].join('\n');
+  const execution = runController([process.execPath, '-e', script, started, reaped], process.env, abort.signal);
+  try {
+    for (let count = 0; count < 200 && !existsSync(started); count++) await Bun.sleep(5);
+    expect(existsSync(started)).toBe(true);
+    abort.abort();
+    await expect(execution).rejects.toThrow();
+    expect(existsSync(reaped)).toBe(true);
+  } finally {
+    abort.abort();
+    await execution.catch(() => undefined);
+    rmSync(directory, { recursive: true, force: true });
   }
 });

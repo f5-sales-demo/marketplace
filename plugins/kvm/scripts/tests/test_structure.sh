@@ -96,11 +96,11 @@ test_kvm_installed_cache_executes() {
       "$PLUGIN_ROOT/tsconfig.json" \
       "$installed/kvm/"
     output=$(cd / && KVM_SMSV2_STATE_DIR="$state" "$installed/kvm/scripts/kvm-smsv2ctl" --json readiness)
-    jq -e '.schemaVersion == "kvm.smsv2/v3" and .controllerVersion == "3.0.2" and .action == "readiness" and .ok == true and .result.checks.artifacts == true' \
+    jq -e '.schemaVersion == "kvm.smsv2/v3" and .controllerVersion == "3.0.3" and .action == "readiness" and .ok == true and .result.checks.artifacts == true' \
       <<<"$output" >/dev/null || exit 1
     (cd / && python3 "$installed/kvm/scripts/tests/test_controller_v2.py") || exit 1
     (cd / && python3 "$installed/kvm/scripts/tests/test_home_lan.py") || exit 1
-    (cd "$installed/kvm" && bun install --frozen-lockfile) || exit 1
+    (cd "$installed/kvm" && bun install --frozen-lockfile --ignore-scripts) || exit 1
     if [[ -n "${XCSH_TEST_RUNTIME_ROOT:-}" ]]; then
       runtime="$installed/kvm/node_modules/@f5-sales-demo/xcsh"
       mv "$runtime" "$installed/frozen-xcsh" || exit 1

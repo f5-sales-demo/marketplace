@@ -1,7 +1,7 @@
 {
   "name": "kvm",
   "description": "Dual-NIC KVM Secure Mesh Site v2 with isolated SLO, home-LAN SLI, inside VIP, and rollback-protected host preparation",
-  "version": "3.2.6",
+  "version": "3.2.7",
   "homepage": "https://github.com/f5-sales-demo/marketplace/tree/main/plugins/kvm",
   "license": "Apache-2.0",
   "author": {
@@ -27,10 +27,11 @@
     "mode": "integrated",
     "integrations": ["kvm"],
     "requirements": [
-      "Terraform CLI",
-      "libvirt and qemu system access",
-      "curl",
-      "F5 Distributed Cloud Platform integration"
+      "Ubuntu 24.04 x86-64 with access to /dev/kvm",
+      "libvirt and QEMU system access",
+      "Passwordless sudo",
+      "Terraform CLI and curl",
+      "F5 Distributed Cloud Platform integration with an active F5 login profile and application namespace"
     ],
     "setupRequired": true,
     "setupAuthorization": "install",
@@ -40,13 +41,13 @@
       "kind": "integration",
       "id": "kvm",
       "action": "setup",
-      "check": "Read KVM controller setup status"
+      "check": "Read KVM controller setup status, including host, privileges, Platform context, and owned deployment"
     },
-    "hosts": ["Linux x86-64 with KVM and libvirt"],
+    "hosts": ["Ubuntu 24.04 x86-64 with KVM and libvirt"],
     "platforms": ["linux"],
-    "setupInput": ["An active F5 Distributed Cloud context and interactive sudo if needed"],
+    "setupInput": ["An active F5 login profile and application namespace"],
     "persistentChanges": [],
-    "setupNotes": [],
+    "setupNotes": ["The controller checks passwordless sudo before installation or deployment."],
     "setupEffects": [
       {
         "description": "Apply kvm host setup",
@@ -54,8 +55,7 @@
         "argv": ["<plugin>/scripts/kvm-smsv2ctl", "--json", "setup", "apply"],
         "persists": "KVM and libvirt packages, service configuration and group membership",
         "platform": "linux",
-        "environment": ["XCSH_API_URL", "XCSH_API_TOKEN", "XCSH_NAMESPACE"],
-        "stdin": "inherit"
+        "environment": ["XCSH_API_URL", "XCSH_API_TOKEN", "XCSH_NAMESPACE"]
       }
     ],
     "setupEnvironment": ["XCSH_API_URL", "XCSH_API_TOKEN", "XCSH_NAMESPACE"]
