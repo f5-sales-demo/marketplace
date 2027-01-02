@@ -47,6 +47,7 @@ installation. These observations establish the installed version inventory.
 The historical [Salesforce native receipt](salesforce-native-baseline-20261018.md)
 binds `salesforce/v2.3.11` to `917143c428206f5876debf727e666d999fb81b80`.
 The tag still resolves to that commit and its manifest reports 2.3.11.
+GitHub reports the historical release as mutable.
 The receipt documents all six then-exposed tools with xcsh 23.6.8 on the
 managed MacBook. It records 780 fixture frames, 4,375 viewport pages, and
 360 live native frames. The historical checks reconstructed exact commands in
