@@ -310,7 +310,7 @@
     {
       "name": "salesforce",
       "description": "Salesforce pipeline intelligence with shared lifecycle setup, account discovery, context, and reporting tools",
-      "version": "3.2.4",
+      "version": "3.2.5",
       "author": {
         "name": "f5-sales-demo"
       },
@@ -334,18 +334,30 @@
       "minimumRuntimeVersion": "25.2.0",
       "source": "./plugins/salesforce",
       "category": "development",
-      "tags": ["salesforce", "development", "cli", "crm", "xcsh-extension"],
+      "tags": [
+        "salesforce",
+        "development",
+        "cli",
+        "crm",
+        "xcsh-extension"
+      ],
       "recommended": true,
       "lifecycle": {
         "mode": "integrated",
-        "integrations": ["salesforce"],
+        "integrations": [
+          "salesforce"
+        ],
         "requirements": [
           "xcsh 25.2.0 or later (reviewed private configuration and shared presentation)",
           "Salesforce CLI",
           "An authenticated default Salesforce org"
         ],
         "setupRequired": true,
-        "collectedData": ["accounts", "identifiers", "business_profile"],
+        "collectedData": [
+          "accounts",
+          "identifiers",
+          "business_profile"
+        ],
         "pluginDependencies": [],
         "prerequisites": [],
         "readiness": {
@@ -354,9 +366,19 @@
           "action": "setup",
           "check": "Read the authenticated default Salesforce org through the Salesforce CLI"
         },
-        "hosts": ["Linux", "macOS", "Windows"],
-        "platforms": ["linux", "darwin", "win32"],
-        "setupInput": ["Salesforce org URL, browser authentication and reviewed private org configuration"],
+        "hosts": [
+          "Linux",
+          "macOS",
+          "Windows"
+        ],
+        "platforms": [
+          "linux",
+          "darwin",
+          "win32"
+        ],
+        "setupInput": [
+          "Salesforce org URL, browser authentication and reviewed private org configuration"
+        ],
         "persistentChanges": [
           "Salesforce CLI and authenticated default org",
           "Private Salesforce plugin configuration"
@@ -513,7 +535,7 @@
     {
       "name": "aws",
       "description": "AWS CLI integration and deterministic F5 Secure Mesh Site v2 Customer Edge discovery, planning, lifecycle, and diagnostics",
-      "version": "2.3.8",
+      "version": "2.4.0",
       "homepage": "https://github.com/f5-sales-demo/marketplace/tree/main/plugins/aws",
       "license": "Apache-2.0",
       "author": {
@@ -522,36 +544,72 @@
       "minimumRuntimeVersion": "23.8.0",
       "source": "./plugins/aws",
       "category": "development",
-      "keywords": ["aws", "amazon", "cloud", "f5xc", "customer-edge", "secure-mesh-site", "tgw", "nlb"],
-      "tags": ["aws", "cloud", "f5xc", "customer-edge", "xcsh-extension"],
+      "keywords": [
+        "aws",
+        "amazon",
+        "cloud",
+        "f5xc",
+        "customer-edge",
+        "secure-mesh-site",
+        "tgw",
+        "nlb"
+      ],
+      "tags": [
+        "aws",
+        "cloud",
+        "f5xc",
+        "customer-edge",
+        "xcsh-extension"
+      ],
       "repository": "https://github.com/f5-sales-demo/marketplace",
       "recommended": true,
       "lifecycle": {
         "mode": "integrated",
-        "integrations": ["aws"],
-        "requirements": ["AWS CLI", "AWS credentials or an authenticated SSO profile"],
+        "integrations": [
+          "aws"
+        ],
+        "requirements": [
+          "AWS CLI",
+          "AWS credentials or an authenticated SSO profile"
+        ],
         "setupRequired": true,
-        "collectedData": ["accounts"],
+        "collectedData": [
+          "accounts"
+        ],
         "pluginDependencies": [],
         "readiness": {
           "kind": "integration",
           "id": "aws",
           "action": "setup",
-          "check": "Run STS GetCallerIdentity"
+          "check": "Verify the selected AWS profile with STS GetCallerIdentity and resolve its configured region"
         },
-        "hosts": ["Linux", "macOS", "Windows"],
-        "platforms": ["linux", "darwin", "win32"],
-        "setupInput": ["An existing AWS SSO profile or AWS credentials"],
+        "hosts": [
+          "Linux",
+          "macOS",
+          "Windows"
+        ],
+        "platforms": [
+          "linux",
+          "darwin",
+          "win32"
+        ],
+        "setupInput": [
+          "An existing AWS SSO profile or AWS credentials"
+        ],
         "persistentChanges": [],
         "setupNotes": [
-          "Linux package installation requires sudo and an apt repository carrying the CLI.",
-          "Linux prerequisite installation uses noninteractive sudo and requires an apt repository that supplies the package."
+          "Linux prerequisite installation uses noninteractive sudo and requires an apt repository that supplies the package.",
+          "IAM Identity Center sign-in uses the device code printed by the AWS CLI only when the selected profile needs sign-in."
         ],
         "setupEffects": [
           {
             "description": "Install AWS CLI",
             "kind": "install",
-            "argv": ["brew", "install", "awscli"],
+            "argv": [
+              "brew",
+              "install",
+              "awscli"
+            ],
             "persists": "AWS CLI",
             "platform": "darwin"
           },
@@ -578,14 +636,26 @@
           {
             "description": "Install AWS CLI",
             "kind": "install",
-            "argv": ["winget", "install", "--exact", "--id", "Amazon.AWSCLI"],
+            "argv": [
+              "winget",
+              "install",
+              "--exact",
+              "--id",
+              "Amazon.AWSCLI"
+            ],
             "persists": "AWS CLI",
             "platform": "win32"
           },
           {
-            "description": "Sign in to aws",
+            "description": "Sign in to the selected AWS IAM Identity Center profile",
             "kind": "login",
-            "argv": ["aws", "sso", "login"],
+            "argv": [
+              "aws",
+              "sso",
+              "login",
+              "--use-device-code",
+              "--no-browser"
+            ],
             "persists": "AWS CLI authentication"
           }
         ],
@@ -595,7 +665,7 @@
     {
       "name": "kvm",
       "description": "Dual-NIC KVM Secure Mesh Site v2 with isolated SLO, home-LAN SLI, inside VIP, and rollback-protected host preparation",
-      "version": "3.2.6",
+      "version": "3.2.7",
       "homepage": "https://github.com/f5-sales-demo/marketplace/tree/main/plugins/kvm",
       "license": "Apache-2.0",
       "author": {
@@ -604,52 +674,92 @@
       "minimumRuntimeVersion": "23.5.1",
       "source": "./plugins/kvm",
       "category": "development",
-      "keywords": ["kvm", "libvirt", "qemu", "f5xc", "customer-edge", "secure-mesh-site", "home-lan", "terraform"],
-      "tags": ["kvm", "libvirt", "f5xc", "customer-edge", "xcsh-extension"],
+      "keywords": [
+        "kvm",
+        "libvirt",
+        "qemu",
+        "f5xc",
+        "customer-edge",
+        "secure-mesh-site",
+        "home-lan",
+        "terraform"
+      ],
+      "tags": [
+        "kvm",
+        "libvirt",
+        "f5xc",
+        "customer-edge",
+        "xcsh-extension"
+      ],
       "repository": "https://github.com/f5-sales-demo/marketplace",
       "recommended": true,
       "lifecycle": {
         "mode": "integrated",
-        "integrations": ["kvm"],
+        "integrations": [
+          "kvm"
+        ],
         "requirements": [
-          "Terraform CLI",
-          "libvirt and qemu system access",
-          "curl",
-          "F5 Distributed Cloud Platform integration"
+          "Ubuntu 24.04 x86-64 with access to /dev/kvm",
+          "libvirt and QEMU system access",
+          "Passwordless sudo",
+          "Terraform CLI and curl",
+          "F5 Distributed Cloud Platform integration with an active F5 login profile and application namespace"
         ],
         "setupRequired": true,
         "setupAuthorization": "install",
         "collectedData": [],
-        "pluginDependencies": ["platform"],
+        "pluginDependencies": [
+          "platform"
+        ],
         "readiness": {
           "kind": "integration",
           "id": "kvm",
           "action": "setup",
-          "check": "Read KVM controller setup status"
+          "check": "Read KVM controller setup status, including host, privileges, Platform context, and owned deployment"
         },
-        "hosts": ["Linux x86-64 with KVM and libvirt"],
-        "platforms": ["linux"],
-        "setupInput": ["An active F5 Distributed Cloud context and interactive sudo if needed"],
+        "hosts": [
+          "Ubuntu 24.04 x86-64 with KVM and libvirt"
+        ],
+        "platforms": [
+          "linux"
+        ],
+        "setupInput": [
+          "An active F5 login profile and application namespace"
+        ],
         "persistentChanges": [],
-        "setupNotes": [],
+        "setupNotes": [
+          "The controller checks passwordless sudo before installation or deployment."
+        ],
         "setupEffects": [
           {
             "description": "Apply kvm host setup",
             "kind": "install",
-            "argv": ["<plugin>/scripts/kvm-smsv2ctl", "--json", "setup", "apply"],
+            "argv": [
+              "<plugin>/scripts/kvm-smsv2ctl",
+              "--json",
+              "setup",
+              "apply"
+            ],
             "persists": "KVM and libvirt packages, service configuration and group membership",
             "platform": "linux",
-            "environment": ["XCSH_API_URL", "XCSH_API_TOKEN", "XCSH_NAMESPACE"],
-            "stdin": "inherit"
+            "environment": [
+              "XCSH_API_URL",
+              "XCSH_API_TOKEN",
+              "XCSH_NAMESPACE"
+            ]
           }
         ],
-        "setupEnvironment": ["XCSH_API_URL", "XCSH_API_TOKEN", "XCSH_NAMESPACE"]
+        "setupEnvironment": [
+          "XCSH_API_URL",
+          "XCSH_API_TOKEN",
+          "XCSH_NAMESPACE"
+        ]
       }
     },
     {
       "name": "gcloud",
       "description": "Google Cloud authentication and CLI tools with gated Customer Edge discovery and lifecycle readiness planning",
-      "version": "1.6.8",
+      "version": "1.7.0",
       "homepage": "https://github.com/f5-sales-demo/marketplace/tree/main/plugins/gcloud",
       "license": "Apache-2.0",
       "author": {
@@ -658,36 +768,72 @@
       "minimumRuntimeVersion": "23.8.0",
       "source": "./plugins/gcloud",
       "category": "development",
-      "keywords": ["gcloud", "google", "cloud", "gcp-ce", "customer-edge"],
-      "tags": ["gcloud", "google", "cloud", "xcsh-extension"],
+      "keywords": [
+        "gcloud",
+        "google",
+        "cloud",
+        "gcp-ce",
+        "customer-edge"
+      ],
+      "tags": [
+        "gcloud",
+        "google",
+        "cloud",
+        "xcsh-extension"
+      ],
       "repository": "https://github.com/f5-sales-demo/marketplace",
       "recommended": true,
       "lifecycle": {
         "mode": "integrated",
-        "integrations": ["gcloud"],
-        "requirements": ["Google Cloud CLI", "An authenticated Google Cloud account"],
+        "integrations": [
+          "gcloud"
+        ],
+        "requirements": [
+          "Google Cloud CLI",
+          "Google Cloud credentials and read access to the selected project"
+        ],
         "setupRequired": true,
-        "collectedData": ["accounts"],
+        "collectedData": [
+          "accounts",
+          "email",
+          "additionalProperty"
+        ],
         "pluginDependencies": [],
         "readiness": {
           "kind": "integration",
           "id": "gcloud",
           "action": "setup",
-          "check": "Read active Google Cloud account and configuration"
+          "check": "Read the explicit Google Cloud project with the selected gcloud credentials"
         },
-        "hosts": ["Linux", "macOS", "Windows"],
-        "platforms": ["linux", "darwin", "win32"],
-        "setupInput": ["Google account and browser sign-in"],
+        "hosts": [
+          "Linux",
+          "macOS",
+          "Windows"
+        ],
+        "platforms": [
+          "linux",
+          "darwin",
+          "win32"
+        ],
+        "setupInput": [
+          "Google account and browser sign-in"
+        ],
         "persistentChanges": [],
         "setupNotes": [
-          "Linux package installation requires sudo and an apt repository carrying the CLI.",
-          "Linux prerequisite installation uses noninteractive sudo and requires an apt repository that supplies the package."
+          "Select a project in gcloud or set CLOUDSDK_CORE_PROJECT. Readiness verifies that project without changing CLI configuration.",
+          "Linux prerequisite installation uses noninteractive sudo and requires an apt repository that supplies the package.",
+          "Sign-in runs only when required and needs an interactive terminal."
         ],
         "setupEffects": [
           {
             "description": "Install Google Cloud CLI",
             "kind": "install",
-            "argv": ["brew", "install", "--cask", "google-cloud-sdk"],
+            "argv": [
+              "brew",
+              "install",
+              "--cask",
+              "google-cloud-sdk"
+            ],
             "persists": "Google Cloud CLI",
             "platform": "darwin"
           },
@@ -714,14 +860,24 @@
           {
             "description": "Install Google Cloud CLI",
             "kind": "install",
-            "argv": ["winget", "install", "--exact", "--id", "Google.CloudSDK"],
+            "argv": [
+              "winget",
+              "install",
+              "--exact",
+              "--id",
+              "Google.CloudSDK"
+            ],
             "persists": "Google Cloud CLI",
             "platform": "win32"
           },
           {
             "description": "Sign in to gcloud",
             "kind": "login",
-            "argv": ["gcloud", "auth", "login"],
+            "argv": [
+              "gcloud",
+              "auth",
+              "login"
+            ],
             "persists": "Google Cloud CLI authentication"
           }
         ],
@@ -730,46 +886,79 @@
     },
     {
       "name": "gitlab",
-      "description": "GitLab CLI integration with shared lifecycle readiness, profile discovery, and issue management tools",
-      "version": "1.5.7",
+      "description": "GitLab.com CLI integration with shared setup, Person collection, issues, merge requests, and pipelines",
+      "version": "1.6.0",
       "author": {
         "name": "f5-sales-demo"
       },
-      "keywords": ["gitlab", "glab", "issues", "git"],
+      "keywords": [
+        "gitlab",
+        "glab",
+        "issues",
+        "git"
+      ],
       "license": "Apache-2.0",
       "repository": "https://github.com/f5-sales-demo/marketplace",
       "minimumRuntimeVersion": "23.5.1",
       "source": "./plugins/gitlab",
       "category": "development",
-      "tags": ["gitlab", "development", "cli", "xcsh-extension"],
+      "tags": [
+        "gitlab",
+        "development",
+        "cli",
+        "xcsh-extension"
+      ],
       "homepage": "https://github.com/f5-sales-demo/marketplace/tree/main/plugins/gitlab",
       "recommended": true,
       "lifecycle": {
         "mode": "integrated",
-        "integrations": ["gitlab"],
-        "requirements": ["GitLab CLI", "An authenticated GitLab account"],
+        "integrations": [
+          "gitlab"
+        ],
+        "requirements": [
+          "GitLab CLI",
+          "An authenticated GitLab.com account"
+        ],
         "setupRequired": true,
-        "collectedData": ["accounts"],
+        "collectedData": [
+          "accounts",
+          "sameAs",
+          "additionalProperty"
+        ],
         "pluginDependencies": [],
         "readiness": {
           "kind": "integration",
           "id": "gitlab",
           "action": "setup",
-          "check": "Read the GitLab account from glab api user"
+          "check": "Read the authenticated account using glab api user --hostname gitlab.com"
         },
-        "hosts": ["Linux", "macOS", "Windows"],
-        "platforms": ["linux", "darwin", "win32"],
-        "setupInput": ["GitLab.com account and browser sign-in"],
+        "hosts": [
+          "Linux",
+          "macOS",
+          "Windows"
+        ],
+        "platforms": [
+          "linux",
+          "darwin",
+          "win32"
+        ],
+        "setupInput": [
+          "GitLab.com account and browser sign-in"
+        ],
         "persistentChanges": [],
         "setupNotes": [
-          "Linux package installation requires sudo and an apt repository carrying the CLI.",
-          "Linux prerequisite installation uses noninteractive sudo and requires an apt repository that supplies the package."
+          "Linux prerequisite installation uses noninteractive sudo and requires an apt repository that supplies the package.",
+          "Project selection stays in the current workspace."
         ],
         "setupEffects": [
           {
             "description": "Install GitLab CLI",
             "kind": "install",
-            "argv": ["brew", "install", "glab"],
+            "argv": [
+              "brew",
+              "install",
+              "glab"
+            ],
             "persists": "GitLab CLI",
             "platform": "darwin"
           },
@@ -796,14 +985,33 @@
           {
             "description": "Install GitLab CLI",
             "kind": "install",
-            "argv": ["winget", "install", "--exact", "--id", "GitLab.glab"],
+            "argv": [
+              "winget",
+              "install",
+              "--exact",
+              "--id",
+              "GitLab.glab"
+            ],
             "persists": "GitLab CLI",
             "platform": "win32"
           },
           {
-            "description": "Sign in to gitlab",
+            "description": "Sign in to GitLab.com",
             "kind": "login",
-            "argv": ["glab", "auth", "login", "--hostname", "gitlab.com", "--git-protocol", "https", "--web"],
+            "argv": [
+              "glab",
+              "auth",
+              "login",
+              "--hostname",
+              "gitlab.com",
+              "--api-host",
+              "gitlab.com",
+              "--api-protocol",
+              "https",
+              "--git-protocol",
+              "https",
+              "--web"
+            ],
             "persists": "GitLab CLI authentication",
             "stdin": "inherit"
           }

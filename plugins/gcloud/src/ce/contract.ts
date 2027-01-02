@@ -12,10 +12,14 @@ export interface GcpCeContractBoundary {
   availability: 'unavailable';
   reason: 'gcp_provider_not_published' | 'gcp_provider_requires_consumer_qualification';
 }
-export async function resolveGcpContract(fetcher: typeof fetch = fetch): Promise<GcpCeContractBoundary> {
+export async function resolveGcpContract(
+  fetcher: typeof fetch = fetch,
+  signal?: AbortSignal,
+): Promise<GcpCeContractBoundary> {
   const base = `https://api.github.com/repos/${GCP_CE_API_RELEASE.repository}`;
   const response = await fetcher(`${base}/releases/tags/${GCP_CE_API_RELEASE.tag}`, {
     headers: { Accept: 'application/vnd.github+json' },
+    signal,
   });
   if (!response.ok) throw new Error(`Contract release unavailable: HTTP ${response.status}`);
   const release = await response.json();
@@ -36,7 +40,7 @@ export async function resolveGcpContract(fetcher: typeof fetch = fetch): Promise
     matches[0].browser_download_url !== expectedUrl
   )
     throw new Error('Contract asset identity mismatch');
-  const asset = await fetcher(expectedUrl);
+  const asset = await fetcher(expectedUrl, { signal });
   if (!asset.ok) throw new Error(`Contract asset unavailable: HTTP ${asset.status}`);
   const bytes = new Uint8Array(await asset.arrayBuffer());
   if (`sha256:${createHash('sha256').update(bytes).digest('hex')}` !== GCP_CE_API_RELEASE.contractDigest)

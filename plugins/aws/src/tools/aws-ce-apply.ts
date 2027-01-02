@@ -3,7 +3,7 @@ import type { PluginInterface } from '../aws/types';
 import type { AwsCeApplyInput } from '../ce/apply';
 import { executeAwsCeApply } from '../ce/apply';
 import type { AwsCeToolContext } from '../ce/artifacts';
-import { makeExecApi } from './shared';
+import { makeExecApi, renderError } from './shared';
 
 export function createAwsCeApplyTool(pi: PluginInterface, makeApi: (cwd: string) => AwsExecApi = makeExecApi) {
   const { Type } = pi.typebox;
@@ -43,12 +43,12 @@ export function createAwsCeApplyTool(pi: PluginInterface, makeApi: (cwd: string)
     async execute(
       _id: string,
       params: AwsCeApplyInput,
-      _signal: AbortSignal | undefined,
+      signal: AbortSignal | undefined,
       _update: unknown,
       ctx: AwsCeToolContext,
     ) {
       try {
-        const { plan, checkpoint } = await executeAwsCeApply(params, ctx, makeApi(ctx.cwd));
+        const { plan, checkpoint } = await executeAwsCeApply(params, ctx, makeApi(ctx.cwd), fetch, signal);
         return {
           content: [
             {
@@ -59,11 +59,12 @@ export function createAwsCeApplyTool(pi: PluginInterface, makeApi: (cwd: string)
           details: { tool: 'aws_ce_apply', planId: plan.planId, planSha256: plan.planSha256, checkpoint },
         };
       } catch (error) {
+        signal?.throwIfAborted();
         return {
           content: [
             {
               type: 'text' as const,
-              text: `AWS CE apply failed: ${error instanceof Error ? error.message : String(error)}`,
+              text: `AWS CE apply failed: ${renderError(error)}`,
             },
           ],
           isError: true,

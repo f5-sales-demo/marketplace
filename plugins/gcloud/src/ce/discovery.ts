@@ -1,5 +1,7 @@
 import { createHash } from 'node:crypto';
-import { type GcloudExecApi, parseGcloudJsonOutput } from '../gcloud/exec';
+import { execGcloudRaw, type GcloudExecApi, GcloudExecError, parseGcloudJsonOutput } from '../gcloud/exec';
+import { basename } from '../gcloud/formatters';
+import { ZONE_PATTERN } from '../gcloud/types';
 import { GCP_CE_IMAGE_PROJECT, type GcpCeDiscovery, type GcpCeImage, type GcpCeReceipt } from './types';
 import { validateImage, validateScope } from './validation';
 
@@ -50,9 +52,13 @@ export async function discoverGcp(
   validateScope(project, region);
   const receipts: GcpCeReceipt[] = [];
   async function query<T>(args: string[]): Promise<T> {
-    if (signal?.aborted) throw new Error('Discovery cancelled');
-    const output = await api.exec('gcloud', args, { signal });
-    if (output.exitCode !== 0) throw new Error('GCP discovery query failed');
+    const output = await execGcloudRaw(api, args, signal).catch((err: unknown) => {
+      if (err instanceof GcloudExecError) {
+        err.message = 'GCP discovery query failed';
+        delete err.evidence;
+      }
+      throw err;
+    });
     const value = parseGcloudJsonOutput<T>(output.stdout);
     receipts.push({
       source: 'gcloud',
@@ -90,24 +96,30 @@ export async function discoverGcp(
     `--project=${project}`,
     '--format=json(config.name)',
   ]);
-  const cloudRegion = await query<{ quotas?: GcpCeDiscovery['quotas'] }>([
+  const cloudRegion = await query<{ quotas?: GcpCeDiscovery['quotas']; zones?: string[] }>([
     'compute',
     'regions',
     'describe',
     region,
     `--project=${project}`,
-    '--format=json(quotas)',
+    '--format=json(quotas,zones)',
   ]);
+  if (!Array.isArray(cloudRegion.zones) || !Array.isArray(cloudRegion.quotas)) {
+    throw new Error('Incomplete region discovery response');
+  }
+  const zones = [...new Set(cloudRegion.zones.map(basename))].sort();
+  if (!zones.length || !zones.every((zone) => ZONE_PATTERN.test(zone) && zone.startsWith(`${region}-`))) {
+    throw new Error('Region discovery returned an invalid zone');
+  }
   const machines = await query<Array<{ name: string; zone: string; guestCpus: number; memoryMb: number }>>([
     'compute',
     'machine-types',
     'list',
     `--project=${project}`,
-    `--filter=zone:(${region}-)`,
+    `--zones=${zones.join(',')}`,
     '--format=json(name,zone,guestCpus,memoryMb)',
   ]);
-  if (!Array.isArray(services) || !Array.isArray(machines) || !Array.isArray(cloudRegion.quotas))
-    throw new Error('Incomplete discovery response');
+  if (!Array.isArray(services) || !Array.isArray(machines)) throw new Error('Incomplete discovery response');
   return {
     schemaVersion: 1,
     project,
@@ -115,15 +127,17 @@ export async function discoverGcp(
     observedAt: new Date().toISOString(),
     receipts,
     images,
-    machineTypes: machines.map((m) => ({
-      name: m.name,
-      zone: m.zone.split('/').at(-1) ?? '',
-      guestCpus: m.guestCpus,
-      memoryMb: m.memoryMb,
-    })),
+    machineTypes: machines
+      .map((m) => ({
+        name: m.name,
+        zone: basename(m.zone),
+        guestCpus: m.guestCpus,
+        memoryMb: m.memoryMb,
+      }))
+      .filter((machine) => zones.includes(machine.zone)),
     billingEnabled: typeof billing.billingEnabled === 'boolean' ? billing.billingEnabled : null,
     enabledApis: services.flatMap((s) => (s.config?.name ? [s.config.name] : [])),
-    quotas: cloudRegion.quotas,
+    quotas: cloudRegion.quotas.map(({ metric, limit, usage }) => ({ metric, limit, usage })),
     checks: {
       iam: 'unknown',
       organizationPolicy: 'unknown',

@@ -8,7 +8,7 @@ user-invocable: false
 
 Authentication is owned by the generic integration lifecycle. Do not run Salesforce login or credential-configuration commands from a model turn.
 
-Ask the user to run `xcsh plugin setup salesforce` in an interactive terminal. That command displays the immutable installer and login argv, required plugin dependencies, inherited environment-variable names, collected profile categories, and verification command before requesting confirmation.
+Ask the user to run `xcsh plugin setup salesforce` in an interactive terminal. Setup verifies the selected Salesforce CLI org and reuses working authentication. When sign-in is needed, review the Salesforce CLI browser login and its instance URL. Review private report mappings after the org is authenticated.
 
 Never echo, request, log, persist, or place credential values in command arguments. Authentication-dependent tools must report `setup_required` with the same canonical setup command until the shared integration probe reports `ready`.
 

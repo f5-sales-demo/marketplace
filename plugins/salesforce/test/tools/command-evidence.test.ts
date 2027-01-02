@@ -1,10 +1,14 @@
 import { afterEach, expect, it } from 'bun:test';
+import { presentation } from '@f5-sales-demo/xcsh/presentation';
 import { Type } from '@sinclair/typebox';
+import { createPinnedExecApi } from '../../src/configuration';
 import {
   configurePersonProfile,
   configureSalesforceContext,
   configureSalesforceExecutor,
 } from '../../src/context/salesforce-context';
+import { presentTool } from '../../src/presentation';
+import { execSfRaw } from '../../src/sf/exec';
 import { createSfDescribeTool } from '../../src/tools/sf-describe';
 import { createSfExecTool } from '../../src/tools/sf-exec';
 import { createSfHelpTool } from '../../src/tools/sf-help';
@@ -211,4 +215,82 @@ it('shared rendering keeps model evidence out of duplicated human output', async
     expect(rendered).not.toContain('commandEvidence');
     expect(rendered).not.toContain('withheld');
   }
+});
+
+it('shows the executed, pinned username in expanded typed query evidence', async () => {
+  const query = "SELECT Id FROM Account WHERE Name = 'Fixture & Sons'";
+  const tool = createSfQueryTool(pi, () =>
+    createPinnedExecApi({
+      async exec(_command, args) {
+        const result =
+          args[0] === 'org'
+            ? { id: '00D000000000001', username: 'fixture@example.com', instanceUrl: 'https://fixture.salesforce.com' }
+            : { records: args.includes(query) ? [] : [{ Id: '005000000000001' }], done: true };
+        return { stdout: JSON.stringify({ status: 0, result }), stderr: '', exitCode: 0 };
+      },
+    }),
+  );
+  const input = { query, target_org: 'fixture-alias' };
+  const result = await tool.execute('pinned', input, undefined, undefined, ctx);
+  const view = presentTool(tool, presentation).presentation.result(result, { expanded: true, isPartial: false }, input);
+  const command = view.sections.find((section) => section.kind === 'code' && section.argv);
+  expect(command?.argv).toEqual([
+    'sf',
+    'data',
+    'query',
+    '--query',
+    query,
+    '--json',
+    '--target-org',
+    'fixture@example.com',
+  ]);
+});
+
+it('raw and expanded evidence redact inline, separate, and nested credentials while keeping literal execution', async () => {
+  const secrets = ['fixture-option-one', 'fixture-option-two', 'fixture-response'];
+  const argv = ['api', 'request', 'rest', '--header', `X-Fixture: ${secrets[0]}`, `--client-secret=${secrets[1]}`];
+  const raw = await execSfRaw(
+    {
+      async exec(_command, args) {
+        expect(args).toEqual(argv);
+        return {
+          stdout: JSON.stringify({
+            status: 0,
+            result: { nested: [{ accessToken: secrets[2], count: 0 }], echo: secrets[0] },
+          }),
+          stderr: `fixture diagnostic ${secrets[1]}`,
+          exitCode: 0,
+        };
+      },
+    },
+    argv,
+  );
+  const tool = presentTool({ name: 'sf_exec' }, presentation);
+  const combined = [
+    raw,
+    tool.presentation.call({ args: argv }, { expanded: false, isPartial: false }),
+    tool.presentation.call({ args: argv }, { expanded: true, isPartial: false }),
+  ];
+  expect(JSON.stringify(combined)).not.toMatch(/fixture-(?:option-one|option-two|response)/);
+  expect(JSON.parse(raw.stdout).result.nested).toEqual([{ accessToken: '[REDACTED]', count: 0 }]);
+  expect(raw.stderr).toContain('fixture diagnostic');
+});
+
+it('cancels a running CLI request without returning cancelled stdout or diagnostics', async () => {
+  const abort = new AbortController();
+  const reason = new Error('fixture cancelled');
+  const tool = createSfQueryTool(pi, () => ({
+    async exec(_command, _args, options) {
+      expect(options?.signal).toBe(abort.signal);
+      abort.abort(reason);
+      return {
+        stdout: '{"status":0,"result":{"records":[{"Name":"discard this"}],"done":true}}',
+        stderr: '',
+        exitCode: 0,
+      };
+    },
+  }));
+  await expect(
+    tool.execute('cancel', { query: 'SELECT Name FROM Account' }, abort.signal, undefined, ctx),
+  ).rejects.toBe(reason);
 });

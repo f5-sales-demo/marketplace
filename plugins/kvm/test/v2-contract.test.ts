@@ -1,9 +1,16 @@
 import { expect, test } from 'bun:test';
-import { readFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { presentation } from '@f5-sales-demo/xcsh/presentation';
 import kvmExtension from '../src/index';
-import { controllerEnvironment, createKvmSmsv2Tools, parseControllerEnvelope } from '../src/tools';
+import {
+  controllerEnvironment,
+  createKvmSmsv2Tools,
+  parseControllerEnvelope,
+  runController,
+  supportsKvmController,
+} from '../src/tools';
 
 const root = join(import.meta.dir, '..');
 
@@ -150,8 +157,48 @@ test('registers setup steps within the xcsh integration timeout contract', async
   });
   expect(integration?.setup?.steps?.length).toBeGreaterThan(0);
   expect(integration?.setup?.steps?.map((step) => step.timeoutMs)).toEqual([7_200_000]);
-  expect(integration?.dependencies).toEqual(['platform']);
+  expect(integration?.dependencies).toEqual(supportsKvmController() ? ['platform'] : []);
   expect(integration?.setup?.pluginDependencies).toEqual(['platform']);
+});
+
+test('detects only controller-supported Ubuntu x86-64 hosts', () => {
+  const ubuntu = () => 'ID=ubuntu\nVERSION_ID="24.04"\n';
+  expect(supportsKvmController({ platform: 'linux', arch: 'x64' }, ubuntu)).toBe(true);
+  expect(supportsKvmController({ platform: 'linux', arch: 'arm64' }, ubuntu)).toBe(false);
+  expect(supportsKvmController({ platform: 'linux', arch: 'x64' }, () => 'ID=debian\nVERSION_ID=24.04')).toBe(false);
+  expect(supportsKvmController({ platform: 'linux', arch: 'x64' }, () => 'ID=ubuntu\nVERSION_ID=22.04')).toBe(false);
+});
+
+test('unsupported host status bypasses the Platform readiness gate and never starts the controller', async () => {
+  const platform = Object.getOwnPropertyDescriptor(process, 'platform');
+  if (!platform?.configurable) throw new Error('Cannot simulate an unsupported host');
+  let integration:
+    | { dependencies: string[]; setup: { pluginDependencies: string[] }; probe(): Promise<unknown> }
+    | undefined;
+  const Type = new Proxy({}, { get: () => () => ({}) });
+  try {
+    Object.defineProperty(process, 'platform', { configurable: true, value: 'darwin' });
+    await kvmExtension(
+      {
+        presentation,
+        typebox: { Type: Type as never },
+        setLabel: () => {},
+        integrations: {
+          register: (definition: unknown) => {
+            integration = definition as typeof integration;
+          },
+        },
+      },
+      () => {
+        throw new Error('The unsupported host must not invoke the controller');
+      },
+    );
+    expect(integration?.setup.pluginDependencies).toEqual(['platform']);
+    expect(integration?.dependencies).toEqual([]);
+    expect(await integration?.probe()).toEqual({ state: 'unavailable', reason: 'unsupported_host' });
+  } finally {
+    Object.defineProperty(process, 'platform', platform);
+  }
 });
 
 test('integration setup remains required until the owned deployment is accepted', async () => {
@@ -193,7 +240,7 @@ test('integration setup remains required until the owned deployment is accepted'
       };
     },
   );
-  if (process.platform === 'linux' && process.arch === 'x64') {
+  if (supportsKvmController()) {
     expect(await integration?.probe?.()).toEqual({
       state: 'setup_required',
       reason: 'dependency_missing',
@@ -201,7 +248,7 @@ test('integration setup remains required until the owned deployment is accepted'
     });
     expect(calls).toEqual([{ command: 'setup', action: 'status' }]);
   } else {
-    expect(await integration?.probe?.()).toEqual({ state: 'unavailable', reason: 'dependency_missing' });
+    expect(await integration?.probe?.()).toEqual({ state: 'unavailable', reason: 'unsupported_host' });
     expect(calls).toEqual([]);
   }
 });
@@ -257,11 +304,54 @@ test('integration readiness probe uses the active F5 login profile environment',
     },
   );
 
-  if (process.platform === 'linux' && process.arch === 'x64') {
+  if (supportsKvmController()) {
     expect(await integration?.probe?.()).toEqual({ state: 'ready', value: expect.anything() });
     expect(observedEnvironment?.XCSH_API_URL).toBe('https://active.example.test');
     expect(observedEnvironment?.XCSH_API_TOKEN).toBe('active-token');
     expect(observedEnvironment?.XCSH_NAMESPACE).toBe('active-namespace');
     expect(observedEnvironment?.LD_PRELOAD).not.toBe('/untrusted/library.so');
+  }
+});
+
+test('all tools pass cancellation to their controller and skip pre-cancelled invocations', async () => {
+  const Type = new Proxy({}, { get: () => () => ({}) });
+  const calls: { command: string; signal?: AbortSignal }[] = [];
+  const tools = createKvmSmsv2Tools({ typebox: { Type: Type as never } }, (command, _params, _action, _env, signal) => {
+    calls.push({ command, signal });
+    return { schemaVersion: 'kvm.smsv2/v3', controllerVersion: '3.0.3', action: command, ok: true };
+  });
+  const signal = new AbortController().signal;
+  for (const tool of tools) {
+    await tool.execute('fixture', {}, signal, undefined, {});
+    await expect(tool.execute('fixture', {}, AbortSignal.abort(), undefined, {})).rejects.toThrow();
+  }
+  expect(calls).toEqual(tools.map((tool) => ({ command: tool.name.replace('kvm_smsv2_', ''), signal })));
+});
+
+test('controller cancellation waits for the process to finish its signal handler', async () => {
+  const directory = mkdtempSync(join(tmpdir(), 'kvm-controller-cancellation-'));
+  const abort = new AbortController();
+  const started = join(directory, 'started');
+  const reaped = join(directory, 'finished');
+  const script = [
+    "import { writeFileSync } from 'node:fs';",
+    "process.on('SIGTERM', () => {",
+    "  writeFileSync(process.argv[2], 'done');",
+    '  process.exit(0);',
+    '});',
+    "writeFileSync(process.argv[1], 'ready');",
+    'setTimeout(() => process.exit(2), 4000);',
+  ].join('\n');
+  const execution = runController([process.execPath, '-e', script, started, reaped], process.env, abort.signal);
+  try {
+    for (let count = 0; count < 200 && !existsSync(started); count++) await Bun.sleep(5);
+    expect(existsSync(started)).toBe(true);
+    abort.abort();
+    await expect(execution).rejects.toThrow();
+    expect(existsSync(reaped)).toBe(true);
+  } finally {
+    abort.abort();
+    await execution.catch(() => undefined);
+    rmSync(directory, { recursive: true, force: true });
   }
 });

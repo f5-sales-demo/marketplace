@@ -1,6 +1,8 @@
+import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
 export const KVM_SMSV2_PROTOCOL = 'kvm.smsv2/v3';
+export const KVM_SMSV2_CONTROLLER_VERSION = '3.0.3';
 export const KVM_SMSV2_CONTROLLER = resolve(import.meta.dir, '..', 'scripts', 'kvm-smsv2ctl');
 
 interface ExtensionApi {
@@ -25,7 +27,8 @@ export type ControllerInvoker = (
   params?: Record<string, unknown>,
   action?: string,
   environment?: Record<string, string | undefined>,
-) => ControllerEnvelope;
+  signal?: AbortSignal,
+) => ControllerEnvelope | Promise<ControllerEnvelope>;
 
 const CONTROLLER_LOGIN_KEYS = [
   'XCSH_API_URL',
@@ -40,9 +43,12 @@ export function controllerEnvironment(ctx?: ToolExecutionContext): Record<string
   const active = ctx?.settings?.get('bash.environment');
   if (!active || typeof active !== 'object' || Array.isArray(active)) return environment;
   const values = active as Record<string, unknown>;
-  for (const name of CONTROLLER_LOGIN_KEYS) {
-    const value = values[name];
-    if (!environment[name] && typeof value === 'string' && value) environment[name] = value;
+  if (['XCSH_API_URL', 'XCSH_API_TOKEN', 'XCSH_LOGIN_PROFILE'].some((name) => typeof values[name] === 'string')) {
+    for (const name of CONTROLLER_LOGIN_KEYS) {
+      const value = values[name];
+      if (typeof value === 'string' && value) environment[name] = value;
+      else delete environment[name];
+    }
   }
   return environment;
 }
@@ -70,29 +76,71 @@ export function controllerArgv(command: string, params: Record<string, unknown> 
   return [KVM_SMSV2_CONTROLLER, '--json', command, ...(action ? [action] : []), '--params', JSON.stringify(params)];
 }
 
-export const invokeController: ControllerInvoker = (command, params = {}, action, environment = process.env) => {
-  const result = Bun.spawnSync(controllerArgv(command, params, action), {
-    stdout: 'pipe',
-    stderr: 'pipe',
-    env: environment,
-  });
+export async function runController(
+  argv: string[],
+  environment: Record<string, string | undefined>,
+  signal?: AbortSignal,
+) {
+  signal?.throwIfAborted();
+  const child = Bun.spawn(argv, { stdin: 'ignore', stdout: 'pipe', stderr: 'pipe', env: environment });
+  const abort = () => child.kill('SIGTERM');
+  signal?.addEventListener('abort', abort, { once: true });
+  try {
+    const [exitCode, stdout, stderr] = await Promise.all([
+      child.exited,
+      new Response(child.stdout).bytes(),
+      new Response(child.stderr).bytes(),
+    ]);
+    signal?.throwIfAborted();
+    return { exitCode, stdout, stderr };
+  } finally {
+    signal?.removeEventListener('abort', abort);
+  }
+}
+
+export function supportsKvmController(
+  host: Pick<NodeJS.Process, 'platform' | 'arch'> = process,
+  readRelease = () => readFileSync('/etc/os-release', 'utf8'),
+) {
+  if (host.platform !== 'linux' || host.arch !== 'x64') return false;
+  try {
+    const release = readRelease();
+    return /^ID=(?:ubuntu|"ubuntu")$/m.test(release) && /^VERSION_ID=(?:24\.04|"24\.04")$/m.test(release);
+  } catch {
+    return false;
+  }
+}
+
+export const invokeController: ControllerInvoker = async (
+  command,
+  params = {},
+  action,
+  environment = process.env,
+  signal,
+) => {
+  if (!supportsKvmController()) throw new Error('KVM requires Ubuntu 24.04 x86-64.');
+  const result = await runController(controllerArgv(command, params, action), environment, signal);
   return parseControllerEnvelope(command, result.exitCode, result.stdout, result.stderr);
 };
 
-function toolResult(
+async function toolResult(
   name: string,
   invoke: ControllerInvoker,
   params: Record<string, unknown>,
   ctx?: ToolExecutionContext,
+  signal?: AbortSignal,
 ) {
   const action = name.replace('kvm_smsv2_', '');
   try {
-    const result = invoke(action, params, undefined, controllerEnvironment(ctx));
+    signal?.throwIfAborted();
+    const result = await invoke(action, params, undefined, controllerEnvironment(ctx), signal);
+    signal?.throwIfAborted();
     return { content: [{ type: 'text', text: JSON.stringify(result) }], details: result };
   } catch (error) {
+    if (signal?.aborted) throw error;
     const result = {
       schemaVersion: KVM_SMSV2_PROTOCOL,
-      controllerVersion: '3.0.2',
+      controllerVersion: KVM_SMSV2_CONTROLLER_VERSION,
       action,
       ok: false,
       error: error instanceof Error ? error.message : String(error),
@@ -123,10 +171,10 @@ export function createKvmSmsv2Tools(pi: ExtensionApi, invoke: ControllerInvoker 
       execute: async (
         _id: string,
         _params: Record<string, unknown>,
-        _signal: AbortSignal | undefined,
+        signal: AbortSignal | undefined,
         _onUpdate: unknown,
         ctx: ToolExecutionContext,
-      ) => toolResult('kvm_smsv2_readiness', invoke, {}, ctx),
+      ) => toolResult('kvm_smsv2_readiness', invoke, {}, ctx, signal),
     },
     {
       name: 'kvm_smsv2_deploy',
@@ -137,10 +185,10 @@ export function createKvmSmsv2Tools(pi: ExtensionApi, invoke: ControllerInvoker 
       execute: async (
         _id: string,
         params: Record<string, unknown>,
-        _signal: AbortSignal | undefined,
+        signal: AbortSignal | undefined,
         _onUpdate: unknown,
         ctx: ToolExecutionContext,
-      ) => toolResult('kvm_smsv2_deploy', invoke, params, ctx),
+      ) => toolResult('kvm_smsv2_deploy', invoke, params, ctx, signal),
     },
     {
       name: 'kvm_smsv2_status',
@@ -150,10 +198,10 @@ export function createKvmSmsv2Tools(pi: ExtensionApi, invoke: ControllerInvoker 
       execute: async (
         _id: string,
         _params: Record<string, unknown>,
-        _signal: AbortSignal | undefined,
+        signal: AbortSignal | undefined,
         _onUpdate: unknown,
         ctx: ToolExecutionContext,
-      ) => toolResult('kvm_smsv2_status', invoke, {}, ctx),
+      ) => toolResult('kvm_smsv2_status', invoke, {}, ctx, signal),
     },
     {
       name: 'kvm_smsv2_reconcile',
@@ -163,10 +211,10 @@ export function createKvmSmsv2Tools(pi: ExtensionApi, invoke: ControllerInvoker 
       execute: async (
         _id: string,
         params: Record<string, unknown>,
-        _signal: AbortSignal | undefined,
+        signal: AbortSignal | undefined,
         _onUpdate: unknown,
         ctx: ToolExecutionContext,
-      ) => toolResult('kvm_smsv2_reconcile', invoke, params, ctx),
+      ) => toolResult('kvm_smsv2_reconcile', invoke, params, ctx, signal),
     },
     {
       name: 'kvm_smsv2_destroy',
@@ -177,10 +225,10 @@ export function createKvmSmsv2Tools(pi: ExtensionApi, invoke: ControllerInvoker 
       execute: async (
         _id: string,
         _params: Record<string, unknown>,
-        _signal: AbortSignal | undefined,
+        signal: AbortSignal | undefined,
         _onUpdate: unknown,
         ctx: ToolExecutionContext,
-      ) => toolResult('kvm_smsv2_destroy', invoke, {}, ctx),
+      ) => toolResult('kvm_smsv2_destroy', invoke, {}, ctx, signal),
     },
   ];
 }

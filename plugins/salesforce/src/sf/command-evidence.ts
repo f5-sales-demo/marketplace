@@ -1,4 +1,5 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
+import { salesforceArgvEvidence } from './sanitize';
 
 export interface CommandEvidence {
   commands: string[][];
@@ -14,13 +15,7 @@ export function recordSalesforceCommand(args: readonly string[]): void {
   if (!evidence) return;
   // Passthrough commands can carry credential flags or HTTP headers. Withhold the
   // complete invocation rather than describing a redacted command as exact.
-  if (
-    args.some((arg) =>
-      /(?:access[-_]?token|refresh[-_]?token|auth[-_]?url|client[-_]?secret|password|authorization|--header|^-H|^-h(?:$|[^a-z])|force:\/\/)/i.test(
-        arg,
-      ),
-    )
-  ) {
+  if (salesforceArgvEvidence(args).withheld) {
     evidence.withheld++;
     return;
   }
