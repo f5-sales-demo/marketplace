@@ -109,13 +109,15 @@ export function presentTool<T extends { name: string; label?: string }>(tool: T,
           summary =
             r.reason === 'unsupported_host'
               ? 'KVM requires Ubuntu 24.04 x86-64'
-              : r.reason === 'permission_denied'
-                ? 'KVM host requires passwordless sudo'
-                : r.state === 'ready'
-                  ? 'KVM host ready'
-                  : r.state === 'setup_required'
-                    ? 'KVM host requires setup'
-                    : 'KVM host readiness unknown';
+              : r.reason === 'virtualization_unavailable'
+                ? 'KVM virtualization unavailable'
+                : r.reason === 'permission_denied'
+                  ? 'KVM host requires passwordless sudo'
+                  : r.state === 'ready'
+                    ? 'KVM host ready'
+                    : r.state === 'setup_required'
+                      ? 'KVM host requires setup'
+                      : 'KVM host readiness unknown';
           sections = [
             fields(
               {

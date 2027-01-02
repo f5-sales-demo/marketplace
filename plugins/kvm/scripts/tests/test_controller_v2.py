@@ -845,6 +845,9 @@ class ControllerContractTests(unittest.TestCase):
             runner = mock.Mock()
             with (
                 mock.patch.dict(os.environ, {}, clear=True),
+                mock.patch.object(
+                    controller, "virtualization_unavailable", return_value=False
+                ),
                 mock.patch.object(controller, "install_bundle") as install_bundle,
                 mock.patch.object(controller, "_setup_apply") as setup_apply,
             ):
@@ -884,6 +887,11 @@ class ControllerContractTests(unittest.TestCase):
                                 controller, "supported_host", return_value=True
                             ),
                             mock.patch.object(
+                                controller,
+                                "virtualization_unavailable",
+                                return_value=False,
+                            ),
+                            mock.patch.object(
                                 controller, "passwordless_sudo", return_value=False
                             ),
                             mock.patch.object(controller, "dispatch") as dispatch,
@@ -909,6 +917,168 @@ class ControllerContractTests(unittest.TestCase):
         self.assertEqual(status["reason"], "unsupported_host")
         runner.run.assert_not_called()
         runner.checked.assert_not_called()
+
+    def test_virtualization_preflight_distinguishes_device_guest_and_recoverable_hosts(
+        self,
+    ):
+        with tempfile.TemporaryDirectory() as directory:
+            root = pathlib.Path(directory)
+            device = root / "kvm"
+            cpuinfo = root / "cpuinfo"
+            container = root / "container"
+            with (
+                mock.patch.object(controller, "KVM_DEVICE", device),
+                mock.patch.object(controller, "CPUINFO", cpuinfo),
+                mock.patch.object(controller, "CONTAINER_MARKERS", (container,)),
+            ):
+                # No readable capability evidence leaves the existing setup route available.
+                self.assertFalse(controller.virtualization_unavailable())
+                cpuinfo.write_text("processor : 0\nmodel name : Unknown\n")
+                self.assertFalse(controller.virtualization_unavailable())
+                cpuinfo.write_text("flags : fpu hypervisor\n")
+                self.assertTrue(controller.virtualization_unavailable())
+                for flag in ("vmx", "svm"):
+                    cpuinfo.write_text(f"flags : fpu {flag}\n")
+                    self.assertFalse(controller.virtualization_unavailable())
+                container.touch()
+                self.assertTrue(controller.virtualization_unavailable())
+                device.touch()
+                self.assertTrue(controller.virtualization_unavailable())
+                device.unlink()
+                device.symlink_to("/dev/null")
+                self.assertFalse(controller.virtualization_unavailable())
+                with mock.patch.object(
+                    controller,
+                    "KVM_DEVICE",
+                    mock.Mock(stat=mock.Mock(side_effect=PermissionError)),
+                ):
+                    self.assertFalse(controller.virtualization_unavailable())
+
+    def test_unavailable_virtualization_blocks_setup_status_apply_and_resume_without_effects(
+        self,
+    ):
+        with tempfile.TemporaryDirectory() as directory:
+            root = pathlib.Path(directory) / "state"
+            with (
+                mock.patch.dict(
+                    os.environ, {"KVM_SMSV2_STATE_DIR": str(root)}, clear=True
+                ),
+                mock.patch.object(controller, "supported_host", return_value=True),
+                mock.patch.object(
+                    controller, "virtualization_unavailable", return_value=True
+                ),
+                mock.patch.object(controller, "_credentials") as credentials,
+                mock.patch.object(controller, "Runner") as runner,
+                mock.patch.object(controller, "install_bundle") as install_bundle,
+                mock.patch.object(controller, "_setup_apply") as setup_apply,
+                mock.patch.object(controller, "_setup_resume") as setup_resume,
+            ):
+                stdout = io.StringIO()
+                with mock.patch("sys.stdout", stdout):
+                    controller.main(["--json", "setup", "status"])
+                outcome = json.loads(stdout.getvalue())["result"]
+                self.assertEqual(outcome["state"], "unavailable")
+                self.assertEqual(outcome["reason"], "virtualization_unavailable")
+                self.assertIs(outcome["checks"]["virtualization"], False)
+                self.assertFalse(outcome["deploymentAccepted"])
+                for action in ("apply", "resume"):
+                    with self.subTest(action=action):
+                        stderr = io.StringIO()
+                        with (
+                            mock.patch("sys.stderr", stderr),
+                            self.assertRaises(SystemExit) as raised,
+                        ):
+                            controller.main(["--json", "setup", action])
+                        self.assertEqual(raised.exception.code, 1)
+                        self.assertIn(
+                            "/dev/kvm", json.loads(stderr.getvalue())["error"]
+                        )
+                        self.assertFalse(root.exists())
+            credentials.assert_not_called()
+            runner.return_value.run.assert_not_called()
+            runner.return_value.checked.assert_not_called()
+            install_bundle.assert_not_called()
+            setup_apply.assert_not_called()
+            setup_resume.assert_not_called()
+
+    def test_setup_stops_before_lock_if_virtualization_disappears_during_validation(
+        self,
+    ):
+        with tempfile.TemporaryDirectory() as directory:
+            root = pathlib.Path(directory) / "state"
+            for action in ("apply", "resume"):
+                with (
+                    self.subTest(action=action),
+                    mock.patch.dict(
+                        os.environ,
+                        {
+                            "KVM_SMSV2_STATE_DIR": str(root),
+                            "XCSH_NAMESPACE": "application",
+                        },
+                        clear=True,
+                    ),
+                    mock.patch.object(controller, "supported_host", return_value=True),
+                    mock.patch.object(
+                        controller,
+                        "virtualization_unavailable",
+                        side_effect=[False, True],
+                    ),
+                    mock.patch.object(controller, "_credentials"),
+                    mock.patch.object(
+                        controller, "passwordless_sudo", return_value=True
+                    ),
+                    mock.patch.object(controller.StateStore, "lock") as lock,
+                    mock.patch.object(controller, "install_bundle") as install_bundle,
+                    mock.patch("sys.stderr", new_callable=io.StringIO) as stderr,
+                    self.assertRaises(SystemExit) as raised,
+                ):
+                    controller.main(["--json", "setup", action])
+                self.assertEqual(raised.exception.code, 1)
+                self.assertIn("/dev/kvm", json.loads(stderr.getvalue())["error"])
+                lock.assert_not_called()
+                install_bundle.assert_not_called()
+                self.assertFalse(root.exists())
+
+    def test_setup_handles_virtualization_disappearing_before_apply(self):
+        with tempfile.TemporaryDirectory() as directory:
+            child = pathlib.Path(directory) / "state"
+            store = controller.StateStore(child)
+            runner = mock.Mock()
+            with (
+                mock.patch.object(controller, "_credentials"),
+                mock.patch.object(controller, "_config") as configure,
+                mock.patch.object(
+                    controller,
+                    "readiness",
+                    return_value={
+                        "state": "unavailable",
+                        "reason": "virtualization_unavailable",
+                    },
+                ),
+                self.assertRaisesRegex(controller.ControllerError, "/dev/kvm"),
+            ):
+                controller._setup_apply(store, {}, runner)
+            configure.assert_not_called()
+            runner.checked.assert_not_called()
+            with (
+                mock.patch.object(
+                    controller, "virtualization_unavailable", return_value=False
+                ),
+                mock.patch.object(controller, "_credentials"),
+                mock.patch.object(
+                    controller,
+                    "readiness",
+                    return_value={
+                        "state": "unavailable",
+                        "reason": "virtualization_unavailable",
+                    },
+                ),
+                mock.patch.object(controller, "install_bundle") as install_bundle,
+                self.assertRaisesRegex(controller.ControllerError, "/dev/kvm"),
+            ):
+                controller.dispatch("setup", "apply", {}, store, runner)
+            install_bundle.assert_not_called()
+            self.assertFalse(child.exists())
 
     def test_sudo_subprocess_receives_noninteractive_flag(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -1121,6 +1291,9 @@ class ControllerContractTests(unittest.TestCase):
         )
         with (
             mock.patch.object(
+                controller, "virtualization_unavailable", return_value=False
+            ),
+            mock.patch.object(
                 controller, "_group_names", return_value={"kvm", "libvirt"}
             ),
             mock.patch.object(controller, "_memory_gib", return_value=64),
@@ -1142,6 +1315,9 @@ class ControllerContractTests(unittest.TestCase):
         runner = mock.Mock()
         runner.run.return_value = subprocess.CompletedProcess([], 1, "", "")
         with (
+            mock.patch.object(
+                controller, "virtualization_unavailable", return_value=False
+            ),
             mock.patch.object(
                 controller, "storage_root", return_value="/var/lib/libvirt/images"
             ),
@@ -1314,6 +1490,14 @@ class ControllerContractTests(unittest.TestCase):
         deploy.assert_called_once_with(store, {}, runner)
 
     def test_clean_host_setup_repairs_requirements_checkpoints_and_reboots(self):
+        for vendor, flag, module in (
+            ("GenuineIntel", "vmx", "kvm_intel"),
+            ("AuthenticAMD", "svm", "kvm_amd"),
+        ):
+            with self.subTest(vendor=vendor, module=module):
+                self._assert_clean_host_setup(vendor, flag, module)
+
+    def _assert_clean_host_setup(self, vendor, flag, module):
         before = {
             "state": "setup_required",
             "checks": {
@@ -1342,7 +1526,13 @@ class ControllerContractTests(unittest.TestCase):
         runner.checked.return_value = ""
         with tempfile.TemporaryDirectory() as directory:
             store = controller.StateStore(pathlib.Path(directory))
+            cpuinfo = store.root / "cpuinfo"
+            cpuinfo.write_text(f"vendor_id : {vendor}\nflags : fpu {flag}\n")
             with (
+                mock.patch.object(controller, "CPUINFO", cpuinfo),
+                mock.patch.object(
+                    controller.platform, "processor", return_value="x86_64"
+                ),
                 mock.patch.object(
                     controller,
                     "_credentials",
@@ -1377,6 +1567,10 @@ class ControllerContractTests(unittest.TestCase):
         checked_commands = [call.args[0] for call in runner.checked.call_args_list]
         self.assertIn(["sudo", "apt-get", "update"], checked_commands)
         self.assertIn(["sudo", "systemctl", "reboot"], checked_commands)
+        self.assertEqual(
+            [call.args[0] for call in runner.run.call_args_list],
+            [["sudo", "modprobe", "kvm"], ["sudo", "modprobe", module]],
+        )
 
     def test_partial_setup_changes_only_the_missing_group(self):
         ready_checks = {

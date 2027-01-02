@@ -1,7 +1,7 @@
 {
   "name": "kvm",
   "description": "Dual-NIC KVM Secure Mesh Site v2 with isolated SLO, home-LAN SLI, inside VIP, and rollback-protected host preparation",
-  "version": "3.2.7",
+  "version": "3.2.8",
   "homepage": "https://github.com/f5-sales-demo/marketplace/tree/main/plugins/kvm",
   "license": "Apache-2.0",
   "author": {
@@ -47,7 +47,10 @@
     "platforms": ["linux"],
     "setupInput": ["An active F5 login profile and application namespace"],
     "persistentChanges": [],
-    "setupNotes": ["The controller checks passwordless sudo before installation or deployment."],
+    "setupNotes": [
+      "Hosts that cannot expose KVM stop before setup changes.",
+      "The controller checks passwordless sudo before installation or deployment."
+    ],
     "setupEffects": [
       {
         "description": "Apply kvm host setup",

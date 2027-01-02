@@ -96,8 +96,20 @@ test_kvm_installed_cache_executes() {
       "$PLUGIN_ROOT/tsconfig.json" \
       "$installed/kvm/"
     output=$(cd / && KVM_SMSV2_STATE_DIR="$state" "$installed/kvm/scripts/kvm-smsv2ctl" --json readiness)
-    jq -e '.schemaVersion == "kvm.smsv2/v3" and .controllerVersion == "3.0.3" and .action == "readiness" and .ok == true and .result.checks.artifacts == true' \
-      <<<"$output" >/dev/null || exit 1
+    jq -e '
+      .schemaVersion == "kvm.smsv2/v3" and
+      .controllerVersion == "3.0.4" and
+      .action == "readiness" and
+      .ok == true and
+      (
+        .result.checks.artifacts == true or
+        (
+          .result.state == "unavailable" and
+          .result.reason == "virtualization_unavailable" and
+          .result.checks.virtualization == false
+        )
+      )
+    ' <<<"$output" >/dev/null || exit 1
     (cd / && python3 "$installed/kvm/scripts/tests/test_controller_v2.py") || exit 1
     (cd / && python3 "$installed/kvm/scripts/tests/test_home_lan.py") || exit 1
     (cd "$installed/kvm" && bun install --frozen-lockfile --ignore-scripts) || exit 1

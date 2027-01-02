@@ -49,6 +49,23 @@ test('readiness summarizes state, consequential checks and capacity units', () =
       .every((s) => s.previewFields === 'all'),
   ).toBe(true);
 });
+test('known unavailable virtualization reports the needed host capability', () => {
+  const guidance = 'Expose /dev/kvm to the guest.';
+  const v = view('readiness', {
+    state: 'unavailable',
+    reason: 'virtualization_unavailable',
+    guidance,
+    checks: { platform: true, virtualization: false },
+  });
+  expect(v.summary).toBe('KVM virtualization unavailable');
+  expect(values(v)).toMatchObject({ State: 'unavailable', Guidance: guidance, 'Platform supported': true });
+  expect((v.sections ?? []).find((section) => section.kind === 'table')).toMatchObject({
+    rows: [
+      { check: 'platform', ready: true },
+      { check: 'virtualization', ready: false },
+    ],
+  });
+});
 test('call declares exact controller argv including params and effective scope', () => {
   const args = { siteName: "synthetic ' site", applicationNamespace: '' };
   const v = tool('deploy').presentation.call(args, { expanded: false, isPartial: false });
