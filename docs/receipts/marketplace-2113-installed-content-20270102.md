@@ -72,3 +72,14 @@ The kernel denied Internet sockets, and no prompt or connection occurred.
 These are compatibility and delivery checks. Installed workflow
 presentation, live service, and Excel retain separate acceptance.
 Temporary packages, fixtures, and captures were removed.
+
+## Brand command attempt
+
+The isolated managed MacBook install matched all 23 files in immutable
+Brand 1.2.3, and normal discovery exposed `/brand:brand-status`. One
+guarded terminal submission dispatched the exact installed collector
+and denied an unapproved read. The driver stopped before recording the
+original collapsed result. The rejected call's input was withheld by
+the guard, so no grounded additional read could be allowed for a second
+attempt. The capture and defaults gates remain open. The pane,
+installation, and private scratch were removed.
