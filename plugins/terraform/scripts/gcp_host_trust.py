@@ -884,26 +884,10 @@ def _contiguous_noble_mirror_indices(
     return set(indices)
 
 
-def _noble_ipv6_overwritten_init_rows(
-    rows: list[str],
-    original: int,
-    mirror: int,
-    echo: int,
-    hostname: str,
-    init: tuple[float, str, str],
-) -> set[int]:
-    """Require the exact console overwrite and a repeat of the preceding ECDSA art."""
-    uptime, producer, init_payload = init
-    border = "+" * 19
-    overwritten = (
-        init_payload.rsplit(" Up ", 1)[0]
-        + f"init[{producer}]: ci-info: {border}Route IPv6 info{border}"
-    )
-    row = GENERATION_JOURNAL_ENVELOPE.fullmatch(rows[echo])
-    if row is None or row["payload"] != overwritten:
-        return set()
-    previous = _checked_mirror_timestamp(row, hostname, producer, overwritten, None)
-
+def _preceding_noble_ecdsa_art_tail(
+    rows: list[str], original: int, hostname: str, uptime: float, producer: str
+) -> list[str]:
+    """Verify the preceding ECDSA randomart and return its visible tail."""
     msg = "Incomplete or changed overwritten cloud-init generation evidence"
     ecdsa_start = "Generating public/private ecdsa key pair."
     starts = [
@@ -933,9 +917,33 @@ def _noble_ipv6_overwritten_init_rows(
     if tuple(ecdsa[GENERATION_RANDOMART_START + 1 :]) != _randomart(digest_bytes)[1:]:
         raise ValueError(msg)
 
+    return ecdsa[GENERATION_RANDOMART_START + 2 :]
+
+
+def _noble_ipv6_overwritten_init_rows(
+    rows: list[str],
+    original: int,
+    mirror: int,
+    echo: int,
+    hostname: str,
+    init: tuple[float, str, str],
+) -> set[int]:
+    """Require the exact console overwrite and a repeat of the preceding ECDSA art."""
+    uptime, producer, init_payload = init
+    border = "+" * 19
+    overwritten = (
+        init_payload.rsplit(" Up ", 1)[0]
+        + f"init[{producer}]: ci-info: {border}Route IPv6 info{border}"
+    )
+    row = GENERATION_JOURNAL_ENVELOPE.fullmatch(rows[echo])
+    if row is None or row["payload"] != overwritten:
+        return set()
+    previous = _checked_mirror_timestamp(row, hostname, producer, overwritten, None)
+
+    msg = "Incomplete or changed overwritten cloud-init generation evidence"
+    tail = _preceding_noble_ecdsa_art_tail(rows, original, hostname, uptime, producer)
     # The two console writes overwrite the banner suffix and the first art row.
     # The next row retains the network table prefix and the second art row.
-    tail = ecdsa[GENERATION_RANDOMART_START + 2 :]
     if mirror - echo != len(tail) + 1:
         raise ValueError(msg)
     tail[0] = (

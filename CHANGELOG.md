@@ -59,7 +59,7 @@ and this project adheres to
 
 - **`platform`** v6.3.125 and **`terraform`** v2.4.427 bind GCP capture to the current F5 login profile store (#1559).
 
-- **`terraform`** v2.4.428 checks the GCP observer’s overlapping cloud-init console output against the original host-key evidence (#1559).
+- **`terraform`** v2.4.429 checks the GCP observer’s overlapping cloud-init console output against the original host-key evidence (#1559).
 
 - **`terraform`** v2.4.426 reuses verified CE VM and observer sources during the original guest capture (#1559).
 
