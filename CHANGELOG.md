@@ -15,6 +15,8 @@ and this project adheres to
 
 ## [Unreleased]
 
+- **`salesforce`** v3.2.7 shows org scope and connection in the collapsed tool card and reports missing connection evidence as unknown. (#2109)
+
 - **`salesforce`** v3.2.6 makes the documented typed Salesforce reads available to the delegated CLI operator. (#2101)
 
 - **`kvm`** v3.2.7 checks host and Platform readiness before setup, reports unsupported hosts, propagates cancellation to controller processes, and preserves recovery receipts. (#2089)

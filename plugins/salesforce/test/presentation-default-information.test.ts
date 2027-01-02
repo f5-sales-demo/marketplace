@@ -98,3 +98,26 @@ for (const theme of ['dark', 'light'] as const) {
     });
   }
 }
+
+test('collapsed native disclosure shows org scope and connection without opening details', async () => {
+  const orgEvidence = {
+    username: 'synthetic@example.com',
+    instanceUrl: 'https://salesforce.example.com',
+    connectedStatus: 'Connected',
+  };
+  const display = await registered('sf_org_display', { target_org: '' }, undefined, 'display-default');
+  display.updateResult({ content: [], details: { orgEvidence } });
+  const collapsed = plain(display.render(40));
+  expect(collapsed).toContain('Default org');
+  expect(collapsed).toContain('Connected');
+  expect(collapsed).not.toContain(orgEvidence.username);
+  display.setDisclosure(true, false, '');
+  expect(plain(display.render(76))).toContain(orgEvidence.username);
+
+  const scoped = await registered('sf_org_display', { target_org: 'demo' }, undefined, 'display-scoped');
+  scoped.updateResult({ content: [], details: { orgEvidence: { ...orgEvidence, connectedStatus: 'Disconnected' } } });
+  expect(plain(scoped.render(40))).toContain('demo');
+  expect(plain(scoped.render(40))).toContain('Disconnected');
+  scoped.updateResult({ content: [], details: { orgEvidence: { ...orgEvidence, connectedStatus: '' } } });
+  expect(plain(scoped.render(40))).toContain('Unknown · demo');
+});

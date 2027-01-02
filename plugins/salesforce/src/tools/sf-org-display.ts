@@ -64,11 +64,12 @@ export function createSfOrgDisplayTool(pi: PluginHost, makeApi: (cwd: string) =>
           throw new Error('Invalid Salesforce org response: authenticated identity is not verified.');
 
         // SECURITY: only extract whitelisted fields
+        const connection = typeof raw.connectedStatus === 'string' ? raw.connectedStatus.trim() : '';
         const org: SfOrg = {
           username: String(raw.username ?? ''),
           orgId: String(raw.id ?? raw.orgId ?? ''),
           instanceUrl: String(raw.instanceUrl ?? ''),
-          connectedStatus: String(raw.connectedStatus ?? 'Connected'),
+          connectedStatus: connection || 'Unknown',
           alias: raw.alias ? String(raw.alias) : undefined,
           ...(typeof raw.isDefaultUsername === 'boolean' ? { isDefault: raw.isDefaultUsername } : {}),
           isSandbox: Boolean(raw.isSandbox ?? false),

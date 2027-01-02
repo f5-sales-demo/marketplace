@@ -30,7 +30,7 @@ export function orgView(
   p: PresentationAPI,
   result: Result,
   options: Options,
-  _args: Args,
+  args: Args,
   _operation = 'sf org display',
 ): View {
   const details = record(result.details);
@@ -55,8 +55,10 @@ export function orgView(
       ],
     };
   const available = (v: unknown) => v !== null && v !== undefined && v !== '';
-  const status = org.connectedStatus;
+  const status = typeof org.connectedStatus === 'string' ? org.connectedStatus.trim() : '';
+  const scope = typeof args.target_org === 'string' && args.target_org ? args.target_org : 'Default org';
   return {
+    summary: `${status || 'Unknown'} · ${scope}`,
     states:
       !available(org.username) || !available(org.instanceUrl)
         ? [{ kind: 'info', text: 'Identity unknown' }]
@@ -91,7 +93,7 @@ export function orgView(
                   orgEvidence: org,
                 },
               },
-              _args,
+              args,
             ),
           ]
         : []),
