@@ -222,6 +222,8 @@ const cliProbes = [
   },
 ];
 
+const awsConfig = { args: ['configure', 'get', 'region'], stdout: 'us-east-2' };
+
 const gcloudProject = {
   args: [
     'projects',
@@ -355,26 +357,24 @@ describe('startup CLI probes', () => {
     it.skipIf(process.platform === 'win32')(
       provider.plugin + ' lets the event loop run while its CLI is pending',
       async () => {
-        const steps = [{ ...provider, delay: 0.25 }];
-        await withCliProbe(
-          provider,
-          provider.plugin === 'gcloud' ? [...steps, gcloudProject] : steps,
-          async (definition, definitions, directory) => {
-            let callbackRanDuringProbe = false;
-            const timer = setInterval(() => {
-              if (existsSync(join(directory, '0.started')) && !existsSync(join(directory, '0.finished'))) {
-                callbackRanDuringProbe = true;
-              }
-            }, 5);
-            try {
-              expect(await definition.probe()).toMatchObject({ state: 'ready', value: provider.value });
-              expect(callbackRanDuringProbe).toBe(true);
-              expect(definitions.tools.length).toBeGreaterThan(0);
-            } finally {
-              clearInterval(timer);
+        const steps: ProbeStep[] = [{ ...provider, delay: 0.25 }];
+        if (provider.plugin === 'aws') steps.push(awsConfig);
+        if (provider.plugin === 'gcloud') steps.push(gcloudProject);
+        await withCliProbe(provider, steps, async (definition, definitions, directory) => {
+          let callbackRanDuringProbe = false;
+          const timer = setInterval(() => {
+            if (existsSync(join(directory, '0.started')) && !existsSync(join(directory, '0.finished'))) {
+              callbackRanDuringProbe = true;
             }
-          },
-        );
+          }, 5);
+          try {
+            expect(await definition.probe()).toMatchObject({ state: 'ready', value: provider.value });
+            expect(callbackRanDuringProbe).toBe(true);
+            expect(definitions.tools.length).toBeGreaterThan(0);
+          } finally {
+            clearInterval(timer);
+          }
+        });
       },
     );
 

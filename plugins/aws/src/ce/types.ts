@@ -135,7 +135,7 @@ export interface AwsCeResourceObservation {
 
 export interface AwsCeObservation {
   schemaVersion: typeof AWS_CE_SCHEMA_VERSION;
-  identity: { accountId: string; partition: AwsCeIntent['partition']; arn: string };
+  identity: { accountId: string; partition: AwsCeIntent['partition']; arn: string; profile?: string };
   agreement: { productId: typeof AWS_CE_MARKETPLACE_PRODUCT_ID; active: boolean; agreementIds: string[] };
   regions: AwsCeRegionObservation[];
   resources: AwsCeResourceObservation[];
@@ -263,6 +263,7 @@ export interface AwsCeCheckpoint {
   observationFingerprint?: string;
   ownedStateFingerprint?: string;
   failedActionId?: string;
+  pendingActionId?: string;
   resolvedValues: Record<string, string>;
   state: 'running' | 'partial' | 'complete';
 }
