@@ -65,9 +65,9 @@ export function createGlabIssueListTool(
       ctx: { cwd: string },
     ) {
       const api = makeApi(ctx.cwd);
-      const project = await resolve(params.project, ctx.cwd, (cmd, args) => api.exec(cmd, args));
+      const project = await resolve(params.project, ctx.cwd, signal);
       if (!project) {
-        return errorResult('No GitLab project configured. Run: xcsh plugin setup gitlab', {
+        return errorResult('Select a GitLab.com project by path or use a checkout with a GitLab.com origin.', {
           errorType: 'setup_required',
         });
       }
@@ -80,6 +80,7 @@ export function createGlabIssueListTool(
           tool: 'glab_issue_list',
           items: issues,
           total: issues.length,
+          host: 'gitlab.com',
           project,
           commandArgs: args,
           limit: Math.min(params.limit ?? 30, 100),
