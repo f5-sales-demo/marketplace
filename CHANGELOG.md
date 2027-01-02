@@ -15,13 +15,15 @@ and this project adheres to
 
 ## [Unreleased]
 
+- **`gcloud`** v1.7.0 verifies explicit Google Cloud project readiness and Person identity, adds scoped compute and storage reads, sanitizes CLI evidence, and preserves Customer Edge capability gates. (#2087)
+
 - **`asm-migration`** bumped to v2.3.6
 
 - **`platform`** bumped to v6.2.7. Use F5 login profile terminology in guided setup.
 
 - **`kvm`** bumped to v3.2.6
 
-- **`gcloud`** bumped to v1.6.9
+- **`gcloud`** bumped to v1.6.8
 
 - **`chrome`** bumped to v1.3.6
 
