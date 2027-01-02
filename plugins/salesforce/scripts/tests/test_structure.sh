@@ -125,8 +125,8 @@ test_agent_tools() {
   local fm
   fm=$(extract_frontmatter "$agent")
 
-  for tool in read bash find grep; do
-    echo "$fm" | grep -qF "  - $tool" || {
+  for tool in read bash find grep sf_org_display sf_query sf_describe; do
+    echo "$fm" | grep -Fxq "  - $tool" || {
       echo "cli-operator missing allowed tool: $tool"
       return 1
     }
@@ -136,8 +136,8 @@ test_agent_tools() {
     echo "ignored disallowedTools remains"
     return 1
   fi
-  for tool in write edit task; do
-    if echo "$fm" | grep -qF "  - $tool"; then
+  for tool in write edit task sf_exec sf_create_record sf_update_record; do
+    if echo "$fm" | grep -Fxq "  - $tool"; then
       echo "unexpected tool permission: $tool"
       return 1
     fi
